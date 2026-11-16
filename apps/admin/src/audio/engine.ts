@@ -1,4 +1,10 @@
-import type { Resource } from "@church/music-model";
+import {
+  rehearsalMixInput,
+  type Resource,
+  type RehearsalMix,
+  type OutputRoute,
+} from "@church/music-model";
+export type { OutputRoute } from "@church/music-model";
 type PlaybackNavigator = { audioSession?: { type: string } };
 export function requestPlaybackSession(
   device: PlaybackNavigator = typeof navigator === "undefined"
@@ -11,8 +17,6 @@ export function requestPlaybackSession(
     /* Unsupported session control must not prevent playback. */
   }
 }
-export type OutputRoute =
-  { kind: "mono"; channel: number } | { kind: "stereo"; firstChannel: number };
 type Track = {
   buffer: AudioBuffer;
   gain: GainNode;
@@ -232,6 +236,37 @@ export class RehearsalEngine {
       track.splitter.connect(this.merger, 0, first);
       track.splitter.connect(this.merger, 1, first + 1);
     }
+  }
+  applyMix(input: RehearsalMix) {
+    // Fail closed: stop first, then validate the entire snapshot before rewiring any track.
+    this.stop();
+    const mix = rehearsalMixInput.parse(input);
+    const ids = Object.keys(mix.tracks);
+    if (
+      ids.length !== this.tracks.size ||
+      ids.some((id) => !this.tracks.has(id))
+    )
+      throw new Error(
+        "The preset stem list has changed. Review its routing before applying.",
+      );
+    for (const track of Object.values(mix.tracks)) {
+      const first =
+        track.route.kind === "mono"
+          ? track.route.channel
+          : track.route.firstChannel;
+      if (
+        first + (track.route.kind === "stereo" ? 1 : 0) >=
+        this.outputChannels
+      )
+        throw new Error(
+          "The preset uses an unavailable output. Adjust its routing before applying.",
+        );
+    }
+    for (const [id, track] of Object.entries(mix.tracks)) {
+      this.setRoute(id, track.route);
+      this.setTrack(id, track.volume, track.muted);
+    }
+    this.setMaster(mix.master);
   }
   setMaster(volume: number) {
     this.master.gain.setTargetAtTime(

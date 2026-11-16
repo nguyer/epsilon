@@ -3,6 +3,7 @@ import multipart from "@fastify/multipart";
 import type { Database } from "@church/database";
 import { ZodError } from "zod";
 import { library } from "./modules/library.js";
+import { planning } from "./modules/planning.js";
 export async function buildApp(db: Database, mediaDir: string) {
   const app = Fastify({
     logger: process.env.NODE_ENV !== "test",
@@ -29,5 +30,6 @@ export async function buildApp(db: Database, mediaDir: string) {
   app.get("/api/health", async () => ({ status: "ok" }));
   app.get("/api/runtime", async () => ({ readOnly: false }));
   await library(app, db, mediaDir);
+  await planning(app, db);
   return app;
 }

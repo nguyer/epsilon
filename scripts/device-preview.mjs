@@ -54,7 +54,7 @@ export function createDevicePreview({
     if (!(
       pathname === "/" ||
       /^\/assets\/[A-Za-z0-9_.-]+$/.test(pathname) ||
-      /^\/api\/(health|songs(?:\/[0-9a-f-]{36})?|resources\/[0-9a-f-]{36})$/.test(
+      /^\/api\/(health|services(?:\/[0-9a-f-]{36})?|songs(?:\/[0-9a-f-]{36})?|resources\/[0-9a-f-]{36})$/.test(
         pathname,
       )
     )) {

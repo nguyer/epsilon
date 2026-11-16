@@ -298,3 +298,56 @@ test("test tone uses one selected output and cannot run over stem playback", asy
     mock.restoreAll();
   }
 });
+
+test("invalid mix snapshots stop playback and leave routing unchanged; valid snapshots apply while stopped", async () => {
+  mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(new Uint8Array([10])),
+  );
+  const context = new FakeContext(),
+    engine = new RehearsalEngine(context as unknown as AudioContext);
+  const id = "00000000-0000-4000-8000-000000000001";
+  try {
+    await engine.load(
+      [{ ...resources[0], id }],
+      new AbortController().signal,
+      () => {},
+    );
+    const splitter = context.nodes.find((n) => n.kind === "splitter2")!;
+    const original = [...splitter.connections];
+    await engine.play();
+    assert.throws(
+      () =>
+        engine.applyMix({
+          master: 0.2,
+          tracks: {
+            [id]: {
+              volume: 0.4,
+              muted: true,
+              route: { kind: "mono", channel: 4 },
+            },
+          },
+        }),
+      /unavailable output/,
+    );
+    assert.equal(engine.playing, false);
+    assert.deepEqual(splitter.connections, original);
+    assert.throws(
+      () => engine.applyMix({ master: 0.2, tracks: {} }),
+      /stem list has changed/,
+    );
+    engine.applyMix({
+      master: 0.2,
+      tracks: {
+        [id]: { volume: 0.4, muted: true, route: { kind: "mono", channel: 3 } },
+      },
+    });
+    assert.equal(engine.position, 0);
+    assert.equal(engine.playing, false);
+    assert.deepEqual(splitter.connections, []);
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});

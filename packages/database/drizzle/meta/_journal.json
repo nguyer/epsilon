@@ -15,6 +15,13 @@
       "when": 1794843760176,
       "tag": "0001_cute_sersi",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794871801310,
+      "tag": "0002_famous_tomas",
+      "breakpoints": true
     }
   ]
 }

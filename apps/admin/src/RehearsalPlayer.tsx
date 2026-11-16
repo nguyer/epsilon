@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { Arrangement } from "@church/music-model";
+import type { Arrangement, RehearsalMix } from "@church/music-model";
 import { RehearsalEngine, type OutputRoute } from "./audio/engine";
+import { RehearsalPresets } from "./RehearsalPresets";
+import { parseRoute, routeValue } from "./audio/presets";
 const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 export function RehearsalPlayer({
@@ -28,6 +30,7 @@ export function RehearsalPlayer({
   const [routes, setRoutes] = useState<Record<string, string>>({});
   const [outputChannels, setOutputChannels] = useState(0);
   const [audioStatus, setAudioStatus] = useState("");
+  const [presetBlocked, setPresetBlocked] = useState(false);
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (engine.current) {
@@ -58,6 +61,7 @@ export function RehearsalPlayer({
     setMaster(0.5);
     setRoutes({});
     setOutputChannels(0);
+    setPresetBlocked(false);
     try {
       const player = new RehearsalEngine();
       engine.current = player;
@@ -115,6 +119,51 @@ export function RehearsalPlayer({
     } catch (e) {
       setError((e as Error).message);
     }
+  }
+  function snapshot(): RehearsalMix {
+    return {
+      master,
+      tracks: Object.fromEntries(
+        stems.map((stem) => [
+          stem.id,
+          {
+            ...(mix[stem.id] ?? { volume: 1, muted: false }),
+            route: parseRoute(
+              routes[stem.id] ?? (outputChannels >= 2 ? "stereo:0" : "mono:0"),
+            ),
+          },
+        ]),
+      ),
+    };
+  }
+  function stopForPreset() {
+    engine.current?.stop();
+    setPlaying(false);
+    setPosition(0);
+  }
+  function applyPreset(settings: RehearsalMix) {
+    if (!engine.current)
+      throw new Error("Load stems before applying a preset.");
+    engine.current.applyMix(settings);
+    setMaster(settings.master);
+    setMix(
+      Object.fromEntries(
+        Object.entries(settings.tracks).map(([id, track]) => [
+          id,
+          { volume: track.volume, muted: track.muted },
+        ]),
+      ),
+    );
+    setRoutes(
+      Object.fromEntries(
+        Object.entries(settings.tracks).map(([id, track]) => [
+          id,
+          routeValue(track.route),
+        ]),
+      ),
+    );
+    setPlaying(false);
+    setPosition(0);
   }
   return (
     <section className="player" aria-label="Rehearsal player">
@@ -177,6 +226,16 @@ export function RehearsalPlayer({
       )}
       {ready && (
         <>
+          <RehearsalPresets
+            arrangementId={arrangement.id}
+            stems={stems}
+            channels={outputChannels}
+            busy={working}
+            snapshot={snapshot}
+            stop={stopForPreset}
+            apply={applyPreset}
+            block={setPresetBlocked}
+          />
           <details className="output-status">
             <summary>Check USB audio outputs</summary>
             <p>{audioStatus}</p>
@@ -190,7 +249,7 @@ export function RehearsalPlayer({
                 <button
                   key={channel}
                   type="button"
-                  disabled={playing || working}
+                  disabled={playing || working || presetBlocked}
                   onClick={() => void act((p) => p.testOutput(channel))}
                 >
                   Test output {channel + 1}
@@ -201,7 +260,7 @@ export function RehearsalPlayer({
           <div className="transport">
             <button
               type="button"
-              disabled={working}
+              disabled={working || presetBlocked}
               onClick={() => void act((p) => (playing ? p.pause() : p.play()))}
             >
               {playing ? "Pause" : "Play"}
@@ -226,7 +285,7 @@ export function RehearsalPlayer({
               max={duration}
               step={0.1}
               value={position}
-              disabled={working}
+              disabled={working || presetBlocked}
               onChange={(e) => {
                 const seconds = Number(e.target.value);
                 setPosition(seconds);
@@ -242,6 +301,7 @@ export function RehearsalPlayer({
               max={1}
               step={0.01}
               value={master}
+              disabled={presetBlocked}
               onChange={(e) => {
                 const volume = Number(e.target.value);
                 setMaster(volume);
@@ -263,6 +323,7 @@ export function RehearsalPlayer({
                       max={1}
                       step={0.01}
                       value={track.volume}
+                      disabled={presetBlocked}
                       onChange={(e) =>
                         changeTrack(
                           stem.id,
@@ -276,7 +337,7 @@ export function RehearsalPlayer({
                     Output for {stem.name}
                     <select
                       aria-label={`${stem.name} output`}
-                      disabled={playing || working}
+                      disabled={playing || working || presetBlocked}
                       value={
                         routes[stem.id] ??
                         (outputChannels >= 2 ? "stereo:0" : "mono:0")
@@ -314,6 +375,7 @@ export function RehearsalPlayer({
                     className={track.muted ? "" : "secondary"}
                     aria-label={`Mute ${stem.name}`}
                     aria-pressed={track.muted}
+                    disabled={presetBlocked}
                     onClick={() =>
                       changeTrack(stem.id, track.volume, !track.muted)
                     }

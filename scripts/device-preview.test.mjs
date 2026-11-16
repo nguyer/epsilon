@@ -46,6 +46,21 @@ test("device preview allows reads without login and blocks all library writes", 
     );
     const read = await fetch(url + "/api/songs", { headers });
     assert.equal(read.status, 200);
+    assert.equal((await fetch(url + "/api/services", { headers })).status, 200);
+    assert.equal(
+      (
+        await fetch(
+          url + "/api/services/00000000-0000-4000-8000-000000000001",
+          { headers },
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await fetch(url + "/api/services", { method: "POST", headers })).status,
+      403,
+    );
+
     assert.equal((await read.json()).cookie, null);
     for (const method of ["POST", "PUT", "PATCH", "DELETE"])
       assert.equal(

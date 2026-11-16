@@ -52,3 +52,65 @@ export type Arrangement = ArrangementInput & {
   trashedResources: Resource[];
 };
 export type Song = SongInput & { id: string; arrangements: Arrangement[] };
+
+export const outputRouteInput = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("mono"),
+      channel: z.number().int().min(0).max(31),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("stereo"),
+      firstChannel: z
+        .number()
+        .int()
+        .min(0)
+        .max(30)
+        .refine((n) => n % 2 === 0, "Choose an adjacent stereo pair"),
+    })
+    .strict(),
+]);
+export const rehearsalMixInput = z
+  .object({
+    master: z.number().min(0).max(1),
+    tracks: z
+      .record(
+        z.string().uuid(),
+        z
+          .object({
+            volume: z.number().min(0).max(1),
+            muted: z.boolean(),
+            route: outputRouteInput,
+          })
+          .strict(),
+      )
+      .refine((tracks) => Object.keys(tracks).length <= 128, "Too many stems"),
+  })
+  .strict();
+export const rehearsalPresetInput = z
+  .object({
+    id: z.string().min(1).max(100),
+    name: z.string().trim().min(1).max(80),
+    arrangementId: z.string().uuid(),
+    mix: rehearsalMixInput,
+  })
+  .strict();
+export const rehearsalPresetLibraryInput = z
+  .object({
+    version: z.literal(1),
+    presets: z.array(rehearsalPresetInput).max(100),
+  })
+  .strict()
+  .refine(
+    (library) =>
+      new Set(library.presets.map((p) => p.id)).size === library.presets.length,
+    "Duplicate preset IDs",
+  );
+export type OutputRoute = z.infer<typeof outputRouteInput>;
+export type RehearsalMix = z.infer<typeof rehearsalMixInput>;
+export type RehearsalPreset = z.infer<typeof rehearsalPresetInput>;
+export type RehearsalPresetLibrary = z.infer<
+  typeof rehearsalPresetLibraryInput
+>;

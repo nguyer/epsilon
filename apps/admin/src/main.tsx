@@ -8,33 +8,10 @@ import {
   type ArrangementInput,
 } from "@church/music-model";
 import "./style.css";
+import { api } from "./api";
+import { ServicePlanner } from "./ServicePlanner";
 import { RehearsalPlayer } from "./RehearsalPlayer";
 import { ResourceList, type ResourceAction } from "./ResourceList";
-async function api<T>(
-  path: string,
-  method = "GET",
-  body?: unknown,
-): Promise<T> {
-  const r = await fetch("/api" + path, {
-    method,
-    headers:
-      body instanceof FormData ? {} : { "Content-Type": "application/json" },
-    body:
-      body === undefined
-        ? undefined
-        : body instanceof FormData
-          ? body
-          : JSON.stringify(body),
-  });
-  if (!r.ok) {
-    let message = "Request failed";
-    try {
-      message = (await r.json()).message;
-    } catch {}
-    throw new Error(message);
-  }
-  return r.json();
-}
 const emptySong: SongInput = { title: "", author: "", lyrics: "", ccli: "" };
 const emptyArrangement: ArrangementInput = {
   name: "",
@@ -53,6 +30,7 @@ function App() {
     [creating, setCreating] = useState(false),
     [rehearsalId, setRehearsalId] = useState<string | null>(null);
   const [readOnly, setReadOnly] = useState(false);
+  const [view, setView] = useState<"library" | "planner">("library");
   async function refresh() {
     setSongs(await api<Song[]>("/songs"));
   }
@@ -91,236 +69,274 @@ function App() {
         <span className="mark">♫</span>
         <div>
           <small>CHURCH WORSHIP</small>
-          <h1>Music library</h1>
+          <h1>{view === "library" ? "Music library" : "Service planner"}</h1>
         </div>
-        <span className="badge">Library · First edition</span>
+        <span className="badge">
+          {view === "library" ? "Music library" : "Service planning"}
+        </span>
       </header>
-      <main>
-        {readOnly && (
-          <p className="device-banner">
-            iPad playback test · Library editing is disabled on this connection.
-            Keep this tab open and the iPad awake during playback.
-          </p>
-        )}
-        <aside>
-          <div className="row">
-            <h2>Songs</h2>
-            <button
-              disabled={busy || readOnly}
-              onClick={() => {
-                setCreating(true);
-                setRehearsalId(null);
-                setSong(null);
-                setDraft(emptySong);
-              }}
-            >
-              + New song
-            </button>
-          </div>
-          <label>
-            Find a song
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Title or author"
-            />
-          </label>
-          <nav>
-            {songs
-              .filter((s) =>
-                (s.title + " " + s.author)
-                  .toLowerCase()
-                  .includes(query.toLowerCase()),
-              )
-              .map((s) => (
-                <button
-                  disabled={busy}
-                  className={song?.id === s.id ? "selected" : ""}
-                  key={s.id}
-                  onClick={() => void select(s.id)}
-                >
-                  <strong>{s.title}</strong>
-                  <small>{s.author || "Author not set"}</small>
-                </button>
-              ))}
-          </nav>
-          {!songs.length && (
-            <p className="muted">
-              Your library starts here. Add your first song.
+      <nav className="app-navigation" aria-label="Main navigation">
+        <button
+          type="button"
+          className={view === "library" ? "selected" : ""}
+          onClick={() => setView("library")}
+        >
+          Music library
+        </button>
+        <button
+          type="button"
+          className={view === "planner" ? "selected" : ""}
+          onClick={() => {
+            setRehearsalId(null);
+            setView("planner");
+          }}
+        >
+          Service planner
+        </button>
+      </nav>
+      {view === "planner" ? (
+        <ServicePlanner
+          readOnly={readOnly}
+          openSong={(songId, arrangementId) => {
+            setView("library");
+            void run(async () => {
+              const selected = await api<Song>("/songs/" + songId);
+              setSong(selected);
+              setDraft(selected);
+              setCreating(false);
+              setRehearsalId(arrangementId);
+              setView("library");
+            });
+          }}
+        />
+      ) : (
+        <main>
+          {readOnly && (
+            <p className="device-banner">
+              iPad playback test · Library editing is disabled on this
+              connection. Keep this tab open and the iPad awake during playback.
             </p>
           )}
-        </aside>
-        <section className="content">
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
-          {busy && <p role="status">Saving or loading…</p>}
-          {creating || song ? (
-            <>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void run(async () => {
-                    const saved = await api<Song>(
-                      song ? "/songs/" + song.id : "/songs",
-                      song ? "PUT" : "POST",
-                      draft,
-                    );
-                    await refresh();
-                    const full = await api<Song>("/songs/" + saved.id);
-                    setSong(full);
-                    setDraft(full);
-                    setCreating(false);
-                  });
+          <aside>
+            <div className="row">
+              <h2>Songs</h2>
+              <button
+                disabled={busy || readOnly}
+                onClick={() => {
+                  setCreating(true);
+                  setRehearsalId(null);
+                  setSong(null);
+                  setDraft(emptySong);
                 }}
               >
-                <small>SONG DETAILS</small>
-                <h2>{creating ? "Add a song" : song?.title}</h2>
-                <div className="grid">
-                  <label>
-                    Title
-                    <input
-                      required
-                      maxLength={200}
-                      value={draft.title}
-                      onChange={(e) =>
-                        setDraft({ ...draft, title: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Author
-                    <input
-                      maxLength={200}
-                      value={draft.author}
-                      onChange={(e) =>
-                        setDraft({ ...draft, author: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    CCLI number
-                    <input
-                      maxLength={40}
-                      value={draft.ccli}
-                      onChange={(e) =>
-                        setDraft({ ...draft, ccli: e.target.value })
-                      }
-                    />
-                  </label>
-                </div>
-                <label>
-                  Lyrics
-                  <textarea
-                    rows={5}
-                    value={draft.lyrics}
-                    onChange={(e) =>
-                      setDraft({ ...draft, lyrics: e.target.value })
-                    }
-                  />
-                </label>
-                <button disabled={busy || readOnly}>Save song</button>
-              </form>
-              {song && (
-                <>
-                  <div className="section-title">
-                    <h2>Arrangements</h2>
-                    <p className="muted">
-                      Keys, editable charts, PDFs and stems.
-                    </p>
-                  </div>
-                  {song.arrangements
-                    .filter((a) => a.id === rehearsalId)
-                    .map((a) => (
-                      <RehearsalPlayer
-                        key={
-                          a.id +
-                          ":" +
-                          a.resources
-                            .filter((r) => r.kind === "stem")
-                            .map((r) => r.id)
-                            .sort()
-                            .join(",")
+                + New song
+              </button>
+            </div>
+            <label>
+              Find a song
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Title or author"
+              />
+            </label>
+            <nav>
+              {songs
+                .filter((s) =>
+                  (s.title + " " + s.author)
+                    .toLowerCase()
+                    .includes(query.toLowerCase()),
+                )
+                .map((s) => (
+                  <button
+                    disabled={busy}
+                    className={song?.id === s.id ? "selected" : ""}
+                    key={s.id}
+                    onClick={() => void select(s.id)}
+                  >
+                    <strong>{s.title}</strong>
+                    <small>{s.author || "Author not set"}</small>
+                  </button>
+                ))}
+            </nav>
+            {!songs.length && (
+              <p className="muted">
+                Your library starts here. Add your first song.
+              </p>
+            )}
+          </aside>
+          <section className="content">
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            {busy && <p role="status">Saving or loading…</p>}
+            {creating || song ? (
+              <>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void run(async () => {
+                      const saved = await api<Song>(
+                        song ? "/songs/" + song.id : "/songs",
+                        song ? "PUT" : "POST",
+                        draft,
+                      );
+                      await refresh();
+                      const full = await api<Song>("/songs/" + saved.id);
+                      setSong(full);
+                      setDraft(full);
+                      setCreating(false);
+                    });
+                  }}
+                >
+                  <small>SONG DETAILS</small>
+                  <h2>{creating ? "Add a song" : song?.title}</h2>
+                  <div className="grid">
+                    <label>
+                      Title
+                      <input
+                        required
+                        maxLength={200}
+                        value={draft.title}
+                        onChange={(e) =>
+                          setDraft({ ...draft, title: e.target.value })
                         }
-                        arrangement={a}
-                        close={() => setRehearsalId(null)}
+                      />
+                    </label>
+                    <label>
+                      Author
+                      <input
+                        maxLength={200}
+                        value={draft.author}
+                        onChange={(e) =>
+                          setDraft({ ...draft, author: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      CCLI number
+                      <input
+                        maxLength={40}
+                        value={draft.ccli}
+                        onChange={(e) =>
+                          setDraft({ ...draft, ccli: e.target.value })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <label>
+                    Lyrics
+                    <textarea
+                      rows={5}
+                      value={draft.lyrics}
+                      onChange={(e) =>
+                        setDraft({ ...draft, lyrics: e.target.value })
+                      }
+                    />
+                  </label>
+                  <button disabled={busy || readOnly}>Save song</button>
+                </form>
+                {song && (
+                  <>
+                    <div className="section-title">
+                      <h2>Arrangements</h2>
+                      <p className="muted">
+                        Keys, editable charts, PDFs and stems.
+                      </p>
+                    </div>
+                    {song.arrangements
+                      .filter((a) => a.id === rehearsalId)
+                      .map((a) => (
+                        <RehearsalPlayer
+                          key={
+                            a.id +
+                            ":" +
+                            a.resources
+                              .filter((r) => r.kind === "stem")
+                              .map((r) => r.id)
+                              .sort()
+                              .join(",")
+                          }
+                          arrangement={a}
+                          close={() => setRehearsalId(null)}
+                        />
+                      ))}
+                    {song.arrangements.map((a) => (
+                      <ArrangementEditor
+                        key={a.id}
+                        value={a}
+                        busy={busy}
+                        readOnly={readOnly}
+                        rehearse={() => setRehearsalId(a.id)}
+                        resourceAction={(resource, action, name) =>
+                          run(async () => {
+                            await api(
+                              "/resources/" +
+                                resource.id +
+                                (action === "restore" ? "/restore" : ""),
+                              action === "rename"
+                                ? "PATCH"
+                                : action === "remove"
+                                  ? "DELETE"
+                                  : "POST",
+                              action === "rename" ? { name } : undefined,
+                            );
+                            await reload();
+                          })
+                        }
+                        save={(data) =>
+                          run(async () => {
+                            await api("/arrangements/" + a.id, "PUT", data);
+                            await reload();
+                          })
+                        }
+                        upload={(file, kind, source) =>
+                          run(async () => {
+                            const body = new FormData();
+                            body.append("file", file);
+                            await api(
+                              `/arrangements/${a.id}/resources?kind=${kind}&source=${source}`,
+                              "POST",
+                              body,
+                            );
+                            await reload();
+                          })
+                        }
                       />
                     ))}
-                  {song.arrangements.map((a) => (
                     <ArrangementEditor
-                      key={a.id}
-                      value={a}
+                      key={"new-" + song.id + "-" + song.arrangements.length}
                       busy={busy}
                       readOnly={readOnly}
-                      rehearse={() => setRehearsalId(a.id)}
-                      resourceAction={(resource, action, name) =>
-                        run(async () => {
-                          await api(
-                            "/resources/" +
-                              resource.id +
-                              (action === "restore" ? "/restore" : ""),
-                            action === "rename"
-                              ? "PATCH"
-                              : action === "remove"
-                                ? "DELETE"
-                                : "POST",
-                            action === "rename" ? { name } : undefined,
-                          );
-                          await reload();
-                        })
-                      }
                       save={(data) =>
                         run(async () => {
-                          await api("/arrangements/" + a.id, "PUT", data);
-                          await reload();
-                        })
-                      }
-                      upload={(file, kind, source) =>
-                        run(async () => {
-                          const body = new FormData();
-                          body.append("file", file);
                           await api(
-                            `/arrangements/${a.id}/resources?kind=${kind}&source=${source}`,
+                            "/songs/" + song.id + "/arrangements",
                             "POST",
-                            body,
+                            data,
                           );
                           await reload();
                         })
                       }
                     />
-                  ))}
-                  <ArrangementEditor
-                    key={"new-" + song.id + "-" + song.arrangements.length}
-                    busy={busy}
-                    readOnly={readOnly}
-                    save={(data) =>
-                      run(async () => {
-                        await api(
-                          "/songs/" + song.id + "/arrangements",
-                          "POST",
-                          data,
-                        );
-                        await reload();
-                      })
-                    }
-                  />
-                </>
-              )}
-            </>
-          ) : (
-            <div className="welcome">
-              <small>ONE SHARED LIBRARY</small>
-              <h2>Make room for Sunday's music.</h2>
-              <p>
-                Choose a song, or add one to begin building your church's
-                collection of arrangements, charts and recordings.
-              </p>
-            </div>
-          )}
-        </section>
-      </main>
+                  </>
+                )}
+              </>
+            ) : (
+              <div className="welcome">
+                <small>ONE SHARED LIBRARY</small>
+                <h2>Make room for Sunday's music.</h2>
+                <p>
+                  Choose a song, or add one to begin building your church's
+                  collection of arrangements, charts and recordings.
+                </p>
+              </div>
+            )}
+          </section>
+        </main>
+      )}
     </>
   );
 }

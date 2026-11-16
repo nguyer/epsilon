@@ -6,6 +6,7 @@ import {
   timestamp,
   index,
   check,
+  date,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 export const songs = pgTable("songs", {
@@ -57,6 +58,67 @@ export const resources = pgTable(
     check(
       "resource_source",
       sql`(${t.kind} = 'pdf' and ${t.source} is null) or (${t.kind} = 'stem' and ${t.source} in ('existing','self-recorded') and ${t.source} is not null)`,
+    ),
+  ],
+);
+
+export const services = pgTable(
+  "services",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    title: text().notNull(),
+    serviceDate: date("service_date", { mode: "string" }).notNull(),
+    startTime: text("start_time"),
+    location: text().notNull().default(""),
+    notes: text().notNull().default(""),
+    revision: integer().notNull().default(1),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("service_date_idx").on(t.serviceDate),
+    check("service_revision_positive", sql`${t.revision}>0`),
+    check(
+      "service_time_format",
+      sql`${t.startTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`,
+    ),
+  ],
+);
+export const serviceItems = pgTable(
+  "service_items",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    serviceId: uuid("service_id")
+      .notNull()
+      .references(() => services.id, { onDelete: "cascade" }),
+    position: integer().notNull(),
+    kind: text().notNull(),
+    title: text().notNull().default(""),
+    arrangementId: uuid("arrangement_id").references(() => arrangements.id, {
+      onDelete: "restrict",
+    }),
+    notes: text().notNull().default(""),
+    durationMinutes: integer("duration_minutes").notNull().default(0),
+  },
+  (t) => [
+    index("service_item_order_idx").on(t.serviceId, t.position),
+    check("service_item_position_nonnegative", sql`${t.position}>=0`),
+    check(
+      "service_item_duration_range",
+      sql`${t.durationMinutes} between 0 and 240`,
+    ),
+    check(
+      "service_item_kind",
+      sql`${t.kind} in ('song','prayer','reading','announcement','message','other')`,
+    ),
+    check(
+      "service_item_arrangement",
+      sql`(${t.kind}='song' and ${t.arrangementId} is not null) or (${t.kind}<>'song' and ${t.arrangementId} is null)`,
+    ),
+    check(
+      "service_item_title",
+      sql`${t.kind}='song' or length(trim(${t.title}))>0`,
     ),
   ],
 );
