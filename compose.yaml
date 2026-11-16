@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: church
+      POSTGRES_USER: church
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-church}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["postgres_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U church -d church"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build: .
+    command: ["node", "--import", "tsx", "packages/database/src/migrate.ts"]
+    environment:
+      DATABASE_URL: postgres://church:${POSTGRES_PASSWORD:-church}@db:5432/church
+    depends_on:
+      db: { condition: service_healthy }
+  app:
+    build: .
+    ports: ["127.0.0.1:3001:3001"]
+    environment:
+      DATABASE_URL: postgres://church:${POSTGRES_PASSWORD:-church}@db:5432/church
+    volumes: ["media_data:/app/data/media"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+volumes:
+  postgres_data:
+  media_data:

@@ -1,0 +1,215 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connect, songs } from "@church/database";
+import { eq } from "drizzle-orm";
+import { buildApp } from "../src/app.js";
+import { songInput, arrangementInput } from "@church/music-model";
+test("music input boundaries", () => {
+  assert.equal(songInput.safeParse({ title: "   " }).success, false);
+  assert.equal(
+    arrangementInput.safeParse({ name: "Live", musicalKey: "H" }).success,
+    false,
+  );
+  assert.equal(
+    arrangementInput.safeParse({ name: "Live", musicalKey: "G", bpm: 301 })
+      .success,
+    false,
+  );
+  assert.equal(
+    arrangementInput.parse({ name: "Live", musicalKey: "Db" }).timeSignature,
+    "4/4",
+  );
+});
+test(
+  "PostgreSQL library lifecycle and resource persistence",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const c = connect(process.env.TEST_DATABASE_URL!);
+    const dir = await mkdtemp(join(tmpdir(), "church-test-"));
+    process.env.NODE_ENV = "test";
+    let app = await buildApp(c.db, dir);
+    let songId: string | undefined;
+    try {
+      assert.equal(
+        (
+          await app.inject({
+            method: "POST",
+            url: "/api/songs",
+            payload: { title: "" },
+          })
+        ).statusCode,
+        400,
+      );
+      assert.equal((await app.inject("/api/songs/invalid")).statusCode, 400);
+      assert.equal(
+        (await app.inject("/api/songs/00000000-0000-4000-8000-000000000000"))
+          .statusCode,
+        404,
+      );
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/songs",
+        payload: { title: "Integration hymn", lyrics: "First verse" },
+      });
+      assert.equal(created.statusCode, 201);
+      songId = created.json().id;
+      const arrangement = await app.inject({
+        method: "POST",
+        url: `/api/songs/${songId}/arrangements`,
+        payload: {
+          name: "Acoustic",
+          musicalKey: "G",
+          bpm: 74,
+          chart: "[G]Amazing grace",
+        },
+      });
+      assert.equal(arrangement.statusCode, 201);
+      const aid = arrangement.json().id;
+      assert.equal(
+        (
+          await app.inject({
+            method: "PUT",
+            url: `/api/arrangements/${aid}`,
+            payload: {
+              name: "Acoustic",
+              musicalKey: "D",
+              bpm: 72,
+              chart: "[D]Amazing grace",
+            },
+          })
+        ).statusCode,
+        200,
+      );
+      async function upload(
+        kind: string,
+        source: string,
+        mime: string,
+        content: string,
+      ) {
+        return app.inject({
+          method: "POST",
+          url: `/api/arrangements/${aid}/resources?kind=${kind}&source=${source}`,
+          headers: {
+            "content-type": "multipart/form-data; boundary=church-test",
+          },
+          payload: Buffer.from(
+            `--church-test\r\nContent-Disposition: form-data; name="file"; filename="resource.${kind === "pdf" ? "pdf" : "wav"}"\r\nContent-Type: ${mime}\r\n\r\n${content}\r\n--church-test--\r\n`,
+          ),
+        });
+      }
+      assert.equal(
+        (await upload("pdf", "", "application/pdf", "not a pdf")).statusCode,
+        400,
+      );
+      assert.equal(
+        (await upload("stem", "wrong", "audio/wav", "RIFF")).statusCode,
+        400,
+      );
+      const pdf = "%PDF-1.4\n%%EOF";
+      const uploaded = await upload("pdf", "", "application/pdf", pdf);
+      assert.equal(uploaded.statusCode, 201);
+      assert.equal(
+        (await upload("stem", "self-recorded", "audio/wav", "RIFFtestWAVE"))
+          .statusCode,
+        201,
+      );
+      assert.equal(
+        (await upload("stem", "existing", "audio/mpeg", "test recording"))
+          .statusCode,
+        201,
+      );
+      await app.close();
+      app = await buildApp(c.db, dir);
+      const detail = (await app.inject(`/api/songs/${songId}`)).json();
+      assert.equal(detail.arrangements[0].musicalKey, "D");
+      assert.equal(detail.arrangements[0].resources.length, 3);
+      const download = await app.inject(`/api/resources/${uploaded.json().id}`);
+      assert.equal(download.statusCode, 200);
+      assert.equal(download.body, pdf);
+      assert.equal(download.headers["x-content-type-options"], "nosniff");
+      const rid = uploaded.json().id;
+      assert.equal(
+        (
+          await app.inject({
+            method: "PATCH",
+            url: `/api/resources/${rid}`,
+            payload: { name: "  New chart.pdf  " },
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "PATCH",
+            url: `/api/resources/${rid}`,
+            payload: { name: "  " },
+          })
+        ).statusCode,
+        400,
+      );
+      assert.equal(
+        (await app.inject({ method: "DELETE", url: `/api/resources/${rid}` }))
+          .statusCode,
+        200,
+      );
+      assert.equal((await app.inject(`/api/resources/${rid}`)).statusCode, 404);
+      assert.equal(
+        (
+          await app.inject({
+            method: "PATCH",
+            url: `/api/resources/${rid}`,
+            payload: { name: "Hidden" },
+          })
+        ).statusCode,
+        404,
+      );
+      await app.close();
+      app = await buildApp(c.db, dir);
+      const trashed = (await app.inject(`/api/songs/${songId}`)).json()
+        .arrangements[0];
+      assert.equal(trashed.resources.length, 2);
+      assert.equal(trashed.trashedResources[0].name, "New chart.pdf");
+      assert.equal(
+        (
+          await app.inject({
+            method: "POST",
+            url: `/api/resources/${rid}/restore`,
+          })
+        ).statusCode,
+        200,
+      );
+      const restored = await app.inject(`/api/resources/${rid}`);
+      assert.equal(restored.body, pdf);
+      assert.ok(
+        String(restored.headers["content-disposition"]).includes(
+          "New%20chart.pdf",
+        ),
+      );
+      assert.equal(
+        (await app.inject(`/api/songs/${songId}`)).json().arrangements[0]
+          .trashedResources.length,
+        0,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "DELETE",
+            url: "/api/resources/00000000-0000-4000-8000-000000000000",
+          })
+        ).statusCode,
+        404,
+      );
+      const list = (await app.inject("/api/songs")).json();
+      assert.ok(list.some((s: { id: string }) => s.id === songId));
+    } finally {
+      await app.close();
+      if (songId) await c.db.delete(songs).where(eq(songs.id, songId));
+      await c.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

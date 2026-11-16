@@ -1,0 +1,139 @@
+import http from "node:http";
+import { BlockList } from "node:net";
+import { writeFile, mkdir } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+
+export function createDevicePreview({
+  upstream = "http://127.0.0.1:3002",
+  allowedSubnet,
+}) {
+  const target = new URL(upstream);
+  if (
+    target.protocol !== "http:" ||
+    !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname)
+  )
+    throw new Error("The device preview must proxy a loopback HTTP server");
+  const clients = new BlockList();
+  if (allowedSubnet) {
+    const [network, bits] = allowedSubnet.split("/");
+    clients.addSubnet(network, Number(bits), "ipv4");
+  }
+  const server = http.createServer(async (req, res) => {
+    if (allowedSubnet && !clients.check(req.socket.remoteAddress, "ipv4")) {
+      res.writeHead(403);
+      res.end("This test is limited to the approved local subnet");
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    const address = server.address();
+    const expected = `${address.address}:${address.port}`;
+    if (req.headers.host !== expected) {
+      res.writeHead(403);
+      res.end("Use the preview IP address shown on the computer");
+      return;
+    }
+    const pathname = new URL(req.url, "http://" + expected).pathname;
+    if (!["GET", "HEAD"].includes(req.method)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({ message: "This device connection is read-only" }),
+      );
+      return;
+    }
+    if (pathname === "/api/runtime") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        req.method === "HEAD" ? undefined : JSON.stringify({ readOnly: true }),
+      );
+      return;
+    }
+    // Restrict the proxy to library reads and built frontend assets, with a fixed upstream.
+    if (!(
+      pathname === "/" ||
+      /^\/assets\/[A-Za-z0-9_.-]+$/.test(pathname) ||
+      /^\/api\/(health|songs(?:\/[0-9a-f-]{36})?|resources\/[0-9a-f-]{36})$/.test(
+        pathname,
+      )
+    )) {
+      res.writeHead(404);
+      res.end("Not found");
+      return;
+    }
+    const proxy = http.request(
+      {
+        hostname: target.hostname,
+        port: target.port || 80,
+        path: req.url,
+        method: req.method,
+        headers: { host: target.host },
+      },
+      (response) => {
+        for (const name of [
+          "content-type",
+          "content-length",
+          "content-disposition",
+        ])
+          if (response.headers[name])
+            res.setHeader(name, response.headers[name]);
+        res.writeHead(response.statusCode ?? 502);
+        response.pipe(res);
+        response.on("error", () => res.destroy());
+      },
+    );
+    proxy.setTimeout(30000, () => proxy.destroy());
+    proxy.on("error", () => {
+      if (!res.headersSent) {
+        res.writeHead(502);
+        res.end("The music-library preview is unavailable on the computer");
+      } else res.destroy();
+    });
+    res.on("close", () => proxy.destroy());
+    proxy.end();
+  });
+  server.requestTimeout = 30000;
+  server.headersTimeout = 10000;
+  return server;
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  const host = process.env.DEVICE_HOST;
+  if (!host || !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host))
+    throw new Error(
+      "Set DEVICE_HOST to this computer's private LAN IPv4 address",
+    );
+  const port = Number(process.env.DEVICE_PORT ?? 3003);
+  const server = createDevicePreview({
+    upstream: process.env.DEVICE_UPSTREAM,
+    allowedSubnet:
+      process.env.DEVICE_SUBNET ??
+      (() => {
+        throw new Error(
+          "Set DEVICE_SUBNET to the approved IPv4 subnet, for example 192.168.0.0/24",
+        );
+      })(),
+  });
+  server.on("error", (error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+  server.listen(port, host, async () => {
+    const url = `http://${host}:${port}`;
+    await mkdir("work", { recursive: true });
+    await writeFile(
+      "work/device-preview-access.json",
+      JSON.stringify({ url, authentication: "none", readOnly: true }, null, 2),
+      { mode: 0o600 },
+    );
+    console.log(
+      `iPad test: ${url}\nNo access code. Read-only, trusted local-network test. Stop this process to end access.`,
+    );
+  });
+  for (const signal of ["SIGINT", "SIGTERM"])
+    process.on(signal, () => server.close());
+}

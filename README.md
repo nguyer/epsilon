@@ -1,0 +1,123 @@
+# Church worship platform
+
+A self-hosted, single-church modular monolith. Includes a persistent music library with songs, arrangements, keys, lyrics, editable text chord charts, PDF/audio uploads, recoverable resource trash, and a first synchronized rehearsal mixer.
+
+## Requirements
+
+- WSL Ubuntu 24.04, Node 22+ (Node 24 is installed under `~/.nvm/versions/node/v24.13.0` on this machine), pnpm 10.15.1.
+- Docker with Compose and permission to access its socket.
+
+## Run the complete application
+
+From `/home/nguyer/Code/church-app-ecosystem`:
+
+```sh
+cp .env.example .env
+docker compose up --build -d
+```
+
+Open http://localhost:3001. Compose waits for PostgreSQL, applies versioned migrations once, then starts the API serving the built frontend. No seed data is installed automatically; add a song, save it, add an arrangement, then upload resources. This machine currently contains one clearly named browser smoke-test song from verification. Data survives container restarts in `postgres_data` and `media_data` volumes. `docker compose down` preserves them; **do not use `down -v` unless intentionally deleting all data**.
+
+This is an unauthenticated local development milestone. Ports bind to loopback. Do not expose it to the church network or internet until authentication, roles, TLS and operational hardening are implemented. Change the default database password before deployment; use a URL-safe password or encode it in database URLs. No commercial music is bundled; upload only resources your church is entitled to use.
+
+## Develop
+
+```sh
+nvm use 24 # or put an installed Node 22+ on PATH
+pnpm install --frozen-lockfile
+docker compose up -d db
+set -a; . ./.env; set +a
+pnpm db:migrate
+pnpm dev
+```
+
+Open http://localhost:5173. Vite proxies `/api` to port 3001. `MEDIA_DIR` is relative to the API working directory (`apps/api`), so the example stores files in the repository's ignored `data/media`. The root `.env` is loaded by the shell above; pnpm does not load it automatically. Local development and Compose use different media storage locations.
+
+```sh
+pnpm typecheck
+pnpm build
+pnpm test # input tests; database test explicitly skipped without TEST_DATABASE_URL
+TEST_DATABASE_URL="$DATABASE_URL" pnpm test
+```
+
+Apply migrations before integration tests. Tests create their own uniquely identified song and temporary media directory and clean them up, without truncating other records. Use a dedicated test database when possible. The integration test checks validation, missing records, song/arrangement persistence, chart updates, both stem sources, invalid PDF rejection, PDF byte-for-byte download and application restart.
+
+## Database changes
+
+Edit `packages/database/src/schema.ts`, run `pnpm db:generate`, inspect and commit the generated SQL and metadata, then run `pnpm db:migrate`. Do not replace migrations already applied to an installation. The migrator records applied migrations in PostgreSQL. Take backups before schema changes. Back up PostgreSQL and the corresponding media volume together; restore both to preserve resource references.
+
+## Code layout
+
+- `apps/api`: Fastify composition root and `modules/library.ts`; one backend process.
+- `apps/admin`: React/Vite responsive music library.
+- `packages/database`: Drizzle schema, connection, generated SQL migrations and migrator.
+- `packages/music-model`: shared input validation and frontend types.
+- `docs/architecture.md`: boundaries and staged roadmap.
+
+## Current limitations
+
+Charts are editable text using optional bracket chord notation, without rendering, transposition, version history or automatic PDF conversion. Each arrangement currently has one reference/recorded key; represent a distinct recorded version as another arrangement until a recorded-variant model is introduced. Resources are attached to arrangements. Recording/ingestion tools, recorded stem groups, offset metadata and offline caching are future work.
+
+Uploads are limited to one file, 100 MB, buffered in memory; allowed MIME types are PDF, WAV, MP3, FLAC, M4A and Ogg. PDF signatures are checked; audio codecs are checked by the browser when loading rehearsal, not during upload. No permanent resource purge, resumable upload, range streaming, malware scanning or orphan-file reconciliation yet. Storage uses opaque generated names and downloads use attachment headers. Failed database inserts remove the uploaded file; a process crash between filesystem and database writes can leave an orphan. The initial health endpoint is process liveness, not database readiness.
+
+## Resource management and rehearsal
+
+In an arrangement's Resources, edit a name and choose **Rename**. **Move to trash** hides the resource from downloads and rehearsal; expand **Trash** and choose **Restore** to bring it back. Files stay on disk, including in backups. There is no permanent purge yet. Migration `0001` adds a nullable `deleted_at` column; existing resources stay active without moving or rewriting their files.
+
+Choose **Rehearse stems**, then **Load stems**. Every active stem must download and decode before playback is enabled. Failures identify the file and allow retry. Use **Play/Pause**, **Stop**, the position slider, master volume and individual volume/mute controls. Only one arrangement's player is open at once. Closing it, selecting another song, or changing its active stem list stops playback and releases audio memory. Renaming updates labels without interrupting playback. Mix settings last only for the current session.
+
+Stems must be exports from the same timeline, including leading silence. Sources start on one Web Audio clock, and pause/resume and seeking use a shared offset. Shorter files finish first. Codec support varies by browser; WAV or MP3 is a useful fallback. After loading, playback runs locally, but reloading the page requires the server. There is no persistent offline cache yet.
+
+This is a rehearsal prototype. Limits are 32 stems, 250 MB total encoded size and a 512 MB decoded-buffer budget, checked after each decode; browsers can run out of memory sooner. Compressed audio can expand substantially in memory. The master starts at 50%; summed stems can clip, so start low. No limiter, automatic alignment, time stretching, pitch shifting, looping, separate-device routing, saved mixes, or mobile lock-screen/live-performance guarantees yet.
+
+## Browser playback and USB output-channel testing
+
+The platform remains browser-based. Native Android playback and custom USB drivers are outside the current scope. Known limitation: Chrome and Edge on the user's tested Android phone exposed only two output channels, including after reconnecting the interface and restarting the browsers. The same phone/interface successfully played separately to stereo 1–2 and 3–4 in Audio Evolution Mobile using its custom USB driver. This confirms hardware capability through that driver, not multichannel availability to a browser. Treat Android browser playback as stereo rehearsal on that tested setup; do not promise additional channels on other Android devices without testing.
+
+The user verified browser playback on an iPad Pro M5 with iPadOS 27.0.1 and a Zoom L6max: backing stems on stereo 1–2, click on mono 3 and guide on mono 4 were isolated correctly. Earlier desktop listening confirmed full-song synchronization and repeated seeking. XR18 playback has not been physically verified. Continue detecting channel availability at runtime rather than imposing an Android-specific hard limit or inventing unsupported outputs.
+
+Connect the USB interface before **Load stems**. The player reports the output channels exposed by that browser and interface. Each stem has an **Output** selector: mono channel or stereo pair. For the desired four-channel layout, select backing stems → **Stereo 1–2**, click → **Mono 3**, guide → **Mono 4**. Pause before changing routing. Volume and mute remain independent of the chosen output, and all sources retain the same audio clock. Mono routing sums stereo audio to mono; stereo routing preserves left/right. The master controls every output. Routing choices currently last only for the mounted player session.
+
+Only browser-exposed channels are offered (up to 32). If Safari reports two channels, this web session cannot provide separate click, guide and stereo backing. Do not assume that an interface's advertised channel count is available to Safari. Verify isolated click/guide returns and backing L/R on the mixer before any live use, including after reconnecting hardware. No physical iPad/USB interface validation has been performed by the agent.
+
+- **Zoom L6max:** USB playback 1/2 returns to mixer channel 7, and 3/4 to channel 8. The click/guide pair therefore enters one stereo strip; check the mixer's routing for the separation you need. See the [manufacturer's USB return instructions](https://zoomcorp.com/manuals/l6max-en/#Assigning_USB_audio_to_L6max_inputs).
+- **Behringer XR18:** the hardware has an 18×18 USB interface. App output numbers refer to USB playback channels, not directly to physical main/aux sockets. Configure USB returns and buses on the mixer separately. See [XR18 specifications](https://behringer.com/en/products/0605-AAD).
+
+For same-network testing, `scripts/device-preview.mjs` is a temporary Windows-side gateway to the existing loopback preview at port 3002. It opens directly without an access code, restricts source clients to an explicitly configured IPv4 subnet, rejects unexpected Host headers, and allows only library reads and built frontend assets. Mutations are blocked by the gateway; the iPad UI disables save/upload/remove controls. Desktop editing remains available at its original loopback address. Audio is played by the iPad and its connected interface, not remotely by the computer.
+
+Only enable the gateway after approving the exact network exposure. From PowerShell in the repository, for this machine's current LAN:
+
+```powershell
+$env:DEVICE_HOST = '192.168.0.69'
+$env:DEVICE_SUBNET = '192.168.0.0/24'
+node scripts/device-preview.mjs
+```
+
+The command prints `http://192.168.0.69:3003`. Open that URL in Safari on the same LAN; no access code or login is required. The computer must stay awake with the original preview running. Stop the gateway process to end access. The URL and read-only mode are stored in ignored `work/device-preview-access.json`. Any device in the approved subnet can read the library and download resources while this preview runs. This is HTTP for trusted local-network testing, not HTTPS or production authentication; do not forward this port from a router. If Windows Firewall blocks it, the proposed exception must be limited to TCP 3003 on the selected local IP and the approved local subnet. Do not change the computer's network category or disable its firewall.
+
+Keep Safari foregrounded and the iPad awake while testing. Start at low volume. Test full-song sync, repeated seeking, pause/resume, individual output isolation, and interruption/reconnection behavior. The physical test and actual Safari channel count must be reported from the iPad; desktop viewport testing cannot establish either.
+
+### No audio on the USB interface
+
+The player requests an explicit music-playback audio session when the browser supports it, before creating or resuming its audio context. Other browsers retain their normal behavior. This is an iPad compatibility measure, not proof of successful physical USB output.
+
+If the timer advances but the mixer receives no signal, stop playback and expand **Check USB audio outputs**. It shows audio-context state, sample rate and session type. Each **Test output N** button sends a quiet 440 Hz tone for less than half a second only to that USB channel, through the app's master volume. Keep mixer levels low and master above zero. Test tones are disabled during stem playback and are stopped when the player stops or closes. The tones do not depend on uploaded audio or stem mute/volume settings.
+
+For the L6max, enable USB 1/2 and 3/4 and watch the corresponding channel 7/8 signal meters. If tones register but stems do not, check the app mix/routing and source files. If neither registers, investigate Safari/iPad USB audio routing and mixer setup before treating the channel selector as validated. Actual output still requires physical testing.
+
+Tests cover rename/trash/restore across app reopening and scheduling across pause/resume/seek, stopping during audio unlock, cancelled loading and unsupported decoding. Controlled-clock tests do not measure acoustic output or device latency.
+
+If Docker says permission denied on `/var/run/docker.sock`, fix Docker access with your system administrator or run the documented Compose commands through an account authorized to use Docker. Do not loosen socket permissions globally.
+
+## Environment validation on this machine
+
+The default shell selected Node 18, so checks used the installed Node 24 binary. The normal WSL account cannot access Docker's root-owned socket; Docker commands were run with `wsl -d Ubuntu-24.04 -u root -- /snap/bin/docker ...` from Windows, without changing permissions. PostgreSQL is healthy but the published loopback port timed out in this WSL environment. Tests used the database's internal container IP instead. If local development cannot connect, obtain the current IP with `docker inspect church-app-ecosystem-db-1` and temporarily set `DATABASE_URL` accordingly; that IP can change. Compose services use the stable `db` service name internally. Resolve the host's Docker/WSL forwarding before depending on localhost publishing.
+
+## Verified first milestone
+
+- Node 24/pnpm workspace installation and lockfile, formatting checks, all four TypeScript package checks and production frontend build passed.
+- Generated initial Drizzle SQL migration applied to PostgreSQL 17 and reapplied without changes.
+- Both automated tests passed against real PostgreSQL (zero skipped), including uploads, both stem sources, invalid inputs, chart edits, restart persistence and PDF download bytes.
+- Docker image builds, database health check, migration job completion and app startup verified. Docker socket permissions and loopback forwarding issues are machine-specific as described above.
+- Browser smoke check at http://127.0.0.1:3002 created a song and arrangement/chart and verified them after reload. The temporary local preview uses the built frontend and same PostgreSQL database. Stop it with Ctrl+C in its process session; normal development uses `pnpm dev`. The Compose app remains configured at port 3001, whose host forwarding is currently blocked on this machine.
+- Git initialized locally; no commits, remote, push or deployment created. CI configuration added, but hosted CI has not run.

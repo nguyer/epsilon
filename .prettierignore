@@ -1,0 +1,7 @@
+pnpm-lock.yaml
+**/dist
+**/node_modules
+**/.turbo
+packages/database/drizzle/meta
+data
+work

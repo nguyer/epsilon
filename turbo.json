@@ -1,0 +1,32 @@
+{
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "typecheck": {
+      "dependsOn": ["^typecheck"]
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "cache": false
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "@church/admin#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    }
+  },
+  "globalPassThroughEnv": [
+    "DATABASE_URL",
+    "TEST_DATABASE_URL",
+    "MEDIA_DIR",
+    "PORT",
+    "HOST",
+    "WEB_DIR",
+    "NODE_ENV"
+  ]
+}

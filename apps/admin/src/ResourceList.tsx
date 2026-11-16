@@ -1,0 +1,106 @@
+import { useEffect, useState } from "react";
+import type { Resource } from "@church/music-model";
+export type ResourceAction = (
+  resource: Resource,
+  action: "rename" | "remove" | "restore",
+  name?: string,
+) => Promise<void>;
+function ResourceRow({
+  resource,
+  busy,
+  action,
+}: {
+  resource: Resource;
+  busy: boolean;
+  action: ResourceAction;
+}) {
+  const [name, setName] = useState(resource.name);
+  useEffect(() => setName(resource.name), [resource.name]);
+  return (
+    <div className="resource-row">
+      <a className="resource" href={"/api/resources/" + resource.id}>
+        {resource.kind === "pdf" ? "PDF" : "STEM"} · {resource.name}
+        <small>
+          {" "}
+          {resource.source} · {(resource.bytes / 1024 / 1024).toFixed(1)} MB ↓
+        </small>
+      </a>
+      <form
+        className="resource-edit"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void action(resource, "rename", name);
+        }}
+      >
+        <label>
+          Resource name
+          <input
+            aria-label={`Rename ${resource.name}`}
+            required
+            maxLength={255}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <button
+          disabled={busy || !name.trim() || name.trim() === resource.name}
+        >
+          Rename
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={() => void action(resource, "remove")}
+        >
+          Move to trash
+        </button>
+      </form>
+    </div>
+  );
+}
+export function ResourceList({
+  resources,
+  trashed,
+  busy,
+  action,
+}: {
+  resources: Resource[];
+  trashed: Resource[];
+  busy: boolean;
+  action: ResourceAction;
+}) {
+  return (
+    <>
+      {resources.map((resource) => (
+        <ResourceRow
+          key={resource.id}
+          resource={resource}
+          busy={busy}
+          action={action}
+        />
+      ))}
+      {!!trashed.length && (
+        <details className="trash">
+          <summary>Trash ({trashed.length})</summary>
+          <p className="muted">
+            Removed files stay on disk and can be restored. They are excluded
+            from rehearsal.
+          </p>
+          {trashed.map((resource) => (
+            <div className="row" key={resource.id}>
+              <span>{resource.name}</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void action(resource, "restore")}
+              >
+                Restore
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+    </>
+  );
+}

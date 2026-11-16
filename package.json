@@ -1,0 +1,26 @@
+{
+  "name": "church-app-ecosystem",
+  "private": true,
+  "packageManager": "pnpm@10.15.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "typecheck": "turbo typecheck",
+    "test": "turbo test && node --test scripts/device-preview.test.mjs",
+    "device:preview": "node scripts/device-preview.mjs",
+    "db:generate": "pnpm --filter @church/database generate",
+    "db:migrate": "pnpm --filter @church/database migrate",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "turbo": "^2.5.0",
+    "typescript": "^5.9.0",
+    "tsx": "^4.20.0",
+    "@types/node": "^22.0.0",
+    "prettier": "^3.6.0"
+  }
+}

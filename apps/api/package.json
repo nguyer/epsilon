@@ -1,0 +1,21 @@
+{
+  "name": "@church/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@church/database": "workspace:*",
+    "@church/music-model": "workspace:*",
+    "fastify": "5.12.8",
+    "@fastify/multipart": "^9.0.0",
+    "@fastify/static": "^8.0.0",
+    "drizzle-orm": "0.45.4",
+    "zod": "^4.0.0"
+  }
+}

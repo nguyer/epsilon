@@ -1,0 +1,15 @@
+# Architecture and next increments
+
+One church, one PostgreSQL database, one backend application. Library owns songs, arrangements and resources. Song identity/lyrics/CCLI are separate from musical arrangement metadata and its editable chart. Media bytes live on local persistent storage, referenced by generated storage keys; no user-supplied paths are accepted. Schema evolution uses reviewed versioned Drizzle SQL migrations.
+
+Future server modules: service planning, team scheduling, identities/roles, playback manifests and presentation manifests. Add them as internal modules in `apps/api/src/modules` with explicit service interfaces; do not split into independent services prematurely. Share domain contracts in focused packages rather than importing API handlers into clients. Empty planner/player/projection app scaffolds are deliberately deferred until they have working behavior.
+
+Implemented next increment: resource rename/recoverable trash and a browser rehearsal mixer inside the library frontend. The isolated audio engine owns its AudioContext, buffer sources, transport and gains. Database requests do not drive its timeline. The UI keeps only one arrangement player mounted and disposes it on song changes. The resource trash uses a nullable deletion timestamp and retains bytes for restoration; it does not reclaim storage.
+
+Playback scope decision: keep all platform playback in the browser for now. On the tested Android phone, Chrome and Edge exposed stereo only, while a separate app's custom USB driver accessed four channels. Record this as a known browser-path limitation; native Android wrappers, USB drivers and driver licensing are deferred. The user's iPad/Zoom L6max test verified stereo backing plus separate mono click and guide. Output options remain based on runtime browser capabilities, with stereo rehearsal supported when multichannel output is unavailable.
+
+Next: authentication and roles; recorded variants and stem groups (source, recorded key, sample rate, channels, duration, offset, click/guide roles); permanent resource lifecycle; structured charts and transposition; planning and scheduling. Then extend the rehearsal prototype into a dedicated offline-capable player and add presentation clients.
+
+A future playback session owns its local audio clock and persistent cached media. The rehearsal prototype currently loads audio into memory only. A future presentation controller owns slide state and distributes it over the local network. Support both several displays connected to one computer and independent LAN display devices. Published service snapshots and local caches must let both operate without the central server. A database/network failure must never be the audio or slide clock. Presentation, persistent offline caching and live-performance guarantees are not implemented.
+
+Before wider deployment: self-hosted sessions, RBAC, CSRF strategy, TLS/reverse proxy, upload quota and streaming, verified media ingestion, structured observability/readiness, automated coordinated database/media backups and tested restore procedures.

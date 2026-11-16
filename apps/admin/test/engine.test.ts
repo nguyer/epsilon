@@ -1,0 +1,300 @@
+import { test, mock } from "node:test";
+import assert from "node:assert/strict";
+import { RehearsalEngine, requestPlaybackSession } from "../src/audio/engine";
+import type { Resource } from "@church/music-model";
+type FakeNode = {
+  kind: string;
+  connections: unknown[][];
+  gain: {
+    value: number;
+    setTargetAtTime: () => void;
+    setValueAtTime: (...args: number[]) => void;
+    linearRampToValueAtTime: (...args: number[]) => void;
+  };
+  connect: (...args: unknown[]) => void;
+  disconnect: () => void;
+};
+class FakeContext {
+  currentTime = 10;
+  state = "running";
+  destination = {
+    maxChannelCount: 4,
+    channelCount: 2,
+    channelInterpretation: "speakers",
+  };
+  nodes: FakeNode[] = [];
+  node(kind: string): FakeNode {
+    const node = {
+      kind,
+      connections: [] as unknown[][],
+      gain: {
+        value: 1,
+        setTargetAtTime: () => {},
+        setValueAtTime: () => {},
+        linearRampToValueAtTime: () => {},
+      },
+      connect: (...args: unknown[]) => {
+        node.connections.push(args);
+      },
+      disconnect: () => {
+        node.connections = [];
+      },
+    };
+    this.nodes.push(node);
+    return node;
+  }
+  createChannelMerger(count: number) {
+    return this.node("merger" + count);
+  }
+  createChannelSplitter(count: number) {
+    return this.node("splitter" + count);
+  }
+  sources: {
+    starts: number[][];
+    stopped: boolean;
+    onended: (() => void) | null;
+    buffer: unknown;
+    connect: () => void;
+    disconnect: () => void;
+    start: (...args: number[]) => void;
+    stop: () => void;
+  }[] = [];
+  barrier: Promise<void> | undefined;
+  createGain() {
+    return this.node("gain");
+  }
+  oscillators: ReturnType<FakeContext["createOscillator"]>[] = [];
+  createOscillator(): FakeNode & {
+    frequency: { value: number };
+    onended: (() => void) | null;
+    start: (time: number) => void;
+    stop: (time?: number) => void;
+  } {
+    const source = {
+      ...this.node("oscillator"),
+      frequency: { value: 0 },
+      onended: null as (() => void) | null,
+      start: () => {},
+      stop: () => {},
+    };
+    this.oscillators.push(source);
+    return source;
+  }
+  createBufferSource() {
+    const source = {
+      starts: [] as number[][],
+      stopped: false,
+      onended: null as (() => void) | null,
+      buffer: null as unknown,
+      connect: () => {},
+      disconnect: () => {},
+      start: (...args: number[]) => {
+        source.starts.push(args);
+      },
+      stop: () => {
+        source.stopped = true;
+      },
+    };
+    this.sources.push(source);
+    return source;
+  }
+  async decodeAudioData(data: ArrayBuffer) {
+    const duration = new Uint8Array(data)[0];
+    return { duration, length: duration * 48000, numberOfChannels: 1 };
+  }
+  async resume() {
+    await this.barrier;
+  }
+  async close() {
+    this.state = "closed";
+  }
+}
+const resources = [10, 5].map((duration, index) => ({
+  id: String(index),
+  name: `Stem ${index}`,
+  kind: "stem",
+  source: "existing",
+  mime: "audio/wav",
+  bytes: duration,
+})) as Resource[];
+async function loaded() {
+  mock.method(
+    globalThis,
+    "fetch",
+    async (input: unknown) =>
+      new Response(new Uint8Array([String(input).endsWith("0") ? 10 : 5])),
+  );
+  const context = new FakeContext();
+  const engine = new RehearsalEngine(context as unknown as AudioContext);
+  await engine.load(resources, new AbortController().signal, () => {});
+  return { engine, context };
+}
+test("stems share scheduled time and offset across pause, resume and seek", async () => {
+  const { engine, context } = await loaded();
+  try {
+    await engine.play();
+    assert.deepEqual(
+      context.sources.map((s) => s.starts[0]),
+      [
+        [10.08, 0],
+        [10.08, 0],
+      ],
+    );
+    context.currentTime = 12.08;
+    engine.pause();
+    assert.ok(Math.abs(engine.position - 2) < 0.00001);
+    assert.ok(context.sources.every((s) => s.stopped));
+    context.currentTime = 20;
+    await engine.play();
+    assert.deepEqual(
+      context.sources.slice(2).map((s) => s.starts[0]),
+      [
+        [20.08, 2],
+        [20.08, 2],
+      ],
+    );
+    await engine.seek(7);
+    assert.equal(context.sources.length, 5); // The five-second stem is already over.
+    assert.deepEqual(context.sources[4].starts[0], [20.08, 7]);
+    engine.stop();
+    assert.equal(engine.position, 0);
+    assert.equal(engine.playing, false);
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+test("stop cancels a pending audio unlock and dispose releases the context", async () => {
+  const { engine, context } = await loaded();
+  try {
+    let release!: () => void;
+    context.barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = engine.play();
+    engine.stop();
+    release();
+    await pending;
+    assert.equal(context.sources.length, 0);
+    assert.equal(engine.playing, false);
+    engine.dispose();
+    assert.equal(context.state, "closed");
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+test("abort and unsupported files fail loading instead of allowing a partial rehearsal", async () => {
+  const context = new FakeContext(),
+    engine = new RehearsalEngine(context as unknown as AudioContext);
+  try {
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(
+      engine.load(resources, controller.signal, () => {}),
+      { name: "AbortError" },
+    );
+    mock.method(globalThis, "fetch", async () => new Response("bad audio"));
+    mock.method(context, "decodeAudioData", async () => {
+      throw new Error("unsupported");
+    });
+    await assert.rejects(
+      engine.load(resources, new AbortController().signal, () => {}),
+      /Cannot decode Stem 0/,
+    );
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+
+test("mono routing uses only its assigned channel and stereo preserves its pair", async () => {
+  const { engine, context } = await loaded();
+  try {
+    assert.equal(engine.outputChannels, 4);
+    const merger = context.nodes.find((n) => n.kind === "merger4");
+    const splitters = context.nodes.filter((n) => n.kind === "splitter2");
+    assert.deepEqual(splitters[0].connections, [
+      [merger, 0, 0],
+      [merger, 1, 1],
+    ]);
+    engine.setRoute("0", { kind: "mono", channel: 2 });
+    assert.deepEqual(splitters[0].connections, []);
+    assert.ok(
+      context.nodes.some(
+        (n) =>
+          n.kind === "gain" &&
+          n.connections.some((c) => c[0] === merger && c[2] === 2),
+      ),
+    );
+    engine.setRoute("0", { kind: "stereo", firstChannel: 2 });
+    assert.deepEqual(splitters[0].connections, [
+      [merger, 0, 2],
+      [merger, 1, 3],
+    ]);
+    assert.throws(
+      () => engine.setRoute("0", { kind: "mono", channel: 4 }),
+      /not exposed/,
+    );
+    assert.deepEqual(splitters[0].connections, [
+      [merger, 0, 2],
+      [merger, 1, 3],
+    ]);
+    await engine.play();
+    assert.throws(
+      () => engine.setRoute("0", { kind: "mono", channel: 0 }),
+      /Pause/,
+    );
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+test("stereo-only devices do not invent extra outputs", () => {
+  const context = new FakeContext();
+  context.destination.maxChannelCount = 2;
+  const engine = new RehearsalEngine(context as unknown as AudioContext);
+  try {
+    assert.equal(engine.outputChannels, 2);
+    assert.throws(
+      () => engine.setRoute("0", { kind: "mono", channel: 2 }),
+      /not exposed/,
+    );
+  } finally {
+    engine.dispose();
+  }
+});
+
+test("playback audio session is requested when supported and optional elsewhere", () => {
+  const device = { audioSession: { type: "auto" } };
+  requestPlaybackSession(device);
+  assert.equal(device.audioSession.type, "playback");
+  assert.doesNotThrow(() => requestPlaybackSession({}));
+  assert.doesNotThrow(() =>
+    requestPlaybackSession({
+      get audioSession(): { type: string } {
+        throw new Error("unsupported");
+      },
+    }),
+  );
+});
+test("test tone uses one selected output and cannot run over stem playback", async () => {
+  const { engine, context } = await loaded();
+  try {
+    await engine.testOutput(3);
+    const merger = context.nodes.find((n) => n.kind === "merger4");
+    assert.ok(
+      context.nodes.some(
+        (n) =>
+          n.kind === "gain" &&
+          n.connections.some((c) => c[0] === merger && c[2] === 3),
+      ),
+    );
+    assert.equal(context.oscillators[0].frequency.value, 440);
+    await engine.play();
+    await assert.rejects(engine.testOutput(0), /Stop playback/);
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});

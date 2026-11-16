@@ -1,0 +1,74 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { once } from "node:events";
+import { createDevicePreview } from "./device-preview.mjs";
+test("device preview rejects clients outside the configured local subnet", async () => {
+  const server = createDevicePreview({
+    allowedSubnet: "192.168.0.0/24",
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    assert.equal(
+      (await fetch(`http://127.0.0.1:${server.address().port}/`)).status,
+      403,
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+test("device preview allows reads without login and blocks all library writes", async () => {
+  const upstream = http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(
+      JSON.stringify({
+        path: req.url,
+        method: req.method,
+        cookie: req.headers.cookie ?? null,
+      }),
+    );
+  });
+  upstream.listen(0, "127.0.0.1");
+  await once(upstream, "listening");
+  const server = createDevicePreview({
+    upstream: `http://127.0.0.1:${upstream.address().port}`,
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    assert.equal((await fetch(url + "/api/songs")).status, 200);
+    const headers = { cookie: "church_device_access=obsolete" };
+    assert.deepEqual(
+      await (await fetch(url + "/api/runtime", { headers })).json(),
+      { readOnly: true },
+    );
+    const read = await fetch(url + "/api/songs", { headers });
+    assert.equal(read.status, 200);
+    assert.equal((await read.json()).cookie, null);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"])
+      assert.equal(
+        (await fetch(url + "/api/songs", { method, headers })).status,
+        403,
+      );
+    assert.equal((await fetch(url + "/admin", { headers })).status, 404);
+    const badHostStatus = await new Promise((resolve, reject) => {
+      const request = http.get(
+        url + "/api/songs",
+        { headers: { ...headers, Host: "malicious.example" } },
+        (response) => {
+          response.resume();
+          resolve(response.statusCode);
+        },
+      );
+      request.on("error", reject);
+    });
+    assert.equal(badHostStatus, 403);
+  } finally {
+    await Promise.all([
+      new Promise((resolve) => server.close(resolve)),
+      new Promise((resolve) => upstream.close(resolve)),
+    ]);
+  }
+});
