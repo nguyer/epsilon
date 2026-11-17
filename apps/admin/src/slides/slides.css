@@ -1,0 +1,265 @@
+.slides-app {
+  background: #edf0ed;
+  min-height: 100dvh;
+  color: #18382f;
+}
+.slides-header {
+  height: 80px;
+  background: #18382f;
+  color: white;
+  padding: 12px 24px;
+}
+.slides-header > div {
+  flex: 1;
+}
+.slides-header small {
+  color: #d0e3d5;
+}
+.slides-header h1 {
+  font-size: 20px;
+}
+.slides-service {
+  display: flex;
+  gap: 24px;
+  padding: 8px 24px;
+  align-items: center;
+  background: #fff;
+}
+.slides-service label {
+  flex: 1;
+  max-width: 500px;
+  margin: 0;
+}
+.slides-service a {
+  color: #245c4d;
+}
+.slides-layout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) minmax(280px, 340px);
+}
+.slides-order,
+.slides-live {
+  padding: 20px 14px;
+  font-size: 13px;
+}
+.slides-order h2,
+.slides-live h2 {
+  font-size: 16px;
+}
+.slides-order > button {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  width: 100%;
+  gap: 7px;
+  margin: 8px 0;
+}
+.slides-order .selected {
+  background: #245c4d;
+  color: white;
+}
+.slides-order button small {
+  color: inherit;
+}
+.slides-work {
+  padding: 20px;
+  min-width: 0;
+}
+.slides-live {
+  min-width: 0;
+  align-self: start;
+  position: sticky;
+  top: 0;
+}
+.slides-live .live-label {
+  color: #ab282d;
+  margin-top: 0;
+}
+.slides-live > button {
+  width: 100%;
+  margin-top: 14px;
+}
+.slides-work > .slides-controls:first-child {
+  margin-top: 0;
+}
+.slide-canvas {
+  aspect-ratio: 16/9;
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.slide-canvas > div {
+  position: absolute;
+  inset: 8%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-family: Arial, Helvetica, sans-serif;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow: hidden;
+}
+.slides-controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.slide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 14px;
+}
+.slide-tile {
+  background: white;
+  padding: 6px;
+  color: #18382f;
+  text-align: left;
+  border: 2px solid transparent;
+}
+.slide-tile.selected {
+  border-color: #245c4d;
+  box-shadow: 0 0 0 2px #c5d9cc;
+}
+.slide-tile > span {
+  display: block;
+  margin: 8px 4px;
+  font-size: 11px;
+}
+.slide-editor {
+  padding: 18px;
+  background: white;
+  border: 1px solid #b9cec1;
+  border-radius: 10px;
+}
+.slide-editor h2 {
+  font-size: 16px;
+}
+.format-controls {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.format-controls label {
+  width: 120px;
+}
+.format-controls input[type="color"] {
+  height: 42px;
+  padding: 4px;
+}
+.lyric-breaks {
+  max-height: 350px;
+  overflow: auto;
+}
+.lyric-breaks label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 5px;
+  margin: 0;
+}
+.lyric-breaks input {
+  width: auto;
+}
+.lyric-breaks small {
+  display: block;
+  font-size: 10px;
+}
+.custom-slide-editor {
+  border-top: 1px solid #d4dfd5;
+  padding: 8px 0;
+}
+.slide-warning {
+  background: #fff1cb;
+  padding: 12px;
+  font-size: 13px;
+}
+.slides-login {
+  max-width: 500px;
+  margin: 6vh auto;
+  padding: 24px;
+}
+.slides-login > small {
+  display: block;
+  margin-top: 40px;
+}
+.slides-login > button:last-of-type {
+  margin-top: 12px;
+}
+.audience-screen {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.audience-screen .slide-canvas {
+  width: min(100vw, 177.7778vh);
+  border-radius: 0;
+  flex-shrink: 0;
+}
+.screen-actions {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  opacity: 0;
+  display: flex;
+  gap: 12px;
+  color: #fff;
+  font-size: 12px;
+}
+.audience-screen:hover .screen-actions,
+.screen-actions:focus-within {
+  opacity: 1;
+}
+@media (max-width: 1100px) {
+  .slides-layout {
+    grid-template-columns: 170px minmax(0, 1fr) 260px;
+  }
+  .slides-work {
+    padding: 16px;
+  }
+}
+@media (max-width: 700px) {
+  .slides-layout {
+    display: block;
+  }
+  .slides-order {
+    display: flex;
+    overflow: auto;
+    gap: 8px;
+  }
+  .slides-order > button {
+    min-width: 150px;
+  }
+  .slides-order h2 {
+    display: none;
+  }
+  .slides-live {
+    position: static;
+  }
+  .slides-work {
+    padding: 10px;
+  }
+  .slides-service {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .slides-header {
+    padding: 8px;
+  }
+  .slides-header h1 {
+    font-size: 15px;
+  }
+}
+
+.screen-actions {
+  opacity: 0.7;
+}
+.screen-actions:hover {
+  opacity: 1;
+}

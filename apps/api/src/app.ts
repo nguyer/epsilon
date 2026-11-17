@@ -3,6 +3,7 @@ import multipart from "@fastify/multipart";
 import type { Database } from "@church/database";
 import { ZodError } from "zod";
 import { library } from "./modules/library.js";
+import { slides } from "./modules/slides.js";
 import { planning } from "./modules/planning.js";
 export async function buildApp(db: Database, mediaDir: string) {
   const app = Fastify({
@@ -31,5 +32,6 @@ export async function buildApp(db: Database, mediaDir: string) {
   app.get("/api/runtime", async () => ({ readOnly: false }));
   await library(app, db, mediaDir);
   await planning(app, db);
+  await slides(app, db);
   return app;
 }

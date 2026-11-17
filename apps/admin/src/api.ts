@@ -14,7 +14,9 @@ export async function api<T>(
   const response = await fetch("/api" + path, {
     method,
     headers:
-      body instanceof FormData ? {} : { "Content-Type": "application/json" },
+      body === undefined || body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" },
     body:
       body === undefined
         ? undefined

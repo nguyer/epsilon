@@ -7,6 +7,7 @@ import {
   index,
   check,
   date,
+  jsonb,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 export const songs = pgTable("songs", {
@@ -123,3 +124,26 @@ export const serviceItems = pgTable(
     ),
   ],
 );
+
+// Projection settings are separate from the library's authoritative lyrics.
+export const slideOperators = pgTable("slide_operators", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+});
+export const slideSessions = pgTable("slide_sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  operatorId: uuid("operator_id")
+    .notNull()
+    .references(() => slideOperators.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+export const slideRecords = pgTable("slide_records", {
+  key: text().primaryKey(),
+  revision: integer().notNull().default(1),
+  data: jsonb().notNull(),
+  updatedBy: text("updated_by").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

@@ -1,0 +1,423 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { Database } from "@church/database";
+import {
+  services,
+  serviceItems,
+  songs,
+  arrangements,
+  slideOperators,
+  slideSessions,
+  slideRecords,
+} from "@church/database";
+import { eq, and, gt, inArray, asc } from "drizzle-orm";
+import { z } from "zod";
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import {
+  styleInput,
+  customInput,
+  defaultStyle,
+  lyricLines,
+  lyricSlides,
+  type Room,
+  type RecordState,
+  type OutputState,
+  type SlideStyle,
+} from "@church/slides-model";
+const derive = promisify(scrypt);
+const hash = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+const credentials = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9_-]{3,40}$/),
+    password: z.string().min(10).max(200),
+  })
+  .strict();
+const uuid = z.string().uuid();
+class ErrorResponse extends Error {
+  constructor(
+    public statusCode: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+const blank: OutputState = {
+  itemId: null,
+  slideId: null,
+  text: "",
+  style: defaultStyle,
+  blank: true,
+};
+type Stored = typeof slideRecords.$inferSelect;
+const record = (key: string, row?: Stored): RecordState =>
+  row
+    ? { ...row, updatedAt: row.updatedAt.toISOString() }
+    : { key, revision: 0, data: null, updatedBy: "", updatedAt: "" };
+export async function slides(app: FastifyInstance, db: Database) {
+  const peers = new Map<
+    string,
+    {
+      serviceId: string;
+      clientId: string;
+      name: string;
+      target: string;
+      draft: string;
+      seen: number;
+    }
+  >();
+  const attempts = new Map<string, { count: number; until: number }>();
+  async function operator(req: FastifyRequest) {
+    const token = req.headers.authorization?.replace(/^Bearer /, "");
+    if (!token)
+      throw new ErrorResponse(401, "Sign in to the slides controller.");
+    const [row] = await db
+      .select({ id: slideOperators.id, name: slideOperators.name })
+      .from(slideSessions)
+      .innerJoin(
+        slideOperators,
+        eq(slideOperators.id, slideSessions.operatorId),
+      )
+      .where(
+        and(
+          eq(slideSessions.tokenHash, hash(token)),
+          gt(slideSessions.expiresAt, new Date()),
+        ),
+      );
+    if (!row)
+      throw new ErrorResponse(
+        401,
+        "Your slides session expired. Sign in again.",
+      );
+    return row;
+  }
+  for (const action of ["register", "login"] as const)
+    app.post(`/api/slides/auth/${action}`, async (req, reply) => {
+      const key = req.ip;
+      const now = Date.now();
+      for (const [id, a] of attempts) if (a.until < now) attempts.delete(id);
+      const attempt = attempts.get(key) ?? { count: 0, until: now + 60000 };
+      attempts.set(key, attempt);
+      if (++attempt.count > 15)
+        throw new ErrorResponse(
+          429,
+          "Please wait a minute before trying again.",
+        );
+      const data = credentials.parse(req.body);
+      let [user] = await db
+        .select()
+        .from(slideOperators)
+        .where(eq(slideOperators.name, data.name));
+      if (action === "register") {
+        if (user)
+          throw new ErrorResponse(409, "That operator name is already in use.");
+        const salt = randomBytes(16).toString("hex"),
+          digest = (await derive(data.password, salt, 64)) as Buffer;
+        const result = await db
+          .insert(slideOperators)
+          .values({
+            name: data.name,
+            passwordHash: salt + ":" + digest.toString("hex"),
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (!result.length)
+          throw new ErrorResponse(409, "That operator name is already in use.");
+        user = result[0];
+      } else {
+        const [salt, digest] = (
+          user?.passwordHash ??
+          "00000000000000000000000000000000:" + "0".repeat(128)
+        ).split(":");
+        const calculated = (await derive(data.password, salt, 64)) as Buffer;
+        if (!user || !timingSafeEqual(calculated, Buffer.from(digest, "hex")))
+          throw new ErrorResponse(
+            401,
+            "Operator name or password is incorrect.",
+          );
+      }
+      const token = randomBytes(32).toString("hex");
+      await db.insert(slideSessions).values({
+        tokenHash: hash(token),
+        operatorId: user.id,
+        expiresAt: new Date(now + 8 * 3600000),
+      });
+      return reply
+        .code(action === "register" ? 201 : 200)
+        .send({ token, name: user.name });
+    });
+  app.get("/api/slides/auth/me", async (req) => operator(req));
+  app.post("/api/slides/auth/logout", async (req) => {
+    await operator(req);
+    await db
+      .delete(slideSessions)
+      .where(
+        eq(slideSessions.tokenHash, hash(req.headers.authorization!.slice(7))),
+      );
+    return { ok: true };
+  });
+  async function room(serviceId: string): Promise<Room> {
+    const [service] = await db
+      .select()
+      .from(services)
+      .where(eq(services.id, serviceId));
+    if (!service) throw new ErrorResponse(404, "Service not found.");
+    const rows = await db
+      .select({
+        item: serviceItems,
+        chart: arrangements.chart,
+        songTitle: songs.title,
+      })
+      .from(serviceItems)
+      .leftJoin(arrangements, eq(serviceItems.arrangementId, arrangements.id))
+      .leftJoin(songs, eq(arrangements.songId, songs.id))
+      .where(eq(serviceItems.serviceId, serviceId))
+      .orderBy(asc(serviceItems.position));
+    const keys = [
+      `live:${serviceId}`,
+      ...rows.map((r) =>
+        r.item.arrangementId
+          ? `song:${r.item.arrangementId}`
+          : `item:${r.item.id}`,
+      ),
+    ];
+    const records = await db
+      .select()
+      .from(slideRecords)
+      .where(inArray(slideRecords.key, keys));
+    const items = rows.map(({ item, chart, songTitle }) => {
+      const key = item.arrangementId
+          ? `song:${item.arrangementId}`
+          : `item:${item.id}`,
+        saved = record(
+          key,
+          records.find((r) => r.key === key),
+        );
+      const sourceHash = hash(chart ?? "");
+      const parsed = lyricLines(chart ?? "");
+      const config = saved.data as {
+        sourceHash?: string;
+        style?: SlideStyle;
+      } | null;
+      const custom = customInput.safeParse(
+        saved.data ?? { slides: [], style: defaultStyle },
+      );
+      let style = styleInput.parse(config?.style ?? {});
+      const changed =
+        item.kind === "song" &&
+        !!config?.sourceHash &&
+        config.sourceHash !== sourceHash;
+      if (changed) style = { ...style, breaks: [] };
+      return {
+        id: item.id,
+        title: item.title || songTitle || "Service item",
+        kind: item.kind,
+        arrangementId: item.arrangementId,
+        sourceHash,
+        record: saved,
+        style,
+        lines: item.kind === "song" ? parsed.lines : [],
+        warnings:
+          item.kind === "song"
+            ? [
+                ...parsed.warnings,
+                ...(changed
+                  ? [
+                      "The library chart changed. Saved custom breaks are suspended; review and save formatting again.",
+                    ]
+                  : []),
+              ]
+            : [],
+        slides:
+          item.kind === "song"
+            ? lyricSlides(parsed.lines, style)
+            : custom.success
+              ? custom.data.slides.map((s) => ({
+                  ...s,
+                  section: s.title || item.title,
+                }))
+              : [],
+      };
+    });
+    for (const [key, peer] of peers)
+      if (Date.now() - peer.seen > 12000) peers.delete(key);
+    return {
+      service: {
+        id: service.id,
+        title: service.title,
+        revision: service.revision,
+        archivedAt: service.archivedAt?.toISOString() ?? null,
+      },
+      items,
+      live: record(
+        `live:${serviceId}`,
+        records.find((r) => r.key === `live:${serviceId}`),
+      ),
+      peers: [...peers.values()].filter((p) => p.serviceId === serviceId),
+    };
+  }
+  async function save(
+    key: string,
+    revision: number,
+    data: unknown,
+    name: string,
+  ) {
+    return db.transaction(async (tx) => {
+      if (revision === 0) {
+        const rows = await tx
+          .insert(slideRecords)
+          .values({ key, data, updatedBy: name })
+          .onConflictDoNothing()
+          .returning();
+        if (rows.length) return record(key, rows[0]);
+      } else {
+        const rows = await tx
+          .update(slideRecords)
+          .set({
+            data,
+            revision: revision + 1,
+            updatedBy: name,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(eq(slideRecords.key, key), eq(slideRecords.revision, revision)),
+          )
+          .returning();
+        if (rows.length) return record(key, rows[0]);
+      }
+      throw new ErrorResponse(
+        409,
+        "Someone else saved changes here. Your draft is kept. Reload this editor before saving again.",
+      );
+    });
+  }
+  app.get<{ Params: { id: string } }>(
+    "/api/slides/services/:id",
+    async (req) => {
+      await operator(req);
+      return room(uuid.parse(req.params.id));
+    },
+  );
+  app.post<{ Params: { id: string } }>(
+    "/api/slides/services/:id/presence",
+    async (req) => {
+      const user = await operator(req),
+        serviceId = uuid.parse(req.params.id);
+      const data = z
+        .object({
+          clientId: z.string().min(1).max(100),
+          target: z.string().max(200),
+          draft: z.string().max(2000),
+        })
+        .strict()
+        .parse(req.body);
+      peers.set(user.id + ":" + data.clientId, {
+        ...data,
+        serviceId,
+        name: user.name,
+        seen: Date.now(),
+      });
+      return { ok: true };
+    },
+  );
+  app.put<{ Params: { id: string; itemId: string } }>(
+    "/api/slides/services/:id/items/:itemId",
+    async (req) => {
+      const user = await operator(req),
+        current = await room(uuid.parse(req.params.id)),
+        item = current.items.find(
+          (i) => i.id === uuid.parse(req.params.itemId),
+        );
+      if (!item) throw new ErrorResponse(404, "Service item no longer exists.");
+      if (current.service.archivedAt)
+        throw new ErrorResponse(
+          409,
+          "Restore the service before editing slides.",
+        );
+      const input = z
+        .object({
+          revision: z.number().int().min(0),
+          sourceHash: z.string(),
+          data: z.unknown(),
+        })
+        .strict()
+        .parse(req.body);
+      let data: unknown;
+      if (item.kind === "song") {
+        if (input.sourceHash !== item.sourceHash)
+          throw new ErrorResponse(
+            409,
+            "The library chart changed. Reload this editor to review the new lyrics.",
+          );
+        const style = styleInput.parse(input.data);
+        if (style.breaks.some((n) => n >= item.lines.length))
+          throw new ErrorResponse(400, "A custom break is outside this song.");
+        data = { sourceHash: item.sourceHash, style };
+      } else data = customInput.parse(input.data);
+      return save(item.record.key, input.revision, data, user.name);
+    },
+  );
+  app.put<{ Params: { id: string } }>(
+    "/api/slides/services/:id/live",
+    async (req) => {
+      const user = await operator(req),
+        current = await room(uuid.parse(req.params.id));
+      const input = z
+        .object({
+          revision: z.number().int().min(0),
+          blank: z.boolean().optional(),
+          itemId: uuid.optional(),
+          slideId: z.string().max(100).optional(),
+          itemRevision: z.number().int().optional(),
+          sourceHash: z.string().optional(),
+        })
+        .strict()
+        .parse(req.body);
+      let output: OutputState =
+        (current.live.data as OutputState | null) ?? blank;
+      if (input.blank !== undefined) output = { ...output, blank: input.blank };
+      else {
+        const item = current.items.find((i) => i.id === input.itemId),
+          slide = item?.slides.find((s) => s.id === input.slideId);
+        if (!item || !slide)
+          throw new ErrorResponse(
+            409,
+            "That slide changed or was removed. Select it again.",
+          );
+        if (
+          item.record.revision !== input.itemRevision ||
+          item.sourceHash !== input.sourceHash
+        )
+          throw new ErrorResponse(
+            409,
+            "This slide changed. Review it before sending it live.",
+          );
+        output = {
+          itemId: item.id,
+          slideId: slide.id,
+          text: slide.text,
+          style: item.style,
+          blank: false,
+        };
+      }
+      return save(current.live.key, input.revision, output, user.name);
+    },
+  );
+  app.get<{ Params: { id: string } }>("/api/slides/output/:id", async (req) => {
+    const serviceId = uuid.parse(req.params.id);
+    const [service] = await db
+      .select({ id: services.id })
+      .from(services)
+      .where(eq(services.id, serviceId));
+    if (!service) throw new ErrorResponse(404, "Service not found.");
+    const [row] = await db
+      .select()
+      .from(slideRecords)
+      .where(eq(slideRecords.key, `live:${serviceId}`));
+    return { revision: row?.revision ?? 0, output: row?.data ?? blank };
+  });
+}

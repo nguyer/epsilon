@@ -32,6 +32,9 @@ importers:
       '@church/planning-model':
         specifier: workspace:*
         version: link:../../packages/planning-model
+      '@church/slides-model':
+        specifier: workspace:*
+        version: link:../../packages/slides-model
       pdfjs-dist:
         specifier: ^6.5.438
         version: 6.5.438
@@ -69,6 +72,9 @@ importers:
       '@church/planning-model':
         specifier: workspace:*
         version: link:../../packages/planning-model
+      '@church/slides-model':
+        specifier: workspace:*
+        version: link:../../packages/slides-model
       '@fastify/multipart':
         specifier: ^9.0.0
         version: 9.4.0
@@ -105,6 +111,12 @@ importers:
         version: 4.6.7
 
   packages/planning-model:
+    dependencies:
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.7
+
+  packages/slides-model:
     dependencies:
       zod:
         specifier: ^4.0.0

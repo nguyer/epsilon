@@ -14,6 +14,12 @@ const MusicianView = lazy(() =>
     default: module.MusicianView,
   })),
 );
+const SlidesApp = lazy(() =>
+  import("./slides/SlidesApp").then((m) => ({ default: m.SlidesApp })),
+);
+const AudienceScreen = lazy(() =>
+  import("./slides/SlidesApp").then((m) => ({ default: m.AudienceScreen })),
+);
 import { ServicePlanner } from "./ServicePlanner";
 import { RehearsalPlayer } from "./RehearsalPlayer";
 import { ResourceList, type ResourceAction } from "./ResourceList";
@@ -35,10 +41,14 @@ function App() {
     [creating, setCreating] = useState(false),
     [rehearsalId, setRehearsalId] = useState<string | null>(null);
   const [readOnly, setReadOnly] = useState(false);
-  const [view, setView] = useState<"library" | "planner" | "musician">(
-    new URLSearchParams(window.location.search).has("musician")
-      ? "musician"
-      : "library",
+  const [view, setView] = useState<
+    "library" | "planner" | "musician" | "slides"
+  >(
+    new URLSearchParams(window.location.search).has("slides")
+      ? "slides"
+      : new URLSearchParams(window.location.search).has("musician")
+        ? "musician"
+        : "library",
   );
   async function refresh() {
     setSongs(await api<Song[]>("/songs"));
@@ -72,6 +82,19 @@ function App() {
   async function reload() {
     if (song) setSong(await api<Song>("/songs/" + song.id));
   }
+  const screen = new URLSearchParams(window.location.search).get("screen");
+  if (screen)
+    return (
+      <Suspense fallback={<p>Loading audience screen…</p>}>
+        <AudienceScreen serviceId={screen} />
+      </Suspense>
+    );
+  if (view === "slides")
+    return (
+      <Suspense fallback={<p>Loading slides…</p>}>
+        <SlidesApp exit={() => setView("library")} />
+      </Suspense>
+    );
   if (view === "musician")
     return (
       <Suspense fallback={<p role="status">Loading musician view…</p>}>
@@ -115,6 +138,14 @@ function App() {
           }}
         >
           Musician view
+        </button>
+        <button
+          onClick={() => {
+            setRehearsalId(null);
+            setView("slides");
+          }}
+        >
+          Slides controller
         </button>
       </nav>
       {view === "planner" ? (

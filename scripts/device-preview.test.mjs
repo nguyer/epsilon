@@ -19,13 +19,17 @@ test("device preview rejects clients outside the configured local subnet", async
   }
 });
 test("device preview allows reads without login and blocks all library writes", async () => {
-  const upstream = http.createServer((req, res) => {
+  const upstream = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
     res.setHeader("Content-Type", "application/json");
     res.end(
       JSON.stringify({
         path: req.url,
         method: req.method,
         cookie: req.headers.cookie ?? null,
+        authorization: req.headers.authorization ?? null,
+        body,
       }),
     );
   });
@@ -61,6 +65,27 @@ test("device preview allows reads without login and blocks all library writes", 
       403,
     );
 
+    const slideWrite = await fetch(
+      url + "/api/slides/services/00000000-0000-4000-8000-000000000001/live",
+      {
+        method: "PUT",
+        headers: {
+          authorization: "Bearer test-slide-token",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ revision: 0, blank: true }),
+      },
+    );
+    assert.equal(slideWrite.status, 200);
+    const writeResult = await slideWrite.json();
+    assert.equal(writeResult.authorization, "Bearer test-slide-token");
+    assert.equal(JSON.parse(writeResult.body).blank, true);
+    const libraryRead = await (
+      await fetch(url + "/api/songs", {
+        headers: { authorization: "Bearer test-slide-token" },
+      })
+    ).json();
+    assert.equal(libraryRead.authorization, null);
     assert.equal((await read.json()).cookie, null);
     for (const method of ["POST", "PUT", "PATCH", "DELETE"])
       assert.equal(

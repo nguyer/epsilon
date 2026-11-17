@@ -36,7 +36,11 @@ export function createDevicePreview({
       return;
     }
     const pathname = new URL(req.url, "http://" + expected).pathname;
-    if (!["GET", "HEAD"].includes(req.method)) {
+    const slidesPath =
+      /^\/api\/slides\/(?:auth\/(?:register|login|logout|me)|services\/[0-9a-f-]{36}(?:\/(?:presence|live|items\/[0-9a-f-]{36}))?|output\/[0-9a-f-]{36})$/.test(
+        pathname,
+      );
+    if (!["GET", "HEAD"].includes(req.method) && !slidesPath) {
       res.writeHead(403, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({ message: "This device connection is read-only" }),
@@ -53,6 +57,7 @@ export function createDevicePreview({
     // Restrict the proxy to library reads and built frontend assets, with a fixed upstream.
     if (!(
       pathname === "/" ||
+      slidesPath ||
       /^\/assets\/(?:pdfjs\/(?:cmaps|standard_fonts|wasm|iccs)\/)?[A-Za-z0-9_.-]+$/.test(
         pathname,
       ) ||
@@ -70,7 +75,15 @@ export function createDevicePreview({
         port: target.port || 80,
         path: req.url,
         method: req.method,
-        headers: { host: target.host },
+        headers: {
+          host: target.host,
+          ...(slidesPath && req.headers.authorization
+            ? { authorization: req.headers.authorization }
+            : {}),
+          ...(slidesPath && req.headers["content-type"]
+            ? { "content-type": req.headers["content-type"] }
+            : {}),
+        },
       },
       (response) => {
         for (const name of [
@@ -93,7 +106,8 @@ export function createDevicePreview({
       } else res.destroy();
     });
     res.on("close", () => proxy.destroy());
-    proxy.end();
+    if (slidesPath && !["GET", "HEAD"].includes(req.method)) req.pipe(proxy);
+    else proxy.end();
   });
   server.requestTimeout = 30000;
   server.headersTimeout = 10000;
@@ -129,11 +143,20 @@ if (
     await mkdir("work", { recursive: true });
     await writeFile(
       "work/device-preview-access.json",
-      JSON.stringify({ url, authentication: "none", readOnly: true }, null, 2),
+      JSON.stringify(
+        {
+          url,
+          authentication:
+            "none for library reads; operator sign-in for slides controls",
+          readOnly: true,
+        },
+        null,
+        2,
+      ),
       { mode: 0o600 },
     );
     console.log(
-      `iPad test: ${url}\nNo access code. Read-only, trusted local-network test. Stop this process to end access.`,
+      `iPad test: ${url}\nLocal-network test. Library is read-only; slides controls require an operator sign-in. Stop this process to end access.`,
     );
   });
   for (const signal of ["SIGINT", "SIGTERM"])
