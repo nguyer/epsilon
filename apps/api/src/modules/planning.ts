@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Database } from "@church/database";
 import { services, serviceItems, arrangements, songs } from "@church/database";
-import { eq, and, asc, desc } from "drizzle-orm";
+import { eq, and, asc, desc, isNull, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import {
   serviceInput,
@@ -64,6 +64,7 @@ export async function planning(app: FastifyInstance, db: Database) {
     serviceId: string,
     revision: number,
     change: (tx: Tx) => Promise<void>,
+    allowArchived = false,
   ) {
     return db.transaction(async (tx) => {
       const [service] = await tx
@@ -77,6 +78,11 @@ export async function planning(app: FastifyInstance, db: Database) {
           409,
           "This service changed in another session. Reload the plan before making further changes.",
         );
+      if (service.archivedAt && !allowArchived)
+        throw new RequestError(
+          409,
+          "Restore this archived service before editing it.",
+        );
       await change(tx);
       await tx
         .update(services)
@@ -85,11 +91,91 @@ export async function planning(app: FastifyInstance, db: Database) {
       return detail(tx, serviceId);
     });
   }
-  app.get("/api/services", async () =>
-    db
+  app.get("/api/services", async (req) => {
+    const { archived } = z
+      .object({
+        archived: z.enum(["active", "archived", "all"]).default("active"),
+      })
+      .parse(req.query);
+    return db
       .select()
       .from(services)
-      .orderBy(desc(services.serviceDate), asc(services.title)),
+      .where(
+        archived === "all"
+          ? undefined
+          : archived === "archived"
+            ? isNotNull(services.archivedAt)
+            : isNull(services.archivedAt),
+      )
+      .orderBy(desc(services.serviceDate), asc(services.title));
+  });
+  app.post<{ Params: { id: string } }>(
+    "/api/services/:id/archive",
+    async (req) => {
+      const serviceId = id.parse(req.params.id);
+      const data = z
+        .object({ revision: revisionInput, archived: z.boolean() })
+        .strict()
+        .parse(req.body);
+      return mutate(
+        serviceId,
+        data.revision,
+        async (tx) => {
+          await tx
+            .update(services)
+            .set({ archivedAt: data.archived ? new Date() : null })
+            .where(eq(services.id, serviceId));
+        },
+        true,
+      );
+    },
+  );
+  app.post<{ Params: { id: string } }>(
+    "/api/services/:id/duplicate",
+    async (req, reply) => {
+      const sourceId = id.parse(req.params.id);
+      const data = serviceInput
+        .pick({ title: true, serviceDate: true })
+        .extend({ revision: revisionInput })
+        .parse(req.body);
+      const copy = await db.transaction(async (tx) => {
+        const [source] = await tx
+          .select()
+          .from(services)
+          .where(eq(services.id, sourceId))
+          .for("share");
+        if (!source) throw new RequestError(404, "Service not found");
+        if (source.revision !== data.revision)
+          throw new RequestError(
+            409,
+            "This service changed. Reload the plan before duplicating it.",
+          );
+        const [created] = await tx
+          .insert(services)
+          .values({
+            title: data.title,
+            serviceDate: data.serviceDate,
+            startTime: source.startTime,
+            location: source.location,
+            notes: source.notes,
+          })
+          .returning();
+        const items = await tx
+          .select()
+          .from(serviceItems)
+          .where(eq(serviceItems.serviceId, sourceId))
+          .orderBy(asc(serviceItems.position));
+        if (items.length)
+          await tx.insert(serviceItems).values(
+            items.map(({ id: _id, serviceId: _serviceId, ...item }) => ({
+              ...item,
+              serviceId: created.id,
+            })),
+          );
+        return detail(tx, created.id);
+      });
+      return reply.code(201).send(copy);
+    },
   );
   app.post("/api/services", async (req, reply) => {
     const data = serviceInput.parse(req.body);

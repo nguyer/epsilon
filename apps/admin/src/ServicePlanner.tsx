@@ -9,6 +9,7 @@ import type {
 import { itemKinds } from "@church/planning-model";
 import type { Song, Arrangement } from "@church/music-model";
 import { api } from "./api";
+import { ServiceTools } from "./ServiceTools";
 
 const prettyDate = (date: string) =>
   new Date(date + "T12:00:00").toLocaleDateString(undefined, {
@@ -39,6 +40,7 @@ export function ServicePlanner({
   const [plans, setPlans] = useState<ServicePlan[]>([]),
     [songs, setSongs] = useState<Song[]>([]),
     [plan, setPlan] = useState<ServiceDetail | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [creating, setCreating] = useState(false),
@@ -61,7 +63,7 @@ export function ServicePlanner({
     alive.current = true;
     void run(async () => {
       const [services, library] = await Promise.all([
-        api<ServicePlan[]>("/services"),
+        api<ServicePlan[]>("/services?archived=all"),
         api<Song[]>("/songs"),
       ]);
       if (alive.current) {
@@ -138,22 +140,32 @@ export function ServicePlanner({
           )}
         </div>
         <p className="muted">Plan the order, music and moments of worship.</p>
+        <label>
+          <input
+            type="checkbox"
+            checked={showArchived}
+            onChange={(e) => setShowArchived(e.target.checked)}
+          />{" "}
+          Show archived services
+        </label>
         <nav aria-label="Service list">
-          {plans.map((service) => (
-            <button
-              type="button"
-              key={service.id}
-              disabled={busy}
-              className={service.id === plan?.id ? "selected" : ""}
-              onClick={() => select(service.id)}
-            >
-              <strong>{service.title}</strong>
-              <small>
-                {prettyDate(service.serviceDate)}
-                {service.startTime ? " · " + service.startTime : ""}
-              </small>
-            </button>
-          ))}
+          {plans
+            .filter((p) => Boolean(p.archivedAt) === showArchived)
+            .map((service) => (
+              <button
+                type="button"
+                key={service.id}
+                disabled={busy}
+                className={service.id === plan?.id ? "selected" : ""}
+                onClick={() => select(service.id)}
+              >
+                <strong>{service.title}</strong>
+                <small>
+                  {prettyDate(service.serviceDate)}
+                  {service.startTime ? " · " + service.startTime : ""}
+                </small>
+              </button>
+            ))}
         </nav>
         {!plans.length && !busy && <p className="muted">No services yet.</p>}
       </aside>
@@ -174,6 +186,7 @@ export function ServicePlanner({
                 run(async () => {
                   accept(await api<ServiceDetail>("/services", "POST", data));
                   setCreating(false);
+                  setShowArchived(false);
                 })
               }
             />
@@ -199,7 +212,19 @@ export function ServicePlanner({
                 Reload plan
               </button>
             </div>
-            {readOnly ? (
+            <ServiceTools
+              key={plan.id}
+              plan={plan}
+              readOnly={readOnly}
+              busy={busy}
+              act={run}
+              accept={(next) => {
+                accept(next);
+                setShowArchived(Boolean(next.archivedAt));
+                setEditing(null);
+              }}
+            />
+            {readOnly || plan.archivedAt ? (
               plan.notes && <p className="plan-notes">{plan.notes}</p>
             ) : (
               <details className="plan-settings">
@@ -271,7 +296,7 @@ export function ServicePlanner({
                           Open arrangement
                         </button>
                       )}
-                      {!readOnly && (
+                      {!readOnly && !plan.archivedAt && (
                         <>
                           <button
                             type="button"
@@ -323,7 +348,7 @@ export function ServicePlanner({
                         </>
                       )}
                     </div>
-                    {editing === item.id && !readOnly && (
+                    {editing === item.id && !readOnly && !plan.archivedAt && (
                       <ItemForm
                         value={item}
                         songs={songs}
@@ -343,7 +368,7 @@ export function ServicePlanner({
                 );
               })}
             </ol>
-            {!readOnly && (
+            {!readOnly && !plan.archivedAt && (
               <section className="add-service-item">
                 <h3>Add service item</h3>
                 <ItemForm

@@ -19,7 +19,12 @@ function ResourceRow({
   return (
     <div className="resource-row">
       <a className="resource" href={"/api/resources/" + resource.id}>
-        {resource.kind === "pdf" ? "PDF" : "STEM"} · {resource.name}
+        {resource.kind === "pdf"
+          ? "PDF"
+          : resource.kind === "practice"
+            ? "PRACTICE"
+            : "STEM"}{" "}
+        · {resource.name}
         <small>
           {" "}
           {resource.source} · {(resource.bytes / 1024 / 1024).toFixed(1)} MB ↓

@@ -82,6 +82,7 @@ export type ServicePlan = ServiceInput & {
   id: string;
   revision: number;
   updatedAt: string;
+  archivedAt: string | null;
 };
 export type ServiceItem = ServiceItemInput & {
   id: string;

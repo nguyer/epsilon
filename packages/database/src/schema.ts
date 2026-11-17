@@ -54,10 +54,10 @@ export const resources = pgTable(
   },
   (t) => [
     index("resource_arrangement_idx").on(t.arrangementId),
-    check("resource_kind", sql`${t.kind} in ('pdf','stem')`),
+    check("resource_kind", sql`${t.kind} in ('pdf','stem','practice')`),
     check(
       "resource_source",
-      sql`(${t.kind} = 'pdf' and ${t.source} is null) or (${t.kind} = 'stem' and ${t.source} in ('existing','self-recorded') and ${t.source} is not null)`,
+      sql`(${t.kind} in ('pdf','practice') and ${t.source} is null) or (${t.kind} = 'stem' and ${t.source} in ('existing','self-recorded') and ${t.source} is not null)`,
     ),
   ],
 );
@@ -67,6 +67,7 @@ export const services = pgTable(
   {
     id: uuid().primaryKey().defaultRandom(),
     title: text().notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     serviceDate: date("service_date", { mode: "string" }).notNull(),
     startTime: text("start_time"),
     location: text().notNull().default(""),

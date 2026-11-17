@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   keys,
@@ -9,6 +9,11 @@ import {
 } from "@church/music-model";
 import "./style.css";
 import { api } from "./api";
+const MusicianView = lazy(() =>
+  import("./musician/MusicianView").then((module) => ({
+    default: module.MusicianView,
+  })),
+);
 import { ServicePlanner } from "./ServicePlanner";
 import { RehearsalPlayer } from "./RehearsalPlayer";
 import { ResourceList, type ResourceAction } from "./ResourceList";
@@ -30,7 +35,11 @@ function App() {
     [creating, setCreating] = useState(false),
     [rehearsalId, setRehearsalId] = useState<string | null>(null);
   const [readOnly, setReadOnly] = useState(false);
-  const [view, setView] = useState<"library" | "planner">("library");
+  const [view, setView] = useState<"library" | "planner" | "musician">(
+    new URLSearchParams(window.location.search).has("musician")
+      ? "musician"
+      : "library",
+  );
   async function refresh() {
     setSongs(await api<Song[]>("/songs"));
   }
@@ -63,6 +72,12 @@ function App() {
   async function reload() {
     if (song) setSong(await api<Song>("/songs/" + song.id));
   }
+  if (view === "musician")
+    return (
+      <Suspense fallback={<p role="status">Loading musician view…</p>}>
+        <MusicianView exit={() => setView("library")} />
+      </Suspense>
+    );
   return (
     <>
       <header>
@@ -92,6 +107,14 @@ function App() {
           }}
         >
           Service planner
+        </button>
+        <button
+          onClick={() => {
+            setRehearsalId(null);
+            setView("musician");
+          }}
+        >
+          Musician view
         </button>
       </nav>
       {view === "planner" ? (
@@ -492,6 +515,7 @@ function ArrangementEditor({
                 >
                   <option value="pdf">PDF chart / sheet music</option>
                   <option value="stem">Audio stem</option>
+                  <option value="practice">Practice track (full mix)</option>
                 </select>
               </label>
               {kind === "stem" && (

@@ -241,6 +241,122 @@ test(
         plan.items.map((i) => i.id),
         reversed,
       );
+      const source = structuredClone(plan);
+      const duplicate = await app.inject({
+        method: "POST",
+        url: `/api/services/${plan.id}/duplicate`,
+        payload: {
+          revision: plan.revision,
+          title: "Copied service",
+          serviceDate: "2026-12-06",
+        },
+      });
+      assert.equal(duplicate.statusCode, 201);
+      let copy: ServiceDetail = duplicate.json();
+      serviceIds.push(copy.id);
+      assert.notEqual(copy.id, source.id);
+      assert.equal(copy.archivedAt, null);
+      assert.equal(copy.startTime, source.startTime);
+      assert.equal(copy.notes, source.notes);
+      assert.equal(copy.location, source.location);
+      assert.deepEqual(
+        copy.items.map(({ id, serviceId, ...item }) => item),
+        source.items.map(({ id, serviceId, ...item }) => item),
+      );
+      assert.ok(
+        copy.items.every(
+          (item) => !source.items.some((other) => other.id === item.id),
+        ),
+      );
+      const archive = await app.inject({
+        method: "POST",
+        url: `/api/services/${copy.id}/archive`,
+        payload: { revision: copy.revision, archived: true },
+      });
+      assert.equal(archive.statusCode, 200);
+      copy = archive.json();
+      assert.ok(copy.archivedAt);
+      assert.equal(
+        (await app.inject("/api/services"))
+          .json()
+          .some((s: ServiceDetail) => s.id === copy.id),
+        false,
+      );
+      assert.equal(
+        (await app.inject("/api/services?archived=archived"))
+          .json()
+          .some((s: ServiceDetail) => s.id === copy.id),
+        true,
+      );
+      assert.equal(
+        (await app.inject("/api/services?archived=all"))
+          .json()
+          .some((s: ServiceDetail) => s.id === copy.id),
+        true,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "PUT",
+            url: `/api/services/${copy.id}/order`,
+            payload: {
+              revision: copy.revision,
+              itemIds: copy.items.map((i) => i.id),
+            },
+          })
+        ).statusCode,
+        409,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "POST",
+            url: `/api/services/${copy.id}/archive`,
+            payload: { revision: copy.revision - 1, archived: false },
+          })
+        ).statusCode,
+        409,
+      );
+      const archivedDuplicate = await app.inject({
+        method: "POST",
+        url: `/api/services/${copy.id}/duplicate`,
+        payload: {
+          revision: copy.revision,
+          title: "From archive",
+          serviceDate: "2026-12-13",
+        },
+      });
+      assert.equal(archivedDuplicate.statusCode, 201);
+      serviceIds.push(archivedDuplicate.json().id);
+      assert.equal(archivedDuplicate.json().archivedAt, null);
+      const restore = await app.inject({
+        method: "POST",
+        url: `/api/services/${copy.id}/archive`,
+        payload: { revision: copy.revision, archived: false },
+      });
+      assert.equal(restore.statusCode, 200);
+      copy = restore.json();
+      assert.equal(copy.archivedAt, null);
+      copy = await mutate(copy, "/items/" + copy.items[0].id, "DELETE", {});
+      assert.equal(copy.items.length, source.items.length - 1);
+      assert.deepEqual(
+        (await app.inject(`/api/services/${source.id}`)).json(),
+        source,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "POST",
+            url: `/api/services/${plan.id}/duplicate`,
+            payload: {
+              revision: plan.revision - 1,
+              title: "Stale",
+              serviceDate: "2026-12-06",
+            },
+          })
+        ).statusCode,
+        409,
+      );
       const expectedRevision = plan.revision;
       const concurrent = await Promise.all(
         ["First editor", "Second editor"].map((title) =>

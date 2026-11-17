@@ -53,7 +53,9 @@ export function createDevicePreview({
     // Restrict the proxy to library reads and built frontend assets, with a fixed upstream.
     if (!(
       pathname === "/" ||
-      /^\/assets\/[A-Za-z0-9_.-]+$/.test(pathname) ||
+      /^\/assets\/(?:pdfjs\/(?:cmaps|standard_fonts|wasm|iccs)\/)?[A-Za-z0-9_.-]+$/.test(
+        pathname,
+      ) ||
       /^\/api\/(health|services(?:\/[0-9a-f-]{36})?|songs(?:\/[0-9a-f-]{36})?|resources\/[0-9a-f-]{36})$/.test(
         pathname,
       )

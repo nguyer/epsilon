@@ -8,11 +8,23 @@ const clock = (seconds: number) =>
 export function RehearsalPlayer({
   arrangement,
   close,
+  dock = false,
+  autoLoad = false,
+  audioMode = "stems",
 }: {
   arrangement: Arrangement;
   close: () => void;
+  dock?: boolean;
+  autoLoad?: boolean;
+  audioMode?: "stems" | "practice";
 }) {
-  const stems = arrangement.resources.filter((r) => r.kind === "stem");
+  const stems = arrangement.resources
+    .filter((r) => r.kind === (audioMode === "practice" ? "practice" : "stem"))
+    .slice(0, audioMode === "practice" ? 1 : undefined);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (autoLoad) void load();
+  }, []);
   const engine = useRef<RehearsalEngine | null>(null),
     abort = useRef<AbortController | null>(null),
     generation = useRef(0);
@@ -166,7 +178,19 @@ export function RehearsalPlayer({
     setPosition(0);
   }
   return (
-    <section className="player" aria-label="Rehearsal player">
+    <section
+      className={`player ${dock ? "musician-player" : ""} ${expanded ? "expanded" : ""}`}
+      aria-label="Rehearsal player"
+    >
+      {dock && (
+        <button
+          className="dock-toggle secondary"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "Collapse mixer" : "Expand mixer"} · {arrangement.name}
+        </button>
+      )}
       <div className="row">
         <div>
           <small>REHEARSAL</small>
@@ -198,7 +222,7 @@ export function RehearsalPlayer({
         </div>
       )}
       {!ready && (
-        <div className="row">
+        <div className="row player-load">
           <button
             type="button"
             disabled={loading || !stems.length}
@@ -206,7 +230,9 @@ export function RehearsalPlayer({
           >
             {loading
               ? `Loading ${progress}/${stems.length} stems…`
-              : "Load stems"}
+              : audioMode === "practice"
+                ? "Load practice track"
+                : "Load stems"}
           </button>
           {loading && (
             <button
@@ -226,16 +252,18 @@ export function RehearsalPlayer({
       )}
       {ready && (
         <>
-          <RehearsalPresets
-            arrangementId={arrangement.id}
-            stems={stems}
-            channels={outputChannels}
-            busy={working}
-            snapshot={snapshot}
-            stop={stopForPreset}
-            apply={applyPreset}
-            block={setPresetBlocked}
-          />
+          {audioMode === "stems" && (
+            <RehearsalPresets
+              arrangementId={arrangement.id}
+              stems={stems}
+              channels={outputChannels}
+              busy={working}
+              snapshot={snapshot}
+              stop={stopForPreset}
+              apply={applyPreset}
+              block={setPresetBlocked}
+            />
+          )}
           <details className="output-status">
             <summary>Check USB audio outputs</summary>
             <p>{audioStatus}</p>
@@ -277,8 +305,8 @@ export function RehearsalPlayer({
               {clock(position)} / {clock(duration)}
             </output>
           </div>
-          <label>
-            Playback position
+          <label className="player-seek">
+            <span>Playback position</span>
             <input
               type="range"
               min={0}

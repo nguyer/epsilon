@@ -108,6 +108,19 @@ test(
         (await upload("stem", "wrong", "audio/wav", "RIFF")).statusCode,
         400,
       );
+      const practice = await upload(
+        "practice",
+        "",
+        "audio/mpeg",
+        "test practice mix",
+      );
+      assert.equal(practice.statusCode, 201);
+      assert.equal(practice.json().kind, "practice");
+
+      assert.equal(
+        (await app.inject(`/api/resources/${practice.json().id}`)).body,
+        "test practice mix",
+      );
       const pdf = "%PDF-1.4\n%%EOF";
       const uploaded = await upload("pdf", "", "application/pdf", pdf);
       assert.equal(uploaded.statusCode, 201);
@@ -125,7 +138,13 @@ test(
       app = await buildApp(c.db, dir);
       const detail = (await app.inject(`/api/songs/${songId}`)).json();
       assert.equal(detail.arrangements[0].musicalKey, "D");
-      assert.equal(detail.arrangements[0].resources.length, 3);
+      assert.equal(
+        detail.arrangements[0].resources.find(
+          (r: { id: string }) => r.id === practice.json().id,
+        ).source,
+        null,
+      );
+      assert.equal(detail.arrangements[0].resources.length, 4);
       const download = await app.inject(`/api/resources/${uploaded.json().id}`);
       assert.equal(download.statusCode, 200);
       assert.equal(download.body, pdf);
@@ -171,7 +190,7 @@ test(
       app = await buildApp(c.db, dir);
       const trashed = (await app.inject(`/api/songs/${songId}`)).json()
         .arrangements[0];
-      assert.equal(trashed.resources.length, 2);
+      assert.equal(trashed.resources.length, 3);
       assert.equal(trashed.trashedResources[0].name, "New chart.pdf");
       assert.equal(
         (

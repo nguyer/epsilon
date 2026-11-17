@@ -33,14 +33,14 @@ export const arrangementInput = z.object({
     .default("4/4"),
   chart: z.string().max(100000).default(""),
 });
-export const resourceKind = z.enum(["pdf", "stem"]);
+export const resourceKind = z.enum(["pdf", "stem", "practice"]);
 export const stemSource = z.enum(["existing", "self-recorded"]);
 export type SongInput = z.infer<typeof songInput>;
 export type ArrangementInput = z.infer<typeof arrangementInput>;
 export type Resource = {
   id: string;
   name: string;
-  kind: "pdf" | "stem";
+  kind: "pdf" | "stem" | "practice";
   source: string | null;
   mime: string;
   bytes: number;

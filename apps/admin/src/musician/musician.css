@@ -1,0 +1,321 @@
+.musician-app {
+  position: fixed;
+  inset: 0;
+  background: #e7ebe7;
+  display: flex;
+  flex-direction: column;
+  color: #1e3029;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.musician-app button {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+.musician-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: #173e34;
+  color: #fff;
+  flex-shrink: 0;
+}
+.musician-top h1 {
+  font-size: 20px;
+  margin: 2px 0;
+}
+.musician-top > div {
+  flex: 1;
+  min-width: 0;
+}
+.musician-top small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.musical-key {
+  font-size: 24px;
+  font-weight: 700;
+  padding: 8px;
+}
+.musician-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 12px;
+}
+.musician-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 0;
+}
+.musician-toolbar label {
+  margin: 0;
+  font-size: 11px;
+  min-width: 90px;
+}
+.musician-toolbar label:first-child {
+  max-width: 280px;
+  flex: 1;
+}
+.musician-toolbar select,
+.musician-toolbar input {
+  margin: 2px 0;
+  padding: 5px;
+  min-height: 36px;
+}
+.musician-toolbar input[type="color"] {
+  width: 48px;
+}
+.musician-toolbar .pen-only {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pen-only input {
+  width: auto;
+}
+.annotation-hint {
+  font-size: 12px;
+  margin: 0;
+}
+.music-reader {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.page-turner,
+.musician-song-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: 12px;
+  padding: 4px 0;
+}
+.page-turner button,
+.musician-song-nav button {
+  background: transparent;
+  color: #245c4d;
+  padding: 4px 12px;
+}
+.music-frame {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  touch-action: pan-y pinch-zoom;
+}
+.music-paper {
+  position: relative;
+  background: white;
+  box-shadow: 0 3px 20px #0002;
+  flex-shrink: 0;
+}
+.music-paper canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.music-paper pre {
+  margin: 0;
+  padding: 4%;
+  height: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  line-height: 1.32;
+  color: #111;
+  font-family: ui-monospace, monospace;
+}
+.annotation-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.annotation-layer.turn {
+  pointer-events: none;
+}
+.annotation-layer.editing {
+  touch-action: none;
+  cursor: crosshair;
+}
+.annotation-actions {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  gap: 6px;
+  transform: translateY(100%);
+  z-index: 2;
+  font-size: 11px;
+}
+.annotation-actions button {
+  padding: 2px 8px;
+  min-height: 30px;
+  font-size: 10px;
+  background: #f5f7f3;
+  color: #245c4d;
+}
+.annotation-actions span {
+  background: #fff3d7;
+}
+.musician-song-nav {
+  padding-top: 30px;
+}
+.page-loading {
+  position: absolute;
+  padding: 12px;
+  background: #fff;
+}
+.musician-list {
+  position: absolute;
+  z-index: 10;
+  top: 76px;
+  left: 12px;
+  width: min(360px, calc(100% - 24px));
+  max-height: calc(100% - 170px);
+  overflow: auto;
+  background: #fff;
+  padding: 20px;
+  border-radius: 12px;
+  box-shadow: 0 8px 40px #0004;
+}
+.musician-list h2 {
+  margin-top: 0;
+}
+.musician-list ol {
+  list-style: none;
+  padding: 0;
+}
+.musician-list li button {
+  width: 100%;
+  text-align: left;
+  margin: 4px 0;
+  background: #edf2ec;
+  color: #173e34;
+}
+.musician-list small {
+  display: block;
+}
+.musician-list [aria-current="step"] {
+  outline: 2px solid #245c4d;
+}
+.musician-welcome {
+  margin: auto;
+  max-width: 500px;
+  padding: 24px;
+}
+.musician-audio {
+  flex-shrink: 0;
+  background: #fff;
+  border-top: 1px solid #b7c9bc;
+  padding: 6px 12px;
+  position: relative;
+}
+.musician-audio .player {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+}
+.musician-player:not(.expanded) > * {
+  display: none;
+}
+.musician-player:not(.expanded) > .dock-toggle,
+.musician-player:not(.expanded) > .transport,
+.musician-player:not(.expanded) > .player-load,
+.musician-player:not(.expanded) > .error,
+.musician-player:not(.expanded) > .player-seek {
+  display: flex;
+}
+.musician-player .dock-toggle {
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.musician-player .player-seek {
+  margin: 2px 0;
+  flex-direction: column;
+}
+.musician-player:not(.expanded) .player-seek span {
+  display: none;
+}
+.musician-player .player-seek input {
+  margin: 0;
+}
+.musician-player.expanded {
+  max-height: 70dvh;
+  overflow: auto;
+  padding: 12px;
+}
+.musician-player.expanded > .row:first-of-type {
+  display: none;
+}
+.audio-choice {
+  position: absolute;
+  right: 12px;
+  top: 3px;
+  margin: 0;
+  font-size: 10px;
+  z-index: 1;
+}
+.audio-choice select {
+  margin: 0;
+  padding: 3px;
+  max-width: 180px;
+}
+@media (max-width: 600px) {
+  .musician-top {
+    gap: 6px;
+    padding: 6px;
+  }
+  .musician-top h1 {
+    font-size: 16px;
+  }
+  .musician-top button {
+    padding: 6px;
+  }
+  .musician-toolbar {
+    gap: 6px;
+  }
+  .musician-toolbar label:first-child {
+    max-width: 160px;
+  }
+}
+
+.musician-top {
+  height: 72px;
+  border: 0;
+}
+.musician-top small {
+  color: #d3e5dc;
+  opacity: 1;
+}
+.musician-audio:has(.expanded) {
+  position: absolute;
+  bottom: env(safe-area-inset-bottom);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  box-shadow: 0 -8px 40px #0003;
+}
+.musician-audio .audio-choice {
+  position: static;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin-right: 12px;
+}
+.musician-top h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

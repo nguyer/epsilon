@@ -22,6 +22,20 @@
       "when": 1794871801310,
       "tag": "0002_famous_tomas",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794873185286,
+      "tag": "0003_true_miracleman",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794878983194,
+      "tag": "0004_burly_clint_barton",
+      "breakpoints": true
     }
   ]
 }

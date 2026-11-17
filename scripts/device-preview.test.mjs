@@ -67,6 +67,19 @@ test("device preview allows reads without login and blocks all library writes", 
         (await fetch(url + "/api/songs", { method, headers })).status,
         403,
       );
+    for (const path of [
+      "/assets/pdf.worker-test.mjs",
+      "/assets/pdfjs/standard_fonts/LiberationSans-Regular.ttf",
+      "/assets/pdfjs/cmaps/Roman.bcmap",
+      "/assets/pdfjs/wasm/openjpeg.wasm",
+      "/assets/pdfjs/iccs/CGATS001Compat-v2-micro.icc",
+    ])
+      assert.equal((await fetch(url + path)).status, 200);
+    for (const path of [
+      "/assets/pdfjs/private/file.txt",
+      "/assets/pdfjs/wasm/nested/file.wasm",
+    ])
+      assert.equal((await fetch(url + path)).status, 404);
     assert.equal((await fetch(url + "/admin", { headers })).status, 404);
     const badHostStatus = await new Promise((resolve, reject) => {
       const request = http.get(
