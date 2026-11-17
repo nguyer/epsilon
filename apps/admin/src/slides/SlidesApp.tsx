@@ -1,19 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import {
   defaultStyle,
-  styleInput,
-  customInput,
-  lyricSlides,
   type DeckItem,
   type Room,
   type OutputState,
-  type SlideStyle,
   type RecordState,
-  type CustomSlides,
 } from "@church/slides-model";
 import type { ServicePlan } from "@church/planning-model";
 import { openSlidesChannel, applyLive, applySnapshot } from "./channel";
 import "./slides.css";
+import { SlideCanvas } from "./SlideCanvas";
+import { SlideEditor, type SlideEditorHandle } from "./SlideEditor";
 import { moveSlide, arrowDirection, type Direction } from "./navigation";
 type Session = { token: string; name: string };
 async function request<T>(
@@ -32,8 +29,11 @@ async function request<T>(
   });
   const data = await res.json();
   if (!res.ok)
-    throw new Error(
-      data.issues?.[0]?.message ?? data.message ?? "Slides request failed",
+    throw Object.assign(
+      new Error(
+        data.issues?.[0]?.message ?? data.message ?? "Slides request failed",
+      ),
+      { status: res.status },
     );
   return data;
 }
@@ -44,56 +44,6 @@ const emptyOutput: OutputState = {
   style: defaultStyle,
   blank: true,
 };
-export function SlideCanvas({
-  text,
-  style,
-  blank = false,
-  label,
-}: {
-  text: string;
-  style: SlideStyle;
-  blank?: boolean;
-  label: string;
-}) {
-  const box = useRef<HTMLDivElement>(null),
-    content = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!box.current || !content.current) return;
-    const fit = () => {
-      if (!box.current || !content.current) return;
-      const scale = box.current.clientWidth / 1280;
-      let size = style.fontSize * scale;
-      content.current.style.fontSize = `${size}px`;
-      while (
-        (content.current.scrollHeight > content.current.clientHeight + 1 ||
-          content.current.scrollWidth > content.current.clientWidth + 1) &&
-        size > 8 * scale
-      ) {
-        size -= Math.max(0.1, scale);
-        content.current.style.fontSize = `${size}px`;
-      }
-    };
-    const observer = new ResizeObserver(fit);
-    observer.observe(box.current);
-    fit();
-    return () => observer.disconnect();
-  }, [text, style]);
-  return (
-    <div
-      ref={box}
-      className="slide-canvas"
-      role="img"
-      aria-label={label}
-      style={{
-        background: blank ? "#000000" : style.background,
-        color: style.foreground,
-        textAlign: style.align,
-      }}
-    >
-      <div ref={content}>{blank ? "" : text}</div>
-    </div>
-  );
-}
 export function AudienceScreen({ serviceId }: { serviceId: string }) {
   const [output, setOutput] = useState(emptyOutput),
     [connected, setConnected] = useState(false);
@@ -139,13 +89,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     [error, setError] = useState(""),
     [connected, setConnected] = useState(false),
     [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState(false),
-    [draft, setDraft] = useState<{
-      item: DeckItem;
-      style: SlideStyle;
-      custom: CustomSlides;
-    } | null>(null),
-    [dirty, setDirty] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editingItem, setEditingItem] = useState<DeckItem | null>(null);
+  const [editorPresence, setEditorPresence] = useState("");
+  const [formatSidebar, setFormatSidebar] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const editor = useRef<SlideEditorHandle>(null);
+  const leaving = useRef(false);
   const clientId = useRef(
     Math.random().toString(36).slice(2) + Date.now().toString(36),
   );
@@ -191,23 +142,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       if (channel.current === connection) channel.current = null;
     };
   }, [session, serviceId]);
-  useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => {
-      if (dirty) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
   const item = room?.items.find((i) => i.id === itemId) ?? room?.items[0];
   const live = (room?.live.data as OutputState | null) ?? emptyOutput;
-  const slides =
-    draft && editing
-      ? draft.item.kind === "song"
-        ? lyricSlides(draft.item.lines, draft.style)
-        : draft.custom.slides.map((s) => ({ ...s, section: s.title }))
-      : (item?.slides ?? []);
+  const slides = item?.slides ?? [];
   const chosen = slides[Math.min(preview, slides.length - 1)];
   useEffect(() => {
     selectedTile.current?.scrollIntoView({
@@ -215,77 +152,45 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       inline: "nearest",
     });
   }, [item?.id, chosen?.id]);
-  const selectedStyle =
-    draft && editing ? draft.style : (item?.style ?? defaultStyle);
+  const selectedStyle = item?.style ?? defaultStyle;
   target.current = {
     target:
-      editing && draft
-        ? `Editing ${draft.item.title}`
+      editing && editingItem
+        ? `Editing ${editingItem.title}`
         : item
           ? `Viewing ${item.title}`
           : "Choosing service",
-    draft:
-      editing && dirty
-        ? draft?.item.kind === "song"
-          ? `${draft.style.linesPerSlide} lines per slide · ${draft.style.fontSize}px · formatting draft`
-          : (draft?.custom.slides
-              .map((s) => `${s.title}: ${s.text}`)
-              .join("\n")
-              .slice(0, 2000) ?? "")
-        : "",
+    draft: editing ? editorPresence : "",
   };
   useEffect(() => {
     channel.current?.presence(target.current);
   }, [target.current.target, target.current.draft, session, serviceId]);
-  function leaveDraft() {
-    if (dirty && !window.confirm("Discard your unsaved slide changes?"))
+  async function leaveDraft() {
+    if (!editing) return true;
+    if (leaving.current) return false;
+    leaving.current = true;
+    setBusy(true);
+    try {
+      const ok = await editor.current?.flush();
+      if (!ok) return false;
+      setEditing(false);
+      setEditingItem(null);
+      setEditorPresence("");
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
       return false;
-    setEditing(false);
-    setDraft(null);
-    setDirty(false);
-    return true;
+    } finally {
+      leaving.current = false;
+      setBusy(false);
+    }
   }
   function edit() {
     if (!item) return;
-    setDraft({
-      item: structuredClone(item),
-      style: structuredClone(item.style),
-      custom: customInput.parse(
-        item.kind === "song"
-          ? { slides: [], style: item.style }
-          : (item.record.data ?? { slides: [], style: item.style }),
-      ),
-    });
-    setEditing(true);
-    setDirty(false);
-    setPreview(0);
-  }
-  async function save() {
-    if (!draft || !session || !room) return;
-    setBusy(true);
     setError("");
-    try {
-      await request(
-        `/services/${serviceId}/items/${draft.item.id}`,
-        session,
-        "PUT",
-        {
-          revision: draft.item.record.revision,
-          sourceHash: draft.item.sourceHash,
-          data:
-            draft.item.kind === "song"
-              ? draft.style
-              : { ...draft.custom, style: draft.style },
-        },
-      );
-      setEditing(false);
-      setDraft(null);
-      setDirty(false);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    setEditingItem(structuredClone(item));
+    setEditing(true);
+    setEditorPresence("");
   }
   async function take(
     blank?: boolean,
@@ -404,8 +309,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       <header className="slides-header">
         <button
           className="secondary"
-          onClick={() => {
-            if (leaveDraft()) exit();
+          onClick={async () => {
+            if (await leaveDraft()) exit();
           }}
         >
           Library
@@ -417,8 +322,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         <span>{session.name}</span>
         <button
           className="secondary"
-          onClick={() => {
-            if (!leaveDraft()) return;
+          onClick={async () => {
+            if (!(await leaveDraft())) return;
             void request("/auth/logout", session, "POST").finally(() => {
               sessionStorage.removeItem("church.slides.session");
               setSession(null);
@@ -435,11 +340,12 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           <select
             value={serviceId}
             disabled={busy}
-            onChange={(e) => {
-              if (!leaveDraft()) return;
+            onChange={async (e) => {
+              const selectedService = e.currentTarget.value;
+              if (!(await leaveDraft())) return;
               armed.current = null;
               setRoom(null);
-              setServiceId(e.target.value);
+              setServiceId(selectedService);
               setItemId("");
               setPreview(0);
               setError("");
@@ -478,8 +384,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             <button
               key={i.id}
               className={item?.id === i.id ? "selected" : "secondary"}
-              onClick={() => {
-                if (!leaveDraft()) return;
+              onClick={async () => {
+                if (!(await leaveDraft())) return;
                 armed.current = null;
                 setItemId(i.id);
                 setPreview(0);
@@ -502,339 +408,122 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           )}
         </aside>
         <section className="slides-work">
-          <div className="slides-controls">
-            <button
-              disabled={!item || editing || busy || !!room?.service.archivedAt}
-              className="secondary"
-              onClick={edit}
-            >
-              {item?.kind === "song"
-                ? "Arrange & style lyrics"
-                : "Edit this item's slides"}
-            </button>
-          </div>
-          {editing && draft && (
-            <section className="slide-editor">
-              <div className="row">
-                <h2>
-                  {draft.item.kind === "song"
-                    ? "Song formatting"
-                    : "Text slides"}{" "}
-                  · {draft.item.title}
-                </h2>
-                <span>{dirty ? "Unsaved draft" : "Editing"}</span>
-              </div>
-              {room?.items.find((i) => i.id === draft.item.id)?.record
-                .revision !== draft.item.record.revision && (
-                <p className="error">
-                  Another operator saved this item. Your draft remains here.
-                  Copy any text you need, then reload this editor.
-                </p>
-              )}
-              <div className="format-controls">
-                <label>
-                  Lines per song slide
-                  <select
-                    value={draft.style.linesPerSlide}
-                    onChange={(e) => {
-                      setDraft({
-                        ...draft,
-                        style: {
-                          ...draft.style,
-                          linesPerSlide: Number(e.target.value),
-                        },
-                      });
-                      setDirty(true);
-                    }}
-                  >
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                      <option key={n}>{n}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Text size
-                  <input
-                    type="number"
-                    min={24}
-                    max={100}
-                    value={draft.style.fontSize}
-                    onChange={(e) => {
-                      setDraft({
-                        ...draft,
-                        style: {
-                          ...draft.style,
-                          fontSize: Number(e.target.value),
-                        },
-                      });
-                      setDirty(true);
-                    }}
-                  />
-                </label>
-                <label>
-                  Alignment
-                  <select
-                    value={draft.style.align}
-                    onChange={(e) => {
-                      setDraft({
-                        ...draft,
-                        style: {
-                          ...draft.style,
-                          align: e.target.value as "left" | "center",
-                        },
-                      });
-                      setDirty(true);
-                    }}
-                  >
-                    <option value="center">Center</option>
-                    <option value="left">Left</option>
-                  </select>
-                </label>
-                {(["foreground", "background"] as const).map((field) => (
-                  <label key={field}>
-                    {field === "foreground" ? "Text color" : "Background"}
-                    <input
-                      type="color"
-                      value={draft.style[field]}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          style: { ...draft.style, [field]: e.target.value },
-                        });
-                        setDirty(true);
-                      }}
-                    />
-                  </label>
-                ))}
-              </div>
-              {draft.item.kind === "song" ? (
-                <>
-                  <p>
-                    Lyrics come only from this arrangement's ChordPro chart.
-                    Edit words in the music library. Section boundaries are
-                    kept; add a break before any line below.
-                  </p>
-                  <div className="lyric-breaks">
-                    {draft.item.lines.map((line) => (
-                      <label key={line.index}>
-                        <input
-                          type="checkbox"
-                          disabled={line.index === 0 || line.boundary}
-                          checked={
-                            line.boundary ||
-                            line.index === 0 ||
-                            draft.style.breaks.includes(line.index)
-                          }
-                          onChange={(e) => {
-                            setDraft({
-                              ...draft,
-                              style: {
-                                ...draft.style,
-                                breaks: e.target.checked
-                                  ? [...draft.style.breaks, line.index]
-                                  : draft.style.breaks.filter(
-                                      (n) => n !== line.index,
-                                    ),
-                              },
-                            });
-                            setDirty(true);
-                          }}
-                        />
-                        <span>
-                          <small>{line.section}</small>
-                          {line.text}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p>
-                    Leave this item empty to use it only as a service divider.
-                  </p>
-                  {draft.custom.slides.map((slide, n) => (
-                    <div className="custom-slide-editor" key={slide.id}>
-                      <label>
-                        Slide {n + 1} label
-                        <input
-                          value={slide.title}
-                          maxLength={120}
-                          onChange={(e) => {
-                            setDraft({
-                              ...draft,
-                              custom: {
-                                ...draft.custom,
-                                slides: draft.custom.slides.map((s, i) =>
-                                  i === n ? { ...s, title: e.target.value } : s,
-                                ),
-                              },
-                            });
-                            setDirty(true);
-                          }}
-                        />
-                      </label>
-                      <label>
-                        Slide {n + 1} text
-                        <textarea
-                          value={slide.text}
-                          maxLength={2000}
-                          onChange={(e) => {
-                            setDraft({
-                              ...draft,
-                              custom: {
-                                ...draft.custom,
-                                slides: draft.custom.slides.map((s, i) =>
-                                  i === n ? { ...s, text: e.target.value } : s,
-                                ),
-                              },
-                            });
-                            setDirty(true);
-                          }}
-                        />
-                      </label>
-                      <button
-                        className="secondary"
-                        onClick={() => {
-                          setDraft({
-                            ...draft,
-                            custom: {
-                              ...draft.custom,
-                              slides: draft.custom.slides.filter(
-                                (_, i) => i !== n,
-                              ),
-                            },
-                          });
-                          setDirty(true);
-                        }}
-                      >
-                        Remove slide {n + 1}
-                      </button>
-                    </div>
-                  ))}
-                  <button
-                    disabled={draft.custom.slides.length >= 50}
-                    className="secondary"
-                    onClick={() => {
-                      const bytes = new Uint8Array(16);
-                      crypto.getRandomValues(bytes);
-                      bytes[6] = (bytes[6] & 15) | 64;
-                      bytes[8] = (bytes[8] & 63) | 128;
-                      const hex = Array.from(bytes, (b) =>
-                        b.toString(16).padStart(2, "0"),
-                      ).join("");
-                      const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-                      setDraft({
-                        ...draft,
-                        custom: {
-                          ...draft.custom,
-                          slides: [
-                            ...draft.custom.slides,
-                            { id, title: "", text: "" },
-                          ],
-                        },
-                      });
-                      setDirty(true);
-                    }}
-                  >
-                    + Add text slide
-                  </button>
-                </>
-              )}
+          {editing && editingItem ? (
+            <SlideEditor
+              key={editingItem.id}
+              ref={editor}
+              item={
+                room?.items.find((i) => i.id === editingItem.id) ?? editingItem
+              }
+              removed={!room?.items.some((i) => i.id === editingItem.id)}
+              connected={connected}
+              sidebar={formatSidebar}
+              presence={setEditorPresence}
+              done={() => {
+                void leaveDraft();
+              }}
+              discard={() => {
+                setEditing(false);
+                setEditingItem(null);
+                setEditorPresence("");
+              }}
+              save={async (data, revision, sourceHash) => {
+                if (!connected)
+                  throw new Error(
+                    "Connection lost. Your edits will retry when the connection returns.",
+                  );
+                return request<RecordState>(
+                  `/services/${serviceId}/items/${editingItem.id}`,
+                  session,
+                  "PUT",
+                  { revision, sourceHash, data },
+                );
+              }}
+            />
+          ) : (
+            <>
               <div className="slides-controls">
                 <button
-                  disabled={
-                    busy || !dirty || !styleInput.safeParse(draft.style).success
-                  }
-                  onClick={() => void save()}
-                >
-                  Save changes
-                </button>
-                <button
+                  disabled={!item || busy || !!room?.service.archivedAt}
                   className="secondary"
-                  onClick={() => {
-                    if (leaveDraft()) setError("");
-                  }}
+                  onClick={edit}
                 >
-                  Cancel
-                </button>
-                <button
-                  className="secondary"
-                  onClick={() => {
-                    if (
-                      dirty &&
-                      !window.confirm(
-                        "Discard this draft and load the latest saved version?",
-                      )
-                    )
-                      return;
-                    edit();
-                    setError("");
-                  }}
-                >
-                  Reload editor
+                  {item?.kind === "song"
+                    ? "Arrange & style lyrics"
+                    : "Edit this item's slides"}
                 </button>
               </div>
-            </section>
-          )}
-          {item?.warnings.map((w) => (
-            <p className="slide-warning" key={w}>
-              {w}
-            </p>
-          ))}
-          <div className="slide-grid">
-            {slides.map((slide, n) => (
-              <button
-                className={preview === n ? "slide-tile selected" : "slide-tile"}
-                key={slide.id}
-                ref={preview === n ? selectedTile : undefined}
-                aria-pressed={preview === n}
-                onClick={() => {
-                  armed.current = null;
-                  setPreview(n);
-                }}
-                onDoubleClick={() => {
-                  if (editing || busy || !connected || !item) return;
-                  armed.current = null;
-                  setPreview(n);
-                  void take(undefined, { item, slideId: slide.id });
-                }}
-              >
-                <SlideCanvas
-                  text={slide.text}
-                  style={selectedStyle}
-                  label={`Slide ${n + 1}: ${slide.section ?? "Text"}`}
-                />
-                <span>
-                  {n + 1} · {slide.section || "Text"}
-                  {live.itemId === item?.id &&
-                  live.slideId === slide.id &&
-                  !live.blank
-                    ? " · LIVE"
-                    : ""}
-                </span>
-              </button>
-            ))}
-          </div>
-          {item && !slides.length && !editing && (
-            <p>
-              No slides here yet.{" "}
-              {item.kind === "song"
-                ? "Add lyrics to this arrangement's ChordPro chart in the library."
-                : "Keep this as a divider, or add a text slide."}
-            </p>
+              {item?.warnings.map((w) => (
+                <p className="slide-warning" key={w}>
+                  {w}
+                </p>
+              ))}
+              <div className="slide-grid">
+                {slides.map((slide, n) => (
+                  <button
+                    className={
+                      preview === n ? "slide-tile selected" : "slide-tile"
+                    }
+                    key={slide.id}
+                    ref={preview === n ? selectedTile : undefined}
+                    aria-pressed={preview === n}
+                    onClick={() => {
+                      armed.current = null;
+                      setPreview(n);
+                    }}
+                    onDoubleClick={() => {
+                      if (editing || busy || !connected || !item) return;
+                      armed.current = null;
+                      setPreview(n);
+                      void take(undefined, { item, slideId: slide.id });
+                    }}
+                  >
+                    <SlideCanvas
+                      text={slide.text}
+                      style={selectedStyle}
+                      label={`Slide ${n + 1}: ${slide.section ?? "Text"}`}
+                    />
+                    <span>
+                      {n + 1} · {slide.section || "Text"}
+                      {live.itemId === item?.id &&
+                      live.slideId === slide.id &&
+                      !live.blank
+                        ? " · LIVE"
+                        : ""}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {item && !slides.length && !editing && (
+                <p>
+                  No slides here yet.{" "}
+                  {item.kind === "song"
+                    ? "Add lyrics to this arrangement's ChordPro chart in the library."
+                    : "Keep this as a divider, or add a text slide."}
+                </p>
+              )}
+            </>
           )}
         </section>
-        <aside className="slides-live" aria-label="Live output controls">
-          <h2 className="live-label">Audience · LIVE</h2>
-          <SlideCanvas {...live} label="Current audience slide" />
-          <button
-            disabled={busy || !connected || (live.blank && !live.text)}
-            className="secondary"
-            onClick={() => void take(!live.blank)}
-          >
-            {live.blank ? "Restore audience" : "Black screen"}
-          </button>
+        <aside
+          className="slides-live"
+          aria-label={editing ? "Formatting controls" : "Live output controls"}
+        >
+          {editing ? (
+            <div ref={setFormatSidebar} />
+          ) : (
+            <>
+              <h2 className="live-label">Audience · LIVE</h2>
+              <SlideCanvas {...live} label="Current audience slide" />
+              <button
+                disabled={busy || !connected || (live.blank && !live.text)}
+                className="secondary"
+                onClick={() => void take(!live.blank)}
+              >
+                {live.blank ? "Restore audience" : "Black screen"}
+              </button>
+            </>
+          )}
         </aside>
       </div>
     </div>

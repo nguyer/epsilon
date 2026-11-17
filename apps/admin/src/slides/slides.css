@@ -263,3 +263,145 @@
 .screen-actions:hover {
   opacity: 1;
 }
+
+.visual-slide-editor {
+  min-width: 0;
+}
+.editor-toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.editor-toolbar h2 {
+  flex: 1;
+  font-size: 17px;
+  margin: 0;
+}
+.autosave-status {
+  font-size: 12px;
+  color: #59786a;
+}
+.autosave-status.error,
+.autosave-status.conflict {
+  color: #9e2b26;
+}
+.editor-preview {
+  margin-bottom: 20px;
+}
+.editor-preview h3 {
+  font-size: 12px;
+  font-weight: 500;
+  color: #526a5d;
+  margin: 6px 0;
+}
+.editor-preview .slide-canvas {
+  max-width: min(100%, calc(43dvh * 16 / 9));
+  margin: auto;
+  box-shadow: 0 4px 18px #163f2d20;
+}
+.slide-canvas-editable > [contenteditable] {
+  cursor: text;
+  outline: 1px dashed #ffffff70;
+  min-height: 30px;
+}
+.slide-canvas-editable > [contenteditable]:focus {
+  outline: 2px solid #9dd7b8;
+}
+.editor-slide-card {
+  position: relative;
+  min-width: 0;
+}
+.editor-slide-card > .slide-tile {
+  width: 100%;
+  height: 100%;
+}
+.editor-slide-card.dragging {
+  z-index: 5;
+  opacity: 0.7;
+}
+.slide-drag-handle,
+.remove-slide-x {
+  position: absolute;
+  top: 8px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 6px #0004;
+  font-size: 22px;
+}
+.slide-drag-handle {
+  left: 8px;
+  touch-action: none;
+  cursor: grab;
+  background: #eef4ee;
+  color: #245c4d;
+}
+.slide-drag-handle:active {
+  cursor: grabbing;
+}
+.remove-slide-x {
+  right: 8px;
+  background: #fff;
+  color: #7b2525;
+}
+.add-slide-circle {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  padding: 0;
+  font-size: 32px;
+  justify-self: center;
+  align-self: center;
+  margin: 24px;
+  box-shadow: 0 3px 9px #163f2d25;
+}
+.editor-format h2 {
+  margin-top: 0;
+}
+.editor-format > label {
+  margin: 18px 0;
+}
+.editor-format input[type="color"] {
+  height: 44px;
+  padding: 4px;
+}
+.editor-format .lyric-breaks {
+  max-height: 40dvh;
+  font-size: 12px;
+}
+.editor-format .lyric-breaks input {
+  flex-shrink: 0;
+}
+.slides-live:has(.editor-format) {
+  max-height: calc(100dvh - 170px);
+  overflow: auto;
+}
+.editor-save-error {
+  background: #fff0dc;
+  border: 1px solid #ddbb88;
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.editor-save-error button {
+  font-size: 12px;
+}
+.empty-slide-preview {
+  padding: 8vh 24px;
+  text-align: center;
+  background: #e0e7e1;
+  border-radius: 8px;
+}
+@media (max-width: 700px) {
+  .slides-live:has(.editor-format) {
+    max-height: none;
+  }
+  .editor-toolbar h2 {
+    flex-basis: 100%;
+  }
+}

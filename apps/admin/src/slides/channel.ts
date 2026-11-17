@@ -58,8 +58,8 @@ export function openSlidesChannel(
   const env = environment ?? {
     url: `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/slides/socket`,
     socket: (url: string) => new WebSocket(url),
-    schedule: setTimeout,
-    cancel: clearTimeout,
+    schedule: (callback, ms) => setTimeout(callback, ms),
+    cancel: (timer) => clearTimeout(timer),
   };
   let socket: WebSocket | null = null,
     stopped = false,
