@@ -12,7 +12,7 @@ import {
   type CustomSlides,
 } from "@church/slides-model";
 import type { ServicePlan } from "@church/planning-model";
-import { api } from "../api";
+import { openSlidesChannel, applyLive, applySnapshot } from "./channel";
 import "./slides.css";
 import { moveSlide, arrowDirection, type Direction } from "./navigation";
 type Session = { token: string; name: string };
@@ -25,7 +25,7 @@ async function request<T>(
   const res = await fetch("/api/slides" + path, {
     method,
     headers: {
-      "Content-Type": "application/json",
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -99,29 +99,15 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
     [connected, setConnected] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const next = await request<{ output: OutputState }>(
-          `/output/${serviceId}`,
-          null,
-        );
-        if (active) {
-          setOutput(next.output);
-          setConnected(true);
-        }
-      } catch {
-        if (active) setConnected(false);
-      } finally {
-        if (active) timer = setTimeout(poll, 1000);
-      }
-    };
-    void poll();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
+    const channel = openSlidesChannel({
+      subscription: { role: "audience", serviceId },
+      status: setConnected,
+      error: () => {},
+      event: (event) => {
+        if (event.type === "output") setOutput(event.output);
+      },
+    });
+    return () => channel.close();
   }, [serviceId]);
   return (
     <div className="audience-screen" ref={host}>
@@ -171,39 +157,38 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   } | null>(null);
   const sending = useRef(false);
   const selectedTile = useRef<HTMLButtonElement>(null);
+  const channel = useRef<ReturnType<typeof openSlidesChannel> | null>(null);
   useEffect(() => {
-    void api<ServicePlan[]>("/services")
-      .then(setServices)
-      .catch((e) => setError(e.message));
-  }, []);
-  useEffect(() => {
-    if (!session || !serviceId) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const next = await request<Room>(`/services/${serviceId}`, session);
-        if (alive) {
-          setRoom(next);
-          setConnected(true);
-        }
-        await request(`/services/${serviceId}/presence`, session, "POST", {
-          clientId: clientId.current,
-          ...target.current,
-        });
-      } catch (e) {
-        if (alive) {
-          setConnected(false);
-          setError((e as Error).message);
-        }
-      } finally {
-        if (alive) timer = setTimeout(poll, 1000);
-      }
-    };
-    void poll();
+    if (!session) return;
+    setConnected(false);
+    const connection = openSlidesChannel({
+      subscription: {
+        role: "controller",
+        serviceId: serviceId || null,
+        token: session.token,
+        clientId: clientId.current,
+      },
+      status: setConnected,
+      error: setError,
+      event: (event) => {
+        if (event.type === "snapshot") {
+          setServices(event.services);
+          setRoom((current) => applySnapshot(current, event.room));
+        } else if (event.type === "live")
+          setRoom((current) => applyLive(current, event.record));
+        else if (event.type === "presence")
+          setRoom((current) =>
+            current?.service.id === event.serviceId
+              ? { ...current, peers: event.peers }
+              : current,
+          );
+      },
+    });
+    channel.current = connection;
+    connection.presence(target.current);
     return () => {
-      alive = false;
-      clearTimeout(timer);
+      connection.close();
+      if (channel.current === connection) channel.current = null;
     };
   }, [session, serviceId]);
   useEffect(() => {
@@ -249,6 +234,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               .slice(0, 2000) ?? "")
         : "",
   };
+  useEffect(() => {
+    channel.current?.presence(target.current);
+  }, [target.current.target, target.current.draft, session, serviceId]);
   function leaveDraft() {
     if (dirty && !window.confirm("Discard your unsaved slide changes?"))
       return false;
@@ -293,7 +281,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       setEditing(false);
       setDraft(null);
       setDirty(false);
-      setRoom(await request<Room>(`/services/${serviceId}`, session));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -330,7 +317,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               sourceHash: selection!.item.sourceHash,
             },
       );
-      setRoom((current) => (current ? { ...current, live: next } : current));
+      setRoom((current) => applyLive(current, next));
       return true;
     } catch (e) {
       setError((e as Error).message);
@@ -407,6 +394,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             "church.slides.session",
             JSON.stringify(value),
           );
+          setError("");
           setSession(value);
         }}
       />
@@ -468,7 +456,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         <span role="status">
           {serviceId
             ? connected
-              ? "● Shared · updates every second"
+              ? "● Connected · live updates"
               : "○ Reconnecting; live controls paused"
             : "Choose a service to begin"}
         </span>

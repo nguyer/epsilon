@@ -1,3 +1,4 @@
+import { slidesRealtime } from "./slides-realtime.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Database } from "@church/database";
 import {
@@ -9,7 +10,7 @@ import {
   slideSessions,
   slideRecords,
 } from "@church/database";
-import { eq, and, gt, inArray, asc } from "drizzle-orm";
+import { eq, and, gt, inArray, asc, desc, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
@@ -59,24 +60,16 @@ const record = (key: string, row?: Stored): RecordState =>
     ? { ...row, updatedAt: row.updatedAt.toISOString() }
     : { key, revision: 0, data: null, updatedBy: "", updatedAt: "" };
 export async function slides(app: FastifyInstance, db: Database) {
-  const peers = new Map<
-    string,
-    {
-      serviceId: string;
-      clientId: string;
-      name: string;
-      target: string;
-      draft: string;
-      seen: number;
-    }
-  >();
   const attempts = new Map<string, { count: number; until: number }>();
-  async function operator(req: FastifyRequest) {
-    const token = req.headers.authorization?.replace(/^Bearer /, "");
+  async function authenticate(token: string | undefined) {
     if (!token)
       throw new ErrorResponse(401, "Sign in to the slides controller.");
     const [row] = await db
-      .select({ id: slideOperators.id, name: slideOperators.name })
+      .select({
+        id: slideOperators.id,
+        name: slideOperators.name,
+        expiresAt: slideSessions.expiresAt,
+      })
       .from(slideSessions)
       .innerJoin(
         slideOperators,
@@ -95,6 +88,8 @@ export async function slides(app: FastifyInstance, db: Database) {
       );
     return row;
   }
+  const operator = (req: FastifyRequest) =>
+    authenticate(req.headers.authorization?.replace(/^Bearer /, ""));
   for (const action of ["register", "login"] as const)
     app.post(`/api/slides/auth/${action}`, async (req, reply) => {
       const key = req.ip;
@@ -158,6 +153,7 @@ export async function slides(app: FastifyInstance, db: Database) {
       .where(
         eq(slideSessions.tokenHash, hash(req.headers.authorization!.slice(7))),
       );
+    hub.revoke(hash(req.headers.authorization!.slice(7)));
     return { ok: true };
   });
   async function room(serviceId: string): Promise<Room> {
@@ -243,8 +239,6 @@ export async function slides(app: FastifyInstance, db: Database) {
               : [],
       };
     });
-    for (const [key, peer] of peers)
-      if (Date.now() - peer.seen > 12000) peers.delete(key);
     return {
       service: {
         id: service.id,
@@ -257,9 +251,53 @@ export async function slides(app: FastifyInstance, db: Database) {
         `live:${serviceId}`,
         records.find((r) => r.key === `live:${serviceId}`),
       ),
-      peers: [...peers.values()].filter((p) => p.serviceId === serviceId),
+      peers: hub.peers(serviceId),
     };
   }
+  async function output(serviceId: string) {
+    const [service] = await db
+      .select({ id: services.id })
+      .from(services)
+      .where(eq(services.id, serviceId));
+    if (!service) throw new ErrorResponse(404, "Service not found.");
+    const [row] = await db
+      .select()
+      .from(slideRecords)
+      .where(eq(slideRecords.key, `live:${serviceId}`));
+    return {
+      revision: row?.revision ?? 0,
+      output: (row?.data as OutputState | null) ?? blank,
+    };
+  }
+  const hub = slidesRealtime(app, {
+    authenticate,
+    room,
+    output,
+    catalog: async () => {
+      const rows = await db
+        .select()
+        .from(services)
+        .where(isNull(services.archivedAt))
+        .orderBy(desc(services.serviceDate), asc(services.title));
+      return rows.map((row) => ({
+        ...row,
+        updatedAt: row.updatedAt.toISOString(),
+        archivedAt: row.archivedAt?.toISOString() ?? null,
+      }));
+    },
+  });
+  // All changes made through this API invalidate connected controller snapshots.
+  // Live commands use a direct fast path to audience screens below.
+  app.addHook("onResponse", async (req, reply) => {
+    const path = req.url.split("?")[0];
+    if (
+      reply.statusCode < 300 &&
+      !["GET", "HEAD"].includes(req.method) &&
+      !path.startsWith("/api/slides/auth/") &&
+      !/^\/api\/slides\/services\/[^/]+\/live$/.test(path)
+    )
+      hub.changed();
+  });
   async function save(
     key: string,
     revision: number,
@@ -300,28 +338,6 @@ export async function slides(app: FastifyInstance, db: Database) {
     async (req) => {
       await operator(req);
       return room(uuid.parse(req.params.id));
-    },
-  );
-  app.post<{ Params: { id: string } }>(
-    "/api/slides/services/:id/presence",
-    async (req) => {
-      const user = await operator(req),
-        serviceId = uuid.parse(req.params.id);
-      const data = z
-        .object({
-          clientId: z.string().min(1).max(100),
-          target: z.string().max(200),
-          draft: z.string().max(2000),
-        })
-        .strict()
-        .parse(req.body);
-      peers.set(user.id + ":" + data.clientId, {
-        ...data,
-        serviceId,
-        name: user.name,
-        seen: Date.now(),
-      });
-      return { ok: true };
     },
   );
   app.put<{ Params: { id: string; itemId: string } }>(
@@ -404,20 +420,17 @@ export async function slides(app: FastifyInstance, db: Database) {
           blank: false,
         };
       }
-      return save(current.live.key, input.revision, output, user.name);
+      const result = await save(
+        current.live.key,
+        input.revision,
+        output,
+        user.name,
+      );
+      hub.live(current.service.id, result);
+      return result;
     },
   );
-  app.get<{ Params: { id: string } }>("/api/slides/output/:id", async (req) => {
-    const serviceId = uuid.parse(req.params.id);
-    const [service] = await db
-      .select({ id: services.id })
-      .from(services)
-      .where(eq(services.id, serviceId));
-    if (!service) throw new ErrorResponse(404, "Service not found.");
-    const [row] = await db
-      .select()
-      .from(slideRecords)
-      .where(eq(slideRecords.key, `live:${serviceId}`));
-    return { revision: row?.revision ?? 0, output: row?.data ?? blank };
-  });
+  app.get<{ Params: { id: string } }>("/api/slides/output/:id", async (req) =>
+    output(uuid.parse(req.params.id)),
+  );
 }

@@ -12,12 +12,16 @@
   "dependencies": {
     "@church/database": "workspace:*",
     "@church/music-model": "workspace:*",
-    "fastify": "5.12.8",
+    "@church/planning-model": "workspace:*",
+    "@church/slides-model": "workspace:*",
     "@fastify/multipart": "^9.0.0",
     "@fastify/static": "^8.0.0",
     "drizzle-orm": "0.45.4",
-    "zod": "^4.0.0",
-    "@church/planning-model": "workspace:*",
-    "@church/slides-model": "workspace:*"
+    "fastify": "5.12.8",
+    "ws": "^8.23.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
   }
 }

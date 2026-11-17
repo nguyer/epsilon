@@ -1,0 +1,378 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import WebSocket from "ws";
+import { inArray } from "drizzle-orm";
+import {
+  connect,
+  songs,
+  services,
+  slideRecords,
+  slideOperators,
+} from "@church/database";
+import { defaultStyle } from "@church/slides-model";
+import { buildApp } from "../src/app.js";
+class Inbox {
+  events: any[] = [];
+  waiters: {
+    predicate: (e: any) => boolean;
+    resolve: (e: any) => void;
+    reject: (e: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }[] = [];
+  constructor(public socket: WebSocket) {
+    socket.on("error", () => {});
+    socket.on("message", (raw) => {
+      const event = JSON.parse(raw.toString());
+      this.events.push(event);
+      for (const waiter of [...this.waiters])
+        if (waiter.predicate(event)) {
+          this.waiters.splice(this.waiters.indexOf(waiter), 1);
+          clearTimeout(waiter.timer);
+          waiter.resolve(event);
+        }
+    });
+  }
+  wait(predicate: (e: any) => boolean) {
+    return new Promise<any>((resolve, reject) => {
+      const waiter = {
+        predicate,
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          this.waiters.splice(this.waiters.indexOf(waiter), 1);
+          reject(new Error("Expected WebSocket update did not arrive"));
+        }, 3000),
+      };
+      this.waiters.push(waiter);
+    });
+  }
+  send(data: unknown) {
+    this.socket.send(JSON.stringify(data));
+  }
+  close() {
+    this.socket.terminate();
+    for (const waiter of this.waiters) {
+      clearTimeout(waiter.timer);
+      waiter.reject(new Error("Test socket disposed"));
+    }
+    this.waiters = [];
+  }
+}
+test(
+  "WebSockets push live, edits, catalog and presence through the device proxy, with safe reconnect and auth",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    process.env.NODE_ENV = "test";
+    const connection = connect(process.env.TEST_DATABASE_URL!),
+      dir = await mkdtemp(join(tmpdir(), "slides-ws-"));
+    let app = await buildApp(connection.db, dir);
+    const ids: string[] = [],
+      serviceIds: string[] = [],
+      names: string[] = [],
+      keys: string[] = [],
+      sockets: Inbox[] = [];
+    const { createDevicePreview } = await import(
+      new URL("../../../scripts/device-preview.mjs", import.meta.url).href
+    );
+    let proxy: any;
+    async function call(
+      method: any,
+      url: string,
+      payload?: unknown,
+      token?: string,
+    ) {
+      return app.inject({
+        method,
+        url,
+        payload: payload as any,
+        headers: token ? { authorization: "Bearer " + token } : {},
+      });
+    }
+    async function attach(url: string, subscription: unknown) {
+      const socket = new WebSocket(url),
+        inbox = new Inbox(socket);
+      sockets.push(inbox);
+      await once(socket, "open");
+      const first = inbox.wait((e) =>
+        ["snapshot", "output", "error"].includes(e.type),
+      );
+      inbox.send({ type: "subscribe", ...(subscription as object) });
+      return { inbox, event: await first };
+    }
+    try {
+      const tokens: string[] = [];
+      for (let i = 0; i < 2; i++) {
+        const name = "ws-" + randomUUID().slice(0, 12);
+        names.push(name);
+        const res = await call("POST", "/api/slides/auth/register", {
+          name,
+          password: "temporary-test-password",
+        });
+        assert.equal(res.statusCode, 201);
+        tokens.push(res.json().token);
+      }
+      const song = (
+        await call("POST", "/api/songs", { title: "WebSocket fixture" })
+      ).json();
+      ids.push(song.id);
+      const arr = (
+        await call("POST", `/api/songs/${song.id}/arrangements`, {
+          name: "Test",
+          musicalKey: "C",
+          chart: "[C]One\nTwo\nThree",
+        })
+      ).json();
+      keys.push(`song:${arr.id}`);
+      let plan = (
+        await call("POST", "/api/services", {
+          title: "Socket service",
+          serviceDate: "2026-11-22",
+        })
+      ).json();
+      serviceIds.push(plan.id);
+      keys.push(`live:${plan.id}`);
+      plan = (
+        await call("POST", `/api/services/${plan.id}/items`, {
+          revision: plan.revision,
+          item: { kind: "song", arrangementId: arr.id },
+        })
+      ).json();
+      await app.listen({ port: 0, host: "127.0.0.1" });
+      const address = app.server.address() as { port: number };
+      const direct = `ws://127.0.0.1:${address.port}/api/slides/socket`;
+      proxy = createDevicePreview({
+        upstream: `http://127.0.0.1:${address.port}`,
+      });
+      proxy.listen(0, "127.0.0.1");
+      await once(proxy, "listening");
+      const proxied = `ws://127.0.0.1:${proxy.address().port}/api/slides/socket`;
+      const { inbox: a, event: first } = await attach(direct, {
+        role: "controller",
+        serviceId: plan.id,
+        token: tokens[0],
+        clientId: "one",
+      });
+      const { inbox: b } = await attach(proxied, {
+        role: "controller",
+        serviceId: plan.id,
+        token: tokens[1],
+        clientId: "two",
+      });
+      const { inbox: audience, event: initial } = await attach(proxied, {
+        role: "audience",
+        serviceId: plan.id,
+      });
+      assert.equal(initial.output.blank, true);
+      const presence = a.wait(
+        (e) =>
+          e.type === "presence" &&
+          e.peers.some(
+            (p: any) => p.clientId === "two" && p.draft === "New draft",
+          ),
+      );
+      b.send({ type: "presence", target: "Editing song", draft: "New draft" });
+      assert.equal((await presence).peers.length, 2);
+      const item = first.room.items[0];
+      const base = `/api/slides/services/${plan.id}`;
+      const audienceLive = audience.wait(
+          (e) => e.type === "output" && e.revision === 1,
+        ),
+        controllerLive = b.wait(
+          (e) => e.type === "live" && e.record.revision === 1,
+        );
+      const started = performance.now();
+      assert.equal(
+        (
+          await call(
+            "PUT",
+            base + "/live",
+            {
+              revision: 0,
+              itemId: item.id,
+              slideId: item.slides[0].id,
+              itemRevision: 0,
+              sourceHash: item.sourceHash,
+            },
+            tokens[0],
+          )
+        ).statusCode,
+        200,
+      );
+      assert.equal((await audienceLive).output.text, "One\nTwo\nThree");
+      await controllerLive;
+      console.log(
+        `Live WebSocket update (API + LAN proxy): ${Math.round(performance.now() - started)} ms`,
+      );
+      const formatA = a.wait(
+          (e) =>
+            e.type === "snapshot" && e.room?.items[0].style.linesPerSlide === 1,
+        ),
+        formatB = b.wait(
+          (e) =>
+            e.type === "snapshot" && e.room?.items[0].style.linesPerSlide === 1,
+        );
+      const concurrent = await Promise.all(
+        tokens.map((token) =>
+          call(
+            "PUT",
+            `${base}/items/${item.id}`,
+            {
+              revision: 0,
+              sourceHash: item.sourceHash,
+              data: { ...defaultStyle, linesPerSlide: 1 },
+            },
+            token,
+          ),
+        ),
+      );
+      assert.deepEqual(concurrent.map((r) => r.statusCode).sort(), [200, 409]);
+      await formatA;
+      await formatB;
+      assert.ok(audience.events.every((e) => e.type === "output"));
+      assert.equal(audience.events.at(-1).output.text, "One\nTwo\nThree");
+      const library = b.wait(
+        (e) =>
+          e.type === "snapshot" &&
+          e.room?.items[0].lines[0]?.text === "Updated lyrics",
+      );
+      await call("PUT", `/api/arrangements/${arr.id}`, {
+        name: "Test",
+        musicalKey: "C",
+        chart: "[G]Updated lyrics",
+      });
+      await library;
+      const catalog = a.wait(
+        (e) =>
+          e.type === "snapshot" &&
+          e.services.some((s: any) => s.title === "Added service"),
+      );
+      const added = (
+        await call("POST", "/api/services", {
+          title: "Added service",
+          serviceDate: "2026-11-29",
+        })
+      ).json();
+      serviceIds.push(added.id);
+      await catalog;
+      const reordered = b.wait(
+        (e) => e.type === "snapshot" && e.room?.items.length === 2,
+      );
+      const updated = (
+        await call("POST", `/api/services/${plan.id}/items`, {
+          revision: plan.revision,
+          item: { kind: "prayer", title: "Prayer" },
+        })
+      ).json();
+      assert.equal(updated.items.length, 2);
+      await reordered;
+      const otherAudience = await attach(proxied, {
+        role: "audience",
+        serviceId: added.id,
+      });
+      assert.equal(otherAudience.event.output.blank, true);
+      const leave = a.wait(
+        (e) =>
+          e.type === "presence" &&
+          !e.peers.some((p: any) => p.clientId === "two"),
+      );
+      b.socket.terminate();
+      await leave;
+      const black = audience.wait(
+        (e) => e.type === "output" && e.revision === 2 && e.output.blank,
+      );
+      await call(
+        "PUT",
+        base + "/live",
+        { revision: 1, blank: true },
+        tokens[0],
+      );
+      await black;
+      assert.equal(
+        otherAudience.inbox.events.length,
+        1,
+        "Other services must not receive this service’s live updates",
+      );
+      const bad = await attach(direct, {
+        role: "controller",
+        serviceId: plan.id,
+        token: "invalid",
+        clientId: "bad",
+      });
+      assert.equal(bad.event.type, "error");
+      assert.ok(!bad.inbox.events.some((e) => e.type === "snapshot"));
+      const revoke = once(a.socket, "close");
+      await call("POST", "/api/slides/auth/logout", undefined, tokens[0]);
+      assert.equal((await revoke)[0], 4401);
+      const originStatus = await new Promise<number>((resolve, reject) => {
+        const ws = new WebSocket(direct, {
+          origin: "http://untrusted.example",
+        });
+        ws.on("error", () => {});
+        ws.on("unexpected-response", (_req, res) => {
+          res.resume();
+          ws.terminate();
+          resolve(res.statusCode!);
+        });
+        ws.on("open", () => reject(new Error("Bad origin accepted")));
+      });
+      assert.equal(originStatus, 403);
+      for (const [url, headers, expected] of [
+        [proxied, { origin: "http://untrusted.example" }, 403],
+        [proxied.replace("/api/slides/socket", "/api/private/socket"), {}, 404],
+      ] as const) {
+        const status = await new Promise<number>((resolve, reject) => {
+          const ws = new WebSocket(url, headers);
+          ws.on("error", () => {});
+          ws.on("unexpected-response", (_req, res) => {
+            res.resume();
+            ws.terminate();
+            resolve(res.statusCode!);
+          });
+          ws.on("open", () =>
+            reject(new Error("Unauthorized upgrade accepted")),
+          );
+        });
+        assert.equal(status, expected);
+      }
+
+      const audienceDenied = audience.wait((e) => e.type === "error");
+      audience.send({ type: "presence", target: "Unauthorized", draft: "No" });
+      await audienceDenied;
+      await app.close();
+      app = await buildApp(connection.db, dir);
+      await app.listen({ port: 0, host: "127.0.0.1" });
+      const nextAddress = app.server.address() as { port: number };
+      const reconnect = await attach(
+        `ws://127.0.0.1:${nextAddress.port}/api/slides/socket`,
+        { role: "audience", serviceId: plan.id },
+      );
+      assert.equal(reconnect.event.revision, 2);
+      assert.equal(reconnect.event.output.blank, true);
+    } finally {
+      for (const inbox of sockets) inbox.close();
+      if (proxy) await new Promise<void>((resolve) => proxy.close(resolve));
+      await app.close();
+      if (keys.length)
+        await connection.db
+          .delete(slideRecords)
+          .where(inArray(slideRecords.key, keys));
+      if (serviceIds.length)
+        await connection.db
+          .delete(services)
+          .where(inArray(services.id, serviceIds));
+      if (ids.length)
+        await connection.db.delete(songs).where(inArray(songs.id, ids));
+      if (names.length)
+        await connection.db
+          .delete(slideOperators)
+          .where(inArray(slideOperators.name, names));
+      await connection.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

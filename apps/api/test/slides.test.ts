@@ -217,21 +217,7 @@ test(
           .text,
         "One\nTwo",
       );
-      await call(
-        "POST",
-        base + "/presence",
-        { clientId: "one", target: "Editing prayer", draft: "Welcome" },
-        tokens[0],
-      );
-      await call(
-        "POST",
-        base + "/presence",
-        { clientId: "two", target: "Editing song", draft: "Formatting" },
-        tokens[1],
-      );
-      room = (await call("GET", base, undefined, tokens[0])).json();
-      assert.equal(room.peers.length, 2);
-      assert.ok(room.peers.some((p) => p.draft === "Welcome"));
+      // Presence lifecycle is exercised by the WebSocket integration tests.
       await call("PUT", `/api/arrangements/${arr.id}`, {
         name: "Fixture",
         musicalKey: "C",

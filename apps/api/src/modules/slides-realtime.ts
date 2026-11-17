@@ -1,0 +1,279 @@
+import type { FastifyInstance } from "fastify";
+import { WebSocketServer, WebSocket } from "ws";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import type { Room, RecordState, OutputState } from "@church/slides-model";
+import type { ServicePlan } from "@church/planning-model";
+type User = { id: string; name: string; expiresAt: Date };
+type Peer = Room["peers"][number];
+type Client = {
+  socket: WebSocket;
+  role: "controller" | "audience" | null;
+  serviceId: string | null;
+  user?: User;
+  tokenHash?: string;
+  peer?: Peer;
+  alive: boolean;
+  refreshing: boolean;
+  refreshNeeded: boolean;
+  deadline: ReturnType<typeof setTimeout>;
+  expiry?: ReturnType<typeof setTimeout>;
+};
+type Dependencies = {
+  authenticate: (token: string) => Promise<User>;
+  room: (id: string) => Promise<Room>;
+  catalog: () => Promise<ServicePlan[]>;
+  output: (id: string) => Promise<{ revision: number; output: OutputState }>;
+};
+const subscribe = z.discriminatedUnion("role", [
+  z
+    .object({
+      type: z.literal("subscribe"),
+      role: z.literal("controller"),
+      serviceId: z.string().uuid().nullable(),
+      token: z.string().min(1).max(128),
+      clientId: z.string().min(1).max(100),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("subscribe"),
+      role: z.literal("audience"),
+      serviceId: z.string().uuid(),
+    })
+    .strict(),
+]);
+const presence = z
+  .object({
+    type: z.literal("presence"),
+    target: z.string().max(200),
+    draft: z.string().max(2000),
+  })
+  .strict();
+export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 16384,
+    perMessageDeflate: false,
+  });
+  const clients = new Map<WebSocket, Client>();
+  let stopping = false;
+  const send = (client: Client, event: unknown) => {
+    if (client.socket.readyState !== WebSocket.OPEN) return;
+    if (client.socket.bufferedAmount > 2 * 1024 * 1024) {
+      client.socket.close(1013, "Connection is too slow; reconnect to resync");
+      return;
+    }
+    client.socket.send(JSON.stringify(event));
+  };
+  function peers(serviceId: string) {
+    return [...clients.values()]
+      .filter(
+        (c) => c.role === "controller" && c.serviceId === serviceId && c.peer,
+      )
+      .map((c) => c.peer!);
+  }
+  function broadcastPresence(serviceId: string | null) {
+    if (!serviceId) return;
+    const event = { type: "presence", serviceId, peers: peers(serviceId) };
+    for (const client of clients.values())
+      if (client.role === "controller" && client.serviceId === serviceId)
+        send(client, event);
+  }
+  async function refresh(client: Client) {
+    client.refreshNeeded = true;
+    if (client.refreshing) return;
+    client.refreshing = true;
+    try {
+      while (
+        client.refreshNeeded &&
+        !stopping &&
+        client.socket.readyState === WebSocket.OPEN
+      ) {
+        client.refreshNeeded = false;
+        if (client.role === "controller") {
+          const services = await deps.catalog();
+          const room = client.serviceId
+            ? await deps.room(client.serviceId)
+            : null;
+          send(client, { type: "snapshot", services, room });
+        } else if (client.role === "audience" && client.serviceId)
+          send(client, {
+            type: "output",
+            serviceId: client.serviceId,
+            ...(await deps.output(client.serviceId)),
+          });
+      }
+    } catch (e) {
+      send(client, { type: "error", message: (e as Error).message });
+      client.socket.close(4404, "Subscription is unavailable");
+    } finally {
+      client.refreshing = false;
+    }
+  }
+  app.server.on("upgrade", (req, socket, head) => {
+    if (req.url !== "/api/slides/socket") {
+      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    if (req.headers.origin) {
+      try {
+        const origin = new URL(req.headers.origin);
+        if (
+          !["http:", "https:"].includes(origin.protocol) ||
+          origin.host !== req.headers.host
+        )
+          throw new Error();
+      } catch {
+        socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+        return;
+      }
+    }
+    if (stopping) {
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) =>
+      wss.emit("connection", ws, req),
+    );
+  });
+  wss.on("connection", (socket) => {
+    const client: Client = {
+      socket,
+      role: null,
+      serviceId: null,
+      alive: true,
+      refreshing: false,
+      refreshNeeded: false,
+      deadline: setTimeout(
+        () => socket.close(4401, "Subscribe before receiving slides"),
+        5000,
+      ),
+    };
+    client.deadline.unref();
+    clients.set(socket, client);
+    let chain = Promise.resolve();
+    socket.on("error", () => {});
+    socket.on("pong", () => {
+      client.alive = true;
+    });
+    socket.on("message", (raw, isBinary) => {
+      chain = chain
+        .then(async () => {
+          if (stopping || socket.readyState !== WebSocket.OPEN) return;
+          if (isBinary) throw new Error("Text messages are required.");
+          const message = JSON.parse(raw.toString());
+          if (!client.role) {
+            const data = subscribe.parse(message);
+            if (data.role === "controller") {
+              const user = await deps.authenticate(data.token);
+              if (socket.readyState !== WebSocket.OPEN) return;
+              client.user = user;
+              client.tokenHash = createHash("sha256")
+                .update(data.token)
+                .digest("hex");
+              for (const other of clients.values())
+                if (
+                  other !== client &&
+                  other.user?.id === user.id &&
+                  other.peer?.clientId === data.clientId
+                )
+                  other.socket.terminate();
+              client.peer = {
+                clientId: data.clientId,
+                name: user.name,
+                target: "Choosing service",
+                draft: "",
+                seen: Date.now(),
+              };
+              client.expiry = setTimeout(
+                () =>
+                  socket.close(4401, "Slides session expired; sign in again"),
+                Math.max(1, user.expiresAt.getTime() - Date.now()),
+              );
+              client.expiry.unref();
+            }
+            client.role = data.role;
+            client.serviceId = data.serviceId;
+            clearTimeout(client.deadline);
+            await refresh(client);
+            broadcastPresence(client.serviceId);
+            return;
+          }
+          if (client.role !== "controller" || !client.peer)
+            throw new Error("Audience connections are read-only.");
+          const data = presence.parse(message);
+          client.peer = {
+            ...client.peer,
+            target: data.target,
+            draft: data.draft,
+            seen: Date.now(),
+          };
+          broadcastPresence(client.serviceId);
+        })
+        .catch((e) => {
+          send(client, {
+            type: "error",
+            message:
+              e instanceof z.ZodError
+                ? "Invalid slides message."
+                : (e as Error).message,
+          });
+          socket.close(
+            client.role ? 4400 : 4401,
+            "Slides subscription rejected",
+          );
+        });
+    });
+    socket.on("close", () => {
+      clearTimeout(client.deadline);
+      if (client.expiry) clearTimeout(client.expiry);
+      clients.delete(socket);
+      broadcastPresence(client.serviceId);
+    });
+  });
+  // Transport liveness only. Application state is never polled by this timer.
+  const heartbeat = setInterval(() => {
+    for (const client of clients.values()) {
+      if (!client.alive) {
+        client.socket.terminate();
+        continue;
+      }
+      client.alive = false;
+      client.socket.ping();
+    }
+  }, 30000);
+  heartbeat.unref();
+  app.addHook("preClose", async () => {
+    stopping = true;
+    clearInterval(heartbeat);
+    for (const client of clients.values()) client.socket.terminate();
+    await new Promise<void>((resolve) => wss.close(() => resolve()));
+  });
+  return {
+    peers,
+    changed() {
+      for (const client of clients.values())
+        if (client.role === "controller") void refresh(client);
+    },
+    live(serviceId: string, record: RecordState) {
+      for (const client of clients.values())
+        if (client.serviceId === serviceId) {
+          if (client.role === "audience")
+            send(client, {
+              type: "output",
+              serviceId,
+              revision: record.revision,
+              output: record.data,
+            });
+          else if (client.role === "controller")
+            send(client, { type: "live", serviceId, record });
+        }
+    },
+    revoke(tokenHash: string) {
+      for (const client of clients.values())
+        if (client.tokenHash === tokenHash)
+          client.socket.close(4401, "Signed out");
+    },
+  };
+}

@@ -37,7 +37,7 @@ export function createDevicePreview({
     }
     const pathname = new URL(req.url, "http://" + expected).pathname;
     const slidesPath =
-      /^\/api\/slides\/(?:auth\/(?:register|login|logout|me)|services\/[0-9a-f-]{36}(?:\/(?:presence|live|items\/[0-9a-f-]{36}))?|output\/[0-9a-f-]{36})$/.test(
+      /^\/api\/slides\/(?:auth\/(?:register|login|logout|me)|services\/[0-9a-f-]{36}(?:\/(?:live|items\/[0-9a-f-]{36}))?|output\/[0-9a-f-]{36})$/.test(
         pathname,
       );
     if (!["GET", "HEAD"].includes(req.method) && !slidesPath) {
@@ -108,6 +108,79 @@ export function createDevicePreview({
     res.on("close", () => proxy.destroy());
     if (slidesPath && !["GET", "HEAD"].includes(req.method)) req.pipe(proxy);
     else proxy.end();
+  });
+  const upgraded = new Set();
+  server.on("upgrade", (req, socket, head) => {
+    const expected = `${server.address().address}:${server.address().port}`;
+    const origin = req.headers.origin;
+    const allowedOrigin = !origin || origin === `http://${expected}`;
+    if (
+      (allowedSubnet && !clients.check(req.socket.remoteAddress, "ipv4")) ||
+      req.headers.host !== expected ||
+      !allowedOrigin
+    ) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    if (req.url !== "/api/slides/socket") {
+      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    // Fixed loopback upstream, one explicit WebSocket route. Tokens travel in
+    // the initial WebSocket frame, never in URL query strings or access logs.
+    const proxy = http.request({
+      hostname: target.hostname,
+      port: target.port || 80,
+      path: "/api/slides/socket",
+      method: "GET",
+      headers: {
+        host: req.headers.host,
+        connection: "Upgrade",
+        upgrade: "websocket",
+        "sec-websocket-key": req.headers["sec-websocket-key"],
+        "sec-websocket-version": req.headers["sec-websocket-version"],
+        ...(origin ? { origin } : {}),
+      },
+    });
+    upgraded.add(socket);
+    socket.on("error", () => proxy.destroy());
+    socket.on("close", () => {
+      upgraded.delete(socket);
+      proxy.destroy();
+    });
+    proxy.setTimeout(10000, () => proxy.destroy());
+    proxy.on("upgrade", (response, upstreamSocket, upstreamHead) => {
+      proxy.setTimeout(0);
+      upstreamSocket.setTimeout(0);
+      socket.setTimeout(0);
+      upstreamSocket.on("error", () => socket.destroy());
+      upstreamSocket.on("close", () => socket.destroy());
+      socket.on("close", () => upstreamSocket.destroy());
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\n" +
+          response.rawHeaders.reduce(
+            (headers, value, index) =>
+              headers + value + (index % 2 ? "\r\n" : ": "),
+            "",
+          ) +
+          "\r\n",
+      );
+      if (upstreamHead.length) socket.write(upstreamHead);
+      if (head.length) upstreamSocket.write(head);
+      socket.pipe(upstreamSocket);
+      upstreamSocket.pipe(socket);
+    });
+    proxy.on("response", (response) => {
+      response.resume();
+      socket.end(
+        `HTTP/1.1 ${response.statusCode} Upgrade rejected\r\nConnection: close\r\n\r\n`,
+      );
+    });
+    proxy.on("error", () => socket.destroy());
+    proxy.end();
+  });
+  server.on("close", () => {
+    for (const socket of upgraded) socket.destroy();
   });
   server.requestTimeout = 30000;
   server.headersTimeout = 10000;

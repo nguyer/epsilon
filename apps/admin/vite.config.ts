@@ -5,7 +5,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react(), pdfAssets()],
-  server: { proxy: { "/api": "http://127.0.0.1:3001" } },
+  server: { proxy: { "/api": { target: "http://127.0.0.1:3001", ws: true } } },
 });
 
 // Keep fonts, CMaps and image decoders on this church's server in dev and builds.
