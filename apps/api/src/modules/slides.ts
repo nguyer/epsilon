@@ -1,3 +1,4 @@
+import type { peopleAuth } from "./people.js";
 import { registerThemes, themeCatalog } from "./slide-themes.js";
 import {
   addServiceItem,
@@ -18,14 +19,11 @@ import {
   serviceItems,
   songs,
   arrangements,
-  slideOperators,
-  slideSessions,
   slideRecords,
 } from "@church/database";
 import { eq, and, gt, inArray, asc, desc, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
+import { createHash } from "node:crypto";
 import {
   churchDefaultThemeId,
   themeBindingInput,
@@ -45,19 +43,8 @@ import {
   type OutputState,
   type SlideStyle,
 } from "@church/slides-model";
-const derive = promisify(scrypt);
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
-const credentials = z
-  .object({
-    name: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .regex(/^[a-z0-9_-]{3,40}$/),
-    password: z.string().min(10).max(200),
-  })
-  .strict();
 const uuid = z.string().uuid();
 class ErrorResponse extends Error {
   constructor(
@@ -83,104 +70,24 @@ export async function slides(
   app: FastifyInstance,
   db: Database,
   mediaDir: string,
+  auth: ReturnType<typeof peopleAuth>,
 ) {
-  const attempts = new Map<string, { count: number; until: number }>();
-  async function authenticate(token: string | undefined) {
-    if (!token)
-      throw new ErrorResponse(401, "Sign in to the slides controller.");
-    const [row] = await db
-      .select({
-        id: slideOperators.id,
-        name: slideOperators.name,
-        expiresAt: slideSessions.expiresAt,
-      })
-      .from(slideSessions)
-      .innerJoin(
-        slideOperators,
-        eq(slideOperators.id, slideSessions.operatorId),
-      )
-      .where(
-        and(
-          eq(slideSessions.tokenHash, hash(token)),
-          gt(slideSessions.expiresAt, new Date()),
-        ),
-      );
-    if (!row)
-      throw new ErrorResponse(
-        401,
-        "Your slides session expired. Sign in again.",
-      );
-    return row;
-  }
-  const operator = (req: FastifyRequest) =>
-    authenticate(req.headers.authorization?.replace(/^Bearer /, ""));
+  const authenticate = async (token: string | undefined) => {
+    const u = await auth.authenticate(token);
+    if (u.userType !== "Admin" && !u.appAccess.includes("slides"))
+      throw new ErrorResponse(403, "You do not have access to Slides.");
+    return u;
+  };
+  const operator = auth.operator;
   await mediaLibrary(app, db, mediaDir, operator);
   await registerThemes(app, db, operator);
-  for (const action of ["register", "login"] as const)
-    app.post(`/api/slides/auth/${action}`, async (req, reply) => {
-      const key = req.ip;
-      const now = Date.now();
-      for (const [id, a] of attempts) if (a.until < now) attempts.delete(id);
-      const attempt = attempts.get(key) ?? { count: 0, until: now + 60000 };
-      attempts.set(key, attempt);
-      if (++attempt.count > 15)
-        throw new ErrorResponse(
-          429,
-          "Please wait a minute before trying again.",
-        );
-      const data = credentials.parse(req.body);
-      let [user] = await db
-        .select()
-        .from(slideOperators)
-        .where(eq(slideOperators.name, data.name));
-      if (action === "register") {
-        if (user)
-          throw new ErrorResponse(409, "That operator name is already in use.");
-        const salt = randomBytes(16).toString("hex"),
-          digest = (await derive(data.password, salt, 64)) as Buffer;
-        const result = await db
-          .insert(slideOperators)
-          .values({
-            name: data.name,
-            passwordHash: salt + ":" + digest.toString("hex"),
-          })
-          .onConflictDoNothing()
-          .returning();
-        if (!result.length)
-          throw new ErrorResponse(409, "That operator name is already in use.");
-        user = result[0];
-      } else {
-        const [salt, digest] = (
-          user?.passwordHash ??
-          "00000000000000000000000000000000:" + "0".repeat(128)
-        ).split(":");
-        const calculated = (await derive(data.password, salt, 64)) as Buffer;
-        if (!user || !timingSafeEqual(calculated, Buffer.from(digest, "hex")))
-          throw new ErrorResponse(
-            401,
-            "Operator name or password is incorrect.",
-          );
+  app.addHook("onResponse", async (req, reply) => {
+    if (reply.statusCode < 400 && req.method !== "GET") {
+      if (req.url.endsWith("/auth/logout")) {
+        const token = auth.token(req);
+        if (token) hub.revoke(hash(token));
       }
-      const token = randomBytes(32).toString("hex");
-      await db.insert(slideSessions).values({
-        tokenHash: hash(token),
-        operatorId: user.id,
-        expiresAt: new Date(now + 8 * 3600000),
-      });
-      return reply
-        .code(action === "register" ? 201 : 200)
-        .send({ token, name: user.name });
-    });
-  app.get("/api/slides/auth/me", async (req) => operator(req));
-  app.post("/api/slides/auth/logout", async (req) => {
-    await operator(req);
-    await db
-      .delete(slideSessions)
-      .where(
-        eq(slideSessions.tokenHash, hash(req.headers.authorization!.slice(7))),
-      );
-    hub.revoke(hash(req.headers.authorization!.slice(7)));
-    return { ok: true };
+    }
   });
   async function room(serviceId: string): Promise<Room> {
     const [service] = await db
@@ -353,6 +260,7 @@ export async function slides(
       }));
     },
   });
+  auth.revokeUser = (id: string) => hub.revokeUser(id);
   // All changes made through this API invalidate connected controller snapshots.
   // Live commands use a direct fast path to live views below.
   app.addHook("onResponse", async (req, reply) => {

@@ -25,6 +25,11 @@ test("bookmarked app pages serve the frontend while missing APIs and files remai
       "/slides/services/00000000-0000-4000-8000-000000000001/audience",
       "/slides/services/00000000-0000-4000-8000-000000000001/confidence",
       "/admin",
+      "/people",
+      "/media",
+      "/settings",
+      "/plans/services/00000000-0000-4000-8000-000000000001",
+      "/charts/services/00000000-0000-4000-8000-000000000001?page=2",
     ]) {
       const res = await app.inject(path);
       assert.equal(res.statusCode, 200, path);

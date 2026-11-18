@@ -44,7 +44,11 @@ export function createDevicePreview({
       /^\/api\/media(?:\/folders|\/assets(?:\/[0-9a-f-]{36}\/content)?)?$/.test(
         pathname,
       );
-    const authenticatedPath = slidesPath || mediaPath;
+    const peoplePath =
+      /^\/api\/(?:auth\/(?:status|register|login|logout|me)|people(?:\/(?:users(?:\/[0-9a-f-]{36}(?:\/memberships)?)?|groups(?:\/[0-9a-f-]{36}(?:\/roles)?)?|roles\/[0-9a-f-]{36}))?)$/.test(
+        pathname,
+      );
+    const authenticatedPath = slidesPath || mediaPath || peoplePath;
     if (!["GET", "HEAD"].includes(req.method) && !authenticatedPath) {
       res.writeHead(403, { "Content-Type": "application/json" });
       res.end(
@@ -62,10 +66,11 @@ export function createDevicePreview({
     // Restrict the proxy to library reads and built frontend assets, with a fixed upstream.
     if (!(
       pathname === "/" ||
-      /^\/(?:songs(?:\/[0-9a-f-]{36})?|planning(?:\/services\/[0-9a-f-]{36})?|music-stand(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?|admin)\/?$/.test(
+      /^\/(?:songs(?:\/[0-9a-f-]{36})?|(?:plans|planning)(?:\/services\/[0-9a-f-]{36})?|(?:charts|music-stand)(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?|(?:people|admin|media|settings))\/?$/.test(
         pathname,
       ) ||
       slidesPath ||
+      peoplePath ||
       /^\/api\/media(?:\/folders|\/assets(?:\/[0-9a-f-]{36}\/content)?)?$/.test(
         pathname,
       ) ||
@@ -89,7 +94,18 @@ export function createDevicePreview({
         headers: {
           host: target.host,
           ...(req.headers.range ? { range: req.headers.range } : {}),
-          ...(authenticatedPath && req.headers.authorization
+          ...(req.headers.cookie
+            ?.split(";")
+            .map((s) => s.trim())
+            .find((s) => s.startsWith("church_session="))
+            ? {
+                cookie: req.headers.cookie
+                  .split(";")
+                  .map((s) => s.trim())
+                  .find((s) => s.startsWith("church_session=")),
+              }
+            : {}),
+          ...(req.headers.authorization
             ? { authorization: req.headers.authorization }
             : {}),
           ...(authenticatedPath && req.headers["content-type"]
@@ -103,6 +119,11 @@ export function createDevicePreview({
         },
       },
       (response) => {
+        if (
+          /^\/api\/(?:slides\/)?auth\//.test(pathname) &&
+          response.headers["set-cookie"]
+        )
+          res.setHeader("Set-Cookie", response.headers["set-cookie"]);
         for (const name of [
           "content-type",
           "content-length",

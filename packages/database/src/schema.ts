@@ -1,5 +1,6 @@
 import {
   pgTable,
+  boolean,
   type AnyPgColumn,
   uuid,
   text,
@@ -132,6 +133,11 @@ export const slideOperators = pgTable("slide_operators", {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull().unique(),
   passwordHash: text("password_hash").notNull(),
+  firstName: text("first_name").notNull().default(""),
+  lastName: text("last_name").notNull().default(""),
+  userType: text("user_type").notNull().default("User"),
+  appAccess: jsonb("app_access").$type<string[]>().notNull().default([]),
+  enabled: boolean().notNull().default(true),
 });
 export const slideSessions = pgTable("slide_sessions", {
   tokenHash: text("token_hash").primaryKey(),
@@ -209,4 +215,35 @@ export const slideThemes = pgTable(
     uniqueIndex("slide_theme_name_idx").on(sql`lower(${t.name})`),
     check("slide_theme_revision", sql`${t.revision}>0`),
   ],
+);
+
+// People: membership and ministry roles are independent of application permissions.
+export const peopleGroups = pgTable("people_groups", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull().unique(),
+});
+export const groupRoles = pgTable(
+  "group_roles",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => peopleGroups.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+  },
+  (t) => [uniqueIndex("group_role_name").on(t.groupId, sql`lower(${t.name})`)],
+);
+export const groupMembers = pgTable(
+  "group_members",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => peopleGroups.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => slideOperators.id, { onDelete: "cascade" }),
+    roleIds: jsonb("role_ids").$type<string[]>().notNull().default([]),
+  },
+  (t) => [uniqueIndex("group_member_unique").on(t.groupId, t.userId)],
 );

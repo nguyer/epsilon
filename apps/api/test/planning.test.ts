@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inArray } from "drizzle-orm";
 import { connect, services, songs } from "@church/database";
-import { buildApp } from "../src/app.js";
+import { buildApp } from "./auth-fixture.js";
 import {
   serviceInput,
   serviceItemInput,

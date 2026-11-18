@@ -12,7 +12,7 @@ import {
   slideRecords,
   slideOperators,
 } from "@church/database";
-import { buildApp } from "../src/app.js";
+import { buildApp } from "./auth-fixture.js";
 test(
   "Slides service mutations persist in Planning with authentication, revision checks, archive checks and preserved library/live data",
   { skip: !process.env.TEST_DATABASE_URL },

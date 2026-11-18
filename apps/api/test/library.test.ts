@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect, songs } from "@church/database";
 import { eq } from "drizzle-orm";
-import { buildApp } from "../src/app.js";
+import { buildApp } from "./auth-fixture.js";
 import { songInput, arrangementInput } from "@church/music-model";
 test("music input boundaries", () => {
   assert.equal(songInput.safeParse({ title: "   " }).success, false);

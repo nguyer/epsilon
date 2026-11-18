@@ -341,6 +341,14 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
             send(client, { type: "live", serviceId, record });
         }
     },
+    revokeUser(userId: string) {
+      for (const client of clients.values())
+        if (client.role === "controller" && client.user?.id === userId)
+          client.socket.close(
+            4401,
+            "Account permissions changed; sign in again",
+          );
+    },
     revoke(tokenHash: string) {
       for (const client of clients.values())
         if (client.tokenHash === tokenHash)

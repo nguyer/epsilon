@@ -1,0 +1,420 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import {
+  slideOperators as users,
+  slideSessions as sessions,
+  peopleGroups as groups,
+  groupRoles as roles,
+  groupMembers as members,
+  type Database,
+} from "@church/database";
+import { eq, and, gt, sql } from "drizzle-orm";
+import { z } from "zod";
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+const derive = promisify(scrypt);
+export const appNames = [
+  "plans",
+  "slides",
+  "media",
+  "songs",
+  "charts",
+  "people",
+] as const;
+const alphabetical = (a: { name: string }, b: { name: string }) =>
+  a.name.localeCompare(b.name, "en", { sensitivity: "base" }) ||
+  a.name.localeCompare(b.name, "en");
+const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+const fail = (code: number, message: string) => {
+  throw Object.assign(new Error(message), { statusCode: code });
+};
+const name = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9_-]{3,40}$/);
+const password = z.string().min(10).max(200);
+const memberships = z.array(
+  z
+    .object({ groupId: z.string().uuid(), roleIds: z.array(z.string().uuid()) })
+    .strict(),
+);
+const account = z
+  .object({
+    name,
+    firstName: z.string().trim().max(100).default(""),
+    lastName: z.string().trim().max(100).default(""),
+    userType: z.enum(["User", "Admin"]),
+    appAccess: z.array(z.enum(appNames)),
+    enabled: z.boolean(),
+    password: password.optional(),
+    memberships: memberships.optional(),
+  })
+  .strict();
+async function digest(value: string) {
+  const salt = randomBytes(16).toString("hex");
+  return (
+    salt + ":" + ((await derive(value, salt, 64)) as Buffer).toString("hex")
+  );
+}
+export function peopleAuth(db: Database) {
+  async function authenticate(token: string | undefined) {
+    if (!token) return fail(401, "Please sign in.");
+    const [row] = await db
+      .select({
+        id: users.id,
+        name: users.name,
+        userType: users.userType,
+        appAccess: users.appAccess,
+        enabled: users.enabled,
+        expiresAt: sessions.expiresAt,
+      })
+      .from(sessions)
+      .innerJoin(users, eq(users.id, sessions.operatorId))
+      .where(
+        and(
+          eq(sessions.tokenHash, hash(token)),
+          gt(sessions.expiresAt, new Date()),
+        ),
+      );
+    if (!row?.enabled)
+      return fail(401, "Your session has expired. Please sign in again.");
+    return row;
+  }
+  const token = (req: FastifyRequest) =>
+    req.headers.authorization?.replace(/^Bearer /, "") ??
+    req.headers.cookie
+      ?.split(";")
+      .map((s) => s.trim())
+      .find((s) => s.startsWith("church_session="))
+      ?.slice(15);
+  const operator = (req: FastifyRequest) => authenticate(token(req));
+  async function requireApps(req: FastifyRequest, ...apps: string[]) {
+    const u = await operator(req);
+    if (u.userType !== "Admin" && !apps.some((a) => u.appAccess.includes(a)))
+      fail(403, "You do not have access to this app.");
+    return u;
+  }
+  return {
+    authenticate,
+    operator,
+    token,
+    requireApps,
+    revokeUser: (_id: string) => {},
+  };
+}
+export async function people(
+  app: FastifyInstance,
+  db: Database,
+  auth: ReturnType<typeof peopleAuth>,
+) {
+  const admin = async (req: FastifyRequest) => {
+    const u = await auth.operator(req);
+    if (u.userType !== "Admin")
+      fail(403, "Only Admins can manage people and system settings.");
+    return u;
+  };
+  app.get("/api/auth/status", async () => ({
+    setup: !(await db.select({ id: users.id }).from(users).limit(1)).length,
+  }));
+  app.get("/api/auth/me", async (req, reply) => {
+    const u = await auth.operator(req);
+    const token = auth.token(req);
+    reply.header(
+      "Set-Cookie",
+      `church_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`,
+    );
+    return { ...u, token };
+  });
+  const attempts = new Map<string, { count: number; until: number }>();
+  for (const action of ["login", "register"]) {
+    const handler = async (req: FastifyRequest, reply: any) => {
+      const now = Date.now();
+      for (const [k, v] of attempts) if (v.until < now) attempts.delete(k);
+      const a = attempts.get(req.ip) ?? { count: 0, until: now + 60000 };
+      attempts.set(req.ip, a);
+      if (++a.count > 15)
+        fail(429, "Please wait a minute before trying again.");
+      const data = z.object({ name, password }).strict().parse(req.body);
+      let [u] = await db.select().from(users).where(eq(users.name, data.name));
+      if (action === "register") {
+        u = await db.transaction(async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(824108)`);
+          if ((await tx.select({ id: users.id }).from(users).limit(1)).length)
+            return fail(403, "An Admin must create new accounts in People.");
+          return (
+            await tx
+              .insert(users)
+              .values({
+                name: data.name,
+                passwordHash: await digest(data.password),
+                userType: "Admin",
+              })
+              .returning()
+          )[0];
+        });
+      } else {
+        const [salt, d] = (
+          u?.passwordHash ?? "0".repeat(32) + ":" + "0".repeat(128)
+        ).split(":");
+        const calculated = (await derive(data.password, salt, 64)) as Buffer;
+        if (!u?.enabled || !timingSafeEqual(calculated, Buffer.from(d, "hex")))
+          fail(401, "Username or password is incorrect.");
+      }
+      const token = randomBytes(32).toString("hex");
+      await db.insert(sessions).values({
+        tokenHash: hash(token),
+        operatorId: u.id,
+        expiresAt: new Date(now + 8 * 3600000),
+      });
+      reply.header(
+        "Set-Cookie",
+        `church_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`,
+      );
+      return { token, name: u.name };
+    };
+    app.post(`/api/auth/${action}`, handler);
+    app.post(`/api/slides/auth/${action}`, handler);
+  }
+  const logout = async (req: FastifyRequest, reply: any) => {
+    const token = auth.token(req);
+    if (token)
+      await db.delete(sessions).where(eq(sessions.tokenHash, hash(token)));
+    reply.header(
+      "Set-Cookie",
+      "church_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
+    );
+    return { ok: true };
+  };
+  app.post("/api/auth/logout", logout);
+  app.post("/api/slides/auth/logout", logout);
+  app.get("/api/slides/auth/me", (req) => auth.operator(req));
+  const safe = {
+    id: users.id,
+    name: users.name,
+    firstName: users.firstName,
+    lastName: users.lastName,
+    userType: users.userType,
+    appAccess: users.appAccess,
+    enabled: users.enabled,
+  };
+  app.get("/api/people", async (req) => {
+    await admin(req);
+    return {
+      users: await db.select(safe).from(users).orderBy(users.name),
+      groups: (await db.select().from(groups)).sort(alphabetical),
+      roles: (await db.select().from(roles)).sort(alphabetical),
+      members: await db.select().from(members),
+    };
+  });
+  type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+  async function saveMemberships(
+    tx: Tx,
+    userId: string,
+    data: z.infer<typeof memberships>,
+  ) {
+    if (new Set(data.map((d) => d.groupId)).size !== data.length)
+      fail(400, "Each group can only be assigned once.");
+    const all = await tx.select().from(roles);
+    for (const d of data)
+      for (const r of d.roleIds)
+        if (!all.some((a) => a.id === r && a.groupId === d.groupId))
+          fail(400, "Choose roles within the selected group.");
+    await tx.delete(members).where(eq(members.userId, userId));
+    if (data.length)
+      await tx.insert(members).values(data.map((d) => ({ ...d, userId })));
+  }
+  app.post("/api/people/users", async (req, reply) => {
+    await admin(req);
+    const {
+      password: pw,
+      memberships: assignments,
+      ...values
+    } = account.parse(req.body);
+    if (!pw) fail(400, "A password is required.");
+    const encoded = await digest(pw!);
+    const u = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(824108)`);
+      const [u] = await tx
+        .insert(users)
+        .values({ ...values, passwordHash: encoded })
+        .onConflictDoNothing()
+        .returning(safe);
+      if (!u) fail(409, "That username is already in use.");
+      if (assignments) await saveMemberships(tx, u.id, assignments);
+      return u;
+    });
+    return reply.code(201).send(u);
+  });
+  app.put<{ Params: { id: string } }>("/api/people/users/:id", async (req) => {
+    await admin(req);
+    const id = z.string().uuid().parse(req.params.id),
+      d = account.parse(req.body);
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(824108)`);
+      const [old] = await tx.select().from(users).where(eq(users.id, id));
+      if (!old) fail(404, "User not found.");
+      if (
+        old.userType === "Admin" &&
+        old.enabled &&
+        (d.userType !== "Admin" || !d.enabled)
+      ) {
+        const admins = await tx
+          .select()
+          .from(users)
+          .where(and(eq(users.userType, "Admin"), eq(users.enabled, true)));
+        if (admins.length < 2) fail(409, "Keep at least one enabled Admin.");
+      }
+      const { password: pw, memberships: assignments, ...values } = d;
+      const [u] = await tx
+        .update(users)
+        .set({ ...values, ...(pw ? { passwordHash: await digest(pw) } : {}) })
+        .where(eq(users.id, id))
+        .returning(safe);
+      if (assignments) await saveMemberships(tx, id, assignments);
+      const revoked =
+        !!pw ||
+        old.enabled !== d.enabled ||
+        old.userType !== d.userType ||
+        (d.userType !== "Admin" &&
+          JSON.stringify([...new Set(old.appAccess)].sort()) !==
+            JSON.stringify([...new Set(d.appAccess)].sort()));
+      if (revoked) await tx.delete(sessions).where(eq(sessions.operatorId, id));
+      return { user: u, revoked };
+    });
+    if (result.revoked) auth.revokeUser(id);
+    return result.user;
+  });
+  app.post("/api/people/groups", async (req, reply) => {
+    await admin(req);
+    const d = z
+      .object({ name: z.string().trim().min(1).max(100) })
+      .strict()
+      .parse(req.body);
+    const [g] = await db
+      .insert(groups)
+      .values(d)
+      .onConflictDoNothing()
+      .returning();
+    if (!g) fail(409, "That group already exists.");
+    return reply.code(201).send(g);
+  });
+  app.put<{ Params: { id: string } }>("/api/people/groups/:id", async (req) => {
+    await admin(req);
+    const d = z
+      .object({ name: z.string().trim().min(1).max(100) })
+      .strict()
+      .parse(req.body);
+    return (
+      await db
+        .update(groups)
+        .set(d)
+        .where(eq(groups.id, z.string().uuid().parse(req.params.id)))
+        .returning()
+    )[0];
+  });
+  app.delete<{ Params: { id: string } }>(
+    "/api/people/groups/:id",
+    async (req) => {
+      await admin(req);
+      await db
+        .delete(groups)
+        .where(eq(groups.id, z.string().uuid().parse(req.params.id)));
+      return { ok: true };
+    },
+  );
+  app.post<{ Params: { id: string } }>(
+    "/api/people/groups/:id/roles",
+    async (req, reply) => {
+      await admin(req);
+      const d = z
+        .object({ name: z.string().trim().min(1).max(100) })
+        .strict()
+        .parse(req.body);
+      return reply.code(201).send(
+        (
+          await db
+            .insert(roles)
+            .values({ ...d, groupId: z.string().uuid().parse(req.params.id) })
+            .returning()
+        )[0],
+      );
+    },
+  );
+  app.delete<{ Params: { id: string } }>(
+    "/api/people/roles/:id",
+    async (req) => {
+      await admin(req);
+      const id = z.string().uuid().parse(req.params.id);
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(824108)`);
+        await tx.delete(roles).where(eq(roles.id, id));
+        const all = await tx.select().from(members);
+        for (const m of all)
+          if (m.roleIds.includes(id))
+            await tx
+              .update(members)
+              .set({ roleIds: m.roleIds.filter((r) => r !== id) })
+              .where(eq(members.id, m.id));
+      });
+      return { ok: true };
+    },
+  );
+  app.put<{ Params: { id: string } }>(
+    "/api/people/users/:id/memberships",
+    async (req) => {
+      await admin(req);
+      const id = z.string().uuid().parse(req.params.id),
+        data = memberships.parse(req.body);
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(824108)`);
+        if (
+          !(
+            await tx
+              .select({ id: users.id })
+              .from(users)
+              .where(eq(users.id, id))
+          ).length
+        )
+          fail(404, "User not found.");
+        await saveMemberships(tx, id, data);
+      });
+      return { ok: true };
+    },
+  );
+  app.addHook("onRequest", async (req) => {
+    const path = req.url.split("?")[0];
+    if (
+      !path.startsWith("/api/") ||
+      /^\/api\/(health|runtime|auth(?:\/|$))/.test(path) ||
+      path.startsWith("/api/slides/auth/") ||
+      path.startsWith("/api/slides/output/") ||
+      /^\/api\/media\/assets\/[^/]+\/content$/.test(path)
+    )
+      return;
+    if (path.startsWith("/api/people")) {
+      await admin(req);
+      return;
+    }
+    if (path.startsWith("/api/slides")) {
+      await auth.requireApps(req, "slides");
+      if (/\/plan-(items|order)/.test(path))
+        await auth.requireApps(req, "plans");
+      return;
+    }
+    if (path.startsWith("/api/media")) {
+      await auth.requireApps(req, "media", "slides");
+      return;
+    }
+    const read = ["GET", "HEAD"].includes(req.method);
+    if (path.startsWith("/api/services"))
+      await auth.requireApps(
+        req,
+        ...(read ? ["plans", "slides", "charts"] : ["plans"]),
+      );
+    else if (/^\/api\/(songs|arrangements|resources)/.test(path))
+      await auth.requireApps(
+        req,
+        ...(read ? ["songs", "plans", "charts", "slides"] : ["songs"]),
+      );
+  });
+}

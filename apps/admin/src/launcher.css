@@ -90,3 +90,92 @@ header > .app-launcher {
 .musician-top > .app-launcher {
   flex: 0 0 auto;
 }
+
+.app-launcher .app-launcher-links a.system-settings-link {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 0;
+  margin-top: 12px;
+  padding: 12px 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line, #ddd);
+  border-radius: 0;
+  font-size: 12px;
+}
+.app-launcher .system-settings-link svg {
+  width: 16px;
+  height: 16px;
+}
+
+.app-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+}
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.app-brand > .app-icon {
+  width: 28px;
+  height: 28px;
+  flex-basis: 28px;
+}
+.app-brand h1 {
+  margin: 0;
+}
+.account-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.account-user {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  color: inherit;
+}
+.account-toolbar > button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 10px;
+}
+.account-toolbar > .app-launcher {
+  margin: 0;
+}
+.musician-top h2 {
+  font-size: 16px;
+  margin: 0;
+}
+@media (max-width: 700px) {
+  .account-toolbar {
+    gap: 4px;
+  }
+  .app-brand {
+    gap: 8px;
+  }
+  .app-brand h1 {
+    font-size: 20px;
+  }
+  .musician-top {
+    flex-wrap: wrap;
+  }
+}
+
+.musician-top > .app-brand,
+.musician-top > .account-toolbar {
+  flex: 0 0 auto;
+}
+.app-launcher .system-settings-link svg {
+  flex: 0 0 16px;
+  aspect-ratio: 1;
+}

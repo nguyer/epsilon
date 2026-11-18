@@ -1,3 +1,4 @@
+import { AppBrand, AccountToolbar } from "../AppHeader";
 import { useEffect, useState } from "react";
 import type { ServiceDetail, ServicePlan } from "@church/planning-model";
 import type { Song } from "@church/music-model";
@@ -7,7 +8,6 @@ import { MusicPage } from "./MusicPage";
 import type { Tool } from "./AnnotationLayer";
 import { chartIdentity } from "./annotations";
 import "./musician.css";
-import { AppLauncher } from "../AppLauncher";
 import { routeId, writeRoute } from "../routes";
 export function MusicianView({ exit }: { exit: () => void }) {
   const [services, setServices] = useState<ServicePlan[]>([]),
@@ -36,7 +36,7 @@ export function MusicianView({ exit }: { exit: () => void }) {
       .then((value) => {
         if (active) {
           setServices(value);
-          const id = routeId("music-stand");
+          const id = routeId("charts");
           if (id) void selectService(id, true);
         }
       })
@@ -106,7 +106,7 @@ export function MusicianView({ exit }: { exit: () => void }) {
         ),
       );
       setFirstPage(restore ? Math.max(0, Number(params.get("page")) || 0) : 0);
-      if (!restore) writeRoute(`/music-stand/services/${id}`);
+      if (!restore) writeRoute(`/charts/services/${id}`);
       setShowList(false);
     } catch (e) {
       setError((e as Error).message);
@@ -117,7 +117,7 @@ export function MusicianView({ exit }: { exit: () => void }) {
   function navigate(n: number, last = false) {
     if (n < 0 || n >= queue.length) return;
     setIndex(n);
-    writeRoute(`/music-stand/services/${plan!.id}`, { item: queue[n].id });
+    writeRoute(`/charts/services/${plan!.id}`, { item: queue[n].id });
     setFirstPage(last ? -1 : 0);
     setShowList(false);
   }
@@ -141,17 +141,18 @@ export function MusicianView({ exit }: { exit: () => void }) {
   return (
     <div className="musician-app">
       <header className="musician-top">
+        <AppBrand app="charts" />
         <button aria-expanded={showList} onClick={() => setShowList(!showList)}>
           ☷ Set list
         </button>
         <div>
-          <small>{plan?.title ?? "MUSIC STAND"}</small>
-          <h1>{item?.title || item?.songTitle || "Choose a service"}</h1>
+          <small>{plan?.title ?? "CHARTS"}</small>
+          <h2>{item?.title || item?.songTitle || "Choose a service"}</h2>
         </div>
         {arrangement && (
           <span className="musical-key">{arrangement.musicalKey}</span>
         )}
-        <AppLauncher />
+        <AccountToolbar />
       </header>
       {showList && (
         <aside className="musician-list">
@@ -230,7 +231,7 @@ export function MusicianView({ exit }: { exit: () => void }) {
                       e.target.value === "chart" ? null : e.target.value,
                     );
                     setFirstPage(0);
-                    writeRoute(`/music-stand/services/${plan!.id}`, {
+                    writeRoute(`/charts/services/${plan!.id}`, {
                       item: item.id,
                       document: e.target.value,
                       page: 0,
@@ -310,7 +311,7 @@ export function MusicianView({ exit }: { exit: () => void }) {
               firstPage={firstPage}
               onPage={(page) => {
                 if (plan && item)
-                  writeRoute(`/music-stand/services/${plan.id}`, {
+                  writeRoute(`/charts/services/${plan.id}`, {
                     item: item.id,
                     document: documentId ?? "chart",
                     page,

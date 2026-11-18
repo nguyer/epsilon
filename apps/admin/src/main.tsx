@@ -1,3 +1,6 @@
+import { AppBrand, AccountToolbar } from "./AppHeader";
+import { AuthGate } from "./auth";
+import { People } from "./People";
 import React, { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -9,7 +12,6 @@ import {
 } from "@church/music-model";
 import "./style.css";
 import { api } from "./api";
-import { AppLauncher } from "./AppLauncher";
 import { canonicalRoute, routeId, writeRoute } from "./routes";
 const MusicianView = lazy(() =>
   import("./musician/MusicianView").then((module) => ({
@@ -48,9 +50,9 @@ function App() {
     [creating, setCreating] = useState(false),
     [rehearsalId, setRehearsalId] = useState<string | null>(null);
   const [readOnly, setReadOnly] = useState(false);
-  const view = location.pathname.startsWith("/planning")
+  const view = location.pathname.startsWith("/plans")
     ? "planner"
-    : location.pathname.startsWith("/music-stand")
+    : location.pathname.startsWith("/charts")
       ? "musician"
       : location.pathname.startsWith("/slides")
         ? "slides"
@@ -60,8 +62,8 @@ function App() {
       (
         {
           library: "/songs",
-          planner: "/planning",
-          musician: "/music-stand",
+          planner: "/plans",
+          musician: "/charts",
           slides: "/slides",
         } as Record<string, string>
       )[value] ?? "/songs",
@@ -140,14 +142,8 @@ function App() {
   return (
     <>
       <header>
-        <div>
-          <small>CHURCH WORSHIP</small>
-          <h1>{view === "library" ? "Music library" : "Service planner"}</h1>
-        </div>
-        <span className="badge">
-          {view === "library" ? "Music library" : "Service planning"}
-        </span>
-        <AppLauncher />
+        <AppBrand app={view === "library" ? "songs" : "plans"} />
+        <AccountToolbar />
       </header>
       {view === "planner" ? (
         <ServicePlanner
@@ -593,24 +589,41 @@ const canonical = canonicalRoute(new URL(location.href));
 if (canonical !== location.pathname + location.search)
   history.replaceState(null, "", canonical);
 function Root() {
-  if (location.pathname === "/admin")
+  if (location.pathname === "/people") return <People />;
+  const placeholder = (
+    {
+      "/people": {
+        title: "People",
+        heading: "User management and roles",
+        text: "People management and permissions are coming soon.",
+      },
+      "/media": {
+        title: "Media",
+        heading: "Your shared media library",
+        text: "A dedicated Media workspace is coming soon. For now, upload and organize images and videos using the media picker in Slides.",
+      },
+      "/settings": {
+        title: "System settings",
+        heading: "System settings",
+        text: "Shared system settings are coming soon. Slide appearance and themes are available in Slides settings.",
+      },
+    } as Record<string, { title: string; heading: string; text: string }>
+  )[location.pathname];
+  if (placeholder)
     return (
       <>
         <header>
-          <h1>Admin</h1>
-          <AppLauncher />
+          <AppBrand app={location.pathname.slice(1)} />
+          <AccountToolbar />
         </header>
         <section className="content">
-          <h2>User management and roles</h2>
-          <p>
-            This app is planned. User administration and permissions are not
-            available yet.
-          </p>
+          <h2>{placeholder.heading}</h2>
+          <p>{placeholder.text}</p>
         </section>
       </>
     );
   if (
-    !/^\/(?:songs(?:\/[0-9a-f-]{36})?|planning(?:\/services\/[0-9a-f-]{36})?|music-stand(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?)\/?$/.test(
+    !/^\/(?:songs(?:\/[0-9a-f-]{36})?|plans(?:\/services\/[0-9a-f-]{36})?|charts(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?)\/?$/.test(
       location.pathname,
     )
   )
@@ -618,7 +631,7 @@ function Root() {
       <>
         <header>
           <h1>Page not found</h1>
-          <AppLauncher />
+          <AccountToolbar />
         </header>
         <p className="content">Choose an app to continue.</p>
       </>
@@ -627,6 +640,8 @@ function Root() {
 }
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <Root />
+    <AuthGate>
+      <Root />
+    </AuthGate>
   </React.StrictMode>,
 );

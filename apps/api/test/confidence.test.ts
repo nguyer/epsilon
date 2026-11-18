@@ -14,7 +14,7 @@ import {
   slideRecords,
   slideOperators,
 } from "@church/database";
-import { buildApp } from "../src/app.js";
+import { buildApp } from "./auth-fixture.js";
 test(
   "confidence output snapshots chords/cues/timing, streams separately, survives reconnect and rejects commands",
   { skip: !process.env.TEST_DATABASE_URL },

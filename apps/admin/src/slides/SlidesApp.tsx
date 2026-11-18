@@ -1,3 +1,6 @@
+import { AppBrand, AccountToolbar } from "../AppHeader";
+import { AppIcon } from "../AppIcon";
+import { useCurrentUser, canAccess } from "../auth";
 import {
   readThemeReturn,
   themeReturnItem,
@@ -24,7 +27,6 @@ import "./appearance.css";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
 import { SlidesSettings } from "./SlidesSettings";
 import { SlidesIcon } from "./SlidesIcon";
-import { AppLauncher } from "../AppLauncher";
 import { routeId, writeRoute } from "../routes";
 import { ServiceSelector } from "./ServiceSelector";
 import { serviceEntry } from "./service-entry";
@@ -100,6 +102,8 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
   );
 }
 export function SlidesApp({ exit }: { exit: () => void }) {
+  const currentUser = useCurrentUser();
+  const canPlan = canAccess(currentUser, "plans");
   const [session, setSession] = useState<Session | null>(() => {
     try {
       return JSON.parse(
@@ -610,17 +614,15 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   if (!session)
     return (
       <div className="slides-app" data-appearance={appearance}>
-        <SignIn
-          exit={exit}
-          enter={(value) => {
-            sessionStorage.setItem(
-              "church.slides.session",
-              JSON.stringify(value),
-            );
-            setError("");
-            setSession(value);
+        <p className="content">Please sign in again to continue.</p>
+        <button
+          onClick={() => {
+            sessionStorage.removeItem("church.slides.session");
+            location.reload();
           }}
-        />
+        >
+          Sign in
+        </button>
       </div>
     );
   return (
@@ -638,10 +640,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             <path d={showServices ? "m16 9-3 3 3 3" : "m13 9 3 3-3 3"} />
           </svg>
         </button>
-        <div>
-          <small>SLIDES CONTROLLER</small>
-          <h1>Slides</h1>
-        </div>
+        <AppBrand app="slides" />
 
         <span className="toolbar-service-title">
           {services.find((s) => s.id === serviceId)?.title ??
@@ -667,52 +666,30 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         >
           ●
         </span>
-        <span
-          className="toolbar-user"
-          role="img"
-          aria-label={`Signed in as ${session.name}`}
-          title={`Signed in as ${session.name}`}
-        >
-          <SlidesIcon name="user" />
-        </span>
-        <AppLauncher beforeLeave={leaveDraft} />
-        <button
-          className="secondary"
-          aria-label="Settings"
-          title="Settings"
-          aria-pressed={settings}
-          onClick={async () => {
-            if (themes) {
-              if (await leaveDraft()) {
-                setThemes(false);
-                setSettings(true);
+        <AccountToolbar beforeLeave={leaveDraft}>
+          <button
+            className="secondary"
+            aria-label="Settings"
+            title="Settings"
+            aria-pressed={settings}
+            onClick={async () => {
+              if (themes) {
+                if (await leaveDraft()) {
+                  setThemes(false);
+                  setSettings(true);
+                }
+                return;
               }
-              return;
-            }
-            if (settings) {
-              setSettings(false);
-              return;
-            }
-            if (await leaveDraft()) setSettings(true);
-          }}
-        >
-          <SlidesIcon name="settings" />
-        </button>
-        <button
-          className="secondary"
-          aria-label="Sign out"
-          title="Sign out"
-          onClick={async () => {
-            if (!(await leaveDraft())) return;
-            void request("/auth/logout", session, "POST").finally(() => {
-              sessionStorage.removeItem("church.slides.session");
-              setSession(null);
-              setRoom(null);
-            });
-          }}
-        >
-          <SlidesIcon name="exit" />
-        </button>
+              if (settings) {
+                setSettings(false);
+                return;
+              }
+              if (await leaveDraft()) setSettings(true);
+            }}
+          >
+            <AppIcon name="settings" />
+          </button>
+        </AccountToolbar>
       </header>
       {adding && (
         <AddServiceItem
@@ -811,7 +788,13 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               key={serviceId}
               room={room}
               selected={item?.id}
-              canEdit={!!room && connected && !busy && !room.service.archivedAt}
+              canEdit={
+                canPlan &&
+                !!room &&
+                connected &&
+                !busy &&
+                !room.service.archivedAt
+              }
               choose={async (id) => {
                 if (!(await leaveDraft())) return;
                 armed.current = null;
@@ -884,7 +867,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     void leaveDraft();
                   }}
                   removeDisabled={
-                    busy || !connected || !!room?.service.archivedAt
+                    !canPlan || busy || !connected || !!room?.service.archivedAt
                   }
                   removeItem={() => {
                     if (!room || !editingItem) return;
@@ -1096,92 +1079,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           </div>
         </>
       )}
-    </div>
-  );
-}
-function SignIn({
-  enter,
-  exit,
-}: {
-  enter: (s: Session) => void;
-  exit: () => void;
-}) {
-  const [name, setName] = useState(""),
-    [password, setPassword] = useState(""),
-    [register, setRegister] = useState(false),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
-  return (
-    <div className="slides-login">
-      <AppLauncher />
-      <small>CHURCH WORSHIP · SLIDES</small>
-      <h1>Make Sunday easy to follow.</h1>
-      <p>
-        Sign in with your operator name so your team can see who is working on
-        each part of the service.
-      </p>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          setBusy(true);
-          setError("");
-          void request<Session>(
-            register ? "/auth/register" : "/auth/login",
-            null,
-            "POST",
-            { name, password },
-          )
-            .then(enter)
-            .catch((e) => setError(e.message))
-            .finally(() => setBusy(false));
-        }}
-      >
-        <label>
-          Operator name
-          <input
-            required
-            minLength={3}
-            maxLength={40}
-            pattern="[A-Za-z0-9_-]+"
-            autoComplete="username"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            required
-            minLength={10}
-            maxLength={200}
-            autoComplete={register ? "new-password" : "current-password"}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        <button disabled={busy}>
-          {busy
-            ? "Please wait…"
-            : register
-              ? "Create operator account"
-              : "Sign in"}
-        </button>
-      </form>
-      <button className="secondary" onClick={() => setRegister(!register)}>
-        {register
-          ? "Use an existing account"
-          : "Create a local operator account"}
-      </button>
-      <p className="muted">
-        Local-network proof of concept. Registration is open to this network;
-        all operators have the same slides permissions.
-      </p>
     </div>
   );
 }

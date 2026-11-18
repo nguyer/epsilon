@@ -17,7 +17,7 @@ import {
   slideOperators,
 } from "@church/database";
 import { defaultStyle } from "@church/slides-model";
-import { buildApp } from "../src/app.js";
+import { buildApp } from "./auth-fixture.js";
 class Inbox {
   events: any[] = [];
   waiters: {

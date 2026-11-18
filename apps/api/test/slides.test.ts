@@ -12,7 +12,7 @@ import {
   slideRecords,
   slideOperators,
 } from "@church/database";
-import { buildApp } from "../src/app.js";
+import { buildApp } from "./auth-fixture.js";
 import {
   customInput,
   lyricLines,

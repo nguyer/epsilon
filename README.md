@@ -18,7 +18,7 @@ docker compose up --build -d
 
 Open http://localhost:3001. Compose waits for PostgreSQL, applies versioned migrations once, then starts the API serving the built frontend. No seed data is installed automatically; add a song, save it, add an arrangement, then upload resources. This machine currently contains one clearly named browser smoke-test song from verification. Data survives container restarts in `postgres_data` and `media_data` volumes. `docker compose down` preserves them; **do not use `down -v` unless intentionally deleting all data**.
 
-This is an unauthenticated local development milestone. Ports bind to loopback. Do not expose it to the church network or internet until authentication, roles, TLS and operational hardening are implemented. Change the default database password before deployment; use a URL-safe password or encode it in database URLs. No commercial music is bundled; upload only resources your church is entitled to use.
+This is a local development milestone with shared sign-in and app permissions. Keep it on a trusted network; TLS and operational hardening are still needed before internet deployment. Change the default database password before deployment; use a URL-safe password or encode it in database URLs. No commercial music is bundled; upload only resources your church is entitled to use.
 
 ## Develop
 
@@ -305,3 +305,21 @@ Authenticated APIs are `GET/POST /api/slides/themes`, `PUT /api/slides/themes/:i
 Migration `0009_fixed_church_theme` removes the former default-designation table. Legacy null/default-following bindings become ordinary links to the fixed Church default. If a different default had been selected, its current appearance is retained as Church default; any distinct older appearance still in use is preserved as a clearly named Previous Church default theme. Existing custom formatting, overrides and live snapshots are unchanged. The former default-assignment API and both related UI choices have been removed.
 
 Opening Manage themes from a service-item editor remembers the service and item. Back/Done returns to that item in edit mode, using its latest saved appearance. The return context is retained in the Themes URL across refreshes. Opening Themes from Settings still returns to the controller. If the original item was removed or the service archived while away, the controller explains that it is no longer available for editing.
+
+### App launcher names
+
+The launcher lists Plans, Slides, Media, Songs, Charts and People, in that order. Plans replaces Planning, Charts replaces Music Stand, and People replaces Admin. New bookmarks use `/plans`, `/charts` and `/people`; previous `/planning`, `/music-stand` and `/admin` links remain compatible and preserve selected service/item/page queries. Existing remembered app locations are carried forward. API/module names are unchanged.
+
+A smaller gear-icon **System settings** link appears beneath the app grid and opens `/settings`. It uses the same pending-edit flush as app links. Media and System settings currently have placeholder pages; People retains the former Admin user-management placeholder. Slides' own Settings remains separate for appearance and themes.
+
+## People and app access
+
+Open **People** from the app switcher as an Admin to create accounts, reset passwords, disable users, and assign app access. User Type is either **User** or **Admin**. Admins have every app and System settings; Users only see the apps granted to them. People management itself requires Admin. An enabled Admin must always remain.
+
+Existing Slides accounts retain their passwords and become Admins when migration 0010 runs. New installations offer a one-time first Admin setup; after that only Admins can create accounts. All apps share an eight-hour session. Password, User Type, enabled status, and effective app-access changes revoke that user's sessions and disconnect their controller sessions. Profile names and group assignments preserve sign-in. Users can sign out from the app switcher in every app. Audience/confidence outputs and projection media content remain public for output windows on the trusted local network.
+
+Slides access permits editing slides, but adding, deleting, or reordering service items requires Plans access too. These permissions are enforced by the API. Apps share read access needed for their own screens (for example Charts can read its services, songs, and resources). The device preview on port 3003 retains its existing restriction on library writes.
+
+Create ministry groups in People → Groups, then add roles within each group. On a user, assign any number of groups and roles within those groups. Removing a group or role removes its assignments. Accounts can be disabled rather than deleted. Assigning service items to groups and scheduling required roles is deferred.
+
+People accounts include separate first and last names alongside the login username. Existing accounts start with blank name fields. Users and Groups use independently scrolling sidebars and detail panes; user group assignments expand their roles inline.

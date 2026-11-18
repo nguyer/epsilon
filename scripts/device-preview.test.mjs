@@ -18,11 +18,16 @@ test("device preview rejects clients outside the configured local subnet", async
     await new Promise((resolve) => server.close(resolve));
   }
 });
-test("device preview allows reads without login and blocks all library writes", async () => {
+test("device preview forwards shared authentication and blocks all library writes", async () => {
   const upstream = http.createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
     res.setHeader("Content-Type", "application/json");
+    if (req.url.startsWith("/api/auth/"))
+      res.setHeader(
+        "Set-Cookie",
+        "church_session=test-token; HttpOnly; SameSite=Strict; Path=/",
+      );
     res.end(
       JSON.stringify({
         path: req.url,
@@ -138,7 +143,23 @@ test("device preview allows reads without login and blocks all library writes", 
         headers: { authorization: "Bearer test-slide-token" },
       })
     ).json();
-    assert.equal(libraryRead.authorization, null);
+    assert.equal(libraryRead.authorization, "Bearer test-slide-token");
+    const login = await fetch(url + "/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "admin", password: "test-password" }),
+    });
+    assert.equal(login.status, 200);
+    assert.ok(login.headers.get("set-cookie").startsWith("church_session="));
+    const me = await (
+      await fetch(url + "/api/auth/me", {
+        headers: {
+          cookie: "church_session=test-token; unrelated=do-not-forward",
+        },
+      })
+    ).json();
+    assert.equal(me.cookie, "church_session=test-token");
+
     assert.equal((await read.json()).cookie, null);
     for (const method of ["POST", "PUT", "PATCH", "DELETE"])
       assert.equal(
@@ -160,6 +181,11 @@ test("device preview allows reads without login and blocks all library writes", 
       assert.equal((await fetch(url + path)).status, 404);
     for (const page of [
       "/admin",
+      "/people",
+      "/media",
+      "/settings",
+      "/plans/services/00000000-0000-4000-8000-000000000001",
+      "/charts/services/00000000-0000-4000-8000-000000000001?page=2",
       "/songs",
       "/planning",
       "/music-stand",

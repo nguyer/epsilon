@@ -71,7 +71,7 @@ export function ServicePlanner({
       if (alive.current) {
         setPlans(services);
         setSongs(library);
-        const id = routeId("planning");
+        const id = routeId("plans");
         if (id) accept(await api<ServiceDetail>(`/services/${id}`));
       }
     });
@@ -82,7 +82,7 @@ export function ServicePlanner({
   function accept(next: ServiceDetail) {
     if (!alive.current) return;
     setPlan(next);
-    writeRoute(`/planning/services/${next.id}`);
+    writeRoute(`/plans/services/${next.id}`);
     setPlans((current) =>
       sortPlans([...current.filter((p) => p.id !== next.id), next]),
     );
@@ -136,7 +136,7 @@ export function ServicePlanner({
               onClick={() => {
                 setCreating(true);
                 setPlan(null);
-                writeRoute("/planning");
+                writeRoute("/plans");
                 setEditing(null);
                 setError("");
               }}

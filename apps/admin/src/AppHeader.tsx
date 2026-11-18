@@ -1,0 +1,51 @@
+import type { ReactNode } from "react";
+import { AppIcon } from "./AppIcon";
+import { AppLauncher } from "./AppLauncher";
+import { useCurrentUser, signOut } from "./auth";
+import { apps } from "./routes";
+export function AppBrand({ app }: { app: string }) {
+  const entry = apps.find((a) => a.path === "/" + app),
+    name = entry?.name ?? "System settings";
+  return (
+    <div className="app-brand">
+      <AppIcon name={entry?.icon ?? "settings"} />
+      <h1>{name}</h1>
+    </div>
+  );
+}
+export function AccountToolbar({
+  beforeLeave,
+  children,
+}: {
+  beforeLeave?: () => Promise<boolean>;
+  children?: ReactNode;
+}) {
+  const user = useCurrentUser();
+  return (
+    <div className="account-toolbar">
+      <span
+        className="account-user"
+        role="img"
+        aria-label={`Signed in as ${user?.name ?? "user"}`}
+        title={`Signed in as ${user?.name ?? "user"}`}
+      >
+        <AppIcon name="user" />
+      </span>
+      <AppLauncher beforeLeave={beforeLeave} />
+      {children}
+      <button
+        type="button"
+        className="secondary account-logout"
+        aria-label="Sign out"
+        title="Sign out"
+        onClick={() => {
+          void (async () => {
+            if (!beforeLeave || (await beforeLeave())) await signOut();
+          })();
+        }}
+      >
+        <AppIcon name="exit" />
+      </button>
+    </div>
+  );
+}

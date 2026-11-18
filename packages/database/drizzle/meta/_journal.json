@@ -71,6 +71,20 @@
       "when": 1795019817018,
       "tag": "0009_fixed_church_theme",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795023426025,
+      "tag": "0010_people",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795025664459,
+      "tag": "0011_user_names",
+      "breakpoints": true
     }
   ]
 }

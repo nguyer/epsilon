@@ -1,0 +1,27 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { canAccess, type CurrentUser } from "../src/access";
+test("User Type and app grants control launcher links and direct app access", () => {
+  const user: CurrentUser = {
+    id: "1",
+    name: "volunteer",
+    userType: "User",
+    appAccess: ["slides", "charts"],
+  };
+  assert.equal(canAccess(user, "slides"), true);
+  assert.equal(canAccess(user, "charts"), true);
+  assert.equal(canAccess(user, "plans"), false);
+  assert.equal(canAccess(user, "settings"), false);
+  assert.equal(canAccess(null, "slides"), false);
+  const admin = { ...user, userType: "Admin" as const, appAccess: [] };
+  for (const app of [
+    "plans",
+    "slides",
+    "media",
+    "songs",
+    "charts",
+    "people",
+    "settings",
+  ])
+    assert.equal(canAccess(admin, app), true);
+});

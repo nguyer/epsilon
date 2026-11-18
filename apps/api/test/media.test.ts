@@ -14,7 +14,7 @@ import {
   slideOperators,
 } from "@church/database";
 import { defaultStyle } from "@church/slides-model";
-import { buildApp } from "../src/app.js";
+import { buildApp } from "./auth-fixture.js";
 import { mediaType } from "../src/modules/media.js";
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVZkAAAAASUVORK5CYII=",

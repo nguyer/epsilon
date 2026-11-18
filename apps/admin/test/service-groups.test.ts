@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { groupServices, localDate } from "../src/slides/service-groups";
-import { canonicalRoute } from "../src/routes";
+import { apps, canonicalRoute } from "../src/routes";
 import type { ServicePlan } from "@church/planning-model";
 test("service sidebar groups local calendar dates, sorts times and places unspecified times last", () => {
   const service = (id: string, date: string, time: string | null) =>
@@ -34,10 +34,7 @@ test("service sidebar groups local calendar dates, sorts times and places unspec
 });
 test("legacy links have stable canonical app routes and preserve audience IDs", () => {
   assert.equal(canonicalRoute(new URL("http://church/?slides")), "/slides");
-  assert.equal(
-    canonicalRoute(new URL("http://church/?musician")),
-    "/music-stand",
-  );
+  assert.equal(canonicalRoute(new URL("http://church/?musician")), "/charts");
   assert.equal(canonicalRoute(new URL("http://church/")), "/songs");
   assert.equal(
     canonicalRoute(
@@ -49,4 +46,28 @@ test("legacy links have stable canonical app routes and preserve audience IDs", 
     canonicalRoute(new URL("http://church/slides/settings?item=abc")),
     "/slides/settings?item=abc",
   );
+});
+
+test("app launcher names and order match the new lineup and legacy bookmarks retain their location", () => {
+  assert.deepEqual(
+    apps.map((app) => app.name),
+    ["Plans", "Slides", "Media", "Songs", "Charts", "People"],
+  );
+  assert.equal(
+    canonicalRoute(
+      new URL(
+        "http://church/planning/services/00000000-0000-4000-8000-000000000001?item=abc",
+      ),
+    ),
+    "/plans/services/00000000-0000-4000-8000-000000000001?item=abc",
+  );
+  assert.equal(
+    canonicalRoute(
+      new URL(
+        "http://church/music-stand/services/00000000-0000-4000-8000-000000000001?page=2",
+      ),
+    ),
+    "/charts/services/00000000-0000-4000-8000-000000000001?page=2",
+  );
+  assert.equal(canonicalRoute(new URL("http://church/admin")), "/people");
 });

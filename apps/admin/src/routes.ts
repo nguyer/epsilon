@@ -1,9 +1,10 @@
 export const apps = [
-  { name: "Planning", path: "/planning", icon: "calendar" },
-  { name: "Songs", path: "/songs", icon: "music" },
-  { name: "Music Stand", path: "/music-stand", icon: "book" },
+  { name: "Plans", path: "/plans", icon: "calendar" },
   { name: "Slides", path: "/slides", icon: "slides" },
-  { name: "Admin", path: "/admin", icon: "user" },
+  { name: "Media", path: "/media", icon: "media" },
+  { name: "Songs", path: "/songs", icon: "music" },
+  { name: "Charts", path: "/charts", icon: "book" },
+  { name: "People", path: "/people", icon: "user" },
 ] as const;
 export function routeId(
   section: string,
@@ -37,7 +38,19 @@ export function writeRoute(
 }
 export function appHref(path: string) {
   try {
-    const saved = localStorage.getItem(`church.route${path}`);
+    const oldPath = (
+      {
+        "/plans": "/planning",
+        "/charts": "/music-stand",
+        "/people": "/admin",
+      } as Record<string, string>
+    )[path];
+    const stored =
+      localStorage.getItem(`church.route${path}`) ??
+      (oldPath ? localStorage.getItem(`church.route${oldPath}`) : null);
+    const saved = stored
+      ? canonicalRoute(new URL(stored, location.origin))
+      : null;
     if (
       saved &&
       (saved === path ||
@@ -52,6 +65,14 @@ export function appHref(path: string) {
   return path;
 }
 export function canonicalRoute(url: URL) {
+  for (const [oldPath, newPath] of [
+    ["/planning", "/plans"],
+    ["/music-stand", "/charts"],
+    ["/admin", "/people"],
+  ]) {
+    if (url.pathname === oldPath || url.pathname.startsWith(oldPath + "/"))
+      return newPath + url.pathname.slice(oldPath.length) + url.search;
+  }
   const screen = url.searchParams.get("screen");
   if (url.pathname === "/" && screen && /^[0-9a-f-]{36}$/.test(screen))
     return `/slides/services/${screen}/audience`;
@@ -59,7 +80,7 @@ export function canonicalRoute(url: URL) {
     return url.searchParams.has("slides")
       ? "/slides"
       : url.searchParams.has("musician")
-        ? "/music-stand"
+        ? "/charts"
         : "/songs";
   return url.pathname + url.search;
 }
