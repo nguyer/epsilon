@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { numericDraft, commitNumericDraft } from "./numeric-value";
 export function NumericSlider({
+  reset,
   label,
   value,
   min,
@@ -10,6 +11,7 @@ export function NumericSlider({
   unit = "",
   change,
 }: {
+  reset?: () => void;
   label: string;
   value: number;
   min: number;
@@ -29,7 +31,21 @@ export function NumericSlider({
   }
   return (
     <div className="numeric-slider">
-      <label htmlFor={id}>{label}</label>
+      <div className="numeric-label">
+        <label htmlFor={id}>{label}</label>
+        {reset && (
+          <span className="theme-field-status">
+            Override{" "}
+            <button
+              type="button"
+              onClick={reset}
+              aria-label={`Reset ${label} to theme`}
+            >
+              Reset
+            </button>
+          </span>
+        )}
+      </div>
       <div className="numeric-slider-inputs">
         <input
           id={id}

@@ -610,7 +610,7 @@ function Root() {
       </>
     );
   if (
-    !/^\/(?:songs(?:\/[0-9a-f-]{36})?|planning(?:\/services\/[0-9a-f-]{36})?|music-stand(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence))?)\/?$/.test(
+    !/^\/(?:songs(?:\/[0-9a-f-]{36})?|planning(?:\/services\/[0-9a-f-]{36})?|music-stand(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?)\/?$/.test(
       location.pathname,
     )
   )

@@ -117,6 +117,22 @@ test("device preview allows reads without login and blocks all library writes", 
     );
     assert.equal(mediaWrite.status, 200);
     assert.equal((await mediaWrite.json()).authorization, "Bearer media-token");
+    const themeWrite = await fetch(
+      url + "/api/slides/themes/00000000-0000-4000-8000-000000000001",
+      {
+        method: "PUT",
+        headers: {
+          authorization: "Bearer scoped-token",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ revision: 1 }),
+      },
+    );
+    assert.equal(themeWrite.status, 200);
+    assert.equal(
+      (await themeWrite.json()).authorization,
+      "Bearer scoped-token",
+    );
     const libraryRead = await (
       await fetch(url + "/api/songs", {
         headers: { authorization: "Bearer test-slide-token" },
@@ -148,6 +164,8 @@ test("device preview allows reads without login and blocks all library writes", 
       "/planning",
       "/music-stand",
       "/slides/settings",
+      "/slides/themes",
+      "/slides/themes/00000000-0000-4000-8000-000000000001",
       "/slides/services/00000000-0000-4000-8000-000000000001/confidence",
       "/slides/services/00000000-0000-4000-8000-000000000001?slide=2",
       "/slides/services/00000000-0000-4000-8000-000000000001/audience",

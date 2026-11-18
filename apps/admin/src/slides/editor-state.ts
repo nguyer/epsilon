@@ -2,12 +2,14 @@ import {
   customInput,
   styleInput,
   lyricSlides,
+  type ThemeBinding,
   type DeckItem,
   type Slide,
   type CustomSlides,
   type SlideStyle,
 } from "@church/slides-model";
 export type EditorDocument = {
+  theme?: ThemeBinding;
   style: SlideStyle;
   slides: CustomSlides["slides"];
 };
@@ -21,7 +23,11 @@ export function initialFrame(item: DeckItem): EditorFrame {
           item.record.data ?? { slides: [], style: item.style },
         );
   return {
-    document: structuredClone({ style: item.style, slides: custom.slides }),
+    document: structuredClone({
+      style: item.style,
+      slides: custom.slides,
+      ...(item.theme ? { theme: item.theme } : {}),
+    }),
     selected: item.slides[0]?.id ?? null,
   };
 }
@@ -79,6 +85,8 @@ export function reorderSlides(
 }
 export function payload(item: DeckItem, document: EditorDocument) {
   return item.kind === "song"
-    ? styleInput.parse(document.style)
+    ? document.theme
+      ? { style: styleInput.parse(document.style), theme: document.theme }
+      : styleInput.parse(document.style)
     : customInput.parse(document);
 }

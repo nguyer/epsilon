@@ -192,3 +192,21 @@ export const mediaAssets = pgTable(
     check("media_asset_bytes", sql`${t.bytes}>0`),
   ],
 );
+
+export const slideThemes = pgTable(
+  "slide_themes",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    name: text().notNull(),
+    style: jsonb().notNull(),
+    revision: integer().notNull().default(1),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("slide_theme_name_idx").on(sql`lower(${t.name})`),
+    check("slide_theme_revision", sql`${t.revision}>0`),
+  ],
+);

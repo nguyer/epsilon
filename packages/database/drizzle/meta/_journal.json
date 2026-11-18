@@ -57,6 +57,20 @@
       "when": 1795009375589,
       "tag": "0007_shared_media",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795018536674,
+      "tag": "0008_slide_themes",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795019817018,
+      "tag": "0009_fixed_church_theme",
+      "breakpoints": true
     }
   ]
 }

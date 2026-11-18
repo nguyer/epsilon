@@ -98,6 +98,91 @@ export const fontWeights = [
   { value: 800, label: "Extra Bold" },
   { value: 900, label: "Black" },
 ];
+export const themeAppearanceInput = styleSchema
+  .omit({ linesPerSlide: true, breaks: true })
+  .strict();
+export type ThemeAppearance = z.infer<typeof themeAppearanceInput>;
+export const appearanceKeys = Object.keys(
+  themeAppearanceInput.shape,
+) as (keyof ThemeAppearance)[];
+export type ThemeOverrides = Omit<
+  Partial<ThemeAppearance>,
+  "backgroundMedia"
+> & { backgroundMedia?: MediaReference | null };
+export const themeOverridesInput = z
+  .record(z.string(), z.unknown())
+  .superRefine((data, ctx) => {
+    for (const [key, value] of Object.entries(data)) {
+      if (key === "backgroundMedia" && value === null) continue;
+      const schema = themeAppearanceInput.shape[key as keyof ThemeAppearance];
+      if (
+        !appearanceKeys.includes(key as keyof ThemeAppearance) ||
+        !schema.safeParse(value).success
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: "Invalid theme override",
+        });
+    }
+  })
+  .transform((data) => data as ThemeOverrides);
+export const churchDefaultThemeId = "00000000-0000-4000-8000-000000000001";
+export const themeBindingInput = z
+  .object({
+    themeId: z.string().uuid().nullable(),
+    overrides: themeOverridesInput,
+  })
+  .strict()
+  .transform((binding) => ({
+    ...binding,
+    themeId: binding.themeId ?? churchDefaultThemeId,
+  }));
+export type ThemeBinding = z.infer<typeof themeBindingInput>;
+export type SlideTheme = {
+  id: string;
+  name: string;
+  style: ThemeAppearance;
+  revision: number;
+  updatedBy: string;
+  updatedAt: string;
+};
+export type ThemeCatalog = {
+  themes: SlideTheme[];
+  defaultThemeId: string;
+  revision: number;
+};
+export function themeAppearance(style: SlideStyle): ThemeAppearance {
+  return themeAppearanceInput.parse(styleWithoutLayout(style));
+}
+function styleWithoutLayout(style: SlideStyle) {
+  const { linesPerSlide, breaks, ...appearance } = style;
+  return appearance;
+}
+export function resolveThemeStyle(
+  local: SlideStyle,
+  binding: ThemeBinding,
+  base: ThemeAppearance,
+): SlideStyle {
+  const appearance = { ...base, ...binding.overrides };
+  if (appearance.backgroundMedia === null) delete appearance.backgroundMedia;
+  return styleInput.parse({
+    ...appearance,
+    linesPerSlide: local.linesPerSlide,
+    breaks: local.breaks,
+  });
+}
+export function themeChanges(
+  previous: SlideStyle,
+  next: SlideStyle,
+): ThemeOverrides {
+  const changed: Record<string, unknown> = {};
+  for (const key of appearanceKeys)
+    if (JSON.stringify(previous[key]) !== JSON.stringify(next[key]))
+      changed[key] =
+        key === "backgroundMedia" && next[key] === undefined ? null : next[key];
+  return changed as ThemeOverrides;
+}
 export type ChordAt = { column: number; chord: string };
 export type ConfidenceLine = { text: string; chords: ChordAt[] };
 export type ConfidenceState = {
@@ -281,6 +366,7 @@ export const customInput = z
       )
       .max(50),
     style: styleInput,
+    theme: themeBindingInput.optional(),
   })
   .strict();
 export type CustomSlides = z.infer<typeof customInput>;
@@ -300,6 +386,9 @@ export type Slide = {
   end?: number;
 };
 export type DeckItem = {
+  theme?: ThemeBinding;
+  themeBase?: ThemeAppearance;
+  themeStamp?: string;
   id: string;
   title: string;
   kind: string;

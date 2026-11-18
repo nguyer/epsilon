@@ -1,10 +1,12 @@
 import type { Appearance } from "./appearance";
 export function SlidesSettings({
+  themes,
   appearance,
   change,
   back,
   saved,
 }: {
+  themes: () => void;
   appearance: Appearance;
   change: (value: Appearance) => void;
   back: () => void;
@@ -17,6 +19,7 @@ export function SlidesSettings({
       </button>
       <p className="settings-eyebrow">SLIDES / SETTINGS</p>
       <h1 id="settings-title">Settings</h1>
+      <button onClick={themes}>Slide themes</button>
       <fieldset className="appearance-settings">
         <legend>Appearance</legend>
         <p>Choose the control surface that works best in your room.</p>

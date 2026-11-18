@@ -37,7 +37,7 @@ export function createDevicePreview({
     }
     const pathname = new URL(req.url, "http://" + expected).pathname;
     const slidesPath =
-      /^\/api\/slides\/(?:auth\/(?:register|login|logout|me)|services\/[0-9a-f-]{36}(?:\/(?:live|items\/[0-9a-f-]{36}|plan-items(?:\/[0-9a-f-]{36})?|plan-order))?|output\/[0-9a-f-]{36})$/.test(
+      /^\/api\/slides\/(?:auth\/(?:register|login|logout|me)|themes(?:\/[0-9a-f-]{36})?|services\/[0-9a-f-]{36}(?:\/(?:live|items\/[0-9a-f-]{36}|plan-items(?:\/[0-9a-f-]{36})?|plan-order))?|output\/[0-9a-f-]{36})$/.test(
         pathname,
       );
     const mediaPath =
@@ -62,7 +62,7 @@ export function createDevicePreview({
     // Restrict the proxy to library reads and built frontend assets, with a fixed upstream.
     if (!(
       pathname === "/" ||
-      /^\/(?:songs(?:\/[0-9a-f-]{36})?|planning(?:\/services\/[0-9a-f-]{36})?|music-stand(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence))?|admin)\/?$/.test(
+      /^\/(?:songs(?:\/[0-9a-f-]{36})?|planning(?:\/services\/[0-9a-f-]{36})?|music-stand(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?|admin)\/?$/.test(
         pathname,
       ) ||
       slidesPath ||

@@ -1,3 +1,10 @@
+import {
+  readThemeReturn,
+  themeReturnItem,
+  type ThemeReturn,
+} from "./theme-return";
+import { SlideThemes, mergeThemeCatalog } from "./SlideThemes";
+import type { ThemeCatalog } from "@church/slides-model";
 import { ConfidenceCanvas } from "./ConfidenceMonitor";
 import { warmMedia } from "./media-cache";
 import { WallClock } from "./Clock";
@@ -103,20 +110,39 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     }
   });
   const [services, setServices] = useState<ServicePlan[]>([]),
-    [serviceId, setServiceId] = useState(() => routeId("slides")),
+    [serviceId, setServiceId] = useState(
+      () =>
+        routeId("slides") ||
+        readThemeReturn(new URL(location.href))?.serviceId ||
+        "",
+    ),
     [room, setRoom] = useState<Room | null>(null),
     [itemId, setItemId] = useState(
-      () => new URLSearchParams(location.search).get("item") ?? "",
+      () =>
+        new URLSearchParams(location.search).get("item") ??
+        readThemeReturn(new URL(location.href))?.itemId ??
+        "",
     ),
     [preview, setPreview] = useState(() =>
       Math.max(
         0,
-        Number(new URLSearchParams(location.search).get("slide")) || 0,
+        Number(new URLSearchParams(location.search).get("slide")) ||
+          readThemeReturn(new URL(location.href))?.slide ||
+          0,
       ),
     ),
     [error, setError] = useState(""),
     [connected, setConnected] = useState(false),
     [busy, setBusy] = useState(false);
+  const returnToItem = useRef<ThemeReturn | null>(
+    readThemeReturn(new URL(location.href)),
+  );
+  const [themes, setThemes] = useState(() =>
+    location.pathname.startsWith("/slides/themes"),
+  );
+  const [themeCatalog, setThemeCatalog] = useState<ThemeCatalog | null>(null);
+  const updateThemes = (next: ThemeCatalog) =>
+    setThemeCatalog((previous) => mergeThemeCatalog(previous, next));
   const [settings, setSettings] = useState(() =>
     location.pathname.endsWith("/settings"),
   );
@@ -173,6 +199,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     null,
   );
   const editor = useRef<SlideEditorHandle>(null);
+  const themeEditor = useRef<SlideEditorHandle>(null);
   const leaving = useRef(false);
   const clientId = useRef(
     Math.random().toString(36).slice(2) + Date.now().toString(36),
@@ -208,6 +235,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         if (event.type === "snapshot") {
           if ((event.room?.service.id ?? "") !== selectedService.current)
             return;
+          if (event.themes) updateThemes(event.themes);
           setServices(event.services);
           if (event.room && preferLiveOnEntry.current) {
             preferLiveOnEntry.current = false;
@@ -248,6 +276,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   }, [item?.id, chosen?.id]);
   const selectedStyle = item?.style ?? defaultStyle;
   useEffect(() => {
+    if (themes) return;
     // Do not rewrite the bookmark until its subscribed room has arrived.
     if (serviceId && (!room || room.service.id !== serviceId)) return;
     writeRoute(
@@ -259,7 +288,47 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         slide: Math.max(0, Math.min(preview, Math.max(0, slides.length - 1))),
       },
     );
-  }, [serviceId, room?.service.id, item?.id, preview, settings]);
+  }, [serviceId, room?.service.id, item?.id, preview, settings, themes]);
+  const returningFromThemes = useRef(false);
+  async function finishThemes() {
+    if (returningFromThemes.current) return;
+    returningFromThemes.current = true;
+    const context = returnToItem.current;
+    try {
+      let latest = room;
+      if (context) {
+        setBusy(true);
+        try {
+          latest = await request<Room>(
+            `/services/${context.serviceId}`,
+            session,
+          );
+          setRoom((current) => applySnapshot(current, latest));
+        } catch (e) {
+          setError((e as Error).message);
+        }
+      }
+      returnToItem.current = null;
+      setThemes(false);
+      setSettings(false);
+      if (context) {
+        const restored = themeReturnItem(latest, context);
+        if (restored) {
+          setItemId(restored.id);
+          setPreview(context.slide);
+          setEditingItem(structuredClone(restored));
+          setEditing(true);
+          setEditorPresence("");
+        } else
+          setError(
+            "The previous service item is no longer available for editing.",
+          );
+      }
+    } finally {
+      setBusy(false);
+      returningFromThemes.current = false;
+    }
+  }
   async function chooseService(id: string) {
     if (id === serviceId) return;
     if (!(await leaveDraft())) return;
@@ -289,6 +358,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     channel.current?.presence(target.current);
   }, [target.current.target, target.current.draft, session, serviceId]);
   async function leaveDraft() {
+    if (themes) return (await themeEditor.current?.flush()) !== false;
     if (!editing) return true;
     if (leaving.current) return false;
     leaving.current = true;
@@ -450,7 +520,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     }
   }
   function navigate(direction: Direction) {
-    if (settings) return;
+    if (settings || themes) return;
     if (
       editing ||
       !session ||
@@ -507,7 +577,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         ) || !!element?.isContentEditable;
       const direction = arrowDirection(
         event,
-        editing || settings || planDialog,
+        editing || settings || themes || planDialog,
         typing,
       );
       if (
@@ -534,6 +604,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     busy,
     editing,
     settings,
+    themes,
     planDialog,
   ]);
   if (!session)
@@ -611,6 +682,13 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           title="Settings"
           aria-pressed={settings}
           onClick={async () => {
+            if (themes) {
+              if (await leaveDraft()) {
+                setThemes(false);
+                setSettings(true);
+              }
+              return;
+            }
             if (settings) {
               setSettings(false);
               return;
@@ -689,8 +767,23 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           </div>
         </Modal>
       )}
-      {settings ? (
+      {themes ? (
+        <SlideThemes
+          ref={themeEditor}
+          catalog={themeCatalog}
+          update={updateThemes}
+          token={session.token}
+          connected={connected}
+          returnTo={returnToItem.current}
+          back={finishThemes}
+        />
+      ) : settings ? (
         <SlidesSettings
+          themes={() => {
+            setSettings(false);
+            setThemes(true);
+            writeRoute("/slides/themes");
+          }}
           appearance={appearance}
           change={changeAppearance}
           saved={appearanceSaved}
@@ -765,6 +858,25 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                   }
                   removed={!room?.items.some((i) => i.id === editingItem.id)}
                   connected={connected}
+                  themeCatalog={themeCatalog ?? undefined}
+                  manageThemes={() => {
+                    const context = {
+                      serviceId,
+                      itemId: editingItem?.id ?? item?.id ?? "",
+                      slide: preview,
+                    };
+                    void leaveDraft().then((ok) => {
+                      if (ok) {
+                        returnToItem.current = context;
+                        setThemes(true);
+                        writeRoute("/slides/themes", {
+                          returnService: context.serviceId,
+                          returnItem: context.itemId,
+                          returnSlide: context.slide,
+                        });
+                      }
+                    });
+                  }}
                   mediaToken={session!.token}
                   sidebar={formatSidebar}
                   presence={setEditorPresence}

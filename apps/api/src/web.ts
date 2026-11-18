@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import fastifyStatic from "@fastify/static";
 // Only application pages fall back to the SPA; missing API/media/assets stay 404.
 export const appPage =
-  /^\/(?:songs(?:\/[0-9a-f-]{36})?|planning(?:\/services\/[0-9a-f-]{36})?|music-stand(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence))?|admin)\/?$/;
+  /^\/(?:songs(?:\/[0-9a-f-]{36})?|planning(?:\/services\/[0-9a-f-]{36})?|music-stand(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?|admin)\/?$/;
 export async function registerWeb(app: FastifyInstance, root: string) {
   await app.register(fastifyStatic, { root });
   app.setNotFoundHandler((req, reply) => {

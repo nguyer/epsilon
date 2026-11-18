@@ -26,6 +26,7 @@ type Dependencies = {
   authenticate: (token: string) => Promise<User>;
   room: (id: string) => Promise<Room>;
   catalog: () => Promise<ServicePlan[]>;
+  themes?: () => Promise<import("@church/slides-model").ThemeCatalog>;
   output: (id: string) => Promise<{ revision: number; output: OutputState }>;
 };
 const subscribe = z.discriminatedUnion("role", [
@@ -119,15 +120,16 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
         if (client.role === "controller") {
           const serviceId = client.serviceId,
             version = client.subscriptionVersion;
-          const [services, room] = await Promise.all([
+          const [services, room, themes] = await Promise.all([
             deps.catalog(),
             serviceId ? deps.room(serviceId) : Promise.resolve(null),
+            deps.themes?.(),
           ]);
           if (version !== client.subscriptionVersion) {
             client.refreshNeeded = true;
             continue;
           }
-          send(client, { type: "snapshot", services, room });
+          send(client, { type: "snapshot", services, room, themes });
         } else if (
           (client.role === "audience" || client.role === "confidence") &&
           client.serviceId

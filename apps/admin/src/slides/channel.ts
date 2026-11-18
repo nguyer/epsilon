@@ -6,7 +6,12 @@ import type {
 } from "@church/slides-model";
 import type { ServicePlan } from "@church/planning-model";
 export type SlideEvent =
-  | { type: "snapshot"; services: ServicePlan[]; room: Room | null }
+  | {
+      type: "snapshot";
+      services: ServicePlan[];
+      room: Room | null;
+      themes?: import("@church/slides-model").ThemeCatalog;
+    }
   | { type: "live"; serviceId: string; record: RecordState }
   | { type: "presence"; serviceId: string; peers: Room["peers"] }
   | {

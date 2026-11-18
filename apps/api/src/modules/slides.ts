@@ -1,3 +1,4 @@
+import { registerThemes, themeCatalog } from "./slide-themes.js";
 import {
   addServiceItem,
   removeServiceItem,
@@ -26,6 +27,11 @@ import { z } from "zod";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import {
+  churchDefaultThemeId,
+  themeBindingInput,
+  resolveThemeStyle,
+  type ThemeBinding,
+  type ThemeAppearance,
   confidenceForSlide,
   nextConfidenceLine,
   audienceOutput,
@@ -109,6 +115,7 @@ export async function slides(
   const operator = (req: FastifyRequest) =>
     authenticate(req.headers.authorization?.replace(/^Bearer /, ""));
   await mediaLibrary(app, db, mediaDir, operator);
+  await registerThemes(app, db, operator);
   for (const action of ["register", "login"] as const)
     app.post(`/api/slides/auth/${action}`, async (req, reply) => {
       const key = req.ip;
@@ -204,6 +211,7 @@ export async function slides(
       .select()
       .from(slideRecords)
       .where(inArray(slideRecords.key, keys));
+    const catalog = await themeCatalog(db);
     const items = rows.map(({ item, chart, songTitle }) => {
       const key = item.arrangementId
           ? `song:${item.arrangementId}`
@@ -215,13 +223,33 @@ export async function slides(
       const sourceHash = hash(chart ?? "");
       const parsed = lyricLines(chart ?? "");
       const config = saved.data as {
+        theme?: ThemeBinding;
         sourceHash?: string;
         style?: SlideStyle;
       } | null;
       const custom = customInput.safeParse(
         saved.data ?? { slides: [], style: defaultStyle },
       );
-      let style = styleInput.parse(config?.style ?? {});
+      const binding =
+        config?.theme ??
+        (!saved.data
+          ? { themeId: churchDefaultThemeId, overrides: {} }
+          : undefined);
+      const theme = binding
+        ? catalog.themes.find(
+            (theme) => theme.id === (binding.themeId ?? churchDefaultThemeId),
+          )
+        : undefined;
+      if (binding && !theme)
+        throw new ErrorResponse(409, "The linked slide theme is unavailable.");
+      let style =
+        binding && theme
+          ? resolveThemeStyle(
+              styleInput.parse(config?.style ?? {}),
+              binding,
+              theme.style,
+            )
+          : styleInput.parse(config?.style ?? {});
       const changed =
         item.kind === "song" &&
         !!config?.sourceHash &&
@@ -233,6 +261,11 @@ export async function slides(
         kind: item.kind,
         arrangementId: item.arrangementId,
         sourceHash,
+        theme: binding,
+        themeBase: theme?.style,
+        themeStamp: theme
+          ? hash(JSON.stringify([theme.id, theme.revision, 0]))
+          : undefined,
         record: saved,
         style,
         lines: item.kind === "song" ? parsed.lines : [],
@@ -304,6 +337,7 @@ export async function slides(
   }
   const hub = slidesRealtime(app, {
     authenticate,
+    themes: () => themeCatalog(db),
     room,
     output,
     catalog: async () => {
@@ -436,17 +470,39 @@ export async function slides(
             409,
             "The library chart changed. Reload this editor to review the new lyrics.",
           );
-        const style = styleInput.parse(input.data);
+        const linked = z
+          .object({ style: styleInput, theme: themeBindingInput })
+          .strict()
+          .safeParse(input.data);
+        const style = linked.success
+          ? linked.data.style
+          : styleInput.parse(input.data);
         if (style.breaks.some((n) => n >= item.lines.length))
           throw new ErrorResponse(400, "A custom break is outside this song.");
-        data = { sourceHash: item.sourceHash, style };
+        data = {
+          sourceHash: item.sourceHash,
+          style,
+          ...(linked.success ? { theme: linked.data.theme } : {}),
+        };
       } else data = customInput.parse(input.data);
+      const link = (data as { theme?: ThemeBinding }).theme;
+      if (link) {
+        const catalog = await themeCatalog(db);
+        const theme = catalog.themes.find(
+          (theme) => theme.id === (link.themeId ?? churchDefaultThemeId),
+        );
+        if (!theme)
+          throw new ErrorResponse(400, "Choose an available slide theme.");
+      }
       const mediaData = data as {
         style?: SlideStyle;
         slides?: { media?: import("@church/slides-model").MediaReference }[];
       };
       await validateMedia(db, [
         mediaData.style?.backgroundMedia,
+        ...(link?.overrides.backgroundMedia
+          ? [link.overrides.backgroundMedia]
+          : []),
         ...(mediaData.slides?.map((s) => s.media) ?? []),
       ]);
       return save(item.record.key, input.revision, data, user.name);

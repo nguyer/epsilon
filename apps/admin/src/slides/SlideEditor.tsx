@@ -1,3 +1,12 @@
+import { markThemeControls } from "./theme-controls";
+import {
+  themeChanges,
+  resolveThemeStyle,
+  type ThemeCatalog,
+  type ThemeBinding,
+  type ThemeOverrides,
+  type ThemeAppearance,
+} from "@church/slides-model";
 import {
   forwardRef,
   useEffect,
@@ -49,6 +58,9 @@ import {
 } from "./editor-state";
 export type SlideEditorHandle = { flush: () => Promise<boolean> };
 type Props = {
+  themeMode?: boolean;
+  themeCatalog?: ThemeCatalog;
+  manageThemes?: () => void;
   mediaToken: string;
   item: DeckItem;
   removed: boolean;
@@ -70,6 +82,9 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     {
       item,
       mediaToken,
+      themeMode = false,
+      themeCatalog,
+      manageThemes,
       removed,
       connected,
       sidebar,
@@ -144,7 +159,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         coordinateGetter: sortableKeyboardCoordinates,
       }),
     );
-    const mutable = base.kind !== "song";
+    const mutable = base.kind !== "song" && !themeMode;
     useImperativeHandle(ref, () => ({ flush: () => writer.flush() }), [writer]);
     useEffect(() => () => writer.dispose(), [writer]);
     useEffect(() => {
@@ -172,7 +187,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         item.record.key !== base.record.key
       )
         writer.block(
-          "The library or service item changed. Your local edits are kept. Reload the saved version before continuing.",
+          "The library, service item or shared theme changed. Your local edits are kept. Reload the saved version before continuing.",
         );
       else if (item.record.revision > writer.revision && !writer.writing)
         writer.block(
@@ -181,12 +196,31 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     }, [
       item.record.revision,
       item.sourceHash,
+      item.themeStamp,
       item.record.key,
       removed,
       status.state,
       base,
       writer,
     ]);
+    const seenTheme = useRef({
+      stamp: item.themeStamp,
+      binding: JSON.stringify(item.theme),
+    });
+    useEffect(() => {
+      const next = {
+        stamp: item.themeStamp,
+        binding: JSON.stringify(item.theme),
+      };
+      if (
+        next.stamp !== seenTheme.current.stamp &&
+        next.binding === seenTheme.current.binding
+      )
+        writer.block(
+          "The shared theme changed. Your draft is kept. Reload the saved version to review the new theme.",
+        );
+      seenTheme.current = next;
+    }, [item.themeStamp, item.theme, writer]);
     const wasConnected = useRef(connected);
     useEffect(() => {
       if (connected && !wasConnected.current && status.state === "error")
@@ -223,10 +257,80 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         style: next,
       });
       commit({
-        document: { ...current.document, style: next },
+        document: {
+          ...current.document,
+          style: next,
+          ...(current.document.theme
+            ? {
+                theme: {
+                  ...current.document.theme,
+                  overrides: {
+                    ...current.document.theme.overrides,
+                    ...themeChanges(current.document.style, next),
+                  },
+                },
+              }
+            : {}),
+        },
         selected: nextSlides.some((s) => s.id === current.selected)
           ? current.selected
           : (nextSlides[0]?.id ?? null),
+      });
+    }
+    function applyTheme(id: string) {
+      const current = historyRef.current.current;
+      if (id === "custom") {
+        const { theme, ...document } = current.document;
+        commit({ ...current, document });
+        return;
+      }
+      const binding: ThemeBinding = {
+        themeId: id,
+        overrides: {},
+      };
+      const chosen = themeCatalog?.themes.find(
+        (theme) =>
+          theme.id === (binding.themeId ?? themeCatalog.defaultThemeId),
+      );
+      if (!chosen) return;
+      commit({
+        ...current,
+        document: {
+          ...current.document,
+          theme: binding,
+          style: resolveThemeStyle(
+            current.document.style,
+            binding,
+            chosen.style,
+          ),
+        },
+      });
+    }
+    function resetThemeOverride(key?: string) {
+      const current = historyRef.current.current,
+        binding = current.document.theme;
+      if (!binding) return;
+      const chosen = themeCatalog?.themes.find(
+        (theme) =>
+          theme.id === (binding.themeId ?? themeCatalog.defaultThemeId),
+      );
+      if (!chosen) return;
+      const overrides = { ...binding.overrides } as Record<string, unknown>;
+      if (key) {
+        delete overrides[key];
+        if (key === "bold" || key === "fontWeight") {
+          delete overrides.bold;
+          delete overrides.fontWeight;
+        }
+      } else for (const name of Object.keys(overrides)) delete overrides[name];
+      const next = { ...binding, overrides: overrides as ThemeOverrides };
+      commit({
+        ...current,
+        document: {
+          ...current.document,
+          theme: next,
+          style: resolveThemeStyle(current.document.style, next, chosen.style),
+        },
       });
     }
     function add(media?: MediaReference) {
@@ -310,7 +414,66 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     const format = (
       <section className="editor-format" aria-label="Slide formatting">
         <h2>Formatting</h2>
-        <p className="muted">Applies to this item's slides</p>
+        <p className="muted">
+          {themeMode
+            ? "Used by items linked to this theme"
+            : "Applies to this item's slides"}
+        </p>
+        {!themeMode && themeCatalog && (
+          <div className="theme-selection">
+            <label>
+              Theme
+              <select
+                value={
+                  frame.document.theme ? frame.document.theme.themeId : "custom"
+                }
+                onChange={(e) => applyTheme(e.target.value)}
+              >
+                <option value="custom">Custom formatting</option>
+                {themeCatalog.themes.map((theme) => (
+                  <option key={theme.id} value={theme.id}>
+                    {theme.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {manageThemes && (
+              <button onClick={manageThemes}>Manage themes</button>
+            )}
+            {frame.document.theme && (
+              <p className="muted">
+                Inheriting theme settings
+                {Object.keys(frame.document.theme.overrides).length
+                  ? ` · ${Object.keys(frame.document.theme.overrides).length} overrides`
+                  : ""}
+              </p>
+            )}
+            {frame.document.theme &&
+              Object.keys(frame.document.theme.overrides).length > 0 && (
+                <details className="theme-overrides">
+                  <summary>Item overrides</summary>
+                  {Object.keys(frame.document.theme.overrides).map((key) => (
+                    <div className="theme-override" key={key}>
+                      <span>
+                        {key
+                          .replace(/([A-Z])/g, " $1")
+                          .replace(/^./, (letter) => letter.toUpperCase())}
+                      </span>
+                      <button
+                        onClick={() => resetThemeOverride(key)}
+                        aria-label={`Reset ${key} to theme`}
+                      >
+                        Reset to theme
+                      </button>
+                    </div>
+                  ))}
+                  <button onClick={() => resetThemeOverride()}>
+                    Reset all overrides
+                  </button>
+                </details>
+              )}
+          </div>
+        )}
         <details className="format-section" open>
           <summary>Typography</summary>
           <div className="format-section-body">
@@ -613,7 +776,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             )}
           </div>
         </details>
-        {base.kind === "song" && (
+        {!themeMode && base.kind === "song" && (
           <details className="format-section">
             <summary>Slide breaks</summary>
             <div className="format-section-body">
@@ -835,7 +998,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               {selected
                 ? `Slide ${slides.findIndex((s) => s.id === selected.id) + 1}`
                 : "No slide selected"}
-              {!mutable && " · ChordPro lyrics"}
+              {!mutable && !themeMode && " · ChordPro lyrics"}
             </h3>
             {selected ? (
               <SlideCanvas
@@ -912,7 +1075,15 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             <span />
           </div>
           <div className="editor-slide-list" role="region" aria-label="Slides">
-            {sidebar && createPortal(format, sidebar)}
+            {sidebar &&
+              createPortal(
+                markThemeControls(
+                  format,
+                  frame.document.theme?.overrides,
+                  resetThemeOverride,
+                ),
+                sidebar,
+              )}
             {mutable ? (
               <DndContext
                 sensors={sensors}
