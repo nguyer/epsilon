@@ -179,3 +179,19 @@ header > .app-launcher {
   flex: 0 0 16px;
   aspect-ratio: 1;
 }
+
+.app-launcher
+  .app-launcher-links
+  a.system-settings-link:is(:hover, :active, [aria-current="page"]) {
+  background: transparent;
+  outline: none;
+  border-top-color: var(--line, #ddd);
+  box-shadow: none;
+  color: inherit;
+}
+.app-launcher .app-launcher-links a.system-settings-link:focus-visible {
+  background: transparent;
+  outline: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

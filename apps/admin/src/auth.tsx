@@ -157,20 +157,22 @@ export function AuthGate({ children }: { children: ReactNode }) {
     path === "settings" ? user.userType === "Admin" : canAccess(user, path);
   return (
     <Auth.Provider value={user}>
-      {allowed ? (
-        children
-      ) : (
-        <>
-          <header>
-            <h1>Access unavailable</h1>
-            <AppLauncher />
-          </header>
-          <p className="content">
-            Your account does not have access to this app. Choose an available
-            app, or ask an Admin for access.
-          </p>
-        </>
-      )}
+      <div className="platform-app" data-appearance="light">
+        {allowed ? (
+          children
+        ) : (
+          <>
+            <header>
+              <h1>Access unavailable</h1>
+              <AppLauncher />
+            </header>
+            <p className="content">
+              Your account does not have access to this app. Choose an available
+              app, or ask an Admin for access.
+            </p>
+          </>
+        )}
+      </div>
     </Auth.Provider>
   );
 }

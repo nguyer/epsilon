@@ -16,13 +16,16 @@ export function AppBrand({ app }: { app: string }) {
 export function AccountToolbar({
   beforeLeave,
   children,
+  status,
 }: {
   beforeLeave?: () => Promise<boolean>;
   children?: ReactNode;
+  status?: ReactNode;
 }) {
   const user = useCurrentUser();
   return (
     <div className="account-toolbar">
+      {status}
       <span
         className="account-user"
         role="img"

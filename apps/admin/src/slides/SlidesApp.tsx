@@ -628,45 +628,37 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   return (
     <div className="slides-app slides-console" data-appearance={appearance}>
       <header className="slides-header">
-        <button
-          className="secondary service-sidebar-toggle"
-          aria-label={showServices ? "Hide services" : "Show services"}
-          title={showServices ? "Hide services" : "Show services"}
-          aria-expanded={showServices}
-          onClick={toggleServices}
-        >
-          <svg className="slides-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 4h18v16H3ZM9 4v16" />
-            <path d={showServices ? "m16 9-3 3 3 3" : "m13 9 3 3-3 3"} />
-          </svg>
-        </button>
         <AppBrand app="slides" />
 
         <span className="toolbar-service-title">
           {services.find((s) => s.id === serviceId)?.title ??
             "Choose a service"}
         </span>
-        <span
-          className={`toolbar-connection ${connected ? "connected" : "disconnected"}`}
-          role="status"
-          aria-label={
-            serviceId
-              ? connected
-                ? "Connected"
-                : "Reconnecting; live controls paused"
-              : "Choose a service"
-          }
-          title={
-            serviceId
-              ? connected
-                ? "Connected"
-                : "Reconnecting; live controls paused"
-              : "Choose a service"
+        <AccountToolbar
+          beforeLeave={leaveDraft}
+          status={
+            <span
+              className={`toolbar-connection ${connected ? "connected" : "disconnected"}`}
+              role="status"
+              aria-label={
+                serviceId
+                  ? connected
+                    ? "Connected"
+                    : "Reconnecting; live controls paused"
+                  : "Choose a service"
+              }
+              title={
+                serviceId
+                  ? connected
+                    ? "Connected"
+                    : "Reconnecting; live controls paused"
+                  : "Choose a service"
+              }
+            >
+              ●
+            </span>
           }
         >
-          ●
-        </span>
-        <AccountToolbar beforeLeave={leaveDraft}>
           <button
             className="secondary"
             aria-label="Settings"
@@ -785,6 +777,27 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               />
             )}
             <ServiceOrder
+              sidebarToggle={
+                <button
+                  className="secondary service-sidebar-toggle"
+                  aria-label={showServices ? "Hide services" : "Show services"}
+                  title={showServices ? "Hide services" : "Show services"}
+                  aria-expanded={showServices}
+                  aria-controls="slides-services-list"
+                  onClick={toggleServices}
+                >
+                  <svg
+                    className="slides-icon"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 4h18v16H3ZM9 4v16" />
+                    <path
+                      d={showServices ? "m16 9-3 3 3 3" : "m13 9 3 3-3 3"}
+                    />
+                  </svg>
+                </button>
+              }
               key={serviceId}
               room={room}
               selected={item?.id}

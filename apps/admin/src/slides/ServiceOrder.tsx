@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useRef } from "react";
 import {
   DndContext,
@@ -73,10 +74,12 @@ export function ServiceOrder({
   choose,
   add,
   reorder,
+  sidebarToggle,
 }: {
   room: Room | null;
   selected: string | undefined;
   canEdit: boolean;
+  sidebarToggle: ReactNode;
   choose: (id: string) => void;
   add: () => void;
   reorder: (ids: string[], revision: number) => void;
@@ -102,7 +105,10 @@ export function ServiceOrder({
   }
   return (
     <aside className="slides-order">
-      <h2>Order of Service</h2>
+      <div className="order-heading">
+        {sidebarToggle}
+        <h2>Order of Service</h2>
+      </div>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}

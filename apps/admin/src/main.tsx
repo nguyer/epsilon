@@ -11,6 +11,7 @@ import {
   type ArrangementInput,
 } from "@church/music-model";
 import "./style.css";
+import "./platform.css";
 import { api } from "./api";
 import { canonicalRoute, routeId, writeRoute } from "./routes";
 const MusicianView = lazy(() =>

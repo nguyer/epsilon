@@ -920,3 +920,33 @@
 .text-style-toggles button[data-theme-override] {
   border-style: dashed;
 }
+
+.slides-console .order-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.slides-console .order-heading h2 {
+  padding: 0;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 18px;
+}
+.slides-console[data-appearance] .order-heading > .service-sidebar-toggle {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 5px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--control);
+}
+.slides-console .account-toolbar {
+  margin-left: auto;
+}

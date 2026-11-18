@@ -1,0 +1,288 @@
+/* Shared production-console appearance. Output windows bypass this wrapper. */
+.platform-app[data-appearance] {
+  --surface: #f2f2ef;
+  --panel: #e5e5e1;
+  --control: #fafaf8;
+  --line: #b9b9b4;
+  --ink: #171717;
+  --muted: #565650;
+  --cue: #245c4d;
+  --cue-fill: #e0eee7;
+  --live: #bc1826;
+  min-height: 100dvh;
+  background: var(--surface);
+  color: var(--ink);
+  color-scheme: light;
+}
+.platform-app[data-appearance="dark"] {
+  --surface: #000;
+  --panel: #090909;
+  --control: #151515;
+  --line: #414141;
+  --ink: #f3f3ef;
+  --muted: #aaa;
+  --cue: #ffb900;
+  --cue-fill: #2c2106;
+  --live: #ff4857;
+  color-scheme: dark;
+}
+.platform-app[data-appearance] header:not(:where(.slides-app *)) {
+  height: 64px;
+  min-height: 64px;
+  padding: 10px 18px;
+  gap: 14px;
+  flex-wrap: nowrap;
+  background: var(--panel);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.platform-app[data-appearance] header:not(:where(.slides-app *)) h1 {
+  font-size: 20px;
+}
+.platform-app[data-appearance] :where(button):not(:where(.slides-app *)) {
+  background: var(--control);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  min-height: 40px;
+  box-shadow: none;
+}
+.platform-app[data-appearance]
+  button:not(:where(.slides-app *)):not(:disabled):hover {
+  border-color: var(--muted);
+}
+.platform-app[data-appearance]
+  :where(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--cue);
+  outline-offset: 3px;
+}
+.platform-app[data-appearance]
+  :where(input:not([type="checkbox"]), select, textarea):not(
+    :where(.slides-app *)
+  ) {
+  background: var(--control);
+  color: var(--ink);
+  border-color: var(--line);
+  border-radius: 3px;
+  accent-color: var(--cue);
+}
+.platform-app[data-appearance]
+  :where(small, .muted, .item-duration, .planner-content .row p):not(
+    :where(.slides-app *)
+  ) {
+  color: var(--muted);
+}
+.platform-app[data-appearance] :where(a):not(:where(.slides-app *)) {
+  color: var(--ink);
+}
+.platform-app[data-appearance] :where(aside):not(:where(.slides-app *)) {
+  border-color: var(--line);
+}
+.platform-app[data-appearance]
+  :where(
+    .content > form,
+    article,
+    .player,
+    .preset-panel,
+    .preset-review,
+    .trash,
+    .output-status,
+    .plan-settings,
+    .plan-summary,
+    .service-item,
+    .add-service-item,
+    .plan-empty,
+    .service-tools > form,
+    .service-setlist,
+    .service-print,
+    .resource,
+    .people-memberships,
+    .musician-list,
+    .musician-toolbar
+  ):not(:where(.slides-app *)) {
+  background: var(--panel);
+  color: var(--ink);
+  border-color: var(--line);
+  border-radius: 3px;
+  box-shadow: none;
+}
+.platform-app[data-appearance]
+  :where(
+    .resources,
+    .resource-row,
+    .people-membership,
+    .service-tools,
+    .people-tabs,
+    .people-sidebar
+  ):not(:where(.slides-app *)) {
+  border-color: var(--line);
+}
+.platform-app[data-appearance]
+  :where(
+    .people-tabs button.selected,
+    .people-list button:not(.secondary),
+    nav button.selected,
+    .app-navigation button.selected
+  ):not(:where(.slides-app *)) {
+  background: var(--cue-fill);
+  color: var(--ink);
+  border-color: var(--cue);
+}
+.platform-app[data-appearance]
+  :where(.people-list button, aside nav button):not(:where(.slides-app *)) {
+  border-radius: 0;
+  border: 0;
+  border-left: 4px solid transparent;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+}
+.platform-app[data-appearance]
+  :where(.people-list button, aside nav button):not(
+    :where(.slides-app *)
+  ):hover {
+  background: var(--control);
+  border-left-color: var(--muted);
+  border-bottom-color: var(--line);
+}
+.platform-app[data-appearance]
+  :where(.people-list button:not(.secondary), aside nav button.selected):not(
+    :where(.slides-app *)
+  ) {
+  background: var(--cue-fill);
+  border-left-color: var(--cue);
+  border-bottom-color: var(--line);
+}
+.platform-app[data-appearance] .people-tabs button {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+}
+.platform-app[data-appearance] .people-tabs button.selected {
+  border-bottom-color: var(--cue);
+}
+.platform-app[data-appearance] .people-sidebar-actions,
+.platform-app[data-appearance] .people-tabs {
+  background: var(--panel);
+}
+.platform-app[data-appearance] .people-sidebar {
+  background: var(--surface);
+}
+.platform-app[data-appearance] .people-memberships {
+  background: var(--control);
+}
+.platform-app[data-appearance] .people-list {
+  padding-left: 0;
+  padding-right: 0;
+  gap: 0;
+}
+.platform-app[data-appearance]
+  main:not(.people-page):not(.people-signin):not(:where(.slides-app *)) {
+  min-height: calc(100dvh - 64px);
+}
+.platform-app[data-appearance] .musician-app {
+  background: var(--surface);
+  color: var(--ink);
+}
+.platform-app[data-appearance] .musician-top {
+  background: var(--panel);
+  color: var(--ink);
+}
+.platform-app[data-appearance] .musician-top > .app-brand,
+.platform-app[data-appearance] .musician-top > .account-toolbar {
+  flex: 0 0 auto;
+}
+.platform-app[data-appearance] .error:not(:where(.slides-app *)) {
+  background: var(--panel);
+  color: var(--live);
+  border: 1px solid var(--live);
+  border-radius: 3px;
+}
+.platform-app[data-appearance] .device-banner {
+  background: var(--cue-fill);
+  color: var(--ink);
+}
+.platform-app[data-appearance] .app-navigation {
+  border-color: var(--line);
+}
+.platform-app[data-appearance] .item-number {
+  background: var(--control);
+  color: var(--ink);
+}
+.platform-app[data-appearance]
+  :where(.mixer-track, .resources, .service-setlist, .service-print) {
+  border-color: var(--line);
+}
+@media (max-width: 900px) {
+  .platform-app[data-appearance]
+    .musician-top
+    > div:not(.app-brand):not(.account-toolbar) {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .platform-app[data-appearance] header:not(:where(.slides-app *)) {
+    padding: 10px 8px;
+    gap: 8px;
+  }
+  .platform-app[data-appearance] .app-brand {
+    gap: 6px;
+  }
+}
+
+/* Green primary actions and soft secondary controls outside Slides. */
+.platform-app[data-appearance]
+  button:not(.secondary):not(
+    :where(
+      .slides-app *,
+      nav button,
+      .people-list button,
+      .app-launcher button,
+      .musician-toolbar button
+    )
+  ) {
+  background: #245c4d;
+  border-color: #245c4d;
+  color: #fff;
+}
+.platform-app[data-appearance]
+  button:not(.secondary):not(
+    :where(
+      .slides-app *,
+      nav button,
+      .people-list button,
+      .app-launcher button,
+      .musician-toolbar button
+    )
+  ):not(:disabled):hover {
+  background: #1c493c;
+  border-color: #1c493c;
+}
+.platform-app[data-appearance] button.secondary:not(:where(.slides-app *)) {
+  background: #e7efe9;
+  border-color: #abc2b4;
+  color: #245c4d;
+}
+.platform-app[data-appearance]
+  button.secondary:not(:where(.slides-app *)):not(:disabled):hover {
+  background: #dbe9df;
+  border-color: #6e9981;
+}
+.platform-app[data-appearance] .people-list button.secondary {
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  border-left: 4px solid transparent;
+  border-bottom: 1px solid var(--line);
+}
+.platform-app[data-appearance] .people-list button.secondary:hover {
+  background: var(--control);
+  border-left-color: #6e9981;
+  border-bottom-color: var(--line);
+}
+.platform-app[data-appearance] .account-toolbar .secondary {
+  background: var(--control);
+  color: var(--ink);
+  border-color: var(--line);
+}
