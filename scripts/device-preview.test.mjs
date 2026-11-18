@@ -104,6 +104,19 @@ test("device preview allows reads without login and blocks all library writes", 
         "Bearer scoped-token",
       );
     }
+    const mediaWrite = await fetch(
+      url + "/api/media/assets?folderId=00000000-0000-4000-8000-000000000001",
+      {
+        method: "POST",
+        headers: {
+          authorization: "Bearer media-token",
+          "content-type": "multipart/form-data; boundary=fixture",
+        },
+        body: "--fixture--",
+      },
+    );
+    assert.equal(mediaWrite.status, 200);
+    assert.equal((await mediaWrite.json()).authorization, "Bearer media-token");
     const libraryRead = await (
       await fetch(url + "/api/songs", {
         headers: { authorization: "Bearer test-slide-token" },
@@ -158,5 +171,37 @@ test("device preview allows reads without login and blocks all library writes", 
       new Promise((resolve) => server.close(resolve)),
       new Promise((resolve) => upstream.close(resolve)),
     ]);
+  }
+});
+
+test("device media reads preserve video ranges and immutable caching", async () => {
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(206, {
+      "Content-Type": "video/mp4",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "Content-Range": "bytes 0-3/20",
+      "Accept-Ranges": "bytes",
+    });
+    res.end(req.headers.range === "bytes=0-3" ? "ftyp" : "fail");
+  });
+  upstream.listen(0, "127.0.0.1");
+  await once(upstream, "listening");
+  const server = createDevicePreview({
+    upstream: `http://127.0.0.1:${upstream.address().port}`,
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${server.address().port}/api/media/assets/00000000-0000-4000-8000-000000000001/content`,
+      { headers: { Range: "bytes=0-3" } },
+    );
+    assert.equal(response.status, 206);
+    assert.match(response.headers.get("cache-control"), /immutable/);
+    assert.equal(response.headers.get("content-range"), "bytes 0-3/20");
+    assert.equal(await response.text(), "ftyp");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => upstream.close(resolve));
   }
 });

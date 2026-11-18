@@ -6,6 +6,11 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { NumericSlider } from "./NumericSlider";
+import { fontWeights, resolvedFontWeight } from "@church/slides-model";
+import { SlidesIcon } from "./SlidesIcon";
+import { MediaPicker } from "./MediaPicker";
+import { slideFonts, type MediaReference } from "@church/slides-model";
 import { createPortal } from "react-dom";
 import {
   DndContext,
@@ -44,6 +49,7 @@ import {
 } from "./editor-state";
 export type SlideEditorHandle = { flush: () => Promise<boolean> };
 type Props = {
+  mediaToken: string;
   item: DeckItem;
   removed: boolean;
   connected: boolean;
@@ -63,6 +69,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
   function SlideEditor(
     {
       item,
+      mediaToken,
       removed,
       connected,
       sidebar,
@@ -88,6 +95,24 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     const [writer, setWriter] = useState(() => makeWriter(item));
     const [dragging, setDragging] = useState(false),
       [confirm, setConfirm] = useState<"reload" | "discard" | null>(null);
+    const [mediaPicker, setMediaPicker] = useState<
+      "slide" | "background" | null
+    >(null);
+    const [addMenu, setAddMenu] = useState(false);
+    const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
+    const addMenuRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      if (!addMenu) return;
+      const close = (e: PointerEvent) => {
+        if (
+          !addMenuRef.current?.contains(e.target as Node) &&
+          !(e.target as HTMLElement).closest(".add-slide-circle")
+        )
+          setAddMenu(false);
+      };
+      document.addEventListener("pointerdown", close);
+      return () => document.removeEventListener("pointerdown", close);
+    }, [addMenu]);
     const selectedRef = useRef<HTMLButtonElement>(null);
     const split = useRef<HTMLDivElement>(null);
     const [previewPercent, setPreviewPercent] = useState(55);
@@ -204,7 +229,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           : (nextSlides[0]?.id ?? null),
       });
     }
-    function add() {
+    function add(media?: MediaReference) {
+      setAddMenu(false);
       if (!mutable || frame.document.slides.length >= 50) return;
       const bytes = new Uint8Array(16);
       crypto.getRandomValues(bytes);
@@ -218,7 +244,10 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       commit({
         document: {
           ...current.document,
-          slides: [...current.document.slides, { id, text: "" }],
+          slides: [
+            ...current.document.slides,
+            { id, text: "", ...(media ? { media } : {}) },
+          ],
         },
         selected: id,
       });
@@ -240,7 +269,14 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         const typing =
           !!target?.closest("input,textarea,select,[role=textbox]") ||
           !!target?.isContentEditable;
-        if (event.defaultPrevented || event.repeat || dragging) return;
+        if (
+          mediaPicker ||
+          addMenu ||
+          event.defaultPrevented ||
+          event.repeat ||
+          dragging
+        )
+          return;
         if (
           (event.ctrlKey || event.metaKey) &&
           event.key.toLowerCase() === "z" &&
@@ -270,104 +306,365 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       }
       window.addEventListener("keydown", keydown);
       return () => window.removeEventListener("keydown", keydown);
-    }, [dragging, mutable, selected, slides, writer]);
+    }, [dragging, mutable, selected, slides, writer, mediaPicker, addMenu]);
     const format = (
       <section className="editor-format" aria-label="Slide formatting">
         <h2>Formatting</h2>
         <p className="muted">Applies to this item's slides</p>
-        {base.kind === "song" && (
-          <label>
-            Lines per slide
-            <select
-              value={frame.document.style.linesPerSlide}
-              onChange={(e) =>
-                style({
-                  ...frame.document.style,
-                  linesPerSlide: Number(e.target.value),
-                })
-              }
+        <details className="format-section" open>
+          <summary>Typography</summary>
+          <div className="format-section-body">
+            <label>
+              Font
+              <select
+                value={frame.document.style.font}
+                onChange={(e) =>
+                  style({
+                    ...frame.document.style,
+                    font: e.target.value as SlideStyle["font"],
+                    fontWeight: e.target.value === "barlow" ? 500 : 400,
+                    bold: false,
+                  })
+                }
+              >
+                {Object.entries(slideFonts).map(([key, font]) => (
+                  <option key={key} value={key}>
+                    {font.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {frame.document.style.font === "barlow" && (
+              <label>
+                Font weight
+                <select
+                  value={resolvedFontWeight(frame.document.style)}
+                  onChange={(e) =>
+                    style({
+                      ...frame.document.style,
+                      fontWeight: Number(e.target.value),
+                      bold: Number(e.target.value) >= 700,
+                    })
+                  }
+                >
+                  {fontWeights.map((weight) => (
+                    <option key={weight.value} value={weight.value}>
+                      {weight.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div
+              className="text-style-toggles"
+              role="group"
+              aria-label="Text style"
             >
-              {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                <option key={n}>{n}</option>
+              {(
+                [
+                  { key: "bold", label: "Bold", icon: "bold" },
+                  { key: "italic", label: "Italic", icon: "italic" },
+                  { key: "allCaps", label: "All caps", icon: "capitalA" },
+                ] as const
+              ).map((toggle) => (
+                <button
+                  type="button"
+                  key={toggle.key}
+                  aria-label={toggle.label}
+                  title={toggle.label}
+                  aria-pressed={
+                    toggle.key === "bold"
+                      ? resolvedFontWeight(frame.document.style) >= 700
+                      : frame.document.style[toggle.key]
+                  }
+                  onClick={() =>
+                    style({
+                      ...frame.document.style,
+                      ...(toggle.key === "bold"
+                        ? {
+                            bold:
+                              resolvedFontWeight(frame.document.style) < 700,
+                            fontWeight:
+                              resolvedFontWeight(frame.document.style) >= 700
+                                ? frame.document.style.font === "barlow"
+                                  ? 500
+                                  : 400
+                                : 700,
+                          }
+                        : { [toggle.key]: !frame.document.style[toggle.key] }),
+                    })
+                  }
+                >
+                  <SlidesIcon name={toggle.icon} />
+                </button>
               ))}
-            </select>
-          </label>
-        )}
-        <label>
-          Text size · {frame.document.style.fontSize}
-          <input
-            type="range"
-            min={24}
-            max={100}
-            step={1}
-            value={frame.document.style.fontSize}
-            onChange={(e) =>
-              style({
-                ...frame.document.style,
-                fontSize: Number(e.target.value),
-              })
-            }
-          />
-        </label>
-        <label>
-          Alignment
-          <select
-            value={frame.document.style.align}
-            onChange={(e) =>
-              style({
-                ...frame.document.style,
-                align: e.target.value as "left" | "center",
-              })
-            }
-          >
-            <option value="center">Center</option>
-            <option value="left">Left</option>
-          </select>
-        </label>
-        {(["foreground", "background"] as const).map((field) => (
-          <label key={field}>
-            {field === "foreground" ? "Text color" : "Background"}
-            <input
-              type="color"
-              value={frame.document.style[field]}
-              onChange={(e) =>
-                style({ ...frame.document.style, [field]: e.target.value })
+            </div>
+            <NumericSlider
+              label="Text size"
+              value={frame.document.style.fontSize}
+              min={24}
+              max={100}
+              change={(value) =>
+                style({ ...frame.document.style, fontSize: value })
               }
             />
-          </label>
-        ))}
-        {base.kind === "song" && (
-          <details>
-            <summary>Slide breaks</summary>
-            <p>Lyrics and order come from ChordPro.</p>
-            <div className="lyric-breaks">
-              {base.lines.map((line) => (
-                <label key={line.index}>
+            <NumericSlider
+              label="Line height"
+              unit="%"
+              value={Math.round(frame.document.style.lineHeight * 100)}
+              min={80}
+              max={250}
+              change={(value) =>
+                style({ ...frame.document.style, lineHeight: value / 100 })
+              }
+            />
+            <label>
+              Alignment
+              <select
+                value={frame.document.style.align}
+                onChange={(e) =>
+                  style({
+                    ...frame.document.style,
+                    align: e.target.value as "left" | "center",
+                  })
+                }
+              >
+                <option value="center">Center</option>
+                <option value="left">Left</option>
+              </select>
+            </label>
+          </div>
+        </details>
+        <details className="format-section">
+          <summary>Text effects</summary>
+          <div className="format-section-body">
+            <label>
+              Text color
+              <input
+                type="color"
+                value={frame.document.style.foreground}
+                onChange={(e) =>
+                  style({ ...frame.document.style, foreground: e.target.value })
+                }
+              />
+            </label>
+            <label className="format-toggle">
+              <input
+                type="checkbox"
+                checked={frame.document.style.dropShadow}
+                onChange={(e) =>
+                  style({
+                    ...frame.document.style,
+                    dropShadow: e.target.checked,
+                  })
+                }
+              />
+              Drop shadow
+            </label>
+            {frame.document.style.dropShadow && (
+              <div className="shadow-options">
+                <NumericSlider
+                  label="Shadow angle"
+                  unit="°"
+                  value={frame.document.style.shadowAngle}
+                  min={0}
+                  max={360}
+                  step={1}
+                  precision={0}
+                  change={(value) =>
+                    style({ ...frame.document.style, shadowAngle: value })
+                  }
+                />
+                <NumericSlider
+                  label="Shadow offset"
+                  unit=""
+                  value={frame.document.style.shadowOffset}
+                  min={0}
+                  max={30}
+                  step={0.5}
+                  precision={2}
+                  change={(value) =>
+                    style({ ...frame.document.style, shadowOffset: value })
+                  }
+                />
+                <NumericSlider
+                  label="Shadow blur"
+                  unit=""
+                  value={frame.document.style.shadowBlur}
+                  min={0}
+                  max={30}
+                  step={0.5}
+                  precision={2}
+                  change={(value) =>
+                    style({ ...frame.document.style, shadowBlur: value })
+                  }
+                />
+              </div>
+            )}
+            <label className="format-toggle">
+              <input
+                type="checkbox"
+                checked={frame.document.style.textOutline}
+                onChange={(e) =>
+                  style({
+                    ...frame.document.style,
+                    textOutline: e.target.checked,
+                  })
+                }
+              />
+              Text outline
+            </label>
+            {frame.document.style.textOutline && (
+              <div className="outline-options">
+                <label>
+                  Outline color
                   <input
-                    type="checkbox"
-                    disabled={line.index === 0 || line.boundary}
-                    checked={
-                      line.index === 0 ||
-                      line.boundary ||
-                      frame.document.style.breaks.includes(line.index)
-                    }
+                    type="color"
+                    value={frame.document.style.outlineColor}
                     onChange={(e) =>
                       style({
                         ...frame.document.style,
-                        breaks: e.target.checked
-                          ? [...frame.document.style.breaks, line.index]
-                          : frame.document.style.breaks.filter(
-                              (n) => n !== line.index,
-                            ),
+                        outlineColor: e.target.value,
                       })
                     }
                   />
-                  <span>
-                    <small>{line.section}</small>
-                    {line.text}
-                  </span>
                 </label>
-              ))}
+                <NumericSlider
+                  label="Outline width"
+                  unit=""
+                  value={frame.document.style.outlineWidth}
+                  min={1}
+                  max={6}
+                  step={0.5}
+                  precision={2}
+                  change={(value) =>
+                    style({ ...frame.document.style, outlineWidth: value })
+                  }
+                />
+              </div>
+            )}
+            <label>
+              Text background color
+              <input
+                type="color"
+                value={frame.document.style.textBackground}
+                onChange={(e) =>
+                  style({
+                    ...frame.document.style,
+                    textBackground: e.target.value,
+                  })
+                }
+              />
+            </label>
+            <NumericSlider
+              label="Text background opacity"
+              unit="%"
+              value={Math.round(
+                frame.document.style.textBackgroundOpacity * 100,
+              )}
+              min={0}
+              max={100}
+              change={(value) =>
+                style({
+                  ...frame.document.style,
+                  textBackgroundOpacity: value / 100,
+                })
+              }
+            />
+          </div>
+        </details>
+        <details className="format-section">
+          <summary>Slide background</summary>
+          <div className="format-section-body">
+            <label>
+              Background
+              <select
+                value={frame.document.style.backgroundMedia ? "media" : "color"}
+                onChange={(e) => {
+                  if (e.target.value === "media") setMediaPicker("background");
+                  else {
+                    const { backgroundMedia, ...solid } = frame.document.style;
+                    style(solid);
+                  }
+                }}
+              >
+                <option value="color">Solid color</option>
+                <option value="media">Image/video</option>
+              </select>
+            </label>
+            {frame.document.style.backgroundMedia ? (
+              <button onClick={() => setMediaPicker("background")}>
+                Change background media
+              </button>
+            ) : (
+              <label>
+                Background color
+                <input
+                  type="color"
+                  value={frame.document.style.background}
+                  onChange={(e) =>
+                    style({
+                      ...frame.document.style,
+                      background: e.target.value,
+                    })
+                  }
+                />
+              </label>
+            )}
+          </div>
+        </details>
+        {base.kind === "song" && (
+          <details className="format-section">
+            <summary>Slide breaks</summary>
+            <div className="format-section-body">
+              {base.kind === "song" && (
+                <label>
+                  Lines per slide
+                  <select
+                    value={frame.document.style.linesPerSlide}
+                    onChange={(e) =>
+                      style({
+                        ...frame.document.style,
+                        linesPerSlide: Number(e.target.value),
+                      })
+                    }
+                  >
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                      <option key={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <p>Lyrics and order come from ChordPro.</p>
+              <div className="lyric-breaks">
+                {base.lines.map((line) => (
+                  <label key={line.index}>
+                    <input
+                      type="checkbox"
+                      disabled={line.index === 0 || line.boundary}
+                      checked={
+                        line.index === 0 ||
+                        line.boundary ||
+                        frame.document.style.breaks.includes(line.index)
+                      }
+                      onChange={(e) =>
+                        style({
+                          ...frame.document.style,
+                          breaks: e.target.checked
+                            ? [...frame.document.style.breaks, line.index]
+                            : frame.document.style.breaks.filter(
+                                (n) => n !== line.index,
+                              ),
+                        })
+                      }
+                    />
+                    <span>
+                      <small>{line.section}</small>
+                      {line.text}
+                    </span>
+                  </label>
+                ))}
+              </div>
             </div>
           </details>
         )}
@@ -375,6 +672,69 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     );
     return (
       <section className="visual-slide-editor" aria-label="Slide editor">
+        {addMenu && (
+          <div
+            className="slide-add-options"
+            ref={addMenuRef}
+            style={{
+              position: "fixed",
+              top: menuPosition.top,
+              left: menuPosition.left,
+              bottom: "auto",
+              right: "auto",
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setAddMenu(false);
+                document
+                  .querySelector<HTMLButtonElement>(".add-slide-circle")
+                  ?.focus();
+                e.stopPropagation();
+              }
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const buttons = Array.from(
+                  e.currentTarget.querySelectorAll("button"),
+                );
+                const index = buttons.indexOf(
+                  document.activeElement as HTMLButtonElement,
+                );
+                buttons[(index + 1) % buttons.length]?.focus();
+              }
+            }}
+            role="menu"
+            aria-label="New slide type"
+          >
+            <button role="menuitem" autoFocus onClick={() => add()}>
+              Text slide
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                setAddMenu(false);
+                setMediaPicker("slide");
+              }}
+            >
+              Image/video slide
+            </button>
+          </div>
+        )}
+
+        {mediaPicker && (
+          <MediaPicker
+            token={mediaToken}
+            close={() => setMediaPicker(null)}
+            choose={(media) => {
+              if (mediaPicker === "slide") add(media);
+              else
+                style({
+                  ...historyRef.current.current.document.style,
+                  backgroundMedia: media,
+                });
+              setMediaPicker(null);
+            }}
+          />
+        )}
         <div className="editor-toolbar">
           <h2>{base.title}</h2>
           <span role="status" className={`autosave-status ${status.state}`}>
@@ -479,10 +839,13 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             </h3>
             {selected ? (
               <SlideCanvas
+                media={selected.media}
                 text={selected.text}
                 style={frame.document.style}
+                playMedia
+                mutedMedia
                 label="Editing slide preview"
-                editable={mutable}
+                editable={mutable && !selected.media}
                 onChange={(text) => {
                   const current = historyRef.current.current;
                   commit({
@@ -589,21 +952,49 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                         selectedRef={selectedRef}
                       />
                     ))}
-                    <button
-                      className="add-slide-circle"
-                      aria-label="Add slide"
-                      title="Add slide"
-                      disabled={slides.length >= 50}
-                      onClick={add}
+                    <div
+                      className="slide-add-menu"
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          setAddMenu(false);
+                          e.stopPropagation();
+                        }
+                      }}
                     >
-                      <svg
-                        viewBox="0 0 24 24"
-                        aria-hidden="true"
-                        focusable="false"
+                      <button
+                        aria-haspopup="menu"
+                        aria-expanded={addMenu}
+                        className="add-slide-circle"
+                        aria-label="Add slide"
+                        title="Add slide"
+                        disabled={slides.length >= 50}
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setMenuPosition({
+                            top: Math.max(
+                              8,
+                              Math.min(
+                                window.innerHeight - 110,
+                                rect.top - 105,
+                              ),
+                            ),
+                            left: Math.max(
+                              8,
+                              Math.min(window.innerWidth - 210, rect.left),
+                            ),
+                          });
+                          setAddMenu((value) => !value);
+                        }}
                       >
-                        <path d="M12 5v14M5 12h14" />
-                      </svg>
-                    </button>
+                        <svg
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <path d="M12 5v14M5 12h14" />
+                        </svg>
+                      </button>
+                    </div>
                   </div>
                 </SortableContext>
               </DndContext>
@@ -622,6 +1013,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                     onClick={() => select(slide.id)}
                   >
                     <SlideCanvas
+                      media={slide.media}
                       text={slide.text}
                       style={frame.document.style}
                       label={`Song slide ${n + 1}`}
@@ -681,6 +1073,7 @@ function SortableSlide({
         aria-pressed={selected}
       >
         <SlideCanvas
+          media={slide.media}
           text={slide.text}
           style={style}
           label={`Slide ${number}`}

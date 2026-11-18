@@ -1,4 +1,5 @@
 import { ConfidenceCanvas } from "./ConfidenceMonitor";
+import { warmMedia } from "./media-cache";
 import { WallClock } from "./Clock";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -76,7 +77,7 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
   }, [serviceId]);
   return (
     <div className="audience-screen" ref={host}>
-      <SlideCanvas {...output} label="Audience output" />
+      <SlideCanvas {...output} label="Audience output" playMedia />
       <div className="screen-actions">
         <button
           className="audience-fullscreen"
@@ -388,6 +389,21 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       setDeleteError((e as Error).message);
     }
   }
+  useEffect(() => {
+    if (!room) return;
+    const selectedIndex = room.items.findIndex(
+      (entry) => entry.id === item?.id,
+    );
+    const nearby = room.items.slice(
+      Math.max(0, selectedIndex),
+      Math.max(0, selectedIndex) + 3,
+    );
+    for (const entry of nearby) {
+      if (entry.style.backgroundMedia) warmMedia(entry.style.backgroundMedia);
+      const firstMedia = entry.slides.find((slide) => slide.media)?.media;
+      if (firstMedia) warmMedia(firstMedia);
+    }
+  }, [room?.service.id, room?.service.revision, item?.id]);
   function edit() {
     if (!item) return;
     setError("");
@@ -408,7 +424,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     )
       return false;
     sending.current = true;
-    setBusy(true);
     setError("");
     try {
       const next = await request<RecordState>(
@@ -432,7 +447,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       return false;
     } finally {
       sending.current = false;
-      setBusy(false);
     }
   }
   function navigate(direction: Direction) {
@@ -751,6 +765,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                   }
                   removed={!room?.items.some((i) => i.id === editingItem.id)}
                   connected={connected}
+                  mediaToken={session!.token}
                   sidebar={formatSidebar}
                   presence={setEditorPresence}
                   done={() => {
@@ -839,6 +854,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                         }}
                       >
                         <SlideCanvas
+                          media={slide.media}
                           text={slide.text}
                           style={selectedStyle}
                           label={`Slide ${n + 1}${slide.section ? `: ${slide.section}` : ""}`}
@@ -880,7 +896,12 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                 <>
                   <h2 className="live-label">Live view</h2>
                   <div className="live-preview">
-                    <SlideCanvas {...live} label="Current audience slide" />
+                    <SlideCanvas
+                      {...live}
+                      label="Current audience slide"
+                      playMedia
+                      mutedMedia
+                    />
                     {serviceId && (
                       <a
                         className="audience-popout"
@@ -913,7 +934,11 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     )}
                   </div>
                   <button
-                    disabled={busy || !connected || (live.blank && !live.text)}
+                    disabled={
+                      busy ||
+                      !connected ||
+                      (live.blank && !live.text && !live.media)
+                    }
                     className="secondary"
                     onClick={() => void take(!live.blank)}
                   >

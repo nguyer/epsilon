@@ -3,6 +3,7 @@ import {
   styleInput,
   lyricSlides,
   type DeckItem,
+  type Slide,
   type CustomSlides,
   type SlideStyle,
 } from "@church/slides-model";
@@ -24,7 +25,7 @@ export function initialFrame(item: DeckItem): EditorFrame {
     selected: item.slides[0]?.id ?? null,
   };
 }
-export function frameSlides(item: DeckItem, document: EditorDocument) {
+export function frameSlides(item: DeckItem, document: EditorDocument): Slide[] {
   return item.kind === "song"
     ? lyricSlides(item.lines, document.style)
     : document.slides.map((s) => ({ ...s, section: "" }));

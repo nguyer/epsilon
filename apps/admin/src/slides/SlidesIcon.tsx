@@ -1,4 +1,8 @@
 const paths: Record<string, string> = {
+  bold: "M6 4h7a4 4 0 0 1 0 8H6Zm0 8h8a4 4 0 0 1 0 8H6Z",
+  italic: "M10 4h10M4 20h10M15 4 9 20",
+  capitalA: "M4 20 12 4l8 16M7 14h10",
+  folder: "M3 7V4h6l3 3h9v13H3ZM3 7h9",
   fullscreen:
     "M9 9 3 3M3 8V3h5M15 9l6-6M16 3h5v5M15 15l6 6M21 16v5h-5M9 15l-6 6M8 21H3v-5",
   add: "M12 5v14M5 12h14",

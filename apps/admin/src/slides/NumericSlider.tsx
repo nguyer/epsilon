@@ -1,0 +1,73 @@
+import { useEffect, useId, useState } from "react";
+import { numericDraft, commitNumericDraft } from "./numeric-value";
+export function NumericSlider({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  precision = 0,
+  unit = "",
+  change,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  precision?: number;
+  unit?: string;
+  change: (value: number) => void;
+}) {
+  const id = useId(),
+    [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  function commit() {
+    const next = commitNumericDraft(draft, value, min, max, precision);
+    setDraft(String(next));
+    if (next !== value) change(next);
+  }
+  return (
+    <div className="numeric-slider">
+      <label htmlFor={id}>{label}</label>
+      <div className="numeric-slider-inputs">
+        <input
+          id={id}
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => change(Number(e.target.value))}
+        />
+        <input
+          aria-label={`${label} value`}
+          type="number"
+          min={min}
+          max={max}
+          step={precision === 0 ? 1 : "any"}
+          inputMode={precision === 0 ? "numeric" : "decimal"}
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const next = numericDraft(e.target.value, min, max, precision);
+            if (next !== null && next !== value) change(next);
+          }}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit();
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setDraft(String(value));
+              e.stopPropagation();
+            }
+          }}
+        />
+        {unit && <span>{unit}</span>}
+      </div>
+    </div>
+  );
+}

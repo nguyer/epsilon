@@ -30,7 +30,7 @@ export function Modal({
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close();
+        if (e.target === e.currentTarget && !busy) close();
       }}
     >
       <div className="modal-heading">

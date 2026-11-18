@@ -8,6 +8,7 @@ import {
   orderInput,
   revisionInput,
 } from "@church/planning-model";
+import { mediaLibrary, validateMedia } from "./media.js";
 import { slidesRealtime } from "./slides-realtime.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Database } from "@church/database";
@@ -72,7 +73,11 @@ const record = (key: string, row?: Stored): RecordState =>
   row
     ? { ...row, updatedAt: row.updatedAt.toISOString() }
     : { key, revision: 0, data: null, updatedBy: "", updatedAt: "" };
-export async function slides(app: FastifyInstance, db: Database) {
+export async function slides(
+  app: FastifyInstance,
+  db: Database,
+  mediaDir: string,
+) {
   const attempts = new Map<string, { count: number; until: number }>();
   async function authenticate(token: string | undefined) {
     if (!token)
@@ -103,6 +108,7 @@ export async function slides(app: FastifyInstance, db: Database) {
   }
   const operator = (req: FastifyRequest) =>
     authenticate(req.headers.authorization?.replace(/^Bearer /, ""));
+  await mediaLibrary(app, db, mediaDir, operator);
   for (const action of ["register", "login"] as const)
     app.post(`/api/slides/auth/${action}`, async (req, reply) => {
       const key = req.ip;
@@ -435,6 +441,14 @@ export async function slides(app: FastifyInstance, db: Database) {
           throw new ErrorResponse(400, "A custom break is outside this song.");
         data = { sourceHash: item.sourceHash, style };
       } else data = customInput.parse(input.data);
+      const mediaData = data as {
+        style?: SlideStyle;
+        slides?: { media?: import("@church/slides-model").MediaReference }[];
+      };
+      await validateMedia(db, [
+        mediaData.style?.backgroundMedia,
+        ...(mediaData.slides?.map((s) => s.media) ?? []),
+      ]);
       return save(item.record.key, input.revision, data, user.name);
     },
   );
@@ -477,6 +491,7 @@ export async function slides(app: FastifyInstance, db: Database) {
           itemId: item.id,
           slideId: slide.id,
           text: slide.text,
+          media: slide.media,
           style: item.style,
           blank: false,
           confidence: confidenceForSlide(

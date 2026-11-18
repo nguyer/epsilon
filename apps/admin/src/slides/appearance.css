@@ -350,6 +350,17 @@
   border: 1px solid #777;
   border-radius: 3px;
 }
+.slides-app[data-appearance] .audience-popout {
+  z-index: 10;
+  pointer-events: auto;
+}
+.audience-popout svg {
+  pointer-events: none;
+}
+.live-preview > :is(.slide-canvas, .confidence-canvas) {
+  pointer-events: none;
+  isolation: isolate;
+}
 .audience-popout:focus-visible {
   outline: 2px solid var(--cue);
   outline-offset: 2px;

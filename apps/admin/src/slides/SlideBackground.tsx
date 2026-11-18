@@ -1,0 +1,187 @@
+import {
+  requestBackground,
+  revealBackground,
+  finishBackground,
+  type BackgroundLayer,
+} from "./background-state";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { mediaUrl, type MediaReference } from "@church/slides-model";
+import { posters } from "./media-cache";
+export function usePoster(media: MediaReference) {
+  const [poster, setPoster] = useState<{ id: string; url: string } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (media.kind !== "video") return;
+    let active = true;
+    void posters
+      .get(media)
+      .then((url) => {
+        if (active) setPoster({ id: media.id, url });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [media.id, media.kind]);
+  return poster?.id === media.id ? poster.url : undefined;
+}
+export function MediaLayer({
+  media,
+  background,
+  playing,
+  silent = false,
+  onReady,
+}: {
+  media: MediaReference;
+  background: boolean;
+  playing: boolean;
+  silent?: boolean;
+  onReady?: () => void;
+}) {
+  const video = useRef<HTMLVideoElement>(null),
+    [error, setError] = useState(false),
+    [blocked, setBlocked] = useState(false),
+    poster = usePoster(media);
+  const ready = useRef(onReady);
+  ready.current = onReady;
+  useEffect(() => {
+    const node = video.current;
+    if (!node) return;
+    let active = true;
+    setBlocked(false);
+    if (playing)
+      void node.play().catch(() => {
+        if (active) setBlocked(true);
+      });
+    else node.pause();
+    return () => {
+      active = false;
+      node.pause();
+    };
+  }, [playing, media.id, background, silent]);
+  const className = `slide-media ${background ? "" : "media-content"}`;
+  function failed() {
+    setError(true);
+    ready.current?.();
+  }
+  return (
+    <>
+      {media.kind === "image" ? (
+        <img
+          className={className}
+          src={mediaUrl(media)}
+          alt=""
+          onLoad={() => ready.current?.()}
+          onError={failed}
+        />
+      ) : !playing ? (
+        <>
+          {poster && (
+            <img
+              className={className}
+              src={poster}
+              alt=""
+              onLoad={() => ready.current?.()}
+            />
+          )}
+        </>
+      ) : (
+        <video
+          ref={video}
+          className={className}
+          src={mediaUrl(media)}
+          poster={poster}
+          muted={background || silent}
+          loop={background}
+          playsInline
+          preload="auto"
+          onLoadedData={() => ready.current?.()}
+          onError={failed}
+        />
+      )}
+      {error && (
+        <span className="media-error" role="status">
+          Media could not be played. Check this file's browser format.
+        </span>
+      )}
+      {blocked && playing && !error && (
+        <button
+          className="media-play"
+          onClick={() =>
+            void video.current
+              ?.play()
+              .then(() => setBlocked(false))
+              .catch(() => setBlocked(true))
+          }
+        >
+          Play video
+        </button>
+      )}
+    </>
+  );
+}
+export function SlideBackground({
+  media,
+  color,
+  playing,
+}: {
+  media?: MediaReference;
+  color: string;
+  playing: boolean;
+}) {
+  const key = media
+    ? `media:${media.id}:${media.kind === "image" ? color : ""}`
+    : `color:${color}`;
+  const target = useRef(key);
+  target.current = key;
+  const [layers, setLayers] = useState<BackgroundLayer[]>([
+    { key, color, media, visible: true },
+  ]);
+  useLayoutEffect(() => {
+    setLayers((current) =>
+      requestBackground(
+        current,
+        { key, color, media, visible: !playing || !media },
+        playing,
+      ),
+    );
+  }, [key, color, playing]);
+  const incoming = layers.at(-1);
+  useEffect(() => {
+    if (layers.length < 2 || !incoming?.visible) return;
+    const timeout = setTimeout(
+      () => setLayers((current) => finishBackground(current, incoming.key)),
+      350,
+    );
+    return () => clearTimeout(timeout);
+  }, [incoming?.key, incoming?.visible, layers.length]);
+  return (
+    <div className="slide-backgrounds" aria-hidden="true">
+      {layers.map((layer) => (
+        <div
+          key={layer.key}
+          className={`slide-background-layer ${layers.length > 1 && layer.key === incoming?.key && layer.visible ? "background-reveal" : ""}`}
+          style={{
+            background: layer.media?.kind === "video" ? "#000" : layer.color,
+            opacity: layer.visible ? 1 : 0,
+          }}
+        >
+          {layer.media && (
+            <MediaLayer
+              media={layer.media}
+              background
+              playing={playing}
+              silent
+              onReady={() => {
+                setLayers((current) =>
+                  revealBackground(current, layer.key, target.current),
+                );
+              }}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}

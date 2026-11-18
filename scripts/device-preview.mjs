@@ -40,7 +40,12 @@ export function createDevicePreview({
       /^\/api\/slides\/(?:auth\/(?:register|login|logout|me)|services\/[0-9a-f-]{36}(?:\/(?:live|items\/[0-9a-f-]{36}|plan-items(?:\/[0-9a-f-]{36})?|plan-order))?|output\/[0-9a-f-]{36})$/.test(
         pathname,
       );
-    if (!["GET", "HEAD"].includes(req.method) && !slidesPath) {
+    const mediaPath =
+      /^\/api\/media(?:\/folders|\/assets(?:\/[0-9a-f-]{36}\/content)?)?$/.test(
+        pathname,
+      );
+    const authenticatedPath = slidesPath || mediaPath;
+    if (!["GET", "HEAD"].includes(req.method) && !authenticatedPath) {
       res.writeHead(403, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({ message: "This device connection is read-only" }),
@@ -61,6 +66,9 @@ export function createDevicePreview({
         pathname,
       ) ||
       slidesPath ||
+      /^\/api\/media(?:\/folders|\/assets(?:\/[0-9a-f-]{36}\/content)?)?$/.test(
+        pathname,
+      ) ||
       /^\/assets\/(?:pdfjs\/(?:cmaps|standard_fonts|wasm|iccs)\/)?[A-Za-z0-9_.-]+$/.test(
         pathname,
       ) ||
@@ -80,15 +88,16 @@ export function createDevicePreview({
         method: req.method,
         headers: {
           host: target.host,
-          ...(slidesPath && req.headers.authorization
+          ...(req.headers.range ? { range: req.headers.range } : {}),
+          ...(authenticatedPath && req.headers.authorization
             ? { authorization: req.headers.authorization }
             : {}),
-          ...(slidesPath && req.headers["content-type"]
+          ...(authenticatedPath && req.headers["content-type"]
             ? { "content-type": req.headers["content-type"] }
             : {}),
-          ...(slidesPath && req.headers["content-length"]
+          ...(authenticatedPath && req.headers["content-length"]
             ? { "content-length": req.headers["content-length"] }
-            : slidesPath && req.method === "DELETE"
+            : authenticatedPath && req.method === "DELETE"
               ? { "transfer-encoding": "chunked" }
               : {}),
         },
@@ -98,9 +107,17 @@ export function createDevicePreview({
           "content-type",
           "content-length",
           "content-disposition",
+          "content-range",
+          "accept-ranges",
         ])
           if (response.headers[name])
             res.setHeader(name, response.headers[name]);
+        if (
+          mediaPath &&
+          pathname.endsWith("/content") &&
+          response.headers["cache-control"]
+        )
+          res.setHeader("Cache-Control", response.headers["cache-control"]);
         res.writeHead(response.statusCode ?? 502);
         response.pipe(res);
         response.on("error", () => res.destroy());
@@ -114,7 +131,8 @@ export function createDevicePreview({
       } else res.destroy();
     });
     res.on("close", () => proxy.destroy());
-    if (slidesPath && !["GET", "HEAD"].includes(req.method)) req.pipe(proxy);
+    if (authenticatedPath && !["GET", "HEAD"].includes(req.method))
+      req.pipe(proxy);
     else proxy.end();
   });
   const upgraded = new Set();

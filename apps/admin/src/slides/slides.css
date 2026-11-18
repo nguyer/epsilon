@@ -324,12 +324,12 @@
   margin: auto;
   box-shadow: 0 4px 18px #163f2d20;
 }
-.slide-canvas-editable > [contenteditable] {
+.slide-canvas-editable [contenteditable] {
   cursor: text;
   outline: 1px dashed #ffffff70;
   min-height: 30px;
 }
-.slide-canvas-editable > [contenteditable]:focus {
+.slide-canvas-editable [contenteditable]:focus {
   outline: 2px solid #9dd7b8;
 }
 .editor-slide-card {
@@ -591,4 +591,102 @@
     width: 32px;
     height: 32px;
   }
+}
+
+.slide-text-layout {
+  width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+.slide-text-layout > span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.slides-console .editor-format .format-toggle {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.slides-console .editor-format .format-toggle input {
+  width: auto;
+  margin: 0;
+}
+.editor-format .slide-breaks-panel {
+  margin-top: 24px;
+}
+.outline-options {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+.slide-canvas-editable .slide-text-layout > [contenteditable]:empty {
+  display: block;
+  min-height: 1.25em;
+}
+
+.text-style-toggles {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+.text-style-toggles button {
+  width: 40px;
+  height: 40px;
+  padding: 8px;
+  display: grid;
+  place-items: center;
+}
+.slides-app[data-appearance] .text-style-toggles button[aria-pressed="true"] {
+  background: var(--cue-fill);
+  border-color: var(--cue);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--cue);
+}
+.shadow-options {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+.numeric-slider {
+  margin: 12px 0;
+}
+.numeric-slider > label {
+  margin: 0 0 6px;
+}
+.numeric-slider-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.numeric-slider-inputs input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+}
+.numeric-slider-inputs input[type="number"] {
+  flex: 0 0 72px;
+  width: 72px;
+  min-width: 0;
+  padding: 6px;
+}
+.numeric-slider-inputs > span {
+  font-size: 12px;
+  min-width: 10px;
+}
+.format-section {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+}
+.format-section > summary {
+  padding: 12px 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+.format-section-body {
+  padding: 0 0 12px;
+}
+.format-section-body > label {
+  margin: 12px 0;
 }

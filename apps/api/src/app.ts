@@ -32,6 +32,6 @@ export async function buildApp(db: Database, mediaDir: string) {
   app.get("/api/runtime", async () => ({ readOnly: false }));
   await library(app, db, mediaDir);
   await planning(app, db);
-  await slides(app, db);
+  await slides(app, db, mediaDir);
   return app;
 }

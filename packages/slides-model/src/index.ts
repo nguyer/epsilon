@@ -1,8 +1,63 @@
 import { z } from "zod";
-export const styleInput = z
+export const mediaReference = z
+  .object({ id: z.string().uuid(), kind: z.enum(["image", "video"]) })
+  .strict();
+export type MediaReference = z.infer<typeof mediaReference>;
+export const mediaUrl = (media: MediaReference) =>
+  `/api/media/assets/${media.id}/content`;
+export const slideFonts = {
+  barlow: { label: "Barlow", family: "Barlow, Arial, sans-serif" },
+  arial: { label: "Arial", family: "Arial, Helvetica, sans-serif" },
+  verdana: { label: "Verdana", family: "Verdana, Geneva, sans-serif" },
+  trebuchet: {
+    label: "Trebuchet MS",
+    family: '"Trebuchet MS", Arial, sans-serif',
+  },
+  georgia: { label: "Georgia", family: 'Georgia, "Times New Roman", serif' },
+  times: {
+    label: "Times New Roman",
+    family: '"Times New Roman", Times, serif',
+  },
+  monospace: {
+    label: "Monospace",
+    family: 'ui-monospace, "Courier New", monospace',
+  },
+} as const;
+const styleSchema = z
   .object({
     linesPerSlide: z.number().int().min(1).max(8).default(4),
     fontSize: z.number().int().min(24).max(100).default(56),
+    font: z
+      .enum([
+        "barlow",
+        "arial",
+        "verdana",
+        "trebuchet",
+        "georgia",
+        "times",
+        "monospace",
+      ])
+      .default("barlow"),
+    allCaps: z.boolean().default(false),
+    bold: z.boolean().default(false),
+    fontWeight: z.number().int().min(100).max(900).multipleOf(100).default(500),
+    italic: z.boolean().default(false),
+    lineHeight: z.number().min(0.8).max(2.5).default(1.25),
+    shadowAngle: z.number().min(0).max(360).default(45),
+    shadowOffset: z.number().min(0).max(30).default(4),
+    shadowBlur: z.number().min(0).max(30).default(4),
+    dropShadow: z.boolean().default(false),
+    textOutline: z.boolean().default(false),
+    outlineColor: z
+      .string()
+      .regex(/^#[0-9a-f]{6}$/i)
+      .default("#000000"),
+    outlineWidth: z.number().min(1).max(6).default(2),
+    textBackground: z
+      .string()
+      .regex(/^#[0-9a-f]{6}$/i)
+      .default("#000000"),
+    textBackgroundOpacity: z.number().min(0).max(1).default(0),
     align: z.enum(["left", "center"]).default("center"),
     foreground: z
       .string()
@@ -12,11 +67,37 @@ export const styleInput = z
       .string()
       .regex(/^#[0-9a-f]{6}$/i)
       .default("#101820"),
+    backgroundMedia: mediaReference.optional(),
     breaks: z.array(z.number().int().min(1).max(10000)).max(1000).default([]),
   })
   .strict();
+export const styleInput = z.preprocess((value) => {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const data = value as Record<string, unknown>;
+    if (data.fontWeight === undefined && typeof data.bold === "boolean")
+      return { ...data, fontWeight: data.bold ? 700 : 400 };
+  }
+  return value;
+}, styleSchema);
 export type SlideStyle = z.infer<typeof styleInput>;
 export const defaultStyle = styleInput.parse({});
+export function resolvedFontWeight(style: Partial<SlideStyle>) {
+  return (
+    style.fontWeight ??
+    (style.bold === undefined ? 500 : style.bold ? 700 : 400)
+  );
+}
+export const fontWeights = [
+  { value: 100, label: "Thin" },
+  { value: 200, label: "Extra Light" },
+  { value: 300, label: "Light" },
+  { value: 400, label: "Regular" },
+  { value: 500, label: "Medium" },
+  { value: 600, label: "Semi Bold" },
+  { value: 700, label: "Bold" },
+  { value: 800, label: "Extra Bold" },
+  { value: 900, label: "Black" },
+];
 export type ChordAt = { column: number; chord: string };
 export type ConfidenceLine = { text: string; chords: ChordAt[] };
 export type ConfidenceState = {
@@ -194,6 +275,7 @@ export const customInput = z
           .object({
             id: z.string().uuid(),
             text: z.string().max(2000),
+            media: mediaReference.optional(),
           })
           .strict(),
       )
@@ -210,6 +292,7 @@ export type RecordState = {
   updatedAt: string;
 };
 export type Slide = {
+  media?: MediaReference;
   id: string;
   text: string;
   section: string;
@@ -229,6 +312,7 @@ export type DeckItem = {
   style: SlideStyle;
 };
 export type OutputState = {
+  media?: MediaReference;
   itemId: string | null;
   slideId: string | null;
   text: string;

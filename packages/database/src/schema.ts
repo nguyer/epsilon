@@ -1,10 +1,12 @@
 import {
   pgTable,
+  type AnyPgColumn,
   uuid,
   text,
   integer,
   timestamp,
   index,
+  uniqueIndex,
   check,
   date,
   jsonb,
@@ -147,3 +149,46 @@ export const slideRecords = pgTable("slide_records", {
     .notNull()
     .defaultNow(),
 });
+
+// Shared catalog for projection media, independent of songs and services.
+export const mediaFolders = pgTable(
+  "media_folders",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    parentId: uuid("parent_id").references((): AnyPgColumn => mediaFolders.id, {
+      onDelete: "restrict",
+    }),
+    name: text().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("media_folder_sibling_name").on(
+      sql`COALESCE(${t.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+      sql`lower(${t.name})`,
+    ),
+    check("media_folder_name", sql`length(trim(${t.name})) between 1 and 100`),
+  ],
+);
+export const mediaAssets = pgTable(
+  "media_assets",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    folderId: uuid("folder_id").references(() => mediaFolders.id, {
+      onDelete: "restrict",
+    }),
+    name: text().notNull(),
+    kind: text().notNull(),
+    mime: text().notNull(),
+    bytes: integer().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("media_folder_assets_idx").on(t.folderId),
+    check("media_asset_kind", sql`${t.kind} in ('image','video')`),
+    check("media_asset_bytes", sql`${t.bytes}>0`),
+  ],
+);

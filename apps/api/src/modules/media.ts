@@ -1,0 +1,258 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { mediaAssets, mediaFolders, type Database } from "@church/database";
+import { eq, isNull, asc } from "drizzle-orm";
+import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import { mkdir, unlink, stat } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { Transform } from "node:stream";
+import type { MediaReference } from "@church/slides-model";
+const uuid = z.string().uuid();
+const folderQuery = z
+  .object({
+    folderId: uuid.optional(),
+    kind: z.enum(["visual", "image", "video"]).default("visual"),
+  })
+  .strict();
+const fail = (statusCode: number, message: string) =>
+  Object.assign(new Error(message), { statusCode });
+export function mediaType(bytes: Buffer) {
+  if (
+    bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  )
+    return { kind: "image", mime: "image/png" };
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255)
+    return { kind: "image", mime: "image/jpeg" };
+  if (["GIF87a", "GIF89a"].includes(bytes.toString("ascii", 0, 6)))
+    return { kind: "image", mime: "image/gif" };
+  if (
+    bytes.toString("ascii", 0, 4) === "RIFF" &&
+    bytes.toString("ascii", 8, 12) === "WEBP"
+  )
+    return { kind: "image", mime: "image/webp" };
+  if (
+    bytes.length >= 12 &&
+    bytes.toString("ascii", 4, 8) === "ftyp" &&
+    /^(isom|iso[2-9]|mp4[12]|avc1|M4V |MSNV)/.test(
+      bytes.toString("ascii", 8, 12),
+    )
+  )
+    return { kind: "video", mime: "video/mp4" };
+  if (
+    bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) &&
+    bytes.includes(Buffer.from("webm"))
+  )
+    return { kind: "video", mime: "video/webm" };
+  return null;
+}
+export async function validateMedia(
+  db: Database,
+  refs: (MediaReference | undefined)[],
+) {
+  const unique = new Map(
+    refs
+      .filter((r): r is MediaReference => !!r)
+      .map((r) => [r.id + ":" + r.kind, r]),
+  );
+  for (const ref of unique.values()) {
+    const [asset] = await db
+      .select()
+      .from(mediaAssets)
+      .where(eq(mediaAssets.id, ref.id));
+    if (!asset || asset.kind !== ref.kind)
+      throw fail(400, "The selected media is unavailable. Choose it again.");
+  }
+}
+export async function mediaLibrary(
+  app: FastifyInstance,
+  db: Database,
+  mediaDir: string,
+  operator: (req: FastifyRequest) => Promise<unknown>,
+) {
+  const directory = join(mediaDir, "projection");
+  async function folder(id?: string | null) {
+    if (!id) return;
+    const [row] = await db
+      .select()
+      .from(mediaFolders)
+      .where(eq(mediaFolders.id, id));
+    if (!row) throw fail(404, "Folder not found.");
+  }
+  app.get("/api/media", async (req) => {
+    await operator(req);
+    const query = folderQuery.parse(req.query);
+    await folder(query.folderId);
+    const folders = await db
+      .select()
+      .from(mediaFolders)
+      .where(
+        query.folderId
+          ? eq(mediaFolders.parentId, query.folderId)
+          : isNull(mediaFolders.parentId),
+      )
+      .orderBy(asc(mediaFolders.name));
+    const assets = await db
+      .select()
+      .from(mediaAssets)
+      .where(
+        query.folderId
+          ? eq(mediaAssets.folderId, query.folderId)
+          : isNull(mediaAssets.folderId),
+      )
+      .orderBy(asc(mediaAssets.name));
+    const breadcrumbs: { id: string; name: string }[] = [];
+    let cursor = query.folderId;
+    while (cursor) {
+      const [row] = await db
+        .select()
+        .from(mediaFolders)
+        .where(eq(mediaFolders.id, cursor));
+      if (!row) break;
+      breadcrumbs.unshift({ id: row.id, name: row.name });
+      cursor = row.parentId ?? undefined;
+    }
+    return {
+      folders,
+      assets: assets.filter(
+        (a) => query.kind === "visual" || a.kind === query.kind,
+      ),
+      breadcrumbs,
+    };
+  });
+  app.post("/api/media/folders", async (req, reply) => {
+    await operator(req);
+    const data = z
+      .object({
+        parentId: uuid.nullable().default(null),
+        name: z
+          .string()
+          .trim()
+          .min(1)
+          .max(100)
+          .refine(
+            (v) => !/[\\/\x00-\x1f]/.test(v),
+            "Use a folder name without slashes.",
+          ),
+      })
+      .strict()
+      .parse(req.body);
+    await folder(data.parentId);
+    try {
+      const [row] = await db.insert(mediaFolders).values(data).returning();
+      return reply.code(201).send(row);
+    } catch (e) {
+      if ((e as any).code === "23505" || (e as any).cause?.code === "23505")
+        throw fail(409, "A folder with that name already exists here.");
+      throw e;
+    }
+  });
+  app.post("/api/media/assets", async (req, reply) => {
+    await operator(req);
+    const { folderId } = z
+      .object({ folderId: uuid.optional() })
+      .strict()
+      .parse(req.query);
+    await folder(folderId);
+    const file = await req.file();
+    if (!file) throw fail(400, "Choose an image or video to upload.");
+    if (file.mimetype.startsWith("audio/")) {
+      file.file.resume();
+      throw fail(415, "Choose an image or video, rather than an audio file.");
+    }
+    const id = randomUUID(),
+      path = join(directory, id);
+    let bytes = 0,
+      prefix = Buffer.alloc(0);
+    await mkdir(directory, { recursive: true });
+    try {
+      await pipeline(
+        file.file,
+        new Transform({
+          transform(chunk: Buffer, _encoding, callback) {
+            bytes += chunk.length;
+            if (prefix.length < 4096)
+              prefix = Buffer.concat([
+                prefix,
+                chunk.subarray(0, 4096 - prefix.length),
+              ]);
+            callback(null, chunk);
+          },
+        }),
+        createWriteStream(path, { flags: "wx" }),
+      );
+      if (file.file.truncated)
+        throw fail(413, "Files must be 100 MB or smaller.");
+      const type = mediaType(prefix);
+      if (!type || !bytes)
+        throw fail(415, "Choose a PNG, JPEG, GIF, WebP, MP4 or WebM file.");
+      const name =
+        file.filename
+          .split(/[\\/]/)
+          .at(-1)
+          ?.replace(/[\x00-\x1f]/g, "")
+          .slice(0, 200) || "Untitled media";
+      const [asset] = await db
+        .insert(mediaAssets)
+        .values({ id, folderId: folderId ?? null, name, bytes, ...type })
+        .returning();
+      return reply.code(201).send(asset);
+    } catch (e) {
+      await unlink(path).catch(() => {});
+      throw e;
+    }
+  });
+  app.get<{ Params: { id: string } }>(
+    "/api/media/assets/:id/content",
+    async (req, reply) => {
+      const id = uuid.parse(req.params.id),
+        [asset] = await db
+          .select()
+          .from(mediaAssets)
+          .where(eq(mediaAssets.id, id));
+      if (!asset) throw fail(404, "Media not found.");
+      const path = join(directory, id);
+      const file = await stat(path).catch(() => null);
+      if (!file) throw fail(404, "Media file not found.");
+      reply
+        .header("Content-Type", asset.mime)
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Accept-Ranges", "bytes")
+        .header("Cache-Control", "public, max-age=31536000, immutable");
+      const range = req.headers.range;
+      if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+        let start = 0,
+          end = file.size - 1;
+        if (match && (match[1] || match[2])) {
+          if (match[1]) {
+            start = Number(match[1]);
+            if (match[2]) end = Math.min(end, Number(match[2]));
+          } else start = Math.max(0, file.size - Number(match[2]));
+        } else
+          return reply
+            .header("Content-Range", `bytes */${file.size}`)
+            .code(416)
+            .send();
+        if (
+          !Number.isSafeInteger(start) ||
+          !Number.isSafeInteger(end) ||
+          start > end ||
+          start >= file.size
+        )
+          return reply
+            .header("Content-Range", `bytes */${file.size}`)
+            .code(416)
+            .send();
+        reply
+          .code(206)
+          .header("Content-Range", `bytes ${start}-${end}/${file.size}`)
+          .header("Content-Length", end - start + 1);
+        return reply.send(createReadStream(path, { start, end }));
+      }
+      reply.header("Content-Length", file.size);
+      return reply.send(createReadStream(path));
+    },
+  );
+}
