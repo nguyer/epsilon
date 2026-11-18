@@ -17,7 +17,10 @@ import { AppLauncher } from "../AppLauncher";
 import { routeId, writeRoute } from "../routes";
 import { ServiceSelector } from "./ServiceSelector";
 import { serviceEntry } from "./service-entry";
-import { SidebarRow } from "./SidebarRow";
+import { ServiceOrder } from "./ServiceOrder";
+import { AddServiceItem } from "./AddServiceItem";
+import { Modal } from "./Modal";
+import type { ServiceItemInput } from "@church/planning-model";
 import { SlideCanvas } from "./SlideCanvas";
 import { SlideEditor, type SlideEditorHandle } from "./SlideEditor";
 import { moveSlide, arrowDirection, type Direction } from "./navigation";
@@ -146,6 +149,17 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       setAppearanceSaved(false);
     }
   }
+  const [adding, setAdding] = useState<{ id: string; revision: number } | null>(
+    null,
+  );
+  const [deleting, setDeleting] = useState<{
+    id: string;
+    itemId: string;
+    title: string;
+    revision: number;
+  } | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [planDialog, setPlanDialog] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editingItem, setEditingItem] = useState<DeckItem | null>(null);
   const [editorPresence, setEditorPresence] = useState("");
@@ -288,6 +302,87 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       setBusy(false);
     }
   }
+  async function changePlan(
+    id: string,
+    path: string,
+    method: string,
+    data: unknown,
+    before?: () => Promise<boolean>,
+  ) {
+    if (!connected)
+      throw new Error("Connection lost. Try again when connected.");
+    setBusy(true);
+    setError("");
+    try {
+      if (before && !(await before()))
+        throw new Error("Finish saving slide edits before removing this item.");
+      const next = await request<Room>(
+        `/services/${id}/${path}`,
+        session,
+        method,
+        data,
+      );
+      setRoom((current) =>
+        current?.service.id === id ? applySnapshot(current, next) : current,
+      );
+      return next;
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function reloadPlan(id: string) {
+    const next = await request<Room>(`/services/${id}`, session);
+    setRoom((current) =>
+      current?.service.id === id ? applySnapshot(current, next) : current,
+    );
+    return next.service.revision;
+  }
+  async function openAdd() {
+    if (!room || !(await leaveDraft())) return;
+    setAdding({ id: room.service.id, revision: room.service.revision });
+    setPlanDialog(true);
+  }
+  async function addItem(value: ServiceItemInput, revision: number) {
+    if (!adding) return;
+    const prior = new Set(room?.items.map((i) => i.id));
+    const next = await changePlan(adding.id, "plan-items", "POST", {
+      revision,
+      item: value,
+    });
+    const added = next.items.find((i) => !prior.has(i.id));
+    if (added) {
+      setItemId(added.id);
+      setPreview(0);
+    }
+    setAdding(null);
+    setPlanDialog(false);
+  }
+  async function deleteItem() {
+    if (!deleting) return;
+    setDeleteError("");
+    try {
+      const index = room?.items.findIndex((i) => i.id === deleting.itemId) ?? 0;
+      const next = await changePlan(
+        deleting.id,
+        `plan-items/${deleting.itemId}`,
+        "DELETE",
+        { revision: deleting.revision },
+        () => editor.current?.flush() ?? Promise.resolve(true),
+      );
+      setEditing(false);
+      setEditingItem(null);
+      setEditorPresence("");
+      setItemId(
+        next.items[Math.max(0, Math.min(index, next.items.length - 1))]?.id ??
+          "",
+      );
+      setPreview(0);
+      setDeleting(null);
+      setPlanDialog(false);
+    } catch (e) {
+      setDeleteError((e as Error).message);
+    }
+  }
   function edit() {
     if (!item) return;
     setError("");
@@ -391,7 +486,11 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         !!element?.closest(
           "input, textarea, select, [role=textbox], .app-launcher",
         ) || !!element?.isContentEditable;
-      const direction = arrowDirection(event, editing || settings, typing);
+      const direction = arrowDirection(
+        event,
+        editing || settings || planDialog,
+        typing,
+      );
       if (
         !direction ||
         !session ||
@@ -407,7 +506,17 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [session, room, item, chosen, connected, busy, editing, settings]);
+  }, [
+    session,
+    room,
+    item,
+    chosen,
+    connected,
+    busy,
+    editing,
+    settings,
+    planDialog,
+  ]);
   if (!session)
     return (
       <div className="slides-app" data-appearance={appearance}>
@@ -508,6 +617,59 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           <SlidesIcon name="exit" />
         </button>
       </header>
+      {adding && (
+        <AddServiceItem
+          revision={adding.revision}
+          busy={busy}
+          save={addItem}
+          reload={() => reloadPlan(adding.id)}
+          close={() => {
+            if (!busy) {
+              setAdding(null);
+              setPlanDialog(false);
+            }
+          }}
+        />
+      )}
+      {deleting && (
+        <Modal
+          title="Remove service item?"
+          alert
+          busy={busy}
+          close={() => {
+            if (!busy) {
+              setDeleting(null);
+              setPlanDialog(false);
+            }
+          }}
+        >
+          <p>Remove “{deleting.title}” from this service?</p>
+          {deleteError && (
+            <p role="alert" className="error">
+              {deleteError}
+            </p>
+          )}
+          <div className="modal-actions">
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                setDeleting(null);
+                setPlanDialog(false);
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              className="delete-service-item"
+              disabled={busy}
+              onClick={() => void deleteItem()}
+            >
+              Remove item
+            </button>
+          </div>
+        </Modal>
+      )}
       {settings ? (
         <SlidesSettings
           appearance={appearance}
@@ -533,33 +695,26 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                 disabled={busy}
               />
             )}
-            <aside className="slides-order">
-              <h2>Order of Service</h2>
-              {room?.items.map((i) => (
-                <SidebarRow
-                  key={i.id}
-                  selected={item?.id === i.id}
-                  title={i.title}
-                  icon={
-                    <span role="img" aria-label={i.kind} title={i.kind}>
-                      <SlidesIcon name={i.kind} />
-                    </span>
-                  }
-                  onClick={async () => {
-                    if (!(await leaveDraft())) return;
-                    armed.current = null;
-                    setItemId(i.id);
-                    setPreview(0);
-                  }}
-                  detail={
-                    i.slides.length
-                      ? `${i.slides.length} slides`
-                      : "Divider · no slides"
-                  }
-                />
-              ))}
-              {!room && <p>Select a service to view its slides.</p>}
-            </aside>
+            <ServiceOrder
+              key={serviceId}
+              room={room}
+              selected={item?.id}
+              canEdit={!!room && connected && !busy && !room.service.archivedAt}
+              choose={async (id) => {
+                if (!(await leaveDraft())) return;
+                armed.current = null;
+                setItemId(id);
+                setPreview(0);
+              }}
+              add={() => void openAdd()}
+              reorder={(itemIds, revision) => {
+                if (!room) return;
+                void changePlan(room.service.id, "plan-order", "PUT", {
+                  revision,
+                  itemIds,
+                }).catch((e) => setError(e.message));
+              }}
+            />
             <section className="slides-work">
               {editing && editingItem ? (
                 <SlideEditor
@@ -576,6 +731,21 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                   done={() => {
                     void leaveDraft();
                   }}
+                  removeDisabled={
+                    busy || !connected || !!room?.service.archivedAt
+                  }
+                  removeItem={() => {
+                    if (!room || !editingItem) return;
+                    setDeleteError("");
+                    setDeleting({
+                      id: room.service.id,
+                      itemId: editingItem.id,
+                      title: editingItem.title,
+                      revision: room.service.revision,
+                    });
+                    setPlanDialog(true);
+                  }}
+
                   discard={() => {
                     setEditing(false);
                     setEditingItem(null);

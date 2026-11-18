@@ -1,22 +1,31 @@
-import type { ReactNode } from "react";
-export function SidebarRow({
-  title,
-  detail,
-  icon,
-  selected,
-  disabled,
-  onClick,
-}: {
-  title: string;
-  detail: ReactNode;
-  icon?: ReactNode;
-  selected: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
+import { forwardRef, type ReactNode, type ButtonHTMLAttributes } from "react";
+export const SidebarRow = forwardRef<
+  HTMLButtonElement,
+  {
+    title: string;
+    detail: ReactNode;
+    icon?: ReactNode;
+    selected: boolean;
+    onClick: () => void;
+  } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title" | "onClick">
+>(function SidebarRow(
+  {
+    title,
+    detail,
+    icon,
+    selected,
+    disabled,
+    onClick,
+    className = "",
+    ...buttonProps
+  },
+  ref,
+) {
   return (
     <button
-      className={`slides-sidebar-row ${selected ? "selected" : ""}`}
+      {...buttonProps}
+      ref={ref}
+      className={`slides-sidebar-row ${selected ? "selected" : ""} ${className}`}
       aria-current={selected ? "page" : undefined}
       disabled={disabled}
       onClick={onClick}
@@ -30,4 +39,4 @@ export function SidebarRow({
       </span>
     </button>
   );
-}
+});

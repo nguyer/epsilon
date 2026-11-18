@@ -80,6 +80,30 @@ test("device preview allows reads without login and blocks all library writes", 
     const writeResult = await slideWrite.json();
     assert.equal(writeResult.authorization, "Bearer test-slide-token");
     assert.equal(JSON.parse(writeResult.body).blank, true);
+    for (const [method, path] of [
+      ["POST", "plan-items"],
+      ["PUT", "plan-order"],
+      ["DELETE", "plan-items/00000000-0000-4000-8000-000000000002"],
+    ]) {
+      const response = await fetch(
+        url +
+          "/api/slides/services/00000000-0000-4000-8000-000000000001/" +
+          path,
+        {
+          method,
+          headers: {
+            authorization: "Bearer scoped-token",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ revision: 1 }),
+        },
+      );
+      assert.equal(response.status, 200);
+      assert.equal(
+        (await response.json()).authorization,
+        "Bearer scoped-token",
+      );
+    }
     const libraryRead = await (
       await fetch(url + "/api/songs", {
         headers: { authorization: "Bearer test-slide-token" },

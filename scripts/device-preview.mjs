@@ -37,7 +37,7 @@ export function createDevicePreview({
     }
     const pathname = new URL(req.url, "http://" + expected).pathname;
     const slidesPath =
-      /^\/api\/slides\/(?:auth\/(?:register|login|logout|me)|services\/[0-9a-f-]{36}(?:\/(?:live|items\/[0-9a-f-]{36}))?|output\/[0-9a-f-]{36})$/.test(
+      /^\/api\/slides\/(?:auth\/(?:register|login|logout|me)|services\/[0-9a-f-]{36}(?:\/(?:live|items\/[0-9a-f-]{36}|plan-items(?:\/[0-9a-f-]{36})?|plan-order))?|output\/[0-9a-f-]{36})$/.test(
         pathname,
       );
     if (!["GET", "HEAD"].includes(req.method) && !slidesPath) {
@@ -86,6 +86,11 @@ export function createDevicePreview({
           ...(slidesPath && req.headers["content-type"]
             ? { "content-type": req.headers["content-type"] }
             : {}),
+          ...(slidesPath && req.headers["content-length"]
+            ? { "content-length": req.headers["content-length"] }
+            : slidesPath && req.method === "DELETE"
+              ? { "transfer-encoding": "chunked" }
+              : {}),
         },
       },
       (response) => {

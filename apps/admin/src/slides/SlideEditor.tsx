@@ -54,12 +54,25 @@ type Props = {
     sourceHash: string,
   ) => Promise<RecordState>;
   done: () => void;
+  removeItem?: () => void;
+  removeDisabled?: boolean;
   discard: () => void;
   presence: (draft: string) => void;
 };
 export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
   function SlideEditor(
-    { item, removed, connected, sidebar, save, done, discard, presence },
+    {
+      item,
+      removed,
+      connected,
+      sidebar,
+      save,
+      done,
+      discard,
+      presence,
+      removeItem,
+      removeDisabled,
+    },
     ref,
   ) {
     const [base, setBase] = useState(() => structuredClone(item));
@@ -381,6 +394,15 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                     ? "Save conflict"
                     : "Not saved"}
           </span>
+          {removeItem && (
+            <button
+              className="secondary delete-service-item"
+              disabled={removeDisabled}
+              onClick={removeItem}
+            >
+              Delete item
+            </button>
+          )}
           <button
             className="secondary"
             disabled={!history.past.length}

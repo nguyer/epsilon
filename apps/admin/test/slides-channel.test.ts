@@ -220,3 +220,19 @@ test("changing services before socket open subscribes directly to the latest cho
   assert.equal(JSON.parse(audience.sockets[0].sent[0]).serviceId, "service");
   audience.channel.close();
 });
+
+test("late service-mutation responses cannot restore an old order but can carry newer live output", () => {
+  const current = room(3),
+    incoming = room(4);
+  current.service.revision = 5;
+  incoming.service.revision = 4;
+  current.items = [{ id: "remaining" } as any];
+  incoming.items = [{ id: "removed" } as any];
+  const result = applySnapshot(current, incoming)!;
+  assert.deepEqual(
+    result.items.map((i) => i.id),
+    ["remaining"],
+  );
+  assert.equal(result.service.revision, 5);
+  assert.equal(result.live.revision, 4);
+});

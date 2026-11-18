@@ -33,6 +33,13 @@ export function applySnapshot(
     current &&
     incoming &&
     current.service.id === incoming.service.id &&
+    current.service.revision > incoming.service.revision
+  )
+    return applyLive(current, incoming.live);
+  if (
+    current &&
+    incoming &&
+    current.service.id === incoming.service.id &&
     current.live.revision > incoming.live.revision
   )
     return { ...incoming, live: current.live };

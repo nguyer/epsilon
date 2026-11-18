@@ -1,3 +1,13 @@
+import {
+  addServiceItem,
+  removeServiceItem,
+  reorderServiceItems,
+} from "./planning.js";
+import {
+  itemMutationInput,
+  orderInput,
+  revisionInput,
+} from "@church/planning-model";
 import { slidesRealtime } from "./slides-realtime.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Database } from "@church/database";
@@ -338,6 +348,40 @@ export async function slides(app: FastifyInstance, db: Database) {
     async (req) => {
       await operator(req);
       return room(uuid.parse(req.params.id));
+    },
+  );
+  app.post<{ Params: { id: string } }>(
+    "/api/slides/services/:id/plan-items",
+    async (req, reply) => {
+      await operator(req);
+      const id = uuid.parse(req.params.id),
+        data = itemMutationInput.parse(req.body);
+      await addServiceItem(db, id, data.revision, data.item);
+      return reply.code(201).send(await room(id));
+    },
+  );
+  app.delete<{ Params: { id: string; itemId: string } }>(
+    "/api/slides/services/:id/plan-items/:itemId",
+    async (req) => {
+      await operator(req);
+      const id = uuid.parse(req.params.id),
+        itemId = uuid.parse(req.params.itemId);
+      const { revision } = z
+        .object({ revision: revisionInput })
+        .strict()
+        .parse(req.body);
+      await removeServiceItem(db, id, revision, itemId);
+      return room(id);
+    },
+  );
+  app.put<{ Params: { id: string } }>(
+    "/api/slides/services/:id/plan-order",
+    async (req) => {
+      await operator(req);
+      const id = uuid.parse(req.params.id),
+        data = orderInput.parse(req.body);
+      await reorderServiceItems(db, id, data.revision, data.itemIds);
+      return room(id);
     },
   );
   app.put<{ Params: { id: string; itemId: string } }>(

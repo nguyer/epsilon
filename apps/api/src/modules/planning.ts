@@ -60,37 +60,7 @@ async function checkArrangement(tx: Tx, item: ServiceItemInput) {
   if (!arr) throw new RequestError(404, "Arrangement not found");
 }
 export async function planning(app: FastifyInstance, db: Database) {
-  async function mutate(
-    serviceId: string,
-    revision: number,
-    change: (tx: Tx) => Promise<void>,
-    allowArchived = false,
-  ) {
-    return db.transaction(async (tx) => {
-      const [service] = await tx
-        .select()
-        .from(services)
-        .where(eq(services.id, serviceId))
-        .for("update");
-      if (!service) throw new RequestError(404, "Service not found");
-      if (service.revision !== revision)
-        throw new RequestError(
-          409,
-          "This service changed in another session. Reload the plan before making further changes.",
-        );
-      if (service.archivedAt && !allowArchived)
-        throw new RequestError(
-          409,
-          "Restore this archived service before editing it.",
-        );
-      await change(tx);
-      await tx
-        .update(services)
-        .set({ revision: revision + 1, updatedAt: new Date() })
-        .where(eq(services.id, serviceId));
-      return detail(tx, serviceId);
-    });
-  }
+  const mutate = serviceMutations(db);
   app.get("/api/services", async (req) => {
     const { archived } = z
       .object({
@@ -197,18 +167,7 @@ export async function planning(app: FastifyInstance, db: Database) {
     async (req, reply) => {
       const serviceId = id.parse(req.params.id),
         { revision, item } = itemMutationInput.parse(req.body);
-      const result = await mutate(serviceId, revision, async (tx) => {
-        const rows = await tx
-          .select({ id: serviceItems.id })
-          .from(serviceItems)
-          .where(eq(serviceItems.serviceId, serviceId));
-        if (rows.length >= 200)
-          throw new RequestError(400, "A service can contain up to 200 items");
-        await checkArrangement(tx, item);
-        await tx
-          .insert(serviceItems)
-          .values({ ...item, serviceId, position: rows.length });
-      });
+      const result = await addServiceItem(db, serviceId, revision, item);
       return reply.code(201).send(result);
     },
   );
@@ -243,29 +202,7 @@ export async function planning(app: FastifyInstance, db: Database) {
           .object({ revision: revisionInput })
           .strict()
           .parse(req.body);
-      return mutate(serviceId, revision, async (tx) => {
-        const removed = await tx
-          .delete(serviceItems)
-          .where(
-            and(
-              eq(serviceItems.id, itemId),
-              eq(serviceItems.serviceId, serviceId),
-            ),
-          )
-          .returning({ id: serviceItems.id });
-        if (!removed.length)
-          throw new RequestError(404, "Service item not found");
-        const rows = await tx
-          .select({ id: serviceItems.id })
-          .from(serviceItems)
-          .where(eq(serviceItems.serviceId, serviceId))
-          .orderBy(asc(serviceItems.position));
-        for (const [position, row] of rows.entries())
-          await tx
-            .update(serviceItems)
-            .set({ position })
-            .where(eq(serviceItems.id, row.id));
-      });
+      return removeServiceItem(db, serviceId, revision, itemId);
     },
   );
   app.put<{ Params: { id: string } }>(
@@ -273,31 +210,121 @@ export async function planning(app: FastifyInstance, db: Database) {
     async (req) => {
       const serviceId = id.parse(req.params.id),
         { revision, itemIds } = orderInput.parse(req.body);
-      return mutate(serviceId, revision, async (tx) => {
-        const rows = await tx
-          .select({ id: serviceItems.id })
-          .from(serviceItems)
-          .where(eq(serviceItems.serviceId, serviceId));
-        const actual = new Set(rows.map((row) => row.id));
-        if (
-          itemIds.length !== rows.length ||
-          itemIds.some((itemId) => !actual.has(itemId))
-        )
-          throw new RequestError(
-            400,
-            "The order must contain every current service item exactly once",
-          );
-        for (const [position, itemId] of itemIds.entries())
-          await tx
-            .update(serviceItems)
-            .set({ position })
-            .where(
-              and(
-                eq(serviceItems.id, itemId),
-                eq(serviceItems.serviceId, serviceId),
-              ),
-            );
-      });
+      return reorderServiceItems(db, serviceId, revision, itemIds);
     },
   );
+}
+
+function serviceMutations(db: Database) {
+  async function mutate(
+    serviceId: string,
+    revision: number,
+    change: (tx: Tx) => Promise<void>,
+    allowArchived = false,
+  ) {
+    return db.transaction(async (tx) => {
+      const [service] = await tx
+        .select()
+        .from(services)
+        .where(eq(services.id, serviceId))
+        .for("update");
+      if (!service) throw new RequestError(404, "Service not found");
+      if (service.revision !== revision)
+        throw new RequestError(
+          409,
+          "This service changed in another session. Reload the plan before making further changes.",
+        );
+      if (service.archivedAt && !allowArchived)
+        throw new RequestError(
+          409,
+          "Restore this archived service before editing it.",
+        );
+      await change(tx);
+      await tx
+        .update(services)
+        .set({ revision: revision + 1, updatedAt: new Date() })
+        .where(eq(services.id, serviceId));
+      return detail(tx, serviceId);
+    });
+  }
+  return mutate;
+}
+export async function addServiceItem(
+  db: Database,
+  serviceId: string,
+  revision: number,
+  item: ServiceItemInput,
+) {
+  return serviceMutations(db)(serviceId, revision, async (tx) => {
+    const rows = await tx
+      .select({ id: serviceItems.id })
+      .from(serviceItems)
+      .where(eq(serviceItems.serviceId, serviceId));
+    if (rows.length >= 200)
+      throw new RequestError(400, "A service can contain up to 200 items");
+    await checkArrangement(tx, item);
+    await tx
+      .insert(serviceItems)
+      .values({ ...item, serviceId, position: rows.length });
+  });
+}
+
+export async function removeServiceItem(
+  db: Database,
+  serviceId: string,
+  revision: number,
+  itemId: string,
+) {
+  return serviceMutations(db)(serviceId, revision, async (tx) => {
+    const removed = await tx
+      .delete(serviceItems)
+      .where(
+        and(eq(serviceItems.id, itemId), eq(serviceItems.serviceId, serviceId)),
+      )
+      .returning({ id: serviceItems.id });
+    if (!removed.length) throw new RequestError(404, "Service item not found");
+    const rows = await tx
+      .select({ id: serviceItems.id })
+      .from(serviceItems)
+      .where(eq(serviceItems.serviceId, serviceId))
+      .orderBy(asc(serviceItems.position));
+    for (const [position, row] of rows.entries())
+      await tx
+        .update(serviceItems)
+        .set({ position })
+        .where(eq(serviceItems.id, row.id));
+  });
+}
+
+export async function reorderServiceItems(
+  db: Database,
+  serviceId: string,
+  revision: number,
+  itemIds: string[],
+) {
+  return serviceMutations(db)(serviceId, revision, async (tx) => {
+    const rows = await tx
+      .select({ id: serviceItems.id })
+      .from(serviceItems)
+      .where(eq(serviceItems.serviceId, serviceId));
+    const actual = new Set(rows.map((row) => row.id));
+    if (
+      itemIds.length !== rows.length ||
+      itemIds.some((itemId) => !actual.has(itemId))
+    )
+      throw new RequestError(
+        400,
+        "The order must contain every current service item exactly once",
+      );
+    for (const [position, itemId] of itemIds.entries())
+      await tx
+        .update(serviceItems)
+        .set({ position })
+        .where(
+          and(
+            eq(serviceItems.id, itemId),
+            eq(serviceItems.serviceId, serviceId),
+          ),
+        );
+  });
 }
