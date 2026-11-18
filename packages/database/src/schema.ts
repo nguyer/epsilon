@@ -66,13 +66,29 @@ export const resources = pgTable(
   ],
 );
 
+export const serviceTypes = pgTable(
+  "service_types",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    name: text().notNull(),
+    defaultThemeId: uuid("default_theme_id")
+      .notNull()
+      .references(() => slideThemes.id, { onDelete: "restrict" }),
+    revision: integer().notNull().default(1),
+  },
+  (t) => [uniqueIndex("service_type_name").on(sql`lower(${t.name})`)],
+);
 export const services = pgTable(
   "services",
   {
     id: uuid().primaryKey().defaultRandom(),
     title: text().notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
-    serviceDate: date("service_date", { mode: "string" }).notNull(),
+    serviceDate: date("service_date", { mode: "string" }),
+    isTemplate: boolean("is_template").notNull().default(false),
+    serviceTypeId: uuid("service_type_id").references(() => serviceTypes.id, {
+      onDelete: "restrict",
+    }),
     startTime: text("start_time"),
     location: text().notNull().default(""),
     notes: text().notNull().default(""),
@@ -83,6 +99,10 @@ export const services = pgTable(
   },
   (t) => [
     index("service_date_idx").on(t.serviceDate),
+    check(
+      "service_schedule",
+      sql`(${t.isTemplate} and ${t.serviceDate} is null and ${t.serviceTypeId} is not null) or (not ${t.isTemplate} and ${t.serviceDate} is not null)`,
+    ),
     check("service_revision_positive", sql`${t.revision}>0`),
     check(
       "service_time_format",
@@ -99,6 +119,7 @@ export const serviceItems = pgTable(
       .references(() => services.id, { onDelete: "cascade" }),
     position: integer().notNull(),
     kind: text().notNull(),
+    placeholder: boolean().notNull().default(false),
     title: text().notNull().default(""),
     arrangementId: uuid("arrangement_id").references(() => arrangements.id, {
       onDelete: "restrict",
@@ -119,7 +140,7 @@ export const serviceItems = pgTable(
     ),
     check(
       "service_item_arrangement",
-      sql`(${t.kind}='song' and ${t.arrangementId} is not null) or (${t.kind}<>'song' and ${t.arrangementId} is null)`,
+      sql`(${t.kind}='song' and ((${t.arrangementId} is not null and not ${t.placeholder}) or (${t.arrangementId} is null and ${t.placeholder}))) or (${t.kind}<>'song' and ${t.arrangementId} is null and not ${t.placeholder})`,
     ),
     check(
       "service_item_title",

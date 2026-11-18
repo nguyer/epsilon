@@ -285,7 +285,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         return;
       }
       const binding: ThemeBinding = {
-        themeId: id,
+        themeId: id === "service-default" ? item.serviceDefaultThemeId! : id,
+        ...(id === "service-default" ? { useServiceTypeDefault: true } : {}),
         overrides: {},
       };
       const chosen = themeCatalog?.themes.find(
@@ -425,11 +426,18 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               Theme
               <select
                 value={
-                  frame.document.theme ? frame.document.theme.themeId : "custom"
+                  frame.document.theme?.useServiceTypeDefault
+                    ? "service-default"
+                    : frame.document.theme
+                      ? frame.document.theme.themeId
+                      : "custom"
                 }
                 onChange={(e) => applyTheme(e.target.value)}
               >
                 <option value="custom">Custom formatting</option>
+                {item.serviceDefaultThemeId && (
+                  <option value="service-default">Service type default</option>
+                )}
                 {themeCatalog.themes.map((theme) => (
                   <option key={theme.id} value={theme.id}>
                     {theme.name}

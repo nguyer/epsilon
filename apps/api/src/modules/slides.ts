@@ -16,6 +16,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Database } from "@church/database";
 import {
   services,
+  serviceTypes,
   serviceItems,
   songs,
   arrangements,
@@ -26,6 +27,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import {
   churchDefaultThemeId,
+  songRecordKey,
   themeBindingInput,
   resolveThemeStyle,
   type ThemeBinding,
@@ -95,6 +97,13 @@ export async function slides(
       .from(services)
       .where(eq(services.id, serviceId));
     if (!service) throw new ErrorResponse(404, "Service not found.");
+    const [serviceType] = service.serviceTypeId
+      ? await db
+          .select()
+          .from(serviceTypes)
+          .where(eq(serviceTypes.id, service.serviceTypeId))
+      : [];
+    const serviceThemeId = serviceType?.defaultThemeId ?? churchDefaultThemeId;
     const rows = await db
       .select({
         item: serviceItems,
@@ -110,7 +119,7 @@ export async function slides(
       `live:${serviceId}`,
       ...rows.map((r) =>
         r.item.arrangementId
-          ? `song:${r.item.arrangementId}`
+          ? songRecordKey(r.item.arrangementId, service.serviceTypeId)
           : `item:${r.item.id}`,
       ),
     ];
@@ -121,14 +130,19 @@ export async function slides(
     const catalog = await themeCatalog(db);
     const items = rows.map(({ item, chart, songTitle }) => {
       const key = item.arrangementId
-          ? `song:${item.arrangementId}`
+          ? songRecordKey(item.arrangementId, service.serviceTypeId)
           : `item:${item.id}`,
         saved = record(
           key,
           records.find((r) => r.key === key),
         );
       const sourceHash = hash(chart ?? "");
-      const parsed = lyricLines(chart ?? "");
+      const parsed = lyricLines(
+        chart ??
+          (service.isTemplate && item.placeholder
+            ? "Song lyrics\nYour song will appear here"
+            : ""),
+      );
       const config = saved.data as {
         theme?: ThemeBinding;
         sourceHash?: string;
@@ -137,11 +151,18 @@ export async function slides(
       const custom = customInput.safeParse(
         saved.data ?? { slides: [], style: defaultStyle },
       );
-      const binding =
+      const storedBinding =
         config?.theme ??
         (!saved.data
-          ? { themeId: churchDefaultThemeId, overrides: {} }
+          ? {
+              themeId: serviceThemeId,
+              overrides: {},
+              ...(service.serviceTypeId ? { useServiceTypeDefault: true } : {}),
+            }
           : undefined);
+      const binding = storedBinding?.useServiceTypeDefault
+        ? { ...storedBinding, themeId: serviceThemeId }
+        : storedBinding;
       const theme = binding
         ? catalog.themes.find(
             (theme) => theme.id === (binding.themeId ?? churchDefaultThemeId),
@@ -164,7 +185,13 @@ export async function slides(
       if (changed) style = { ...style, breaks: [] };
       return {
         id: item.id,
-        title: item.title || songTitle || "Service item",
+        title:
+          item.title ||
+          songTitle ||
+          (item.kind === "song" ? "Song placeholder" : "Service item"),
+        serviceDefaultThemeId: service.serviceTypeId
+          ? serviceThemeId
+          : undefined,
         kind: item.kind,
         arrangementId: item.arrangementId,
         sourceHash,
@@ -227,6 +254,8 @@ export async function slides(
       service: {
         id: service.id,
         title: service.title,
+        isTemplate: service.isTemplate,
+        serviceTypeId: service.serviceTypeId,
         revision: service.revision,
         archivedAt: service.archivedAt?.toISOString() ?? null,
       },
@@ -421,6 +450,11 @@ export async function slides(
     async (req) => {
       const user = await operator(req),
         current = await room(uuid.parse(req.params.id));
+      if (current.service.isTemplate)
+        throw new ErrorResponse(
+          400,
+          "Templates cannot be sent live. Create a service from the template first.",
+        );
       const input = z
         .object({
           revision: z.number().int().min(0),

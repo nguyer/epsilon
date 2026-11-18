@@ -286,3 +286,40 @@
   color: var(--ink);
   border-color: var(--line);
 }
+
+.type-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+
+.platform-app[data-appearance] main.planner-workspace {
+  height: calc(100dvh - 64px);
+  min-height: 0;
+  max-width: none;
+  overflow: hidden;
+}
+.planner-workspace > .people-layout {
+  width: 100%;
+}
+.planner-workspace > .device-banner {
+  flex-shrink: 0;
+}
+.planner-workspace .people-detail {
+  max-width: none;
+}
+.planner-workspace .people-sidebar-actions label {
+  font-size: 12px;
+  margin: 16px 0 0;
+  line-height: 1.4;
+}
+.workspace-list-empty {
+  padding: 12px 16px;
+  color: var(--muted, #565650);
+  font-size: 13px;
+}
+.planner-empty {
+  margin: 0;
+  line-height: 1.6;
+}

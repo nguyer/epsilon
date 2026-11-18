@@ -131,6 +131,7 @@ export const churchDefaultThemeId = "00000000-0000-4000-8000-000000000001";
 export const themeBindingInput = z
   .object({
     themeId: z.string().uuid().nullable(),
+    useServiceTypeDefault: z.boolean().optional(),
     overrides: themeOverridesInput,
   })
   .strict()
@@ -386,6 +387,7 @@ export type Slide = {
   end?: number;
 };
 export type DeckItem = {
+  serviceDefaultThemeId?: string;
   theme?: ThemeBinding;
   themeBase?: ThemeAppearance;
   themeStamp?: string;
@@ -411,6 +413,8 @@ export type OutputState = {
 };
 export type Room = {
   service: {
+    isTemplate?: boolean;
+    serviceTypeId?: string | null;
     id: string;
     title: string;
     revision: number;
@@ -535,3 +539,8 @@ export function audienceOutput(output: OutputState): OutputState {
   const { confidence, ...audience } = output;
   return audience;
 }
+
+export const songRecordKey = (
+  arrangementId: string,
+  serviceTypeId?: string | null,
+) => `song:${arrangementId}${serviceTypeId ? `:type:${serviceTypeId}` : ""}`;

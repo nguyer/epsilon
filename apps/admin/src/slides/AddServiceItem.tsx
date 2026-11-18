@@ -6,12 +6,14 @@ import { ItemForm } from "../ServiceItemForm";
 import { Modal } from "./Modal";
 export function AddServiceItem({
   revision,
+  template = false,
   busy,
   save,
   reload,
   close,
 }: {
   revision: number;
+  template?: boolean;
   busy: boolean;
   save: (item: ServiceItemInput, revision: number) => Promise<void>;
   reload: () => Promise<number>;
@@ -65,6 +67,7 @@ export function AddServiceItem({
       )}
       {!loading && (
         <ItemForm
+          template={template}
           songs={songs}
           busy={busy || conflict}
           save={async (item) => {

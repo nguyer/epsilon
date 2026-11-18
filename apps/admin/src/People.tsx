@@ -1,3 +1,4 @@
+import { WorkspaceTabs, WorkspaceSidebar } from "./WorkspaceNavigation";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { useEffect, useState } from "react";
 import { useCurrentUser } from "./auth";
@@ -84,24 +85,16 @@ export function People() {
           <p>Ask an Admin to manage accounts and group assignments.</p>
         ) : (
           <>
-            <nav className="people-tabs" aria-label="People sections">
-              <button
-                aria-current={tab === "users" ? "page" : undefined}
-                disabled={busy}
-                className={tab === "users" ? "selected" : ""}
-                onClick={() => setTab("users")}
-              >
-                Users
-              </button>
-              <button
-                aria-current={tab === "groups" ? "page" : undefined}
-                disabled={busy}
-                className={tab === "groups" ? "selected" : ""}
-                onClick={() => setTab("groups")}
-              >
-                Groups
-              </button>
-            </nav>
+            <WorkspaceTabs
+              label="People sections"
+              items={[
+                { id: "users", label: "Users" },
+                { id: "groups", label: "Groups" },
+              ]}
+              value={tab}
+              choose={setTab}
+              disabled={busy}
+            />
             {error && (
               <p role="alert" className="error">
                 {error}
@@ -111,46 +104,34 @@ export function People() {
               <p>Loading…</p>
             ) : tab === "users" ? (
               <div className="people-layout">
-                <aside className="people-sidebar" aria-label="Users">
-                  <div className="people-sidebar-actions">
-                    <button
-                      disabled={busy}
-                      onClick={() => {
-                        setSelected(null);
-                        setDraft({
-                          id: "",
-                          name: "",
-                          firstName: "",
-                          lastName: "",
-                          userType: "User",
-                          appAccess: [],
-                          enabled: true,
-                        });
-                        setPw("");
-                        setMembers([]);
-                      }}
-                    >
-                      <PlusIcon /> Add user
-                    </button>
-                  </div>
-                  <div className="people-list">
-                    {data.users.map((u) => (
-                      <button
-                        key={u.id}
-                        disabled={busy}
-                        className={selected === u.id ? "" : "secondary"}
-                        onClick={() => choose(u)}
-                      >
-                        {[u.firstName, u.lastName].filter(Boolean).join(" ") ||
-                          u.name}
-                        <small>
-                          {u.userType}
-                          {!u.enabled ? " · Disabled" : ""}
-                        </small>
-                      </button>
-                    ))}
-                  </div>
-                </aside>
+                <WorkspaceSidebar
+                  label="Users"
+                  items={data.users.map((u) => ({
+                    id: u.id,
+                    label:
+                      [u.firstName, u.lastName].filter(Boolean).join(" ") ||
+                      u.name,
+                    detail: u.userType + (!u.enabled ? " · Disabled" : ""),
+                  }))}
+                  selected={selected}
+                  disabled={busy}
+                  choose={(id) => choose(data.users.find((u) => u.id === id)!)}
+                  addLabel="Add user"
+                  add={() => {
+                    setSelected(null);
+                    setDraft({
+                      id: "",
+                      name: "",
+                      firstName: "",
+                      lastName: "",
+                      userType: "User",
+                      appAccess: [],
+                      enabled: true,
+                    });
+                    setPw("");
+                    setMembers([]);
+                  }}
+                />
                 {draft ? (
                   <form
                     className="people-detail"
@@ -378,36 +359,23 @@ export function People() {
               </div>
             ) : (
               <div className="people-layout">
-                <aside className="people-sidebar" aria-label="Groups">
-                  <div className="people-sidebar-actions">
-                    <button
-                      disabled={busy}
-                      onClick={() => {
-                        setAddingGroup(true);
-                        setSelectedGroup(null);
-                        setGroupName("");
-                      }}
-                    >
-                      <PlusIcon /> Add group
-                    </button>
-                  </div>
-                  <div className="people-list">
-                    {data.groups.map((g) => (
-                      <button
-                        key={g.id}
-                        disabled={busy}
-                        className={selectedGroup === g.id ? "" : "secondary"}
-                        onClick={() => {
-                          setAddingGroup(false);
-                          setSelectedGroup(g.id);
-                          setError("");
-                        }}
-                      >
-                        {g.name}
-                      </button>
-                    ))}
-                  </div>
-                </aside>
+                <WorkspaceSidebar
+                  label="Groups"
+                  items={data.groups.map((g) => ({ id: g.id, label: g.name }))}
+                  selected={selectedGroup}
+                  disabled={busy}
+                  choose={(id) => {
+                    setAddingGroup(false);
+                    setSelectedGroup(id);
+                    setError("");
+                  }}
+                  addLabel="Add group"
+                  add={() => {
+                    setAddingGroup(true);
+                    setSelectedGroup(null);
+                    setGroupName("");
+                  }}
+                />
                 {addingGroup ? (
                   <form
                     className="people-detail"
@@ -552,24 +520,5 @@ function GroupEditor({
         Delete group
       </button>
     </section>
-  );
-}
-
-function PlusIcon() {
-  return (
-    <svg
-      className="people-plus-icon"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path
-        d="M12 5v14M5 12h14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-    </svg>
   );
 }

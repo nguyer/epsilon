@@ -685,6 +685,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       </header>
       {adding && (
         <AddServiceItem
+          template={!!room?.service.isTemplate}
           revision={adding.revision}
           busy={busy}
           save={addItem}
@@ -1059,7 +1060,12 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     <button
                       aria-label="Previous slide"
                       title="Previous slide"
-                      disabled={!item || busy || !connected}
+                      disabled={
+                        !item ||
+                        busy ||
+                        !connected ||
+                        !!room?.service.isTemplate
+                      }
                       onClick={() => navigate(-1)}
                     >
                       <svg
@@ -1073,7 +1079,12 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     <button
                       aria-label="Next slide"
                       title="Next slide"
-                      disabled={!item || busy || !connected}
+                      disabled={
+                        !item ||
+                        busy ||
+                        !connected ||
+                        !!room?.service.isTemplate
+                      }
                       onClick={() => navigate(1)}
                     >
                       <svg

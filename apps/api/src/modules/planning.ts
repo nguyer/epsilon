@@ -1,6 +1,14 @@
+import { randomUUID } from "node:crypto";
+import { songRecordKey } from "@church/slides-model";
 import type { FastifyInstance } from "fastify";
 import type { Database } from "@church/database";
-import { services, serviceItems, arrangements, songs } from "@church/database";
+import {
+  services,
+  serviceItems,
+  arrangements,
+  songs,
+  slideRecords,
+} from "@church/database";
 import { eq, and, asc, desc, isNull, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -59,11 +67,69 @@ async function checkArrangement(tx: Tx, item: ServiceItemInput) {
     .where(eq(arrangements.id, item.arrangementId));
   if (!arr) throw new RequestError(404, "Arrangement not found");
 }
+function validateSchedule(data: {
+  isTemplate: boolean;
+  serviceDate: string | null;
+  serviceTypeId: string | null;
+}) {
+  if (
+    data.isTemplate
+      ? data.serviceDate !== null || !data.serviceTypeId
+      : !data.serviceDate
+  )
+    throw new RequestError(
+      400,
+      data.isTemplate
+        ? "Templates need a service type and must not have a date."
+        : "Choose a service date.",
+    );
+}
+async function validateItem(tx: Tx, serviceId: string, item: ServiceItemInput) {
+  const [s] = await tx
+    .select()
+    .from(services)
+    .where(eq(services.id, serviceId));
+  if (
+    s?.isTemplate &&
+    item.kind === "song" &&
+    (!item.placeholder || item.arrangementId)
+  )
+    throw new RequestError(
+      400,
+      "Template songs must be unassigned placeholders.",
+    );
+  await checkArrangement(tx, item);
+}
+async function copyItems(tx: Tx, sourceId: string, targetId: string) {
+  const items = await tx
+    .select()
+    .from(serviceItems)
+    .where(eq(serviceItems.serviceId, sourceId))
+    .orderBy(asc(serviceItems.position));
+  for (const old of items) {
+    const itemId = randomUUID();
+    await tx
+      .insert(serviceItems)
+      .values({ ...old, id: itemId, serviceId: targetId });
+    const [record] = await tx
+      .select()
+      .from(slideRecords)
+      .where(eq(slideRecords.key, `item:${old.id}`));
+    if (record)
+      await tx.insert(slideRecords).values({
+        ...record,
+        key: `item:${itemId}`,
+        revision: 1,
+        updatedAt: new Date(),
+      });
+  }
+}
 export async function planning(app: FastifyInstance, db: Database) {
   const mutate = serviceMutations(db);
   app.get("/api/services", async (req) => {
-    const { archived } = z
+    const { archived, templates } = z
       .object({
+        templates: z.enum(["exclude", "include", "only"]).default("exclude"),
         archived: z.enum(["active", "archived", "all"]).default("active"),
       })
       .parse(req.query);
@@ -71,11 +137,16 @@ export async function planning(app: FastifyInstance, db: Database) {
       .select()
       .from(services)
       .where(
-        archived === "all"
-          ? undefined
-          : archived === "archived"
-            ? isNotNull(services.archivedAt)
-            : isNull(services.archivedAt),
+        and(
+          templates === "include"
+            ? undefined
+            : eq(services.isTemplate, templates === "only"),
+          archived === "all"
+            ? undefined
+            : archived === "archived"
+              ? isNotNull(services.archivedAt)
+              : isNull(services.archivedAt),
+        ),
       )
       .orderBy(desc(services.serviceDate), asc(services.title));
   });
@@ -108,49 +179,71 @@ export async function planning(app: FastifyInstance, db: Database) {
         .pick({ title: true, serviceDate: true })
         .extend({ revision: revisionInput })
         .parse(req.body);
-      const copy = await db.transaction(async (tx) => {
-        const [source] = await tx
-          .select()
-          .from(services)
-          .where(eq(services.id, sourceId))
-          .for("share");
-        if (!source) throw new RequestError(404, "Service not found");
-        if (source.revision !== data.revision)
-          throw new RequestError(
-            409,
-            "This service changed. Reload the plan before duplicating it.",
-          );
-        const [created] = await tx
-          .insert(services)
-          .values({
-            title: data.title,
-            serviceDate: data.serviceDate,
-            startTime: source.startTime,
-            location: source.location,
-            notes: source.notes,
-          })
-          .returning();
-        const items = await tx
-          .select()
-          .from(serviceItems)
-          .where(eq(serviceItems.serviceId, sourceId))
-          .orderBy(asc(serviceItems.position));
-        if (items.length)
-          await tx.insert(serviceItems).values(
-            items.map(({ id: _id, serviceId: _serviceId, ...item }) => ({
-              ...item,
-              serviceId: created.id,
-            })),
-          );
-        return detail(tx, created.id);
-      });
+      if (!data.serviceDate)
+        throw new RequestError(400, "Choose a service date.");
+      const copy = await db.transaction(
+        async (tx) => {
+          const [source] = await tx
+            .select()
+            .from(services)
+            .where(eq(services.id, sourceId))
+            .for("share");
+          if (!source) throw new RequestError(404, "Service not found");
+          if (source.revision !== data.revision)
+            throw new RequestError(
+              409,
+              "This service changed. Reload the plan before duplicating it.",
+            );
+          const [created] = await tx
+            .insert(services)
+            .values({
+              title: data.title,
+              serviceDate: data.serviceDate,
+              startTime: source.startTime,
+              location: source.location,
+              notes: source.notes,
+              serviceTypeId: source.serviceTypeId,
+            })
+            .returning();
+          await copyItems(tx, sourceId, created.id);
+          return detail(tx, created.id);
+        },
+        { isolationLevel: "repeatable read" },
+      );
       return reply.code(201).send(copy);
     },
   );
   app.post("/api/services", async (req, reply) => {
-    const data = serviceInput.parse(req.body);
-    const [service] = await db.insert(services).values(data).returning();
-    return reply.code(201).send({ ...service, items: [] });
+    const { templateId, ...data } = serviceInput
+      .extend({ templateId: z.string().uuid().optional() })
+      .parse(req.body);
+    validateSchedule(data);
+    const service = await db.transaction(
+      async (tx) => {
+        if (templateId) {
+          const [template] = await tx
+            .select()
+            .from(services)
+            .where(eq(services.id, templateId))
+            .for("share");
+          if (!template?.isTemplate || template.archivedAt)
+            throw new RequestError(400, "Choose an active template.");
+          if (data.isTemplate || data.serviceTypeId !== template.serviceTypeId)
+            throw new RequestError(
+              400,
+              "Choose a template from this service type.",
+            );
+          for (const field of ["startTime", "location", "notes"] as const)
+            if (!Object.prototype.hasOwnProperty.call(req.body, field))
+              (data as any)[field] = template[field];
+        }
+        const [created] = await tx.insert(services).values(data).returning();
+        if (templateId) await copyItems(tx, templateId, created.id);
+        return detail(tx, created.id);
+      },
+      { isolationLevel: "repeatable read" },
+    );
+    return reply.code(201).send(service);
   });
   app.get<{ Params: { id: string } }>("/api/services/:id", async (req) =>
     detail(db, id.parse(req.params.id)),
@@ -158,7 +251,17 @@ export async function planning(app: FastifyInstance, db: Database) {
   app.put<{ Params: { id: string } }>("/api/services/:id", async (req) => {
     const serviceId = id.parse(req.params.id),
       { revision, ...data } = serviceUpdateInput.parse(req.body);
+    validateSchedule(data);
     return mutate(serviceId, revision, async (tx) => {
+      const [old] = await tx
+        .select()
+        .from(services)
+        .where(eq(services.id, serviceId));
+      if (old.isTemplate !== data.isTemplate)
+        throw new RequestError(
+          400,
+          "A template cannot be converted into a scheduled service.",
+        );
       await tx.update(services).set(data).where(eq(services.id, serviceId));
     });
   });
@@ -178,10 +281,50 @@ export async function planning(app: FastifyInstance, db: Database) {
         itemId = id.parse(req.params.itemId),
         { revision, item } = itemMutationInput.parse(req.body);
       return mutate(serviceId, revision, async (tx) => {
-        await checkArrangement(tx, item);
+        await validateItem(tx, serviceId, item);
+        if (item.arrangementId) {
+          const [old] = await tx
+            .select()
+            .from(serviceItems)
+            .where(
+              and(
+                eq(serviceItems.id, itemId),
+                eq(serviceItems.serviceId, serviceId),
+              ),
+            );
+          if (old?.placeholder) {
+            const [source] = await tx
+              .select()
+              .from(slideRecords)
+              .where(eq(slideRecords.key, `item:${itemId}`));
+            const [service] = await tx
+              .select()
+              .from(services)
+              .where(eq(services.id, serviceId));
+            if (source)
+              await tx
+                .insert(slideRecords)
+                .values({
+                  ...source,
+                  data: {
+                    ...(source.data as Record<string, unknown>),
+                    sourceHash: "",
+                    style: {
+                      ...((source.data as any)?.style ?? {}),
+                      breaks: [],
+                    },
+                  },
+                  key: songRecordKey(item.arrangementId, service.serviceTypeId),
+                  revision: 1,
+                  updatedAt: new Date(),
+                })
+                .onConflictDoNothing();
+          }
+        }
+
         const rows = await tx
           .update(serviceItems)
-          .set(item)
+          .set({ ...item, placeholder: !!item.placeholder })
           .where(
             and(
               eq(serviceItems.id, itemId),
@@ -262,7 +405,7 @@ export async function addServiceItem(
       .where(eq(serviceItems.serviceId, serviceId));
     if (rows.length >= 200)
       throw new RequestError(400, "A service can contain up to 200 items");
-    await checkArrangement(tx, item);
+    await validateItem(tx, serviceId, item);
     await tx
       .insert(serviceItems)
       .values({ ...item, serviceId, position: rows.length });

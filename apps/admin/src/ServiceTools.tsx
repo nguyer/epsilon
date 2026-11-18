@@ -23,7 +23,9 @@ export function ServiceTools({
   const [rehearsing, setRehearsing] = useState(false);
   const [title, setTitle] = useState(plan.title);
   const [date, setDate] = useState(() => {
-    const d = new Date(plan.serviceDate + "T12:00:00Z");
+    const d = plan.serviceDate
+      ? new Date(plan.serviceDate + "T12:00:00Z")
+      : new Date();
     d.setUTCDate(d.getUTCDate() + 7);
     return d.toISOString().slice(0, 10);
   });
@@ -37,12 +39,14 @@ export function ServiceTools({
       <div className="row">
         {!readOnly && (
           <>
-            <button
-              disabled={busy}
-              onClick={() => setDuplicating(!duplicating)}
-            >
-              Duplicate service
-            </button>
+            {!plan.isTemplate && (
+              <button
+                disabled={busy}
+                onClick={() => setDuplicating(!duplicating)}
+              >
+                Duplicate service
+              </button>
+            )}
             <button
               disabled={busy}
               className="secondary"
@@ -66,7 +70,9 @@ export function ServiceTools({
           Print saved order
         </button>
         <button
-          disabled={!plan.items.some((i) => i.kind === "song")}
+          disabled={
+            !plan.items.some((i) => i.kind === "song" && i.arrangementId)
+          }
           onClick={() => setRehearsing(!rehearsing)}
         >
           {rehearsing ? "Close rehearsal setlist" : "Rehearse service songs"}
@@ -186,7 +192,9 @@ export function PrintableOrder({ plan }: { plan: ServiceDetail }) {
 
 function ServiceSetlist({ plan }: { plan: ServiceDetail }) {
   // Snapshot the saved order so edits elsewhere cannot switch a playing item.
-  const [queue] = useState(() => plan.items.filter((i) => i.kind === "song"));
+  const [queue] = useState(() =>
+    plan.items.filter((i) => i.kind === "song" && i.arrangementId),
+  );
   const [index, setIndex] = useState(0);
   const [loaded, setLoaded] = useState<{
     id: string;

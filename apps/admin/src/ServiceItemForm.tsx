@@ -8,8 +8,10 @@ export function ItemForm({
   songs,
   busy,
   save,
+  template = false,
 }: {
   value?: ServiceItem;
+  template?: boolean;
   songs: Song[];
   busy: boolean;
   save: (data: ServiceItemInput) => Promise<boolean>;
@@ -60,7 +62,9 @@ export function ItemForm({
             title,
             notes,
             durationMinutes: duration,
-            arrangementId: kind === "song" ? arrangementId : null,
+            arrangementId:
+              kind === "song" && !template ? arrangementId || null : null,
+            placeholder: kind === "song" && template,
           });
           if (ok && !value) {
             setTitle("");
@@ -113,7 +117,7 @@ export function ItemForm({
             />
           </label>
         </div>
-        {kind === "song" && (
+        {kind === "song" && !template && (
           <div className="grid">
             <label>
               Song
@@ -178,7 +182,11 @@ export function ItemForm({
           />
         </label>
         <button
-          disabled={loading || !!error || (kind === "song" && !arrangementId)}
+          disabled={
+            loading ||
+            !!error ||
+            (kind === "song" && !template && !arrangementId)
+          }
         >
           {value ? "Save item" : "Add item"}
         </button>

@@ -406,7 +406,10 @@ export async function people(
       return;
     }
     const read = ["GET", "HEAD"].includes(req.method);
-    if (path.startsWith("/api/services"))
+    if (
+      path.startsWith("/api/services") ||
+      path.startsWith("/api/service-types")
+    )
       await auth.requireApps(
         req,
         ...(read ? ["plans", "slides", "charts"] : ["plans"]),

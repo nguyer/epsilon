@@ -58,6 +58,27 @@ export function ServiceSelector({
               </div>
             </details>
           ))}
+        <details>
+          <summary>
+            Templates <span>{services.filter((s) => s.isTemplate).length}</span>
+          </summary>
+          <div>
+            {services
+              .filter((s) => s.isTemplate)
+              .sort((a, b) => a.title.localeCompare(b.title))
+              .map((service) => (
+                <SidebarRow
+                  key={service.id}
+                  title={service.title}
+                  selected={selected === service.id}
+                  disabled={disabled}
+                  onClick={() => choose(service.id)}
+                  detail={service.startTime ?? "Template"}
+                />
+              ))}
+            {!services.some((s) => s.isTemplate) && <p>No templates.</p>}
+          </div>
+        </details>
       </div>
     </aside>
   );

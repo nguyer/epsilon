@@ -323,3 +323,15 @@ Slides access permits editing slides, but adding, deleting, or reordering servic
 Create ministry groups in People → Groups, then add roles within each group. On a user, assign any number of groups and roles within those groups. Removing a group or role removes its assignments. Accounts can be disabled rather than deleted. Assigning service items to groups and scheduling required roles is deferred.
 
 People accounts include separate first and last names alongside the login username. Existing accounts start with blank name fields. Users and Groups use independently scrolling sidebars and detail panes; user group assignments expand their roles inline.
+
+## Service types and templates
+
+In **Plans → Service types**, create a type (for example Sunday Morning Worship or Youth Service) and choose its default slide theme. Theme appearances are edited in Slides as before. Existing services remain untyped with their existing formatting until you assign a type.
+
+In **Plans → Templates**, create a template for a type. Templates have no calendar date, may have a start time, and can contain normal service items plus unassigned song placeholders. Open the template in Slides, or select it under the collapsible **Templates** section there, to prepare its slides and formatting. Template outputs cannot be sent live.
+
+To schedule a service, choose its type and optionally **Create from template**. The new service receives independent item IDs and copies of the template's item slides and formatting, along with the template's time, location and notes. Subsequent template edits do not rewrite existing services. Fill song placeholders by editing their service items in Plans and choosing library arrangements.
+
+Song formatting is reused per arrangement **and service type**, so the same arrangement can have different layouts in Youth and Sunday services. New items inherit **Service type default**; explicitly chosen themes and custom formatting remain available. Changing a type's default updates inheriting items, while preserving item overrides. Live output stays unchanged until the operator sends a slide again. Shared theme edits still update all items explicitly linked to that theme, across types.
+
+Template and type management requires Plans access. Slides access allows slide formatting; modifying template/service order still requires Plans access. The device preview keeps its existing restriction on Planning writes.

@@ -1,3 +1,4 @@
+import { serviceTypeRoutes } from "./modules/service-types.js";
 import { people, peopleAuth } from "./modules/people.js";
 import Fastify from "fastify";
 import multipart from "@fastify/multipart";
@@ -47,6 +48,7 @@ export async function buildApp(db: Database, mediaDir: string) {
   await people(app, db, auth);
   await library(app, db, mediaDir);
   await planning(app, db);
+  await serviceTypeRoutes(app, db);
   await slides(app, db, mediaDir, auth);
   return app;
 }

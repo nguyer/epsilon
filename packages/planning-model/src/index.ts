@@ -12,7 +12,10 @@ export const serviceInput = z
           !Number.isNaN(d.getTime()) &&
           d.toISOString().slice(0, 10) === value
         );
-      }, "Choose a valid calendar date"),
+      }, "Choose a valid calendar date")
+      .nullable(),
+    isTemplate: z.boolean().default(false),
+    serviceTypeId: z.string().uuid().nullable().default(null),
     startTime: z
       .string()
       .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
@@ -37,6 +40,7 @@ export const itemKinds = [
 export const serviceItemInput = z
   .object({
     kind: z.enum(itemKinds),
+    placeholder: z.boolean().optional(),
     title: z.string().trim().max(200).default(""),
     arrangementId: z.string().uuid().nullable().default(null),
     notes: z.string().max(20000).default(""),
@@ -44,11 +48,16 @@ export const serviceItemInput = z
   })
   .strict()
   .superRefine((item, ctx) => {
-    if (item.kind === "song" && !item.arrangementId)
+    if (item.kind === "song" && !item.arrangementId && !item.placeholder)
       ctx.addIssue({
         code: "custom",
         message: "Choose an arrangement",
         path: ["arrangementId"],
+      });
+    if (item.placeholder && (item.kind !== "song" || item.arrangementId))
+      ctx.addIssue({
+        code: "custom",
+        message: "Only an unassigned song can be a placeholder",
       });
     if (item.kind !== "song" && item.arrangementId)
       ctx.addIssue({
@@ -78,7 +87,9 @@ export const orderInput = z
   );
 export type ServiceInput = z.infer<typeof serviceInput>;
 export type ServiceItemInput = z.infer<typeof serviceItemInput>;
-export type ServicePlan = ServiceInput & {
+export type ServicePlan = Omit<ServiceInput, "isTemplate" | "serviceTypeId"> & {
+  isTemplate?: boolean;
+  serviceTypeId?: string | null;
   id: string;
   revision: number;
   updatedAt: string;
@@ -94,3 +105,10 @@ export type ServiceItem = ServiceItemInput & {
   musicalKey: string | null;
 };
 export type ServiceDetail = ServicePlan & { items: ServiceItem[] };
+
+export type ServiceType = {
+  id: string;
+  name: string;
+  defaultThemeId: string;
+  revision: number;
+};

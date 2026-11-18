@@ -85,6 +85,13 @@
       "when": 1795025664459,
       "tag": "0011_user_names",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795028603356,
+      "tag": "0012_service_types_templates",
+      "breakpoints": true
     }
   ]
 }
