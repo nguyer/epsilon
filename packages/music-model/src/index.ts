@@ -46,12 +46,18 @@ export type Resource = {
   bytes: number;
 };
 export type Arrangement = ArrangementInput & {
+  deletedAt?: string | null;
   id: string;
   songId: string;
   resources: Resource[];
   trashedResources: Resource[];
 };
-export type Song = SongInput & { id: string; arrangements: Arrangement[] };
+export type Song = SongInput & {
+  id: string;
+  arrangements: Arrangement[];
+  trashedArrangements?: Arrangement[];
+  deletedAt?: string | null;
+};
 
 export const outputRouteInput = z.discriminatedUnion("kind", [
   z

@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 export const songs = pgTable("songs", {
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
   id: uuid().primaryKey().defaultRandom(),
   title: text().notNull(),
   author: text().notNull().default(""),
@@ -35,6 +36,7 @@ export const arrangements = pgTable(
     bpm: integer(),
     timeSignature: text("time_signature").notNull().default("4/4"),
     chart: text().notNull().default(""),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (t) => [
     index("arrangement_song_idx").on(t.songId),
@@ -55,6 +57,9 @@ export const resources = pgTable(
     mime: text().notNull(),
     bytes: integer().notNull(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    trashedWithArrangement: boolean("trashed_with_arrangement")
+      .notNull()
+      .default(false),
   },
   (t) => [
     index("resource_arrangement_idx").on(t.arrangementId),

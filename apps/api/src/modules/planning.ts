@@ -64,7 +64,15 @@ async function checkArrangement(tx: Tx, item: ServiceItemInput) {
   const [arr] = await tx
     .select({ id: arrangements.id })
     .from(arrangements)
-    .where(eq(arrangements.id, item.arrangementId));
+    .innerJoin(songs, eq(songs.id, arrangements.songId))
+    .where(
+      and(
+        eq(arrangements.id, item.arrangementId),
+        isNull(arrangements.deletedAt),
+        isNull(songs.deletedAt),
+      ),
+    )
+    .for("share");
   if (!arr) throw new RequestError(404, "Arrangement not found");
 }
 function validateSchedule(data: {

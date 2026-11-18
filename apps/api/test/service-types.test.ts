@@ -287,7 +287,9 @@ test(
         "#112233",
       );
       assert.equal(
-        (await call("GET", `/api/songs/${song.id}`)).arrangements[0].chart,
+        (await call("GET", `/api/songs/${song.id}`)).arrangements.find(
+          (a: any) => a.id === arr.id,
+        ).chart,
         arr.chart,
       );
     } finally {

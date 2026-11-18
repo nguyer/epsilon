@@ -1,0 +1,118 @@
+.platform-app[data-appearance] main.songs-workspace {
+  height: calc(100dvh - 64px);
+  min-height: 0;
+  max-width: none;
+}
+.songs-workspace > .device-banner {
+  flex-shrink: 0;
+}
+.songs-content {
+  max-width: none;
+}
+.songs-content fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.song-details-form {
+  margin-bottom: 24px;
+}
+.song-details-form h2 {
+  margin-top: 0;
+}
+.arrangement-tabs {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+  background: var(--panel);
+}
+.arrangement-tabs > .people-tabs {
+  flex: 1;
+  min-width: 0;
+  flex-shrink: 1;
+  overflow-x: auto;
+  border: 0;
+  padding: 0;
+}
+.arrangement-tabs > .people-tabs button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.arrangement-tabs > .arrangement-add {
+  flex: 0 0 44px;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  align-self: center;
+  margin: 4px 8px;
+}
+.arrangement-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.arrangement-trash {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.songs-content .chart {
+  min-height: 380px;
+  resize: vertical;
+}
+.arrangement-trash-list {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 16px;
+}
+.arrangement-trash-list summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.arrangement-trash-list .row {
+  padding: 10px 0;
+  gap: 16px;
+}
+.arrangement-empty {
+  padding: 16px 0;
+}
+
+.song-details-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.song-details-heading h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.songs-content .arrangements-heading {
+  font-size: 18px;
+  margin: 24px 0 12px;
+}
+.platform-app[data-appearance] button.library-trash-icon.secondary {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  flex: 0 0 40px;
+  padding: 8px;
+  background: #f7f7f5;
+  border-color: #b9b9b4;
+  color: #474747;
+}
+.platform-app[data-appearance]
+  button.library-trash-icon.secondary:not(:disabled):hover {
+  background: #e5e5e1;
+  border-color: #777;
+  color: #171717;
+}

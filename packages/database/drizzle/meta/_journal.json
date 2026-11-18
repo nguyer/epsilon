@@ -92,6 +92,20 @@
       "when": 1795028603356,
       "tag": "0012_service_types_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795032160301,
+      "tag": "0013_arrangement_trash",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795032734464,
+      "tag": "0014_song_trash",
+      "breakpoints": true
     }
   ]
 }

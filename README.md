@@ -335,3 +335,13 @@ To schedule a service, choose its type and optionally **Create from template**. 
 Song formatting is reused per arrangement **and service type**, so the same arrangement can have different layouts in Youth and Sunday services. New items inherit **Service type default**; explicitly chosen themes and custom formatting remain available. Changing a type's default updates inheriting items, while preserving item overrides. Live output stays unchanged until the operator sends a slide again. Shared theme edits still update all items explicitly linked to that theme, across types.
 
 Template and type management requires Plans access. Slides access allows slide formatting; modifying template/service order still requires Plans access. The device preview keeps its existing restriction on Planning writes.
+
+## Song library arrangements
+
+Songs uses the shared app sidebar. Each active arrangement is a tab, and the plus button opens a new arrangement form. Arrangement selection is included in the bookmark URL. New songs receive a **Default** arrangement in the same transaction; existing songs are unchanged.
+
+The arrangement's **ChordPro chart** is the source of lyrics. The separate song Lyrics input and rehearsal controls have been removed from Songs; existing legacy lyric values are retained without being used for projection. PDFs, stems, and practice audio can still be uploaded as resources.
+
+**Move arrangement to trash** hides an arrangement and trashes its active resources together without deleting files or service references. It is excluded from new service-item arrangement selections. Restore it from **Trashed arrangements** on the song. Resources already in trash before the arrangement was trashed stay in trash after restoration. Trashed arrangements cannot be edited or receive uploads, and their resource downloads are blocked until restored. Existing service references and slide records remain intact.
+
+Songs can also be moved to trash using the icon beside the song title. Use **Show trashed songs** in the sidebar to restore a song. Song trash hides all its arrangements and resources together; restoring the song preserves any arrangements or resources that were already in trash. Service references are retained.

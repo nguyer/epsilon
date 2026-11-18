@@ -163,8 +163,9 @@ test(
       assert.equal(room.live.data.text, "Original lyric");
       assert.equal(room.live.data.blank, false);
       assert.equal(
-        (await call("GET", `/api/songs/${songId}`)).json().arrangements[0]
-          .chart,
+        (await call("GET", `/api/songs/${songId}`))
+          .json()
+          .arrangements.find((a: any) => a.id === arr.id).chart,
         "[C]Original lyric",
       );
       assert.equal(
