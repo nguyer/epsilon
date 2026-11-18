@@ -135,6 +135,7 @@ test("device preview allows reads without login and blocks all library writes", 
       "/planning",
       "/music-stand",
       "/slides/settings",
+      "/slides/services/00000000-0000-4000-8000-000000000001/confidence",
       "/slides/services/00000000-0000-4000-8000-000000000001?slide=2",
       "/slides/services/00000000-0000-4000-8000-000000000001/audience",
     ])

@@ -240,13 +240,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         const typing =
           !!target?.closest("input,textarea,select,[role=textbox]") ||
           !!target?.isContentEditable;
-        if (
-          event.defaultPrevented ||
-          event.repeat ||
-          dragging ||
-          target?.closest("[data-slide-drag]")
-        )
-          return;
+        if (event.defaultPrevented || event.repeat || dragging) return;
         if (
           (event.ctrlKey || event.metaKey) &&
           event.key.toLowerCase() === "z" &&
@@ -666,7 +660,6 @@ function SortableSlide({
     attributes,
     listeners,
     setNodeRef,
-    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -681,8 +674,11 @@ function SortableSlide({
         ref={selected ? selectedRef : undefined}
         className={selected ? "slide-tile selected" : "slide-tile"}
         aria-label={`Select slide ${number}`}
-        aria-pressed={selected}
         onClick={select}
+        title="Drag to reorder; Space and arrow keys also work"
+        {...attributes}
+        {...listeners}
+        aria-pressed={selected}
       >
         <SlideCanvas
           text={slide.text}
@@ -693,18 +689,6 @@ function SortableSlide({
           {number}
           {slide.section ? ` · ${slide.section}` : ""}
         </span>
-      </button>
-      <button
-        ref={setActivatorNodeRef}
-        className="slide-drag-handle"
-        data-slide-drag
-        aria-label={`Move slide ${number}`}
-        title="Drag to reorder; Space and arrow keys also work"
-        onFocus={select}
-        {...attributes}
-        {...listeners}
-      >
-        ⠿
       </button>
       <button
         className="remove-slide-x"

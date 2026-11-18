@@ -204,13 +204,36 @@
 }
 .screen-actions {
   position: absolute;
-  bottom: 10px;
+  top: 10px;
+  bottom: auto;
   right: 10px;
   opacity: 0;
   display: flex;
   gap: 12px;
   color: #fff;
   font-size: 12px;
+}
+.audience-fullscreen {
+  order: 1;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  padding: 10px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #777;
+  border-radius: 3px;
+  background: #111e;
+  color: #fff;
+}
+.audience-fullscreen svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .audience-screen:hover .screen-actions,
 .screen-actions:focus-within {
@@ -316,6 +339,11 @@
 .editor-slide-card > .slide-tile {
   width: 100%;
   height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.editor-slide-card > .slide-tile:active {
+  cursor: grabbing;
 }
 .editor-slide-card.dragging {
   z-index: 5;

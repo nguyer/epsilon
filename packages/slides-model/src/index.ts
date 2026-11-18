@@ -17,11 +17,19 @@ export const styleInput = z
   .strict();
 export type SlideStyle = z.infer<typeof styleInput>;
 export const defaultStyle = styleInput.parse({});
+export type ChordAt = { column: number; chord: string };
+export type ConfidenceLine = { text: string; chords: ChordAt[] };
+export type ConfidenceState = {
+  lines: ConfidenceLine[];
+  nextLine: string;
+  itemStartedAt: string | null;
+};
 export type LyricLine = {
   text: string;
   section: string;
   index: number;
   boundary: boolean;
+  chords?: ChordAt[];
 };
 export function lyricLines(chart: string): {
   lines: LyricLine[];
@@ -46,8 +54,8 @@ export function lyricLines(chart: string): {
     sog: "start_of_grid",
     eog: "end_of_grid",
   };
-  const add = (text: string, label = section) => {
-    lines.push({ text, section: label, index: lines.length, boundary });
+  const add = (text: string, label = section, chords: ChordAt[] = []) => {
+    lines.push({ text, section: label, index: lines.length, boundary, chords });
     boundary = false;
   };
   for (const original of chart.split(/\r?\n/)) {
@@ -81,7 +89,7 @@ export function lyricLines(chart: string): {
       if (name === "chorus") {
         boundary = true;
         if (chorus.length)
-          for (const line of chorus) add(line.text, line.section);
+          for (const line of chorus) add(line.text, line.section, line.chords);
         else warnings.push("A chorus repeat has no preceding chorus block.");
         boundary = true;
         continue;
@@ -136,11 +144,8 @@ export function lyricLines(chart: string): {
       boundary = true;
       continue;
     }
-    const text = raw
-      .replace(/\[[^\]]*\]/g, "")
-      .replace(/<[^>]*>/g, "")
-      .trim();
-    if (text) add(text); // Chord-only lines never become audience slides.
+    const line = chordLine(raw);
+    if (line.text) add(line.text, section, line.chords); // Chord-only lines never become audience slides.
   }
   if (!lines.length)
     warnings.push(
@@ -229,6 +234,7 @@ export type OutputState = {
   text: string;
   style: SlideStyle;
   blank: boolean;
+  confidence?: ConfidenceState;
 };
 export type Room = {
   service: {
@@ -247,3 +253,112 @@ export type Room = {
     seen: number;
   }[];
 };
+
+/** Chord columns count visible characters after ChordPro tokens/markup are removed. */
+export function chordLine(raw: string): ConfidenceLine {
+  let text = "",
+    cursor = 0;
+  const chords: ChordAt[] = [];
+  for (const match of raw.matchAll(/\[[^\]]*\]|<[^>]*>/g)) {
+    text += raw.slice(cursor, match.index);
+    if (match[0].startsWith("["))
+      chords.push({
+        column: Array.from(text).length,
+        chord: match[0].slice(1, -1),
+      });
+    cursor = match.index! + match[0].length;
+  }
+  text += raw.slice(cursor);
+  const leading = Array.from(text).length - Array.from(text.trimStart()).length;
+  return {
+    text: text.trim(),
+    chords: chords.map((c) => ({
+      ...c,
+      column: Math.max(0, c.column - leading),
+    })),
+  };
+}
+/** Pad short lyric segments only when needed to keep adjacent chord names readable. */
+export function confidenceRows(line: ConfidenceLine) {
+  const chars = Array.from(line.text),
+    groups = new Map<number, string[]>();
+  for (const chord of line.chords) {
+    const col = Math.max(0, Math.min(chars.length, chord.column));
+    groups.set(col, [...(groups.get(col) ?? []), chord.chord]);
+  }
+  const positions = [...groups.keys()].sort((a, b) => a - b);
+  if (!positions.length) return { text: line.text, chords: "" };
+  let text = chars.slice(0, positions[0]).join(""),
+    chords = " ".repeat(positions[0]);
+  for (const [index, column] of positions.entries()) {
+    const lyric = chars
+        .slice(column, positions[index + 1] ?? chars.length)
+        .join(""),
+      label = groups.get(column)!.join(" ");
+    const width = Math.max(
+      Array.from(lyric).length,
+      Array.from(label).length + (index < positions.length - 1 ? 1 : 0),
+    );
+    text += lyric + " ".repeat(width - Array.from(lyric).length);
+    chords += label + " ".repeat(width - Array.from(label).length);
+  }
+  return { text: text.trimEnd(), chords: chords.trimEnd() };
+}
+export function nextConfidenceLine(
+  items: DeckItem[],
+  itemId: string | null,
+  slideId: string | null,
+) {
+  const itemIndex = items.findIndex((item) => item.id === itemId),
+    item = items[itemIndex],
+    index = item?.slides.findIndex((slide) => slide.id === slideId) ?? -1;
+  if (!item || index < 0) return "";
+  const next =
+    item.slides[index + 1] ??
+    items.slice(itemIndex + 1).find((item) => item.slides.length)?.slides[0];
+  return next?.text.split("\n")[0] ?? "";
+}
+export function confidenceForSlide(
+  items: DeckItem[],
+  itemId: string,
+  slideId: string,
+  previous: OutputState,
+  now = new Date().toISOString(),
+): ConfidenceState {
+  const itemIndex = items.findIndex((item) => item.id === itemId),
+    item = items[itemIndex],
+    index = item?.slides.findIndex((slide) => slide.id === slideId) ?? -1,
+    slide = item?.slides[index];
+  if (!item || !slide) return { lines: [], nextLine: "", itemStartedAt: null };
+
+  const started =
+    previous.itemId === itemId ? previous.confidence?.itemStartedAt : null;
+  return {
+    lines:
+      item.kind === "song" &&
+      slide.start !== undefined &&
+      slide.end !== undefined
+        ? item.lines
+            .slice(slide.start, slide.end + 1)
+            .map((line) => ({ text: line.text, chords: line.chords ?? [] }))
+        : slide.text.split("\n").map((text) => ({ text, chords: [] })),
+    nextLine: nextConfidenceLine(items, itemId, slideId),
+    itemStartedAt:
+      started && Number.isFinite(Date.parse(started)) ? started : now,
+  };
+}
+export function confidenceOutput(output: OutputState): ConfidenceState {
+  return (
+    output.confidence ?? {
+      lines: output.text
+        ? output.text.split("\n").map((text) => ({ text, chords: [] }))
+        : [],
+      nextLine: "",
+      itemStartedAt: null,
+    }
+  );
+}
+export function audienceOutput(output: OutputState): OutputState {
+  const { confidence, ...audience } = output;
+  return audience;
+}

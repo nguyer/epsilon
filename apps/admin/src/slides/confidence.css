@@ -1,0 +1,94 @@
+.confidence-canvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16/9;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  font-family:
+    ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-variant-ligatures: none;
+  font-variant-numeric: tabular-nums;
+}
+.confidence-content {
+  position: absolute;
+  inset: 2% 2% 14%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1;
+}
+.confidence-current {
+  display: flex;
+  flex-direction: column;
+  gap: 0.04em;
+}
+.confidence-canvas pre {
+  font: inherit;
+  line-height: 1;
+  white-space: pre;
+  margin: 0;
+}
+.confidence-chords {
+  color: rgb(255, 133, 27);
+  position: relative;
+  height: 1em;
+  white-space: pre;
+}
+.confidence-chords > span {
+  position: absolute;
+  top: 0;
+  line-height: 1;
+}
+.confidence-chords > span > span {
+  font-size: 1em;
+}
+.confidence-lyrics {
+  color: #fff;
+}
+.confidence-next {
+  margin-top: 0.25em;
+  color: rgb(57, 204, 204);
+  white-space: pre;
+  overflow: hidden;
+  line-height: 1;
+}
+.confidence-times {
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  bottom: 3%;
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  align-items: flex-end;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.confidence-screen {
+  position: fixed;
+  inset: 0;
+  background: #000;
+}
+.confidence-screen > .confidence-canvas {
+  height: 100dvh;
+  aspect-ratio: auto;
+}
+.confidence-screen:fullscreen .audience-fullscreen {
+  display: none;
+}
+.confidence-screen .screen-actions {
+  z-index: 1;
+  bottom: auto;
+  top: 10px;
+}
+.controller-clock {
+  display: block;
+  text-align: center;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: clamp(24px, 3vw, 42px);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  padding: 8px 0;
+  white-space: nowrap;
+}

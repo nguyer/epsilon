@@ -52,7 +52,7 @@ const room = (revision: number): Room => ({
   live: record(revision),
   peers: [],
 });
-function setup(role: "controller" | "audience" = "controller") {
+function setup(role: "controller" | "audience" | "confidence" = "controller") {
   const sockets: FakeSocket[] = [],
     events: SlideEvent[] = [],
     status: boolean[] = [],
@@ -235,4 +235,37 @@ test("late service-mutation responses cannot restore an old order but can carry 
   );
   assert.equal(result.service.revision, 5);
   assert.equal(result.live.revision, 4);
+});
+
+test("confidence monitor channels accept only their own ordered output stream", () => {
+  const t = setup("confidence"),
+    socket = t.sockets[0];
+  socket.open();
+  const output = { lines: [], nextLine: "", itemStartedAt: null };
+  socket.receive({
+    type: "output",
+    serviceId: "service",
+    revision: 999,
+    output: {},
+  });
+  assert.equal(t.events.length, 0);
+  for (const revision of [3, 2, 4])
+    socket.receive({
+      type: "confidence",
+      serviceId: "service",
+      revision,
+      output,
+    });
+  socket.receive({
+    type: "confidence",
+    serviceId: "other",
+    revision: 9,
+    output,
+  });
+  assert.deepEqual(
+    t.events.map((e) => (e as any).revision),
+    [3, 4],
+  );
+  assert.equal(t.status.at(-1), true);
+  t.channel.close();
 });

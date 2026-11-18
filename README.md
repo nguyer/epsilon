@@ -190,7 +190,7 @@ A healthy connection has no scheduled application refresh. Only failed-connectio
 
 Select a service item and click the pencil **Edit** button at the top right of the center panel. The central panel shows the selected slide as a 16:9 preview; for non-song slides, type directly into that preview. Formatting is in the right column and applies to all slides in that item. There are no separate title/text forms or manual Save button. The audience output remains its last explicitly shown snapshot while editing.
 
-Non-song thumbnails have a drag handle (mouse/touch, or Space then arrow keys and Space again), a corner ×, and a round **+** after the last slide. Select a thumbnail and press **Delete** to remove it; Delete inside the text preview edits text normally. The + button adds a blank slide and selects it. Reordering keeps IDs and text intact. Song slides remain generated from ChordPro in source order, without drag, add, remove or text-edit controls; line counts, breaks and other formatting remain available in the right column.
+Drag anywhere on a non-song thumbnail to reorder it (mouse/touch, or Space then arrow keys and Space again). Each has a corner ×, with a round **+** after the last slide. Select a thumbnail and press **Delete** to remove it; Delete inside the text preview edits text normally. The + button adds a blank slide and selects it. Reordering keeps IDs and text intact. Song slides remain generated from ChordPro in source order, without drag, add, remove or text-edit controls; line counts, breaks and other formatting remain available in the right column.
 
 **Undo** restores the previous edit, including deleted slides, text, order and formatting. Undo is another autosaved change, not a rollback of database revision numbers. Up to 100 undo steps are retained for the current editing session; leaving edit mode clears them. Ctrl/Cmd+Z outside the text preview also invokes editor Undo. In the text preview, normal browser text undo remains available.
 
@@ -238,10 +238,22 @@ Services and Order of Service now share the same sidebar row component, selectio
 
 ### Editing the service order from Slides
 
-The **+ Add Item** button below Order of Service opens the same item form used by Planning: item type, title/label, duration, notes, and a library song/arrangement for song items. Saving appends to the actual planned service and selects the new item. Non-song items begin as dividers; use Edit and + to add slides. Song lyrics continue to come only from library ChordPro.
+The Services sidebar can be shown or hidden without changing the width of the right output column. Both sidebar lists use flat, edge-to-edge rows and dividers. Reordering updates locally immediately while the revision-checked service change saves; a failed save reloads the current planned order.
+
+The **Add item** button below Order of Service opens the same item form used by Planning: item type, title/label, duration, notes, and a library song/arrangement for song items. Saving appends to the actual planned service and selects the new item. Non-song items begin as dividers; use Edit and + to add slides. Song lyrics continue to come only from library ChordPro.
 
 Drag any part of an Order of Service row to reorder it, with no separate grab handle. Touch uses a short press-and-hold before dragging; ordinary vertical scrolling remains available. Keyboard users can focus a row, press Space, use Up/Down, and press Space again. The saved order is shared with Planning and other slides controllers. Archived services cannot be changed. Reordering retains the selected item and leaves audience output unchanged.
 
 While editing, **Delete item** appears before Undo. A short confirmation removes the item from the planned service. It does not delete its library song/arrangement/resources or blank a previously shown audience snapshot. Pending slide edits finish saving first. Cancel leaves the service intact.
 
 These controls use authenticated, slides-scoped `POST /api/slides/services/:id/plan-items`, `DELETE /api/slides/services/:id/plan-items/:itemId`, and `PUT /api/slides/services/:id/plan-order`. They reuse Planning's transactional mutation functions, revision checks, limits and archive checks, rather than maintaining a separate projection order. Successful changes push fresh controller rooms over WebSockets. Stale changes are rejected; the add dialog can reload the service while keeping form details. Direct library and Planning write endpoints remain blocked on the restricted port-3003 gateway; signed-in Slides service-order commands are an explicit exception. No database migration is required.
+
+### Confidence monitor
+
+Confidence text prioritizes distance readability: long lines wrap together with their chord positions instead of forcing the entire slide into one narrow line. Chords, lyrics and the next-slide cue use the same fitted text size. Both monitor clocks use matching larger text, with space reserved below the lyrics. The elapsed timer has no visible label. Both output windows have a square fullscreen icon with four outward-pointing arrows at the top right, hidden during fullscreen.
+
+The preview below Live View opens a separate read-only output at `/slides/services/SERVICE_ID/confidence`. Current lyrics appear in white monospace with ChordPro chords aligned above them in orange. The first line of the next slide appears in cyan, at the same automatically fitted text size. The item timer is at the lower left and the device's local clock is at the lower right, with matching sizes. The controller also has a large clock below its navigation buttons.
+
+Showing a different service item starts its elapsed timer; moving between slides in the same item preserves it. Audience blackout does not blank this monitor or reset the timer. Live words, chords and the start timestamp are saved together in the existing output snapshot and survive reconnects/restarts. Changes to upcoming slides update the next-line cue without rewriting the currently live words. Older snapshots have no historical start time until another slide is shown. No migration is needed.
+
+The monitor receives read-only WebSocket updates, without polling or operator drafts. Clocks redraw locally each second. Its URL uses the same trusted-network access as the audience output; audience messages omit the confidence metadata. Fullscreen is available when permitted by the browser, with a clear message if unavailable.

@@ -1,4 +1,7 @@
 const paths: Record<string, string> = {
+  fullscreen:
+    "M9 9 3 3M3 8V3h5M15 9l6-6M16 3h5v5M15 15l6 6M21 16v5h-5M9 15l-6 6M8 21H3v-5",
+  add: "M12 5v14M5 12h14",
   settings:
     "M9 3h6l.5 3 2 1 2.5-1 3 5-2.5 2v2l2.5 2-3 5-2.5-1-2 1-.5 3H9l-.5-3-2-1L4 22l-3-5 2.5-2v-2L1 11l3-5 2.5 1 2-1Z",
   exit: "M10 3H4v18h6M14 8l5 4-5 4M8 12h11",

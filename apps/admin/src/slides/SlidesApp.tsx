@@ -1,6 +1,9 @@
+import { ConfidenceCanvas } from "./ConfidenceMonitor";
+import { WallClock } from "./Clock";
 import { useEffect, useRef, useState } from "react";
 import {
   defaultStyle,
+  confidenceOutput,
   type DeckItem,
   type Room,
   type OutputState,
@@ -77,9 +80,11 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
       <div className="screen-actions">
         <button
           className="audience-fullscreen"
+          aria-label="Full screen"
+          title="Full screen"
           onClick={() => void host.current?.requestFullscreen?.()}
         >
-          Full screen
+          <SlidesIcon name="fullscreen" />
         </button>
         {!connected && <span>Connection lost · holding last slide</span>}
       </div>
@@ -709,10 +714,30 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               add={() => void openAdd()}
               reorder={(itemIds, revision) => {
                 if (!room) return;
+                const service = room.service.id;
+                setRoom((current) =>
+                  current?.service.id === service
+                    ? {
+                        ...current,
+                        items: itemIds
+                          .map((id) =>
+                            current.items.find((item) => item.id === id)!,
+                          )
+                          .filter(Boolean),
+                      }
+                    : current,
+                );
                 void changePlan(room.service.id, "plan-order", "PUT", {
                   revision,
                   itemIds,
-                }).catch((e) => setError(e.message));
+                }).catch(async (e) => {
+                  setError(e.message);
+                  try {
+                    await reloadPlan(service);
+                  } catch {
+                    /* Keep the connection error visible. */
+                  }
+                });
               }}
             />
             <section className="slides-work">
@@ -869,6 +894,24 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                       </a>
                     )}
                   </div>
+                  <h2 className="confidence-preview-label">
+                    Confidence Monitor
+                  </h2>
+                  <div className="confidence-preview live-preview">
+                    <ConfidenceCanvas output={confidenceOutput(live)} />
+                    {serviceId && (
+                      <a
+                        className="audience-popout"
+                        href={`/slides/services/${serviceId}/confidence`}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label="Open confidence monitor"
+                        title="Open confidence monitor"
+                      >
+                        <SlidesIcon name="popout" />
+                      </a>
+                    )}
+                  </div>
                   <button
                     disabled={busy || !connected || (live.blank && !live.text)}
                     className="secondary"
@@ -909,6 +952,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                       </svg>
                     </button>
                   </div>
+                  <WallClock />
                 </>
               )}
             </aside>

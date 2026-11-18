@@ -1,9 +1,20 @@
-import type { Room, RecordState, OutputState } from "@church/slides-model";
+import type {
+  Room,
+  RecordState,
+  OutputState,
+  ConfidenceState,
+} from "@church/slides-model";
 import type { ServicePlan } from "@church/planning-model";
 export type SlideEvent =
   | { type: "snapshot"; services: ServicePlan[]; room: Room | null }
   | { type: "live"; serviceId: string; record: RecordState }
   | { type: "presence"; serviceId: string; peers: Room["peers"] }
+  | {
+      type: "confidence";
+      serviceId: string;
+      revision: number;
+      output: ConfidenceState;
+    }
   | {
       type: "output";
       serviceId: string;
@@ -17,7 +28,7 @@ type Subscription =
       token: string;
       clientId: string;
     }
-  | { role: "audience"; serviceId: string };
+  | { role: "audience" | "confidence"; serviceId: string };
 export function applyLive(room: Room | null, record: RecordState): Room | null {
   return room &&
     room.live.key === record.key &&
@@ -109,7 +120,13 @@ export function openSlidesChannel(
           if (data.serviceId !== subscription.serviceId) return;
           if (latestLive && data.record.revision < latestLive.revision) return;
           latestLive = data.record;
-        } else if (data.type === "output") {
+        } else if (data.type === "output" || data.type === "confidence") {
+          if (
+            (data.type === "confidence" &&
+              subscription.role !== "confidence") ||
+            (data.type === "output" && subscription.role !== "audience")
+          )
+            return;
           if (
             data.serviceId !== subscription.serviceId ||
             data.revision < outputRevision
@@ -134,7 +151,11 @@ export function openSlidesChannel(
         )
           return;
         options.event(data as SlideEvent);
-        if (data.type === "snapshot" || data.type === "output") {
+        if (
+          data.type === "snapshot" ||
+          data.type === "output" ||
+          data.type === "confidence"
+        ) {
           const wasReady = ready;
           ready = true;
           attempt = 0;

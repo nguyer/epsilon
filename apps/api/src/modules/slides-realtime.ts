@@ -1,3 +1,4 @@
+import { audienceOutput, confidenceOutput } from "@church/slides-model";
 import type { FastifyInstance } from "fastify";
 import { WebSocketServer, WebSocket } from "ws";
 import { createHash } from "node:crypto";
@@ -8,7 +9,7 @@ type User = { id: string; name: string; expiresAt: Date };
 type Peer = Room["peers"][number];
 type Client = {
   socket: WebSocket;
-  role: "controller" | "audience" | null;
+  role: "controller" | "audience" | "confidence" | null;
   serviceId: string | null;
   user?: User;
   tokenHash?: string;
@@ -17,6 +18,7 @@ type Client = {
   refreshing: boolean;
   refreshNeeded: boolean;
   subscriptionVersion: number;
+  lastConfidenceKey?: string;
   deadline: ReturnType<typeof setTimeout>;
   expiry?: ReturnType<typeof setTimeout>;
 };
@@ -39,7 +41,7 @@ const subscribe = z.discriminatedUnion("role", [
   z
     .object({
       type: z.literal("subscribe"),
-      role: z.literal("audience"),
+      role: z.enum(["audience", "confidence"]),
       serviceId: z.string().uuid(),
     })
     .strict(),
@@ -70,6 +72,22 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
     if (client.socket.bufferedAmount > 2 * 1024 * 1024) {
       client.socket.close(1013, "Connection is too slow; reconnect to resync");
       return;
+    }
+    const update = event as {
+      type?: string;
+      serviceId?: string;
+      revision?: number;
+      output?: { nextLine?: string };
+    };
+    if (update.type === "confidence") {
+      // Current words/chords/timing are immutable for a live revision; only the upcoming cue can change independently.
+      const key = JSON.stringify([
+        update.serviceId,
+        update.revision,
+        update.output?.nextLine,
+      ]);
+      if (client.lastConfidenceKey === key) return;
+      client.lastConfidenceKey = key;
     }
     client.socket.send(JSON.stringify(event));
   };
@@ -110,12 +128,21 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
             continue;
           }
           send(client, { type: "snapshot", services, room });
-        } else if (client.role === "audience" && client.serviceId)
+        } else if (
+          (client.role === "audience" || client.role === "confidence") &&
+          client.serviceId
+        ) {
+          const current = await deps.output(client.serviceId);
           send(client, {
-            type: "output",
+            type: client.role === "confidence" ? "confidence" : "output",
             serviceId: client.serviceId,
-            ...(await deps.output(client.serviceId)),
+            revision: current.revision,
+            output:
+              client.role === "confidence"
+                ? confidenceOutput(current.output)
+                : audienceOutput(current.output),
           });
+        }
       }
     } catch (e) {
       send(client, { type: "error", message: (e as Error).message });
@@ -288,7 +315,8 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
     peers,
     changed() {
       for (const client of clients.values())
-        if (client.role === "controller") void refresh(client);
+        if (client.role === "controller" || client.role === "confidence")
+          void refresh(client);
     },
     live(serviceId: string, record: RecordState) {
       for (const client of clients.values())
@@ -298,7 +326,14 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
               type: "output",
               serviceId,
               revision: record.revision,
-              output: record.data,
+              output: audienceOutput(record.data as OutputState),
+            });
+          else if (client.role === "confidence")
+            send(client, {
+              type: "confidence",
+              serviceId,
+              revision: record.revision,
+              output: confidenceOutput(record.data as OutputState),
             });
           else if (client.role === "controller")
             send(client, { type: "live", serviceId, record });

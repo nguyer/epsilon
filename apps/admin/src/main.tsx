@@ -19,6 +19,11 @@ const MusicianView = lazy(() =>
 const SlidesApp = lazy(() =>
   import("./slides/SlidesApp").then((m) => ({ default: m.SlidesApp })),
 );
+const ConfidenceScreen = lazy(() =>
+  import("./slides/ConfidenceMonitor").then((module) => ({
+    default: module.ConfidenceScreen,
+  })),
+);
 const AudienceScreen = lazy(() =>
   import("./slides/SlidesApp").then((m) => ({ default: m.AudienceScreen })),
 );
@@ -101,6 +106,15 @@ function App() {
   async function reload() {
     if (song) setSong(await api<Song>("/songs/" + song.id));
   }
+  const confidence = /^\/slides\/services\/([0-9a-f-]{36})\/confidence$/.exec(
+    location.pathname,
+  )?.[1];
+  if (confidence)
+    return (
+      <Suspense fallback={<p>Loading confidence monitor…</p>}>
+        <ConfidenceScreen serviceId={confidence} />
+      </Suspense>
+    );
   const screen =
     /^\/slides\/services\/([0-9a-f-]{36})\/audience$/.exec(
       location.pathname,
@@ -596,7 +610,7 @@ function Root() {
       </>
     );
   if (
-    !/^\/(?:songs(?:\/[0-9a-f-]{36})?|planning(?:\/services\/[0-9a-f-]{36})?|music-stand(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience))?)\/?$/.test(
+    !/^\/(?:songs(?:\/[0-9a-f-]{36})?|planning(?:\/services\/[0-9a-f-]{36})?|music-stand(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence))?)\/?$/.test(
       location.pathname,
     )
   )

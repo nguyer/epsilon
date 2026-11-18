@@ -25,6 +25,9 @@ import { z } from "zod";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import {
+  confidenceForSlide,
+  nextConfidenceLine,
+  audienceOutput,
   styleInput,
   customInput,
   defaultStyle,
@@ -249,6 +252,31 @@ export async function slides(app: FastifyInstance, db: Database) {
               : [],
       };
     });
+    const live = record(
+      `live:${serviceId}`,
+      records.find((r) => r.key === `live:${serviceId}`),
+    );
+    const old = live.data as OutputState | null;
+    if (old?.confidence)
+      live.data = {
+        ...old,
+        confidence: {
+          ...old.confidence,
+          nextLine: nextConfidenceLine(items, old.itemId, old.slideId),
+        },
+      };
+    if (old && !old.confidence && old.itemId && old.slideId) {
+      const item = items.find((i) => i.id === old.itemId),
+        slide = item?.slides.find((s) => s.id === old.slideId);
+      if (slide?.text === old.text)
+        live.data = {
+          ...old,
+          confidence: {
+            ...confidenceForSlide(items, old.itemId, old.slideId, old),
+            itemStartedAt: null,
+          },
+        };
+    }
     return {
       service: {
         id: service.id,
@@ -257,26 +285,15 @@ export async function slides(app: FastifyInstance, db: Database) {
         archivedAt: service.archivedAt?.toISOString() ?? null,
       },
       items,
-      live: record(
-        `live:${serviceId}`,
-        records.find((r) => r.key === `live:${serviceId}`),
-      ),
+      live,
       peers: hub.peers(serviceId),
     };
   }
   async function output(serviceId: string) {
-    const [service] = await db
-      .select({ id: services.id })
-      .from(services)
-      .where(eq(services.id, serviceId));
-    if (!service) throw new ErrorResponse(404, "Service not found.");
-    const [row] = await db
-      .select()
-      .from(slideRecords)
-      .where(eq(slideRecords.key, `live:${serviceId}`));
+    const current = await room(serviceId);
     return {
-      revision: row?.revision ?? 0,
-      output: (row?.data as OutputState | null) ?? blank,
+      revision: current.live.revision,
+      output: (current.live.data as OutputState | null) ?? blank,
     };
   }
   const hub = slidesRealtime(app, {
@@ -462,6 +479,12 @@ export async function slides(app: FastifyInstance, db: Database) {
           text: slide.text,
           style: item.style,
           blank: false,
+          confidence: confidenceForSlide(
+            current.items,
+            item.id,
+            slide.id,
+            output,
+          ),
         };
       }
       const result = await save(
@@ -474,7 +497,8 @@ export async function slides(app: FastifyInstance, db: Database) {
       return result;
     },
   );
-  app.get<{ Params: { id: string } }>("/api/slides/output/:id", async (req) =>
-    output(uuid.parse(req.params.id)),
-  );
+  app.get<{ Params: { id: string } }>("/api/slides/output/:id", async (req) => {
+    const current = await output(uuid.parse(req.params.id));
+    return { ...current, output: audienceOutput(current.output) };
+  });
 }

@@ -45,7 +45,7 @@ function OrderRow({
       {...attributes}
       {...listeners}
       style={{
-        transform: CSS.Transform.toString(transform),
+        transform: CSS.Translate.toString(transform),
         transition,
         touchAction: "pan-y",
       }}
@@ -140,7 +140,8 @@ export function ServiceOrder({
           disabled={!canEdit || room.items.length >= 200}
           onClick={add}
         >
-          + Add Item
+          <SlidesIcon name="add" />
+          Add item
         </button>
       )}
     </aside>
