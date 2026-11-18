@@ -1,3 +1,10 @@
+import { SlidesIcon } from "./slides/SlidesIcon";
+import {
+  SortableServiceItems,
+  SortableServiceItem,
+} from "./SortableServiceItems";
+import { AddServiceItem } from "./slides/AddServiceItem";
+import { AppIcon } from "./AppIcon";
 import { WorkspaceTabs, WorkspaceSidebar } from "./WorkspaceNavigation";
 import { ServiceTypeManager } from "./ServiceTypeManager";
 import type { ServiceType } from "@church/planning-model";
@@ -63,6 +70,11 @@ export function ServicePlanner({
     [error, setError] = useState(""),
     [creating, setCreating] = useState(false),
     [editing, setEditing] = useState<string | null>(null);
+  const [adding, setAdding] = useState<{
+    id: string;
+    revision: number;
+    template: boolean;
+  } | null>(null);
   const alive = useRef(true);
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -115,6 +127,7 @@ export function ServicePlanner({
         setManageTypes(false);
         setCreating(false);
         setEditing(null);
+        setAdding(null);
       }
     });
   }
@@ -128,16 +141,26 @@ export function ServicePlanner({
     plan?.items.reduce((sum, item) => sum + item.durationMinutes, 0) ?? 0;
   const unspecified =
     plan?.items.filter((item) => !item.durationMinutes).length ?? 0;
-  function move(index: number, direction: number) {
-    if (!plan) return;
-    const ids = plan.items.map((item) => item.id),
-      target = index + direction;
-    if (target < 0 || target >= ids.length) return;
-    [ids[index], ids[target]] = [ids[target], ids[index]];
-    void change(root + "/order", "PUT", {
-      revision: plan.revision,
+  async function reorderItems(ids: string[], revision: number) {
+    if (!plan || busy || readOnly || plan.archivedAt) return;
+    const before = plan;
+    setPlan({
+      ...plan,
+      items: ids.map((id, position) => ({
+        ...plan.items.find((item) => item.id === id)!,
+        position,
+      })),
+    });
+    const ok = await change(`/services/${before.id}/order`, "PUT", {
+      revision,
       itemIds: ids,
     });
+    if (!ok)
+      setPlan((current) =>
+        current?.id === before.id && current.revision === before.revision
+          ? before
+          : current,
+      );
   }
   return (
     <main className="planner-shell people-page planner-workspace">
@@ -251,9 +274,9 @@ export function ServicePlanner({
               </>
             ) : plan ? (
               <>
-                <div className="row">
+                <div className="service-pane-heading">
                   <div>
-                    <small>SERVICE ORDER</small>
+                    <small>{plan.isTemplate ? "TEMPLATE" : "SERVICE"}</small>
                     <h2>{plan.title}</h2>
                     <p>
                       {prettyDate(plan.serviceDate)}
@@ -261,30 +284,26 @@ export function ServicePlanner({
                       {plan.location ? " · " + plan.location : ""}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => select(plan.id)}
-                  >
-                    Reload plan
-                  </button>
+                  <ServiceTools
+                    key={plan.id}
+                    plan={plan}
+                    readOnly={readOnly}
+                    busy={busy}
+                    act={run}
+                    error={error}
+                    accept={(next) => {
+                      accept(next);
+                      setShowArchived(Boolean(next.archivedAt));
+                      setEditing(null);
+                    }}
+                  />
                 </div>
-                <p>
-                  <a href={`/slides/services/${plan.id}`}>Open in Slides</a>
-                </p>
-                <ServiceTools
-                  key={plan.id}
-                  plan={plan}
-                  readOnly={readOnly}
-                  busy={busy}
-                  act={run}
-                  accept={(next) => {
-                    accept(next);
-                    setShowArchived(Boolean(next.archivedAt));
-                    setEditing(null);
-                  }}
-                />
+                {plan.archivedAt && (
+                  <p className="device-banner">
+                    Archived {plan.isTemplate ? "template" : "service"}. Restore
+                    it to make changes.
+                  </p>
+                )}
                 {readOnly || plan.archivedAt ? (
                   plan.notes && <p className="plan-notes">{plan.notes}</p>
                 ) : (
@@ -312,116 +331,136 @@ export function ServicePlanner({
                 </p>
                 {!plan.items.length && (
                   <div className="plan-empty">
-                    <h3>Start the order of service</h3>
+                    <h3>Order of Service</h3>
                     <p>
-                      Add a song, prayer, reading, announcement or another
-                      service moment.
+                      The are currently no items in this service. Add an item
+                      below to get started building your service.
                     </p>
                   </div>
                 )}
-                <ol className="service-order">
+                <SortableServiceItems
+                  key={plan.id}
+                  ids={plan.items.map((i) => i.id)}
+                  revision={plan.revision}
+                  disabled={busy || readOnly || !!plan.archivedAt}
+                  reorder={(ids, revision) => void reorderItems(ids, revision)}
+                >
                   {plan.items.map((item, index) => {
                     const elapsed = plan.items
                       .slice(0, index)
                       .reduce((sum, i) => sum + i.durationMinutes, 0);
                     return (
-                      <li key={item.id} className="service-item">
+                      <SortableServiceItem
+                        key={item.id}
+                        id={item.id}
+                        label={itemName(item)}
+                        disabled={
+                          busy ||
+                          readOnly ||
+                          !!plan.archivedAt ||
+                          editing === item.id
+                        }
+                      >
                         <div className="service-item-heading">
-                          <span className="item-number">{index + 1}</span>
-                          <div>
+                          <span
+                            className="service-item-kind"
+                            role="img"
+                            aria-label={item.kind}
+                            title={item.kind}
+                          >
+                            <SlidesIcon name={item.kind} />
+                          </span>
+                          <div className="service-item-description">
+                            <h3>{itemName(item)}</h3>
                             <small>
                               {item.kind.toUpperCase()}
                               {plan.startTime
                                 ? " · est. " + timeAt(plan.startTime, elapsed)
                                 : ""}
                             </small>
-                            <h3>{itemName(item)}</h3>
-                            {item.kind === "song" && (
+                            {item.kind === "song" && item.arrangementId && (
                               <p className="muted">
                                 {item.songTitle} · {item.arrangementName} · Key{" "}
                                 {item.musicalKey}
                               </p>
                             )}
+                            {item.notes && (
+                              <p className="plan-notes">{item.notes}</p>
+                            )}
+                            <p className="item-duration">
+                              {item.durationMinutes
+                                ? item.durationMinutes + " min"
+                                : "No estimate"}
+                            </p>
                           </div>
-                          <span className="item-duration">
-                            {item.durationMinutes
-                              ? item.durationMinutes + " min"
-                              : "No estimate"}
-                          </span>
-                        </div>
-                        {item.notes && (
-                          <p className="plan-notes">{item.notes}</p>
-                        )}
-                        <div className="item-actions">
-                          {item.songId && (
-                            <button
-                              type="button"
-                              className="secondary"
-                              disabled={busy}
-                              onClick={() =>
-                                openSong(item.songId!, item.arrangementId)
-                              }
-                            >
-                              Open arrangement
-                            </button>
-                          )}
-                          {!readOnly && !plan.archivedAt && (
-                            <>
-                              <button
-                                type="button"
-                                className="secondary"
-                                disabled={busy || index === 0}
-                                aria-label={`Move ${itemName(item)} up`}
-                                onClick={() => move(index, -1)}
-                              >
-                                ↑ Up
-                              </button>
-                              <button
-                                type="button"
-                                className="secondary"
-                                disabled={
-                                  busy || index === plan.items.length - 1
-                                }
-                                aria-label={`Move ${itemName(item)} down`}
-                                onClick={() => move(index, 1)}
-                              >
-                                ↓ Down
-                              </button>
+                          <div
+                            className="service-item-actions"
+                            role="group"
+                            aria-label={`Actions for ${itemName(item)}`}
+                          >
+                            {item.songId && (
                               <button
                                 type="button"
                                 className="secondary"
                                 disabled={busy}
+                                aria-label="Open arrangement"
+                                title="Open arrangement"
                                 onClick={() =>
-                                  setEditing(
-                                    editing === item.id ? null : item.id,
-                                  )
+                                  openSong(item.songId!, item.arrangementId)
                                 }
                               >
-                                {editing === item.id
-                                  ? "Cancel edit"
-                                  : "Edit item"}
+                                <AppIcon name="music" />
                               </button>
-                              <button
-                                type="button"
-                                className="secondary"
-                                disabled={busy}
-                                onClick={() => {
-                                  if (
-                                    window.confirm(
-                                      `Remove “${itemName(item)}” from this service? Its service notes will be removed. The library song and arrangement will be kept.`,
+                            )}
+                            {!readOnly && !plan.archivedAt && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  disabled={busy}
+                                  aria-label={
+                                    editing === item.id
+                                      ? "Cancel edit"
+                                      : "Edit item"
+                                  }
+                                  title={
+                                    editing === item.id
+                                      ? "Cancel edit"
+                                      : "Edit item"
+                                  }
+                                  aria-pressed={editing === item.id}
+                                  onClick={() =>
+                                    setEditing(
+                                      editing === item.id ? null : item.id,
                                     )
-                                  )
-                                    void change(
-                                      root + "/items/" + item.id,
-                                      "DELETE",
-                                      { revision: plan.revision },
-                                    );
-                                }}
-                              >
-                                Remove item
-                              </button>
-                            </>
-                          )}
+                                  }
+                                >
+                                  <AppIcon name="edit" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  disabled={busy}
+                                  aria-label="Remove item"
+                                  title="Remove item"
+                                  onClick={() => {
+                                    if (
+                                      confirm(
+                                        `Remove “${itemName(item)}” from this service?`,
+                                      )
+                                    )
+                                      void change(
+                                        root + "/items/" + item.id,
+                                        "DELETE",
+                                        { revision: plan.revision },
+                                      );
+                                  }}
+                                >
+                                  <AppIcon name="trash" />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
                         {editing === item.id &&
                           !readOnly &&
@@ -442,26 +481,26 @@ export function ServicePlanner({
                               }}
                             />
                           )}
-                      </li>
+                      </SortableServiceItem>
                     );
                   })}
-                </ol>
+                </SortableServiceItems>
                 {!readOnly && !plan.archivedAt && (
-                  <section className="add-service-item">
-                    <h3>Add service item</h3>
-                    <ItemForm
-                      template={!!plan.isTemplate}
-                      key={plan.id}
-                      songs={songs}
-                      busy={busy}
-                      save={(item) =>
-                        change(root + "/items", "POST", {
-                          revision: plan.revision,
-                          item,
-                        })
-                      }
-                    />
-                  </section>
+                  <button
+                    type="button"
+                    className="planner-add-item"
+                    disabled={busy || plan.items.length >= 200}
+                    onClick={() =>
+                      setAdding({
+                        id: plan.id,
+                        revision: plan.revision,
+                        template: !!plan.isTemplate,
+                      })
+                    }
+                  >
+                    <AppIcon name="add" />
+                    Add item
+                  </button>
                 )}
               </>
             ) : (
@@ -472,6 +511,36 @@ export function ServicePlanner({
             )}
           </section>
         </div>
+      )}
+      {adding && (
+        <AddServiceItem
+          key={adding.id}
+          template={adding.template}
+          revision={adding.revision}
+          busy={busy}
+          close={() => {
+            if (!busy) setAdding(null);
+          }}
+          reload={async () => {
+            const fresh = await api<ServiceDetail>(`/services/${adding.id}`);
+            accept(fresh);
+            return fresh.revision;
+          }}
+          save={async (item, revision) => {
+            setBusy(true);
+            try {
+              const next = await api<ServiceDetail>(
+                `/services/${adding.id}/items`,
+                "POST",
+                { revision, item },
+              );
+              accept(next);
+              setAdding(null);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
       )}
     </main>
   );

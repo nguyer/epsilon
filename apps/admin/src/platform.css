@@ -323,3 +323,194 @@
   margin: 0;
   line-height: 1.6;
 }
+
+.service-pane-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 16px;
+}
+.service-pane-heading > div:first-child {
+  min-width: 0;
+}
+.service-pane-heading h2 {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.service-pane-heading p {
+  margin: 8px 0;
+  color: var(--muted);
+}
+.service-pane-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.service-pane-actions > button,
+.service-pane-actions > .service-pane-icon-link {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  flex: 0 0 40px;
+}
+.service-pane-icon-link {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--control);
+  color: var(--ink);
+  text-decoration: none;
+}
+.service-pane-icon-link:hover {
+  border-color: var(--muted);
+}
+.service-pane-icon-link:focus-visible {
+  outline: 2px solid var(--cue);
+  outline-offset: 3px;
+}
+.planner-add-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 20px 0;
+}
+@media (max-width: 850px) {
+  .service-pane-heading {
+    flex-wrap: wrap;
+  }
+  .service-pane-actions {
+    margin-left: auto;
+    flex-wrap: wrap;
+  }
+}
+
+.service-print {
+  display: none;
+}
+@media print {
+  .service-print {
+    display: block;
+  }
+}
+
+.service-pane-actions > .template-create-action {
+  width: auto;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.draggable-service-item {
+  position: relative;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.draggable-service-item[aria-disabled="true"] {
+  cursor: default;
+}
+.draggable-service-item:active {
+  cursor: grabbing;
+}
+.service-item-dragging {
+  z-index: 10;
+  opacity: 0.8;
+}
+.service-item-description {
+  flex: 1;
+  min-width: 0;
+}
+.service-item-description .item-duration {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.service-item-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.service-item-actions > button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 6px;
+}
+@media (max-width: 700px) {
+  .service-item-heading {
+    flex-wrap: wrap;
+  }
+  .service-item-description {
+    flex-basis: calc(100% - 60px);
+  }
+  .service-item-actions {
+    margin-left: auto;
+  }
+  .service-pane-actions {
+    flex-shrink: 1;
+  }
+}
+
+.service-item-kind {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.service-item-kind .slides-icon {
+  width: 22px;
+  height: 22px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.platform-app[data-appearance]
+  :is(.service-item-actions, .service-pane-actions)
+  > button.secondary,
+.platform-app[data-appearance] .service-pane-icon-link {
+  background: #f7f7f5;
+  color: #474747;
+  border-color: #b9b9b4;
+}
+.platform-app[data-appearance]
+  :is(.service-item-actions, .service-pane-actions)
+  > button.secondary:not(:disabled):hover,
+.platform-app[data-appearance] .service-pane-icon-link:hover {
+  background: #e5e5e1;
+  color: #171717;
+  border-color: #777;
+}
+
+.service-item-description > h3:first-child {
+  margin-top: 0;
+}
+.platform-app[data-appearance]
+  .service-pane-actions
+  > button.template-create-action {
+  background: #245c4d;
+  border-color: #245c4d;
+  color: #fff;
+}
+.platform-app[data-appearance]
+  .service-pane-actions
+  > button.template-create-action:not(:disabled):hover {
+  background: #1c493c;
+  border-color: #1c493c;
+  color: #fff;
+}

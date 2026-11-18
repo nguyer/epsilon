@@ -1,143 +1,204 @@
-import { useEffect, useState } from "react";
+import { localDate } from "./slides/service-groups";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { ServiceDetail } from "@church/planning-model";
-import type { Song, Arrangement } from "@church/music-model";
 import { api } from "./api";
-import { RehearsalPlayer } from "./RehearsalPlayer";
-
+import { AppIcon } from "./AppIcon";
+import { canAccess, useCurrentUser } from "./auth";
+import { Modal } from "./slides/Modal";
 export function ServiceTools({
   plan,
   readOnly,
   busy,
   act,
   accept,
+  error,
 }: {
   plan: ServiceDetail;
   readOnly: boolean;
   busy: boolean;
   act: (action: () => Promise<void>) => Promise<boolean>;
   accept: (plan: ServiceDetail) => void;
+  error?: string;
 }) {
-  const [duplicating, setDuplicating] = useState(false);
-  const [printing, setPrinting] = useState(false);
-  const [rehearsing, setRehearsing] = useState(false);
-  const [title, setTitle] = useState(plan.title);
-  const [date, setDate] = useState(() => {
-    const d = plan.serviceDate
-      ? new Date(plan.serviceDate + "T12:00:00Z")
-      : new Date();
-    d.setUTCDate(d.getUTCDate() + 7);
-    return d.toISOString().slice(0, 10);
-  });
+  const [duplicating, setDuplicating] = useState(false),
+    [printing, setPrinting] = useState(false),
+    [title, setTitle] = useState(plan.title),
+    [date, setDate] = useState(() => {
+      if (plan.isTemplate) return localDate();
+      const d = plan.serviceDate
+        ? new Date(plan.serviceDate + "T12:00:00Z")
+        : new Date();
+      d.setUTCDate(d.getUTCDate() + 7);
+      return d.toISOString().slice(0, 10);
+    });
+  const current = useCurrentUser(),
+    kind = plan.isTemplate ? "template" : "service";
   return (
-    <section className="service-tools">
-      {plan.archivedAt && (
-        <p className="device-banner">
-          Archived service. Restore it to make changes.
-        </p>
-      )}
-      <div className="row">
-        {!readOnly && (
-          <>
-            {!plan.isTemplate && (
-              <button
-                disabled={busy}
-                onClick={() => setDuplicating(!duplicating)}
-              >
-                Duplicate service
-              </button>
-            )}
-            <button
-              disabled={busy}
-              className="secondary"
-              onClick={() =>
-                void act(async () =>
-                  accept(
-                    await api<ServiceDetail>(
-                      `/services/${plan.id}/archive`,
-                      "POST",
-                      { revision: plan.revision, archived: !plan.archivedAt },
-                    ),
-                  ),
-                )
-              }
-            >
-              {plan.archivedAt ? "Restore service" : "Archive service"}
-            </button>
-          </>
-        )}
-        <button className="secondary" onClick={() => setPrinting(!printing)}>
-          Print saved order
-        </button>
+    <div
+      className="service-pane-actions"
+      role="group"
+      aria-label="Service actions"
+    >
+      {!readOnly && plan.isTemplate && (
         <button
-          disabled={
-            !plan.items.some((i) => i.kind === "song" && i.arrangementId)
+          type="button"
+          className="template-create-action"
+          title={
+            plan.isTemplate ? "New service from template" : "Duplicate service"
           }
-          onClick={() => setRehearsing(!rehearsing)}
+          aria-label={
+            plan.isTemplate ? "New service from template" : "Duplicate service"
+          }
+          disabled={busy || !!(plan.isTemplate && plan.archivedAt)}
+          onClick={() => setDuplicating(true)}
         >
-          {rehearsing ? "Close rehearsal setlist" : "Rehearse service songs"}
+          <AppIcon name="copy" />
+          {plan.isTemplate && <span>New service from template</span>}
         </button>
-      </div>
-      {duplicating && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void act(async () => {
+      )}
+      <button
+        type="button"
+        className="secondary"
+        title="Print order of service"
+        aria-label="Print order of service"
+        disabled={busy}
+        onClick={() => setPrinting(true)}
+      >
+        <AppIcon name="print" />
+      </button>
+      {!readOnly && !plan.isTemplate && (
+        <button
+          type="button"
+          className="secondary"
+          title="Duplicate service"
+          aria-label="Duplicate service"
+          disabled={busy}
+          onClick={() => setDuplicating(true)}
+        >
+          <AppIcon name="copy" />
+        </button>
+      )}
+      {!readOnly && (
+        <button
+          type="button"
+          className="secondary"
+          title={plan.archivedAt ? `Restore ${kind}` : `Archive ${kind}`}
+          aria-label={plan.archivedAt ? `Restore ${kind}` : `Archive ${kind}`}
+          disabled={busy}
+          onClick={() =>
+            void act(async () =>
               accept(
                 await api<ServiceDetail>(
-                  `/services/${plan.id}/duplicate`,
+                  `/services/${plan.id}/archive`,
                   "POST",
-                  { revision: plan.revision, title, serviceDate: date },
+                  { revision: plan.revision, archived: !plan.archivedAt },
                 ),
-              );
-              setDuplicating(false);
-            });
-          }}
+              ),
+            )
+          }
         >
-          <h3>Start another service</h3>
-          <label>
-            Service title
-            <input
-              required
-              maxLength={200}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </label>
-          <label>
-            Service date
-            <input
-              required
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </label>
-          <p className="muted">
-            Copies the saved order, notes and estimates. Songs and arrangements
-            remain linked to the music library.
-          </p>
-          <button disabled={busy}>Create duplicate</button>
-        </form>
+          <AppIcon name={plan.archivedAt ? "restore" : "archive"} />
+        </button>
       )}
-      {printing &&
-        createPortal(
-          <section className="service-print">
-            <div className="print-controls row">
-              <button onClick={() => window.print()}>Print / Save PDF</button>
-              <button onClick={() => setPrinting(false)}>
-                Close print preview
+      {canAccess(current, "slides") && (
+        <a
+          className="service-pane-icon-link"
+          href={`/slides/services/${plan.id}`}
+          title="Open in Slides"
+          aria-label="Open in Slides"
+        >
+          <AppIcon name="popout" />
+        </a>
+      )}
+      {duplicating && (
+        <Modal
+          title={
+            plan.isTemplate ? "New service from template" : "Duplicate service"
+          }
+          busy={busy}
+          close={() => setDuplicating(false)}
+        >
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <form
+            className="planner-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void (async () => {
+                const ok = await act(async () =>
+                  accept(
+                    await api<ServiceDetail>(
+                      plan.isTemplate
+                        ? "/services"
+                        : `/services/${plan.id}/duplicate`,
+                      "POST",
+                      plan.isTemplate
+                        ? {
+                            title,
+                            serviceDate: date,
+                            serviceTypeId: plan.serviceTypeId,
+                            templateId: plan.id,
+                          }
+                        : { revision: plan.revision, title, serviceDate: date },
+                    ),
+                  ),
+                );
+                if (ok) setDuplicating(false);
+              })();
+            }}
+          >
+            <fieldset disabled={busy}>
+              <label>
+                Service title
+                <input
+                  required
+                  maxLength={200}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </label>
+              <label>
+                Service date
+                <input
+                  required
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                />
+              </label>
+              <button>
+                {plan.isTemplate ? "Create service" : "Create duplicate"}
               </button>
+            </fieldset>
+          </form>
+        </Modal>
+      )}
+      {printing && (
+        <>
+          <Modal
+            title="Print order of service"
+            close={() => setPrinting(false)}
+          >
+            <div className="print-controls">
+              <button onClick={() => window.print()}>Print / Save PDF</button>
             </div>
             <PrintableOrder plan={plan} />
-          </section>,
-          document.body,
-        )}
-      {rehearsing && <ServiceSetlist key={plan.id} plan={plan} />}
-    </section>
+          </Modal>
+          {createPortal(
+            <section className="service-print">
+              <PrintableOrder plan={plan} />
+            </section>,
+            document.body,
+          )}
+        </>
+      )}
+    </div>
   );
 }
-
 export function PrintableOrder({ plan }: { plan: ServiceDetail }) {
   let elapsed = 0;
   return (
@@ -187,95 +248,5 @@ export function PrintableOrder({ plan }: { plan: ServiceDetail }) {
         })}
       </ol>
     </article>
-  );
-}
-
-function ServiceSetlist({ plan }: { plan: ServiceDetail }) {
-  // Snapshot the saved order so edits elsewhere cannot switch a playing item.
-  const [queue] = useState(() =>
-    plan.items.filter((i) => i.kind === "song" && i.arrangementId),
-  );
-  const [index, setIndex] = useState(0);
-  const [loaded, setLoaded] = useState<{
-    id: string;
-    arrangement: Arrangement;
-  } | null>(null);
-  const [error, setError] = useState("");
-  const [closed, setClosed] = useState(false);
-  const item = queue[index];
-  useEffect(() => {
-    let active = true;
-    setError("");
-    setClosed(false);
-    if (item?.songId)
-      void api<Song>(`/songs/${item.songId}`)
-        .then((song) => {
-          const arrangement = song.arrangements.find(
-            (a) => a.id === item.arrangementId,
-          );
-          if (!arrangement)
-            throw new Error("The planned arrangement is unavailable.");
-          if (active) setLoaded({ id: item.id, arrangement });
-        })
-        .catch((e) => {
-          if (active) setError((e as Error).message);
-        });
-    return () => {
-      active = false;
-    };
-  }, [item]);
-  if (!item) return <p>No songs in this service.</p>;
-  return (
-    <section className="service-setlist">
-      <h3>
-        Service rehearsal · Song {index + 1} of {queue.length}
-      </h3>
-      <p className="muted">
-        Changing songs stops playback. Load stems and press Play for each song.
-        Your saved arrangement presets are available in the player.
-      </p>
-      <div className="row">
-        <button disabled={index === 0} onClick={() => setIndex(index - 1)}>
-          Previous song
-        </button>
-        <button
-          disabled={index === queue.length - 1}
-          onClick={() => setIndex(index + 1)}
-        >
-          Next song
-        </button>
-      </div>
-      <ol>
-        {queue.map((entry, n) => (
-          <li key={entry.id}>
-            <button
-              aria-current={n === index ? "step" : undefined}
-              onClick={() => setIndex(n)}
-            >
-              {entry.position + 1}. {entry.title || entry.songTitle} ·{" "}
-              {entry.arrangementName} · {entry.musicalKey}
-            </button>
-          </li>
-        ))}
-      </ol>
-      <h3>{item.title || item.songTitle}</h3>
-      {item.notes && <p className="plan-notes">{item.notes}</p>}
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-      {!error && loaded?.id !== item.id && (
-        <p role="status">Loading arrangement…</p>
-      )}
-      {loaded?.id === item.id && !closed && (
-        <RehearsalPlayer
-          key={item.id}
-          arrangement={loaded.arrangement}
-          close={() => setClosed(true)}
-        />
-      )}
-      {closed && <button onClick={() => setClosed(false)}>Open player</button>}
-    </section>
   );
 }
