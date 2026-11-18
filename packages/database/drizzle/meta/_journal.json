@@ -43,6 +43,13 @@
       "when": 1794920342244,
       "tag": "0005_first_aqueduct",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794932710811,
+      "tag": "0006_remove_slide_labels",
+      "breakpoints": true
     }
   ]
 }

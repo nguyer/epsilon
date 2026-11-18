@@ -177,12 +177,10 @@ const custom = () =>
         slides: [
           {
             id: "00000000-0000-4000-8000-000000000001",
-            title: "One",
             text: "First",
           },
           {
             id: "00000000-0000-4000-8000-000000000002",
-            title: "Two",
             text: "Second",
           },
         ],
@@ -194,12 +192,12 @@ const custom = () =>
     slides: [
       {
         id: "00000000-0000-4000-8000-000000000001",
-        section: "One",
+        section: "",
         text: "First",
       },
       {
         id: "00000000-0000-4000-8000-000000000002",
-        section: "Two",
+        section: "",
         text: "Second",
       },
     ],

@@ -27,7 +27,7 @@ export function initialFrame(item: DeckItem): EditorFrame {
 export function frameSlides(item: DeckItem, document: EditorDocument) {
   return item.kind === "song"
     ? lyricSlides(item.lines, document.style)
-    : document.slides.map((s) => ({ ...s, section: s.title || item.title }));
+    : document.slides.map((s) => ({ ...s, section: "" }));
 }
 export function recordChange(history: History, frame: EditorFrame): History {
   if (

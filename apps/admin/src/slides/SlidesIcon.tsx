@@ -1,0 +1,27 @@
+const paths: Record<string, string> = {
+  settings:
+    "M9 3h6l.5 3 2 1 2.5-1 3 5-2.5 2v2l2.5 2-3 5-2.5-1-2 1-.5 3H9l-.5-3-2-1L4 22l-3-5 2.5-2v-2L1 11l3-5 2.5 1 2-1Z",
+  exit: "M10 3H4v18h6M14 8l5 4-5 4M8 12h11",
+  user: "M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0M4 21v-2a8 8 0 0 1 16 0v2",
+  popout: "M14 3h7v7M21 3l-9 9M10 5H3v16h16v-7",
+  song: "M9 18V5l11-2v13M9 8l11-2M3 18a3 3 0 1 0 6 0 3 3 0 0 0-6 0M14 16a3 3 0 1 0 6 0 3 3 0 0 0-6 0",
+  prayer: "m8 21-4-8 2-2 4 5V5a2 2 0 0 1 2-2v13l3-5 3 1-3 9Z",
+  reading: "M12 5C8 3 5 3 2 4v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-3-1-6-1-10 1v15",
+  announcement: "M3 9h5l11-5v16L8 15H3ZM8 15l2 6H6l-2-6M22 10v4",
+  message:
+    "M9 4a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8",
+  other: "M4 5h16v14H4ZM8 9h8M8 13h5",
+};
+export function SlidesIcon({ name }: { name: string }) {
+  return (
+    <svg
+      className="slides-icon"
+      viewBox={name === "settings" ? "-1 -1 26 28" : "0 0 24 24"}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={paths[name] ?? paths.other} />
+      {name === "settings" && <circle cx="12" cy="13" r="3" />}
+    </svg>
+  );
+}

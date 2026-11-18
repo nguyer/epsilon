@@ -234,7 +234,7 @@ export async function slides(app: FastifyInstance, db: Database) {
             : custom.success
               ? custom.data.slides.map((s) => ({
                   ...s,
-                  section: s.title || item.title,
+                  section: "",
                 }))
               : [],
       };

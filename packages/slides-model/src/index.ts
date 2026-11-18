@@ -188,7 +188,6 @@ export const customInput = z
         z
           .object({
             id: z.string().uuid(),
-            title: z.string().max(120),
             text: z.string().max(2000),
           })
           .strict(),

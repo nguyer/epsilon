@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import {
   connect,
   songs,
@@ -14,6 +14,7 @@ import {
 } from "@church/database";
 import { buildApp } from "../src/app.js";
 import {
+  customInput,
   lyricLines,
   lyricSlides,
   defaultStyle,
@@ -162,9 +163,7 @@ test(
           sourceHash: prayer.sourceHash,
           data: {
             style: defaultStyle,
-            slides: [
-              { id: randomUUID(), title: "Prayer", text: "Let us pray" },
-            ],
+            slides: [{ id: randomUUID(), text: "Let us pray" }],
           },
         },
         tokens[1],
@@ -290,6 +289,76 @@ test(
           .where(inArray(slideOperators.name, names));
       await connection.close();
       await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test("custom slides have text and IDs without per-slide labels", () => {
+  const slide = { id: randomUUID(), text: "Welcome" };
+  assert.deepEqual(
+    customInput.parse({ slides: [slide], style: defaultStyle }).slides,
+    [slide],
+  );
+  assert.equal(
+    customInput.safeParse({
+      slides: [{ ...slide, title: "Obsolete" }],
+      style: defaultStyle,
+    }).success,
+    false,
+  );
+});
+test(
+  "label migration preserves slide content, order and formatting and is idempotent",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const connection = connect(process.env.TEST_DATABASE_URL!);
+    const migration = await readFile(
+      new URL(
+        "../../../packages/database/drizzle/0006_remove_slide_labels.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    try {
+      await connection.db.transaction(async (tx) => {
+        // Shadow the production table on this connection: no user records are touched.
+        await tx.execute(
+          sql`CREATE TEMP TABLE slide_records (key text PRIMARY KEY, data jsonb, revision integer, updated_at timestamptz) ON COMMIT DROP`,
+        );
+        const before = {
+          slides: [
+            { id: randomUUID(), title: "First", text: "Hello" },
+            { id: randomUUID(), title: "Second", text: "Goodbye" },
+          ],
+          style: defaultStyle,
+        };
+        const expected = {
+          ...before,
+          slides: before.slides.map(({ title, ...slide }) => slide),
+        };
+        for (const key of ["item:test", "song:test", "live:test"])
+          await tx.execute(
+            sql`INSERT INTO slide_records VALUES (${key}, ${JSON.stringify(before)}::jsonb, 4, now())`,
+          );
+        await tx.execute(sql.raw(migration));
+        let rows = await tx.execute(
+          sql`SELECT key, data, revision FROM slide_records ORDER BY key`,
+        );
+        assert.deepEqual(rows[0].data, expected);
+        assert.equal(rows[0].revision, 5);
+        for (const row of rows.slice(1)) {
+          assert.deepEqual(row.data, before);
+          assert.equal(row.revision, 4);
+        }
+        await tx.execute(sql.raw(migration));
+        rows = await tx.execute(
+          sql`SELECT data, revision FROM slide_records WHERE key = 'item:test'`,
+        );
+        assert.deepEqual(rows[0].data, expected);
+        assert.equal(rows[0].revision, 5);
+      });
+    } finally {
+      await connection.close();
     }
   },
 );

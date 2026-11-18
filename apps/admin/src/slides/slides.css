@@ -405,3 +405,162 @@
     flex-basis: 100%;
   }
 }
+
+.add-slide-circle {
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+.slide-edit-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+.add-slide-circle svg,
+.remove-slide-x svg,
+.slide-edit-button svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.remove-slide-x svg {
+  width: 18px;
+  height: 18px;
+}
+.slide-edit-button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.audience-screen:fullscreen .audience-fullscreen {
+  display: none;
+}
+.slide-navigation {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+.slide-navigation button {
+  aspect-ratio: 1;
+  min-height: 80px;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  touch-action: manipulation;
+}
+.slide-navigation svg {
+  width: 48px;
+  height: 48px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The controller owns the viewport; only its working columns scroll. */
+.slides-console {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.slides-console > .slides-header,
+.slides-console > .slides-service,
+.slides-console > .error {
+  flex-shrink: 0;
+}
+.slides-console > .error {
+  margin: 0;
+  max-height: 20dvh;
+  overflow: auto;
+}
+.slides-console .slides-layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+.slides-console .slides-order,
+.slides-console .slides-work {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+}
+.slides-console .slides-live {
+  position: static;
+  align-self: stretch;
+  min-height: 0;
+  overflow: hidden;
+  /* Stretch this actual column, including its border, to the viewport bottom. */
+}
+.slides-console .slides-live:has(.editor-format) {
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.slides-console .slides-settings {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  width: 100%;
+}
+@media (max-height: 650px) {
+  .slides-console .slides-live {
+    padding: 12px;
+  }
+  .slides-console .slides-live > .slide-canvas {
+    max-height: 25dvh;
+  }
+  .slides-console .slide-navigation {
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .slides-console[data-appearance] .slide-navigation button {
+    min-height: 48px;
+    max-height: 22dvh;
+    padding: 8px;
+  }
+}
+@media (max-width: 700px) {
+  .slides-console .slides-layout {
+    grid-template-columns: 110px minmax(0, 1fr) 150px;
+  }
+  .slides-console .slides-order {
+    display: block;
+    padding: 8px;
+  }
+  .slides-console .slides-order > button {
+    min-width: 0;
+    width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .slides-console .slides-live {
+    padding: 8px;
+  }
+  .slides-console .slide-navigation {
+    gap: 6px;
+  }
+  .slides-console[data-appearance] .slide-navigation button {
+    min-height: 48px;
+    padding: 6px;
+  }
+  .slides-console .slide-navigation svg {
+    width: 32px;
+    height: 32px;
+  }
+}

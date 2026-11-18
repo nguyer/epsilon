@@ -76,6 +76,19 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     const [dragging, setDragging] = useState(false),
       [confirm, setConfirm] = useState<"reload" | "discard" | null>(null);
     const selectedRef = useRef<HTMLButtonElement>(null);
+    const split = useRef<HTMLDivElement>(null);
+    const [previewPercent, setPreviewPercent] = useState(55);
+    function resizePreview(clientY: number) {
+      const bounds = split.current?.getBoundingClientRect();
+      if (bounds?.height)
+        setPreviewPercent(
+          Math.max(
+            20,
+            Math.min(80, ((clientY - bounds.top) / bounds.height) * 100),
+          ),
+        );
+    }
+
     function makeWriter(source: DeckItem) {
       return new AutoSave<unknown>(
         source.record.revision,
@@ -192,7 +205,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       commit({
         document: {
           ...current.document,
-          slides: [...current.document.slides, { id, title: "", text: "" }],
+          slides: [...current.document.slides, { id, text: "" }],
         },
         selected: id,
       });
@@ -434,118 +447,178 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             )}
           </div>
         )}
-        <div className="editor-preview">
-          <h3>
-            {selected
-              ? `Slide ${slides.findIndex((s) => s.id === selected.id) + 1}`
-              : "No slide selected"}
-            {!mutable && " · ChordPro lyrics"}
-          </h3>
-          {selected ? (
-            <SlideCanvas
-              text={selected.text}
-              style={frame.document.style}
-              label="Editing slide preview"
-              editable={mutable}
-              onChange={(text) => {
-                const current = historyRef.current.current;
-                commit({
-                  ...current,
-                  document: {
-                    ...current.document,
-                    slides: current.document.slides.map((s) =>
-                      s.id === selected.id ? { ...s, text } : s,
-                    ),
-                  },
-                });
-              }}
-            />
-          ) : (
-            <div className="empty-slide-preview">
-              {mutable
-                ? "Use + below to add a slide."
-                : "No lyrics found in this ChordPro chart."}
-            </div>
-          )}
-        </div>
-        {sidebar && createPortal(format, sidebar)}
-        {mutable ? (
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragStart={(event) => {
-              setDragging(true);
-              select(String(event.active.id));
+        <div
+          className="editor-split"
+          ref={split}
+          style={{
+            gridTemplateRows: `minmax(0, ${previewPercent}fr) 14px minmax(0, ${100 - previewPercent}fr)`,
+          }}
+        >
+          <div className="editor-preview">
+            <h3>
+              {selected
+                ? `Slide ${slides.findIndex((s) => s.id === selected.id) + 1}`
+                : "No slide selected"}
+              {!mutable && " · ChordPro lyrics"}
+            </h3>
+            {selected ? (
+              <SlideCanvas
+                text={selected.text}
+                style={frame.document.style}
+                label="Editing slide preview"
+                editable={mutable}
+                onChange={(text) => {
+                  const current = historyRef.current.current;
+                  commit({
+                    ...current,
+                    document: {
+                      ...current.document,
+                      slides: current.document.slides.map((s) =>
+                        s.id === selected.id ? { ...s, text } : s,
+                      ),
+                    },
+                  });
+                }}
+              />
+            ) : (
+              <div className="empty-slide-preview">
+                {mutable
+                  ? "Use + below to add a slide."
+                  : "No lyrics found in this ChordPro chart."}
+              </div>
+            )}
+          </div>
+          <div
+            className="editor-split-handle"
+            role="separator"
+            aria-label="Resize preview and slides"
+            aria-orientation="horizontal"
+            aria-valuemin={20}
+            aria-valuemax={80}
+            aria-valuenow={Math.round(previewPercent)}
+            tabIndex={0}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
             }}
-            onDragCancel={() => setDragging(false)}
-            onDragEnd={(event) => {
-              setDragging(false);
-              if (event.over)
-                commit(
-                  reorderSlides(
-                    base,
-                    historyRef.current.current,
-                    String(event.active.id),
-                    String(event.over.id),
-                  ),
-                );
+            onPointerMove={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId))
+                resizePreview(e.clientY);
+            }}
+            onPointerUp={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId))
+                e.currentTarget.releasePointerCapture(e.pointerId);
+            }}
+            onPointerCancel={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId))
+                e.currentTarget.releasePointerCapture(e.pointerId);
+            }}
+            onKeyDown={(e) => {
+              if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key))
+                return;
+              e.preventDefault();
+              setPreviewPercent((current) =>
+                e.key === "Home"
+                  ? 20
+                  : e.key === "End"
+                    ? 80
+                    : Math.max(
+                        20,
+                        Math.min(80, current + (e.key === "ArrowUp" ? -5 : 5)),
+                      ),
+              );
             }}
           >
-            <SortableContext
-              items={slides.map((s) => s.id)}
-              strategy={rectSortingStrategy}
-            >
+            <span />
+          </div>
+          <div className="editor-slide-list" role="region" aria-label="Slides">
+            {sidebar && createPortal(format, sidebar)}
+            {mutable ? (
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragStart={(event) => {
+                  setDragging(true);
+                  select(String(event.active.id));
+                }}
+                onDragCancel={() => setDragging(false)}
+                onDragEnd={(event) => {
+                  setDragging(false);
+                  if (event.over)
+                    commit(
+                      reorderSlides(
+                        base,
+                        historyRef.current.current,
+                        String(event.active.id),
+                        String(event.over.id),
+                      ),
+                    );
+                }}
+              >
+                <SortableContext
+                  items={slides.map((s) => s.id)}
+                  strategy={rectSortingStrategy}
+                >
+                  <div className="slide-grid edit-slide-grid">
+                    {slides.map((slide, n) => (
+                      <SortableSlide
+                        key={slide.id}
+                        slide={slide}
+                        number={n + 1}
+                        style={frame.document.style}
+                        selected={selected?.id === slide.id}
+                        select={() => select(slide.id)}
+                        remove={() => remove(slide.id)}
+                        selectedRef={selectedRef}
+                      />
+                    ))}
+                    <button
+                      className="add-slide-circle"
+                      aria-label="Add slide"
+                      title="Add slide"
+                      disabled={slides.length >= 50}
+                      onClick={add}
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                        focusable="false"
+                      >
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                    </button>
+                  </div>
+                </SortableContext>
+              </DndContext>
+            ) : (
               <div className="slide-grid edit-slide-grid">
                 {slides.map((slide, n) => (
-                  <SortableSlide
+                  <button
                     key={slide.id}
-                    slide={slide}
-                    number={n + 1}
-                    style={frame.document.style}
-                    selected={selected?.id === slide.id}
-                    select={() => select(slide.id)}
-                    remove={() => remove(slide.id)}
-                    selectedRef={selectedRef}
-                  />
+                    ref={selected?.id === slide.id ? selectedRef : undefined}
+                    className={
+                      selected?.id === slide.id
+                        ? "slide-tile selected"
+                        : "slide-tile"
+                    }
+                    aria-pressed={selected?.id === slide.id}
+                    onClick={() => select(slide.id)}
+                  >
+                    <SlideCanvas
+                      text={slide.text}
+                      style={frame.document.style}
+                      label={`Song slide ${n + 1}`}
+                    />
+                    <span>
+                      {n + 1} · {slide.section}
+                    </span>
+                  </button>
                 ))}
-                <button
-                  className="add-slide-circle"
-                  aria-label="Add slide"
-                  title="Add slide"
-                  disabled={slides.length >= 50}
-                  onClick={add}
-                >
-                  +
-                </button>
               </div>
-            </SortableContext>
-          </DndContext>
-        ) : (
-          <div className="slide-grid edit-slide-grid">
-            {slides.map((slide, n) => (
-              <button
-                key={slide.id}
-                ref={selected?.id === slide.id ? selectedRef : undefined}
-                className={
-                  selected?.id === slide.id
-                    ? "slide-tile selected"
-                    : "slide-tile"
-                }
-                aria-pressed={selected?.id === slide.id}
-                onClick={() => select(slide.id)}
-              >
-                <SlideCanvas
-                  text={slide.text}
-                  style={frame.document.style}
-                  label={`Song slide ${n + 1}`}
-                />
-                <span>
-                  {n + 1} · {slide.section}
-                </span>
-              </button>
-            ))}
+            )}
           </div>
-        )}
+        </div>
       </section>
     );
   },
@@ -617,7 +690,9 @@ function SortableSlide({
         title="Remove slide"
         onClick={remove}
       >
-        ×
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="m6 6 12 12M18 6 6 18" />
+        </svg>
       </button>
     </div>
   );
