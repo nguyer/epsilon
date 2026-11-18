@@ -1,0 +1,65 @@
+export const apps = [
+  { name: "Planning", path: "/planning", icon: "calendar" },
+  { name: "Songs", path: "/songs", icon: "music" },
+  { name: "Music Stand", path: "/music-stand", icon: "book" },
+  { name: "Slides", path: "/slides", icon: "slides" },
+  { name: "Admin", path: "/admin", icon: "user" },
+] as const;
+export function routeId(
+  section: string,
+  part: "services" | "songs" = "services",
+) {
+  const pattern =
+    part === "songs"
+      ? /^\/songs\/([0-9a-f-]{36})(?:\/|$)/
+      : new RegExp(`^/${section}/services/([0-9a-f-]{36})(?:/|$)`);
+  return pattern.exec(location.pathname)?.[1] ?? "";
+}
+export function writeRoute(
+  path: string,
+  values: Record<string, string | number | null | undefined> = {},
+) {
+  const url = new URL(path, location.origin);
+  for (const [key, value] of Object.entries(values))
+    if (value !== null && value !== undefined && value !== "")
+      url.searchParams.set(key, String(value));
+  const target = url.pathname + url.search;
+  if (target !== location.pathname + location.search)
+    history.replaceState(null, "", target);
+  const app = apps.find(
+    (a) => url.pathname === a.path || url.pathname.startsWith(a.path + "/"),
+  );
+  try {
+    if (app) localStorage.setItem(`church.route${app.path}`, target);
+  } catch {
+    /* Storage is optional. */
+  }
+}
+export function appHref(path: string) {
+  try {
+    const saved = localStorage.getItem(`church.route${path}`);
+    if (
+      saved &&
+      (saved === path ||
+        saved.startsWith(path + "/") ||
+        saved.startsWith(path + "?")) &&
+      !saved.includes("\\")
+    )
+      return saved;
+  } catch {
+    /* Use the app root. */
+  }
+  return path;
+}
+export function canonicalRoute(url: URL) {
+  const screen = url.searchParams.get("screen");
+  if (url.pathname === "/" && screen && /^[0-9a-f-]{36}$/.test(screen))
+    return `/slides/services/${screen}/audience`;
+  if (url.pathname === "/")
+    return url.searchParams.has("slides")
+      ? "/slides"
+      : url.searchParams.has("musician")
+        ? "/music-stand"
+        : "/songs";
+  return url.pathname + url.search;
+}

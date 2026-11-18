@@ -7,6 +7,8 @@ import { MusicPage } from "./MusicPage";
 import type { Tool } from "./AnnotationLayer";
 import { chartIdentity } from "./annotations";
 import "./musician.css";
+import { AppLauncher } from "../AppLauncher";
+import { routeId, writeRoute } from "../routes";
 export function MusicianView({ exit }: { exit: () => void }) {
   const [services, setServices] = useState<ServicePlan[]>([]),
     [plan, setPlan] = useState<ServiceDetail | null>(null),
@@ -32,7 +34,11 @@ export function MusicianView({ exit }: { exit: () => void }) {
     let active = true;
     void api<ServicePlan[]>("/services")
       .then((value) => {
-        if (active) setServices(value);
+        if (active) {
+          setServices(value);
+          const id = routeId("music-stand");
+          if (id) void selectService(id, true);
+        }
       })
       .catch((e) => {
         if (active) setError(e.message);
@@ -55,8 +61,17 @@ export function MusicianView({ exit }: { exit: () => void }) {
               (a) => a.id === item.arrangementId,
             );
             if (!arr) throw new Error("Planned arrangement is unavailable.");
+            const remembered = new URLSearchParams(location.search).get(
+              "document",
+            );
             setDocumentId(
-              arr.resources.find((r) => r.kind === "pdf")?.id ?? null,
+              remembered === "chart"
+                ? null
+                : (arr.resources.find(
+                    (r) => r.kind === "pdf" && r.id === remembered,
+                  )?.id ??
+                    arr.resources.find((r) => r.kind === "pdf")?.id ??
+                    null),
             );
             setAudioMode(
               arr.resources.some((r) => r.kind === "stem")
@@ -73,15 +88,25 @@ export function MusicianView({ exit }: { exit: () => void }) {
       active = false;
     };
   }, [item?.id]);
-  async function selectService(id: string) {
+  async function selectService(id: string, restore = false) {
     setLoading(true);
     setError("");
     setPlan(null);
     try {
       const next = await api<ServiceDetail>(`/services/${id}`);
       setPlan(next);
-      setIndex(0);
-      setFirstPage(0);
+      const params = new URLSearchParams(location.search);
+      const itemId = restore ? params.get("item") : null;
+      setIndex(
+        Math.max(
+          0,
+          next.items
+            .filter((i) => i.kind === "song")
+            .findIndex((i) => i.id === itemId),
+        ),
+      );
+      setFirstPage(restore ? Math.max(0, Number(params.get("page")) || 0) : 0);
+      if (!restore) writeRoute(`/music-stand/services/${id}`);
       setShowList(false);
     } catch (e) {
       setError((e as Error).message);
@@ -92,6 +117,7 @@ export function MusicianView({ exit }: { exit: () => void }) {
   function navigate(n: number, last = false) {
     if (n < 0 || n >= queue.length) return;
     setIndex(n);
+    writeRoute(`/music-stand/services/${plan!.id}`, { item: queue[n].id });
     setFirstPage(last ? -1 : 0);
     setShowList(false);
   }
@@ -115,19 +141,17 @@ export function MusicianView({ exit }: { exit: () => void }) {
   return (
     <div className="musician-app">
       <header className="musician-top">
-        <button className="secondary" onClick={exit}>
-          Library
-        </button>
         <button aria-expanded={showList} onClick={() => setShowList(!showList)}>
           ☷ Set list
         </button>
         <div>
-          <small>{plan?.title ?? "MUSICIAN VIEW"}</small>
+          <small>{plan?.title ?? "MUSIC STAND"}</small>
           <h1>{item?.title || item?.songTitle || "Choose a service"}</h1>
         </div>
         {arrangement && (
           <span className="musical-key">{arrangement.musicalKey}</span>
         )}
+        <AppLauncher />
       </header>
       {showList && (
         <aside className="musician-list">
@@ -206,6 +230,11 @@ export function MusicianView({ exit }: { exit: () => void }) {
                       e.target.value === "chart" ? null : e.target.value,
                     );
                     setFirstPage(0);
+                    writeRoute(`/music-stand/services/${plan!.id}`, {
+                      item: item.id,
+                      document: e.target.value,
+                      page: 0,
+                    });
                   }}
                 >
                   {arrangement.resources
@@ -279,6 +308,14 @@ export function MusicianView({ exit }: { exit: () => void }) {
               chart={arrangement.chart || song?.song.lyrics || ""}
               identity={`${arrangement.id}:${chartIdentity(arrangement.chart || song?.song.lyrics || "")}`}
               firstPage={firstPage}
+              onPage={(page) => {
+                if (plan && item)
+                  writeRoute(`/music-stand/services/${plan.id}`, {
+                    item: item.id,
+                    document: documentId ?? "chart",
+                    page,
+                  });
+              }}
               nextSong={() => navigate(index + 1)}
               previousSong={() => navigate(index - 1, true)}
               hasNextSong={index < queue.length - 1}

@@ -9,6 +9,7 @@ import type {
 import { itemKinds } from "@church/planning-model";
 import type { Song, Arrangement } from "@church/music-model";
 import { api } from "./api";
+import { routeId, writeRoute } from "./routes";
 import { ServiceTools } from "./ServiceTools";
 
 const prettyDate = (date: string) =>
@@ -69,6 +70,8 @@ export function ServicePlanner({
       if (alive.current) {
         setPlans(services);
         setSongs(library);
+        const id = routeId("planning");
+        if (id) accept(await api<ServiceDetail>(`/services/${id}`));
       }
     });
     return () => {
@@ -78,6 +81,7 @@ export function ServicePlanner({
   function accept(next: ServiceDetail) {
     if (!alive.current) return;
     setPlan(next);
+    writeRoute(`/planning/services/${next.id}`);
     setPlans((current) =>
       sortPlans([...current.filter((p) => p.id !== next.id), next]),
     );
@@ -131,6 +135,7 @@ export function ServicePlanner({
               onClick={() => {
                 setCreating(true);
                 setPlan(null);
+                writeRoute("/planning");
                 setEditing(null);
                 setError("");
               }}

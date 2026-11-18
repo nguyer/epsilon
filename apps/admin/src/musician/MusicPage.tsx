@@ -13,6 +13,7 @@ export function MusicPage({
   chart,
   identity,
   firstPage,
+  onPage,
   nextSong,
   previousSong,
   hasNextSong,
@@ -26,6 +27,7 @@ export function MusicPage({
   chart: string;
   identity: string;
   firstPage: number;
+  onPage?: (page: number) => void;
   nextSong: () => void;
   previousSong: () => void;
   hasNextSong: boolean;
@@ -48,7 +50,11 @@ export function MusicPage({
     count = resourceId ? (pdf?.numPages ?? 0) : pages.length;
   useEffect(() => {
     if (!resourceId) {
-      if (firstPage < 0) setPage(pages.length - 1);
+      setPage(
+        firstPage < 0
+          ? pages.length - 1
+          : Math.min(firstPage, pages.length - 1),
+      );
       return;
     }
     const task = getDocument({
@@ -63,7 +69,11 @@ export function MusicPage({
       .then((doc) => {
         if (active) {
           setPdf(doc);
-          setPage(firstPage < 0 ? doc.numPages - 1 : 0);
+          setPage(
+            firstPage < 0
+              ? doc.numPages - 1
+              : Math.min(firstPage, doc.numPages - 1),
+          );
         }
       })
       .catch((e) => {
@@ -122,6 +132,9 @@ export function MusicPage({
       cancel();
     };
   }, [pdf, page, size]);
+  useEffect(() => {
+    if (count && page >= 0 && page < count) onPage?.(page);
+  }, [page, count]);
   const turn = (direction: number) => {
     if (!count) return;
     if (page + direction < 0) previousSong();

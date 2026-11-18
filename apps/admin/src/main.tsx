@@ -9,6 +9,8 @@ import {
 } from "@church/music-model";
 import "./style.css";
 import { api } from "./api";
+import { AppLauncher } from "./AppLauncher";
+import { canonicalRoute, routeId, writeRoute } from "./routes";
 const MusicianView = lazy(() =>
   import("./musician/MusicianView").then((module) => ({
     default: module.MusicianView,
@@ -41,15 +43,25 @@ function App() {
     [creating, setCreating] = useState(false),
     [rehearsalId, setRehearsalId] = useState<string | null>(null);
   const [readOnly, setReadOnly] = useState(false);
-  const [view, setView] = useState<
-    "library" | "planner" | "musician" | "slides"
-  >(
-    new URLSearchParams(window.location.search).has("slides")
-      ? "slides"
-      : new URLSearchParams(window.location.search).has("musician")
-        ? "musician"
-        : "library",
-  );
+  const view = location.pathname.startsWith("/planning")
+    ? "planner"
+    : location.pathname.startsWith("/music-stand")
+      ? "musician"
+      : location.pathname.startsWith("/slides")
+        ? "slides"
+        : "library";
+  function setView(value: string) {
+    location.assign(
+      (
+        {
+          library: "/songs",
+          planner: "/planning",
+          musician: "/music-stand",
+          slides: "/slides",
+        } as Record<string, string>
+      )[value] ?? "/songs",
+    );
+  }
   async function refresh() {
     setSongs(await api<Song[]>("/songs"));
   }
@@ -68,6 +80,8 @@ function App() {
     void run(async () => {
       setReadOnly((await api<{ readOnly: boolean }>("/runtime")).readOnly);
       await refresh();
+      const id = routeId("songs", "songs");
+      if (view === "library" && id) await select(id);
     });
   }, []);
   async function select(id: string) {
@@ -76,16 +90,24 @@ function App() {
       setSong(s);
       setDraft(s);
       setCreating(false);
-      setRehearsalId(null);
+      const arrangement =
+        routeId("songs", "songs") === id
+          ? new URLSearchParams(location.search).get("arrangement")
+          : null;
+      setRehearsalId(arrangement);
+      writeRoute(`/songs/${id}`, { arrangement });
     });
   }
   async function reload() {
     if (song) setSong(await api<Song>("/songs/" + song.id));
   }
-  const screen = new URLSearchParams(window.location.search).get("screen");
+  const screen =
+    /^\/slides\/services\/([0-9a-f-]{36})\/audience$/.exec(
+      location.pathname,
+    )?.[1] ?? new URLSearchParams(window.location.search).get("screen");
   if (screen)
     return (
-      <Suspense fallback={<p>Loading audience screen…</p>}>
+      <Suspense fallback={<p>Loading live view…</p>}>
         <AudienceScreen serviceId={screen} />
       </Suspense>
     );
@@ -104,7 +126,6 @@ function App() {
   return (
     <>
       <header>
-        <span className="mark">♫</span>
         <div>
           <small>CHURCH WORSHIP</small>
           <h1>{view === "library" ? "Music library" : "Service planner"}</h1>
@@ -112,55 +133,15 @@ function App() {
         <span className="badge">
           {view === "library" ? "Music library" : "Service planning"}
         </span>
+        <AppLauncher />
       </header>
-      <nav className="app-navigation" aria-label="Main navigation">
-        <button
-          type="button"
-          className={view === "library" ? "selected" : ""}
-          onClick={() => setView("library")}
-        >
-          Music library
-        </button>
-        <button
-          type="button"
-          className={view === "planner" ? "selected" : ""}
-          onClick={() => {
-            setRehearsalId(null);
-            setView("planner");
-          }}
-        >
-          Service planner
-        </button>
-        <button
-          onClick={() => {
-            setRehearsalId(null);
-            setView("musician");
-          }}
-        >
-          Musician view
-        </button>
-        <button
-          onClick={() => {
-            setRehearsalId(null);
-            setView("slides");
-          }}
-        >
-          Slides controller
-        </button>
-      </nav>
       {view === "planner" ? (
         <ServicePlanner
           readOnly={readOnly}
           openSong={(songId, arrangementId) => {
-            setView("library");
-            void run(async () => {
-              const selected = await api<Song>("/songs/" + songId);
-              setSong(selected);
-              setDraft(selected);
-              setCreating(false);
-              setRehearsalId(arrangementId);
-              setView("library");
-            });
+            location.assign(
+              `/songs/${songId}${arrangementId ? `?arrangement=${arrangementId}` : ""}`,
+            );
           }}
         />
       ) : (
@@ -242,6 +223,7 @@ function App() {
                       setSong(full);
                       setDraft(full);
                       setCreating(false);
+                      writeRoute(`/songs/${full.id}`);
                     });
                   }}
                 >
@@ -314,7 +296,10 @@ function App() {
                               .join(",")
                           }
                           arrangement={a}
-                          close={() => setRehearsalId(null)}
+                          close={() => {
+                            setRehearsalId(null);
+                            writeRoute(`/songs/${song!.id}`);
+                          }}
                         />
                       ))}
                     {song.arrangements.map((a) => (
@@ -323,7 +308,12 @@ function App() {
                         value={a}
                         busy={busy}
                         readOnly={readOnly}
-                        rehearse={() => setRehearsalId(a.id)}
+                        rehearse={() => {
+                          setRehearsalId(a.id);
+                          writeRoute(`/songs/${song!.id}`, {
+                            arrangement: a.id,
+                          });
+                        }}
                         resourceAction={(resource, action, name) =>
                           run(async () => {
                             await api(
@@ -585,8 +575,44 @@ function ArrangementEditor({
     </article>
   );
 }
+const canonical = canonicalRoute(new URL(location.href));
+if (canonical !== location.pathname + location.search)
+  history.replaceState(null, "", canonical);
+function Root() {
+  if (location.pathname === "/admin")
+    return (
+      <>
+        <header>
+          <h1>Admin</h1>
+          <AppLauncher />
+        </header>
+        <section className="content">
+          <h2>User management and roles</h2>
+          <p>
+            This app is planned. User administration and permissions are not
+            available yet.
+          </p>
+        </section>
+      </>
+    );
+  if (
+    !/^\/(?:songs(?:\/[0-9a-f-]{36})?|planning(?:\/services\/[0-9a-f-]{36})?|music-stand(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience))?)\/?$/.test(
+      location.pathname,
+    )
+  )
+    return (
+      <>
+        <header>
+          <h1>Page not found</h1>
+          <AppLauncher />
+        </header>
+        <p className="content">Choose an app to continue.</p>
+      </>
+    );
+  return <App />;
+}
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    <Root />
   </React.StrictMode>,
 );

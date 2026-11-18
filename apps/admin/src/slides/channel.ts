@@ -61,6 +61,8 @@ export function openSlidesChannel(
     schedule: (callback, ms) => setTimeout(callback, ms),
     cancel: (timer) => clearTimeout(timer),
   };
+  let subscription = options.subscription;
+  let subscribed = false;
   let socket: WebSocket | null = null,
     stopped = false,
     ready = false,
@@ -70,26 +72,23 @@ export function openSlidesChannel(
     latestLive: RecordState | null = null,
     outputRevision = -1;
   function sendPresence() {
-    if (
-      ready &&
-      socket?.readyState === 1 &&
-      options.subscription.role === "controller"
-    )
+    if (ready && socket?.readyState === 1 && subscription.role === "controller")
       socket.send(JSON.stringify({ type: "presence", ...latestPresence }));
   }
   function connect() {
     if (stopped) return;
     ready = false;
+    subscribed = false;
     latestLive = null;
     outputRevision = -1;
     options.status(false);
     const current = env.socket(env.url);
     socket = current;
     current.onopen = () => {
-      if (!stopped && socket === current)
-        current.send(
-          JSON.stringify({ type: "subscribe", ...options.subscription }),
-        );
+      if (!stopped && socket === current) {
+        current.send(JSON.stringify({ type: "subscribe", ...subscription }));
+        subscribed = true;
+      }
     };
     current.onmessage = (message) => {
       if (stopped || socket !== current) return;
@@ -100,20 +99,20 @@ export function openSlidesChannel(
           return;
         }
         if (data.type === "live") {
-          if (data.serviceId !== options.subscription.serviceId) return;
+          if (data.serviceId !== subscription.serviceId) return;
           if (latestLive && data.record.revision < latestLive.revision) return;
           latestLive = data.record;
         } else if (data.type === "output") {
           if (
-            data.serviceId !== options.subscription.serviceId ||
+            data.serviceId !== subscription.serviceId ||
             data.revision < outputRevision
           )
             return;
           outputRevision = data.revision;
         } else if (data.type === "snapshot") {
           if (
-            data.room?.service.id !== options.subscription.serviceId &&
-            !(data.room === null && options.subscription.serviceId === null)
+            data.room?.service.id !== subscription.serviceId &&
+            !(data.room === null && subscription.serviceId === null)
           )
             return;
           if (
@@ -122,7 +121,11 @@ export function openSlidesChannel(
             latestLive.revision > data.room.live.revision
           )
             data.room = { ...data.room, live: latestLive };
-        } else if (data.type !== "presence") return;
+        } else if (
+          data.type !== "presence" ||
+          data.serviceId !== subscription.serviceId
+        )
+          return;
         options.event(data as SlideEvent);
         if (data.type === "snapshot" || data.type === "output") {
           const wasReady = ready;
@@ -166,6 +169,21 @@ export function openSlidesChannel(
   if (typeof window !== "undefined") window.addEventListener("online", wake);
   connect();
   return {
+    selectService(serviceId: string | null) {
+      if (
+        stopped ||
+        subscription.role !== "controller" ||
+        subscription.serviceId === serviceId
+      )
+        return;
+      subscription = { ...subscription, serviceId };
+      ready = false;
+      latestLive = null;
+      outputRevision = -1;
+      options.status(false);
+      if (subscribed && socket?.readyState === 1)
+        socket.send(JSON.stringify({ type: "select-service", serviceId }));
+    },
     presence(value: { target: string; draft: string }) {
       if (
         value.target === latestPresence.target &&

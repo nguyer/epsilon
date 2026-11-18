@@ -287,7 +287,7 @@ export async function slides(app: FastifyInstance, db: Database) {
     },
   });
   // All changes made through this API invalidate connected controller snapshots.
-  // Live commands use a direct fast path to audience screens below.
+  // Live commands use a direct fast path to live views below.
   app.addHook("onResponse", async (req, reply) => {
     const path = req.url.split("?")[0];
     if (

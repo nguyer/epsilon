@@ -1,3 +1,5 @@
+import Fastify from "fastify";
+import { slidesRealtime } from "../src/modules/slides-realtime.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -376,3 +378,90 @@ test(
     }
   },
 );
+
+test("authenticated controllers switch services on one connection without leaking old live updates", async () => {
+  const app = Fastify(),
+    a = randomUUID(),
+    b = randomUUID();
+  let authentications = 0;
+  const room = (id: string) => ({
+    service: { id, title: id, revision: 1, archivedAt: null },
+    items: [],
+    live: {
+      key: `live:${id}`,
+      revision: 0,
+      data: {
+        itemId: null,
+        slideId: null,
+        text: "",
+        style: defaultStyle,
+        blank: true,
+      },
+      updatedBy: "test",
+      updatedAt: "",
+    },
+    peers: [],
+  });
+  const realtime = slidesRealtime(app, {
+    authenticate: async () => {
+      authentications++;
+      return {
+        id: "operator",
+        name: "Operator",
+        expiresAt: new Date(Date.now() + 60000),
+      };
+    },
+    catalog: async () => [],
+    room: async (id) => room(id),
+    output: async () => ({ revision: 0, output: room(a).live.data }),
+  });
+  let inbox: Inbox | undefined;
+  try {
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address() as any;
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${address.port}/api/slides/socket`,
+    );
+    inbox = new Inbox(ws);
+    await once(ws, "open");
+    let snapshot = inbox.wait((e) => e.type === "snapshot");
+    inbox.send({
+      type: "subscribe",
+      role: "controller",
+      serviceId: a,
+      token: "test-token",
+      clientId: "tab",
+    });
+    assert.equal((await snapshot).room.service.id, a);
+    const start = performance.now();
+    snapshot = inbox.wait(
+      (e) => e.type === "snapshot" && e.room?.service.id === b,
+    );
+    inbox.send({ type: "select-service", serviceId: b });
+    await snapshot;
+    console.log(
+      `Service switch on existing socket: ${Math.round(performance.now() - start)} ms`,
+    );
+    assert.equal(authentications, 1);
+    assert.equal(ws.readyState, WebSocket.OPEN);
+    assert.equal(realtime.peers(a).length, 0);
+    assert.equal(realtime.peers(b).length, 1);
+    const next = inbox.wait((e) => e.type === "live" && e.serviceId === b);
+    realtime.live(a, { ...room(a).live, revision: 99 });
+    realtime.live(b, { ...room(b).live, revision: 1 });
+    await next;
+    assert.equal(
+      inbox.events.some((e) => e.type === "live" && e.serviceId === a),
+      false,
+    );
+    snapshot = inbox.wait(
+      (e) => e.type === "snapshot" && e.room?.service.id === a,
+    );
+    inbox.send({ type: "select-service", serviceId: a });
+    await snapshot;
+    assert.equal(authentications, 1);
+  } finally {
+    inbox?.close();
+    await app.close();
+  }
+});

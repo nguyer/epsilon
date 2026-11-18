@@ -105,7 +105,17 @@ test("device preview allows reads without login and blocks all library writes", 
       "/assets/pdfjs/wasm/nested/file.wasm",
     ])
       assert.equal((await fetch(url + path)).status, 404);
-    assert.equal((await fetch(url + "/admin", { headers })).status, 404);
+    for (const page of [
+      "/admin",
+      "/songs",
+      "/planning",
+      "/music-stand",
+      "/slides/settings",
+      "/slides/services/00000000-0000-4000-8000-000000000001?slide=2",
+      "/slides/services/00000000-0000-4000-8000-000000000001/audience",
+    ])
+      assert.equal((await fetch(url + page, { headers })).status, 200);
+    assert.equal((await fetch(url + "/private", { headers })).status, 404);
     const badHostStatus = await new Promise((resolve, reject) => {
       const request = http.get(
         url + "/api/songs",

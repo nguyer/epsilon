@@ -172,3 +172,51 @@ test("late snapshots and HTTP acknowledgements never roll live output backwards"
   assert.equal(merged.service.title, "Changed title");
   assert.equal(applySnapshot(current, null), null);
 });
+
+test("service changes reuse one socket, reject stale updates and reconnect to the latest service", () => {
+  const t = setup(),
+    socket = t.sockets[0];
+  socket.open();
+  socket.receive({ type: "snapshot", services: [], room: room(10) });
+  t.channel.selectService("next");
+  assert.equal(t.sockets.length, 1);
+  assert.equal(t.status.at(-1), false);
+  assert.deepEqual(JSON.parse(socket.sent.at(-1)!), {
+    type: "select-service",
+    serviceId: "next",
+  });
+  const count = t.events.length;
+  socket.receive({ type: "snapshot", services: [], room: room(11) });
+  socket.receive({ type: "live", serviceId: "service", record: record(999) });
+  socket.receive({ type: "presence", serviceId: "service", peers: [] });
+  assert.equal(t.events.length, count);
+  const next = {
+    ...room(1),
+    service: { ...room(1).service, id: "next" },
+    live: { ...record(1), key: "live:next" },
+  };
+  socket.receive({ type: "snapshot", services: [], room: next });
+  assert.equal(t.status.at(-1), true);
+  assert.equal((t.events.at(-1) as any).room.live.revision, 1);
+  const sent = socket.sent.length;
+  t.channel.selectService("next");
+  assert.equal(socket.sent.length, sent);
+  socket.close(1006);
+  t.timers.shift()!.callback();
+  t.sockets[1].open();
+  assert.equal(JSON.parse(t.sockets[1].sent[0]).serviceId, "next");
+  t.channel.close();
+});
+test("changing services before socket open subscribes directly to the latest choice", () => {
+  const t = setup();
+  t.channel.selectService("next");
+  assert.equal(t.sockets[0].sent.length, 0);
+  t.sockets[0].open();
+  assert.equal(JSON.parse(t.sockets[0].sent[0]).serviceId, "next");
+  t.channel.close();
+  const audience = setup("audience");
+  audience.channel.selectService("other");
+  audience.sockets[0].open();
+  assert.equal(JSON.parse(audience.sockets[0].sent[0]).serviceId, "service");
+  audience.channel.close();
+});

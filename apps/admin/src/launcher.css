@@ -1,0 +1,92 @@
+.app-launcher {
+  position: relative;
+  flex-shrink: 0;
+}
+.app-launcher-toggle {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+}
+.app-launcher svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.app-launcher-toggle svg {
+  fill: currentColor;
+  stroke: none;
+}
+.app-launcher .app-launcher-links {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 290px;
+  padding: 16px;
+  margin: 0;
+  display: block;
+  max-height: calc(100dvh - 90px);
+  overflow: auto;
+  background: var(--panel, #fff);
+  color: var(--ink, #171717);
+  border: 1px solid var(--line, #aaa);
+  border-radius: 5px;
+  box-shadow: 0 10px 30px #0004;
+  z-index: 1000;
+}
+.launcher-heading {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  margin-bottom: 12px;
+}
+.app-launcher-links > div {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.app-launcher .app-launcher-links a {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  padding: 15px 8px;
+  min-height: 90px;
+  text-decoration: none;
+  color: inherit;
+  border: 1px solid var(--line, #ddd);
+  border-radius: 3px;
+  font-size: 13px;
+}
+.app-launcher-links a:hover,
+.app-launcher-links a:focus-visible {
+  background: var(--cue-fill, #fff0c9);
+  outline: 2px solid var(--cue, #996400);
+  outline-offset: -2px;
+}
+.app-launcher-links a[aria-current="page"] {
+  border-color: var(--cue, #996400);
+}
+
+header > .app-launcher {
+  margin-left: auto;
+}
+.slides-header > .app-launcher {
+  margin-left: 0;
+}
+/* The login form has no full toolbar, but its launcher still lives on the right. */
+.slides-login > .app-launcher {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.musician-top > .app-launcher {
+  flex: 0 0 auto;
+}

@@ -16,6 +16,7 @@ type Client = {
   alive: boolean;
   refreshing: boolean;
   refreshNeeded: boolean;
+  subscriptionVersion: number;
   deadline: ReturnType<typeof setTimeout>;
   expiry?: ReturnType<typeof setTimeout>;
 };
@@ -43,6 +44,12 @@ const subscribe = z.discriminatedUnion("role", [
     })
     .strict(),
 ]);
+const selectService = z
+  .object({
+    type: z.literal("select-service"),
+    serviceId: z.string().uuid().nullable(),
+  })
+  .strict();
 const presence = z
   .object({
     type: z.literal("presence"),
@@ -92,10 +99,16 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
       ) {
         client.refreshNeeded = false;
         if (client.role === "controller") {
-          const services = await deps.catalog();
-          const room = client.serviceId
-            ? await deps.room(client.serviceId)
-            : null;
+          const serviceId = client.serviceId,
+            version = client.subscriptionVersion;
+          const [services, room] = await Promise.all([
+            deps.catalog(),
+            serviceId ? deps.room(serviceId) : Promise.resolve(null),
+          ]);
+          if (version !== client.subscriptionVersion) {
+            client.refreshNeeded = true;
+            continue;
+          }
           send(client, { type: "snapshot", services, room });
         } else if (client.role === "audience" && client.serviceId)
           send(client, {
@@ -145,6 +158,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
       alive: true,
       refreshing: false,
       refreshNeeded: false,
+      subscriptionVersion: 0,
       deadline: setTimeout(
         () => socket.close(4401, "Subscribe before receiving slides"),
         5000,
@@ -202,6 +216,26 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
           }
           if (client.role !== "controller" || !client.peer)
             throw new Error("Audience connections are read-only.");
+          if (message.type === "select-service") {
+            const data = selectService.parse(message);
+            if (data.serviceId === client.serviceId) {
+              await refresh(client);
+              return;
+            }
+            const previous = client.serviceId;
+            client.serviceId = data.serviceId;
+            client.subscriptionVersion++;
+            client.peer = {
+              ...client.peer,
+              target: "Choosing service",
+              draft: "",
+              seen: Date.now(),
+            };
+            broadcastPresence(previous);
+            await refresh(client);
+            broadcastPresence(client.serviceId);
+            return;
+          }
           const data = presence.parse(message);
           client.peer = {
             ...client.peer,

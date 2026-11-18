@@ -13,6 +13,11 @@ import "./appearance.css";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
 import { SlidesSettings } from "./SlidesSettings";
 import { SlidesIcon } from "./SlidesIcon";
+import { AppLauncher } from "../AppLauncher";
+import { routeId, writeRoute } from "../routes";
+import { ServiceSelector } from "./ServiceSelector";
+import { serviceEntry } from "./service-entry";
+import { SidebarRow } from "./SidebarRow";
 import { SlideCanvas } from "./SlideCanvas";
 import { SlideEditor, type SlideEditorHandle } from "./SlideEditor";
 import { moveSlide, arrowDirection, type Direction } from "./navigation";
@@ -89,14 +94,42 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     }
   });
   const [services, setServices] = useState<ServicePlan[]>([]),
-    [serviceId, setServiceId] = useState(""),
+    [serviceId, setServiceId] = useState(() => routeId("slides")),
     [room, setRoom] = useState<Room | null>(null),
-    [itemId, setItemId] = useState(""),
-    [preview, setPreview] = useState(0),
+    [itemId, setItemId] = useState(
+      () => new URLSearchParams(location.search).get("item") ?? "",
+    ),
+    [preview, setPreview] = useState(() =>
+      Math.max(
+        0,
+        Number(new URLSearchParams(location.search).get("slide")) || 0,
+      ),
+    ),
     [error, setError] = useState(""),
     [connected, setConnected] = useState(false),
     [busy, setBusy] = useState(false);
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState(() =>
+    location.pathname.endsWith("/settings"),
+  );
+  const [showServices, setShowServices] = useState(() => {
+    try {
+      return localStorage.getItem("church.slides.serviceSidebar") !== "hidden";
+    } catch {
+      return true;
+    }
+  });
+  function toggleServices() {
+    setShowServices((value) => {
+      try {
+        localStorage.setItem(
+          "church.slides.serviceSidebar",
+          value ? "hidden" : "shown",
+        );
+      } catch {}
+      return !value;
+    });
+  }
+
   const [appearance, setAppearance] = useState<Appearance>(() => {
     try {
       return readAppearance(window.localStorage);
@@ -133,6 +166,12 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   const sending = useRef(false);
   const selectedTile = useRef<HTMLButtonElement>(null);
   const channel = useRef<ReturnType<typeof openSlidesChannel> | null>(null);
+  const selectedService = useRef(serviceId);
+  selectedService.current = serviceId;
+  const preferLiveOnEntry = useRef(
+    !new URLSearchParams(location.search).has("item"),
+  );
+
   useEffect(() => {
     if (!session) return;
     setConnected(false);
@@ -147,7 +186,15 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       error: setError,
       event: (event) => {
         if (event.type === "snapshot") {
+          if ((event.room?.service.id ?? "") !== selectedService.current)
+            return;
           setServices(event.services);
+          if (event.room && preferLiveOnEntry.current) {
+            preferLiveOnEntry.current = false;
+            const selection = serviceEntry(event.room);
+            setItemId(selection.itemId);
+            setPreview(selection.preview);
+          }
           setRoom((current) => applySnapshot(current, event.room));
         } else if (event.type === "live")
           setRoom((current) => applyLive(current, event.record));
@@ -165,6 +212,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       connection.close();
       if (channel.current === connection) channel.current = null;
     };
+  }, [session]);
+  useEffect(() => {
+    channel.current?.selectService(serviceId || null);
   }, [session, serviceId]);
   const item = room?.items.find((i) => i.id === itemId) ?? room?.items[0];
   const live = (room?.live.data as OutputState | null) ?? emptyOutput;
@@ -177,6 +227,35 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     });
   }, [item?.id, chosen?.id]);
   const selectedStyle = item?.style ?? defaultStyle;
+  useEffect(() => {
+    // Do not rewrite the bookmark until its subscribed room has arrived.
+    if (serviceId && (!room || room.service.id !== serviceId)) return;
+    writeRoute(
+      serviceId
+        ? `/slides/services/${serviceId}${settings ? "/settings" : ""}`
+        : `/slides${settings ? "/settings" : ""}`,
+      {
+        item: item?.id,
+        slide: Math.max(0, Math.min(preview, Math.max(0, slides.length - 1))),
+      },
+    );
+  }, [serviceId, room?.service.id, item?.id, preview, settings]);
+  async function chooseService(id: string) {
+    if (id === serviceId) return;
+    if (!(await leaveDraft())) return;
+    armed.current = null;
+    selectedService.current = id;
+    preferLiveOnEntry.current = true;
+    setConnected(false);
+    setRoom(null);
+    setServiceId(id);
+    setItemId("");
+    setPreview(0);
+    setError("");
+    setSettings(false);
+    writeRoute(`/slides/services/${id}`);
+  }
+
   target.current = {
     target:
       editing && editingItem
@@ -309,8 +388,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     function keydown(event: KeyboardEvent) {
       const element = event.target instanceof HTMLElement ? event.target : null;
       const typing =
-        !!element?.closest("input, textarea, select, [role=textbox]") ||
-        !!element?.isContentEditable;
+        !!element?.closest(
+          "input, textarea, select, [role=textbox], .app-launcher",
+        ) || !!element?.isContentEditable;
       const direction = arrowDirection(event, editing || settings, typing);
       if (
         !direction ||
@@ -347,36 +427,27 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   return (
     <div className="slides-app slides-console" data-appearance={appearance}>
       <header className="slides-header">
+        <button
+          className="secondary service-sidebar-toggle"
+          aria-label={showServices ? "Hide services" : "Show services"}
+          title={showServices ? "Hide services" : "Show services"}
+          aria-expanded={showServices}
+          onClick={toggleServices}
+        >
+          <svg className="slides-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 4h18v16H3ZM9 4v16" />
+            <path d={showServices ? "m16 9-3 3 3 3" : "m13 9 3 3-3 3"} />
+          </svg>
+        </button>
         <div>
           <small>SLIDES CONTROLLER</small>
           <h1>Slides</h1>
         </div>
 
-        <div className="toolbar-service">
-          {" "}
-          <select
-            aria-label="Service"
-            value={serviceId}
-            disabled={busy}
-            onChange={async (e) => {
-              const selectedService = e.currentTarget.value;
-              if (!(await leaveDraft())) return;
-              armed.current = null;
-              setRoom(null);
-              setServiceId(selectedService);
-              setItemId("");
-              setPreview(0);
-              setError("");
-            }}
-          >
-            <option value="">Choose a service</option>
-            {services.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.serviceDate} · {s.title}
-              </option>
-            ))}
-          </select>
-        </div>
+        <span className="toolbar-service-title">
+          {services.find((s) => s.id === serviceId)?.title ??
+            "Choose a service"}
+        </span>
         <span
           className={`toolbar-connection ${connected ? "connected" : "disconnected"}`}
           role="status"
@@ -405,6 +476,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         >
           <SlidesIcon name="user" />
         </span>
+        <AppLauncher beforeLeave={leaveDraft} />
         <button
           className="secondary"
           aria-label="Settings"
@@ -450,39 +522,43 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               {error}
             </p>
           )}
-          <div className="slides-layout">
+          <div
+            className={`slides-layout ${showServices ? "with-services" : ""}`}
+          >
+            {showServices && (
+              <ServiceSelector
+                services={services}
+                selected={serviceId}
+                choose={(id) => void chooseService(id)}
+                disabled={busy}
+              />
+            )}
             <aside className="slides-order">
-              <h2>Service order</h2>
+              <h2>Order of Service</h2>
               {room?.items.map((i) => (
-                <button
+                <SidebarRow
                   key={i.id}
-                  className={item?.id === i.id ? "selected" : "secondary"}
+                  selected={item?.id === i.id}
+                  title={i.title}
+                  icon={
+                    <span role="img" aria-label={i.kind} title={i.kind}>
+                      <SlidesIcon name={i.kind} />
+                    </span>
+                  }
                   onClick={async () => {
                     if (!(await leaveDraft())) return;
                     armed.current = null;
                     setItemId(i.id);
                     setPreview(0);
                   }}
-                >
-                  <span className="service-item-title">
-                    <span role="img" aria-label={i.kind} title={i.kind}>
-                      <SlidesIcon name={i.kind} />
-                    </span>
-                    <strong>{i.title}</strong>
-                  </span>
-                  <span>
-                    {i.slides.length
+                  detail={
+                    i.slides.length
                       ? `${i.slides.length} slides`
-                      : "Divider · no slides"}
-                  </span>
-                </button>
+                      : "Divider · no slides"
+                  }
+                />
               ))}
-              {!room && (
-                <p>
-                  Welcome, prayer and other items appear here alongside the
-                  service songs.
-                </p>
-              )}
+              {!room && <p>Select a service to view its slides.</p>}
             </aside>
             <section className="slides-work">
               {editing && editingItem ? (
@@ -613,11 +689,11 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     {serviceId && (
                       <a
                         className="audience-popout"
-                        href={`/?screen=${serviceId}`}
+                        href={`/slides/services/${serviceId}/audience`}
                         target="_blank"
                         rel="noreferrer"
-                        aria-label="Open audience screen"
-                        title="Open audience screen"
+                        aria-label="Open live view"
+                        title="Open live view"
                       >
                         <SlidesIcon name="popout" />
                       </a>
@@ -628,7 +704,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     className="secondary"
                     onClick={() => void take(!live.blank)}
                   >
-                    {live.blank ? "Restore audience" : "Black screen"}
+                    {live.blank ? "Restore previous slide" : "Black screen"}
                   </button>
                   <div
                     className="slide-navigation"
@@ -686,9 +762,7 @@ function SignIn({
     [busy, setBusy] = useState(false);
   return (
     <div className="slides-login">
-      <button className="secondary" onClick={exit}>
-        Back to library
-      </button>
+      <AppLauncher />
       <small>CHURCH WORSHIP · SLIDES</small>
       <h1>Make Sunday easy to follow.</h1>
       <p>
