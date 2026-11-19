@@ -1,3 +1,5 @@
+import { ServiceTypeFilter, useServiceTypeFilter } from "./ServiceTypeFilter";
+import { matchesServiceType } from "./service-type-filter";
 import { SlidesIcon } from "./slides/SlidesIcon";
 import {
   SortableServiceItems,
@@ -66,6 +68,7 @@ export function ServicePlanner({
   async function loadTypes() {
     setTypes((await api<{ types: ServiceType[] }>("/service-types")).types);
   }
+  const typeFilter = useServiceTypeFilter("plans", types);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [creating, setCreating] = useState(false),
@@ -198,12 +201,14 @@ export function ServicePlanner({
       ) : (
         <div className="people-layout">
           <WorkspaceSidebar
+            tools={<ServiceTypeFilter filter={typeFilter} disabled={busy} />}
             label={viewTemplates ? "Templates" : "Services"}
             items={plans
               .filter(
                 (p) =>
                   Boolean(p.archivedAt) === showArchived &&
-                  !!p.isTemplate === viewTemplates,
+                  !!p.isTemplate === viewTemplates &&
+                  matchesServiceType(p, typeFilter.selection),
               )
               .map((service) => ({
                 id: service.id,

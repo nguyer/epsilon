@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   defaultStyle,
+  churchDefaultThemeId,
   themeAppearance,
   type ThemeCatalog,
   type SlideTheme,
@@ -16,6 +17,9 @@ import {
   type RecordState,
 } from "@church/slides-model";
 import { SlideEditor, type SlideEditorHandle } from "./SlideEditor";
+import { SidebarRow } from "./SidebarRow";
+import { SlidesIcon } from "./SlidesIcon";
+import { Modal } from "./Modal";
 import { writeRoute } from "../routes";
 export { mergeThemeCatalog } from "./theme-catalog";
 export const SlideThemes = forwardRef<
@@ -37,7 +41,10 @@ export const SlideThemes = forwardRef<
         /^\/slides\/themes\/([0-9a-f-]{36})/.exec(location.pathname)?.[1] ?? "",
     ),
     [name, setName] = useState(""),
+    [editorVersion, setEditorVersion] = useState(0),
     [copy, setCopy] = useState(false),
+    [dialog, setDialog] = useState<"create" | "rename" | "delete" | null>(null),
+    [target, setTarget] = useState<SlideTheme | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const editor = useRef<SlideEditorHandle>(null),
@@ -86,16 +93,62 @@ export const SlideThemes = forwardRef<
     setError("");
     try {
       const latest = await refreshed();
-      const original = latest.themes.find((row) => row.id === theme?.id);
+      const original = latest.themes.find((row) => row.id === target?.id);
+      if (copy && !original)
+        throw new Error("The theme being copied is no longer available.");
       const added = await request("/themes", "POST", {
         name,
-        style:
-          copy && original ? original.style : themeAppearance(defaultStyle),
+        style: (copy && original
+          ? original
+          : latest.themes.find((row) => row.id === churchDefaultThemeId))!
+          .style,
       });
       await refreshed();
       setSelected(added.id);
       setName("");
       setCopy(false);
+      setDialog(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function openDialog(kind: "create" | "rename" | "delete") {
+    if (!(await leave())) return;
+    setBusy(true);
+    setError("");
+    try {
+      const latest = await refreshed();
+      const current = latest.themes.find((row) => row.id === theme?.id);
+      if (!current) throw new Error("This theme is no longer available.");
+      setTarget(current);
+      setName(kind === "rename" ? current.name : "");
+      setCopy(false);
+      setDialog(kind);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function manage(e: React.FormEvent) {
+    e.preventDefault();
+    if (!target) return;
+    setBusy(true);
+    setError("");
+    try {
+      await request(
+        `/themes/${target.id}`,
+        dialog === "delete" ? "DELETE" : "PUT",
+        dialog === "delete"
+          ? { revision: target.revision }
+          : { name, revision: target.revision, style: target.style },
+      );
+      await refreshed();
+      if (dialog === "delete") setSelected(churchDefaultThemeId);
+      else setEditorVersion((version) => version + 1);
+      setDialog(null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -143,61 +196,78 @@ export const SlideThemes = forwardRef<
   return (
     <section className="slide-themes">
       <aside className="theme-list">
-        <button
-          onClick={() =>
-            void leave().then((ok) => {
-              if (ok) back();
-            })
-          }
-        >
-          {returnTo ? "← Back to item editor" : "← Back to Slides"}
-        </button>
-        <h2>Slide themes</h2>
-        {catalog?.themes.map((row) => (
+        <div className="theme-list-heading">
           <button
-            key={row.id}
             disabled={busy}
-            className={theme?.id === row.id ? "selected" : ""}
             onClick={() =>
               void leave().then((ok) => {
-                if (ok) {
-                  setSelected(row.id);
-                  setError("");
-                }
+                if (ok) back();
               })
             }
           >
-            {row.name}
+            {returnTo ? "← Back to item editor" : "← Back to Slides"}
           </button>
-        ))}
-        <form onSubmit={create}>
-          <label>
-            Theme name
-            <input
-              value={name}
-              maxLength={100}
-              onChange={(e) => setName(e.target.value)}
+          <h2>Slide themes</h2>
+        </div>
+        <div className="theme-list-rows">
+          {catalog?.themes.map((row) => (
+            <SidebarRow
+              key={row.id}
+              title={row.name}
+              detail={null}
+              selected={theme?.id === row.id}
               disabled={busy}
+              onClick={() =>
+                void leave().then((ok) => {
+                  if (ok) {
+                    setSelected(row.id);
+                    setError("");
+                  }
+                })
+              }
             />
-          </label>
-          <label className="format-toggle">
-            <input
-              type="checkbox"
-              checked={copy}
-              onChange={(e) => setCopy(e.target.checked)}
-            />
-            Copy selected theme
-          </label>
-          <button disabled={busy || !connected || !name.trim()}>
+          ))}
+        </div>
+        <div className="theme-list-actions">
+          <button
+            disabled={busy || !connected || !theme}
+            onClick={() => void openDialog("create")}
+          >
+            <SlidesIcon name="add" />
             Create theme
           </button>
-        </form>
-        {error && <p role="alert">{error}</p>}
+        </div>
+        {error && !dialog && (
+          <p role="alert" className="theme-list-error">
+            {error}
+          </p>
+        )}
       </aside>
       <div className="theme-editor">
+        {theme && (
+          <div className="theme-management">
+            <h2>{theme.name}</h2>
+            {theme.id !== churchDefaultThemeId && (
+              <>
+                <button
+                  disabled={busy || !connected}
+                  onClick={() => void openDialog("rename")}
+                >
+                  Rename
+                </button>
+                <button
+                  disabled={busy || !connected}
+                  onClick={() => void openDialog("delete")}
+                >
+                  Delete theme
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {item && theme && (
           <SlideEditor
-            key={theme.id}
+            key={`${theme.id}:${editorVersion}`}
             ref={editor}
             themeMode
             item={item}
@@ -243,6 +313,79 @@ export const SlideThemes = forwardRef<
       <aside className="theme-format">
         <div ref={setSidebar} />
       </aside>
+      {dialog && (
+        <Modal
+          title={
+            dialog === "create"
+              ? "Create theme"
+              : dialog === "rename"
+                ? "Rename theme"
+                : "Delete theme"
+          }
+          close={() => {
+            setDialog(null);
+            setError("");
+          }}
+          busy={busy}
+          alert={dialog === "delete"}
+        >
+          <form
+            className="theme-dialog-form"
+            onSubmit={dialog === "create" ? create : manage}
+          >
+            {dialog === "delete" ? (
+              <p>Delete “{target?.name}”?</p>
+            ) : (
+              <label>
+                Theme name
+                <input
+                  autoFocus
+                  required
+                  maxLength={100}
+                  value={name}
+                  disabled={busy}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+            )}
+            {dialog === "create" && (
+              <label className="format-toggle">
+                <input
+                  type="checkbox"
+                  checked={copy}
+                  disabled={busy}
+                  onChange={(e) => setCopy(e.target.checked)}
+                />
+                Copy the current theme
+              </label>
+            )}
+            {error && <p role="alert">{error}</p>}
+            <div className="modal-actions">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setDialog(null);
+                  setError("");
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                disabled={
+                  busy || !connected || (dialog !== "delete" && !name.trim())
+                }
+              >
+                {dialog === "create"
+                  ? "Create theme"
+                  : dialog === "rename"
+                    ? "Save name"
+                    : "Delete theme"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </section>
   );
 });

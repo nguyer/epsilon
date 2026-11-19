@@ -129,6 +129,7 @@ export function createDevicePreview({
           "content-type",
           "content-length",
           "content-disposition",
+          "content-security-policy",
           "content-range",
           "accept-ranges",
         ])

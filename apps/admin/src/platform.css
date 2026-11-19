@@ -178,7 +178,9 @@
   gap: 0;
 }
 .platform-app[data-appearance]
-  main:not(.people-page):not(.people-signin):not(:where(.slides-app *)) {
+  main:not(.people-page):not(.people-signin):not(.epsilon-home):not(
+    :where(.slides-app *)
+  ) {
   min-height: calc(100dvh - 64px);
 }
 .platform-app[data-appearance] .musician-app {

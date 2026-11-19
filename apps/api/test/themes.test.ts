@@ -17,7 +17,7 @@ import {
 } from "@church/slides-model";
 import { buildApp } from "../src/app.js";
 test(
-  "shared themes update linked items, protect live snapshots, reject conflicts and keep a single editable Church default",
+  "shared themes update linked items, protect live snapshots, reject conflicts and keep a single editable Default",
   { skip: !process.env.TEST_DATABASE_URL },
   async () => {
     process.env.NODE_ENV = "test";
@@ -200,7 +200,7 @@ test(
         (row: any) => row.id === churchDefaultThemeId,
       );
       await call("PUT", `/api/slides/themes/${churchDefaultThemeId}`, {
-        name: "Church default",
+        name: "Default",
         revision: fixed.revision,
         style: { ...fixed.style, font: "times" },
       });
@@ -288,12 +288,127 @@ test(
         },
       });
       assert.equal(invalid.statusCode, 400);
+      const renamed = await call("PUT", `/api/slides/themes/${theme.id}`, {
+        name: "Renamed worship",
+        revision: changed.revision,
+        style: changed.style,
+      });
+      assert.equal(renamed.name, "Renamed worship");
+      assert.equal((await call("GET", path)).items[0].theme.themeId, theme.id);
+      assert.equal(
+        (
+          await raw("DELETE", `/api/slides/themes/${theme.id}`, {
+            revision: changed.revision,
+          })
+        ).statusCode,
+        409,
+      );
+      assert.equal(
+        (
+          await raw("DELETE", `/api/slides/themes/${churchDefaultThemeId}`, {
+            revision: fixed.revision + 1,
+          })
+        ).statusCode,
+        400,
+      );
+      const fallback = await call("POST", "/api/slides/themes", {
+        name: "Service fallback",
+        style: { ...appearance, font: "verdana" },
+      });
+      const serviceType = await call("POST", "/api/service-types", {
+        name: "Sunday",
+        defaultThemeId: fallback.id,
+      });
+      let typed = await call("POST", "/api/services", {
+        title: "Typed",
+        serviceDate: "2026-11-22",
+        serviceTypeId: serviceType.id,
+      });
+      typed = await call("POST", `/api/services/${typed.id}/items`, {
+        revision: typed.revision,
+        item: { kind: "other", title: "Linked item" },
+      });
+      const typedPath = `/api/slides/services/${typed.id}`;
+      await call("PUT", `${typedPath}/items/${typed.items[0].id}`, {
+        revision: 0,
+        sourceHash: "",
+        data: {
+          style: defaultStyle,
+          theme: { themeId: theme.id, overrides: { foreground: "#123456" } },
+          slides: [{ id: randomUUID(), text: "Keep this" }],
+        },
+      });
+      const beforeDelete = await call("GET", "/api/slides/themes");
+      const deletionPush = new Promise<any>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          socket!.off("message", listener);
+          reject(new Error("No theme deletion was pushed"));
+        }, 3000);
+        const listener = (bytes: any) => {
+          const event = JSON.parse(String(bytes));
+          if (
+            event.type === "snapshot" &&
+            event.themes?.revision > beforeDelete.revision &&
+            !event.themes.themes.some((row: any) => row.id === theme.id)
+          ) {
+            clearTimeout(timeout);
+            socket!.off("message", listener);
+            resolve(event);
+          }
+        };
+        socket!.on("message", listener);
+      });
+      await call("DELETE", `/api/slides/themes/${theme.id}`, {
+        revision: renamed.revision,
+      });
+      assert.equal((await deletionPush).room.items[0].style.font, "times");
+      room = await call("GET", path);
+      assert.equal(room.items[0].style.font, "times");
+      assert.deepEqual(room.items[0].style.breaks, [1]);
+      assert.equal(
+        room.items[1].style.font,
+        "verdana",
+        "Custom formatting is unchanged",
+      );
+      assert.ok(
+        room.items
+          .filter((row: any) => row.kind === "song")
+          .every((row: any) => row.style.allCaps && row.style.font === "times"),
+      );
+      let typedRoom = await call("GET", typedPath);
+      assert.equal(typedRoom.items[0].style.font, "verdana");
+      assert.equal(typedRoom.items[0].style.foreground, "#123456");
+      assert.equal(typedRoom.items[0].slides[0].text, "Keep this");
+      assert.equal(
+        (await call("GET", `/api/slides/output/${plan.id}`)).output.style.font,
+        "barlow",
+        "Live snapshot stays unchanged by theme deletion",
+      );
+      await call("DELETE", `/api/slides/themes/${fallback.id}`, {
+        revision: fallback.revision,
+      });
+      typedRoom = await call("GET", typedPath);
+      assert.equal(typedRoom.items[0].style.font, "times");
+      assert.equal(
+        (await call("GET", "/api/service-types")).types.find(
+          (row: any) => row.id === serviceType.id,
+        ).defaultThemeId,
+        churchDefaultThemeId,
+      );
+      assert.equal(
+        (
+          await raw("DELETE", `/api/slides/themes/${theme.id}`, {
+            revision: renamed.revision,
+          })
+        ).statusCode,
+        404,
+      );
       socket.close();
       await once(socket, "close");
       socket = undefined;
       await app.close();
       app = await buildApp(c.db, dir);
-      assert.equal((await call("GET", path)).items[0].style.font, "barlow");
+      assert.equal((await call("GET", path)).items[0].style.font, "times");
     } finally {
       socket?.terminate();
       await app?.close();
@@ -398,7 +513,7 @@ test(
       const { themeCatalog } = await import("../src/modules/slide-themes.js");
       const catalog = await themeCatalog(c.db);
       assert.equal(
-        catalog.themes.filter((row) => row.name === "Church default").length,
+        catalog.themes.filter((row) => row.name === "Default").length,
         1,
       );
       assert.equal(

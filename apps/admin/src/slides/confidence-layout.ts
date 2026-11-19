@@ -50,12 +50,25 @@ export function confidenceLayout(
   function layout() {
     const columns = Math.max(1, Math.floor((width * 0.96) / (font * 0.61)));
     const rows = source.flatMap((row) => wrapConfidenceRow(row, columns));
-    const next = output.nextLine
-      ? wrapConfidenceRow({ text: output.nextLine, chords: "" }, columns)
-      : [];
+    const next =
+      output.nextLine || output.nextChords?.length
+        ? wrapConfidenceRow(
+            confidenceRows({
+              text: output.nextLine,
+              chords: output.nextChords ?? [],
+            }),
+            columns,
+          )
+        : [];
     const units =
-      rows.reduce((sum, row) => sum + (row.chords ? 2 : 1) + 0.04, 0) +
-      next.length +
+      rows.reduce(
+        (sum, row) => sum + (row.chords && row.text ? 2 : 1) + 0.04,
+        0,
+      ) +
+      next.reduce(
+        (sum, row) => sum + (row.chords && row.text ? 2 : 1) + 0.04,
+        0,
+      ) +
       (next.length ? 0.25 : 0);
     return { rows, next, units };
   }

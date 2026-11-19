@@ -191,3 +191,8 @@
   width: 36px;
   height: 32px;
 }
+
+.slide-canvas > .slide-media.media-content {
+  z-index: 1;
+  background: transparent;
+}

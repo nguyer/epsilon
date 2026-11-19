@@ -35,9 +35,9 @@ function multipart(data: Buffer, name = "photo.png") {
 }
 test("projection uploads identify visual file signatures and reject active documents/audio", () => {
   assert.equal(mediaType(png)?.mime, "image/png");
-  assert.equal(
+  assert.deepEqual(
     mediaType(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>")),
-    null,
+    { kind: "image", mime: "image/svg+xml" },
   );
   assert.equal(mediaType(Buffer.from("RIFF0000WAVEaudio")), null);
   assert.equal(mediaType(Buffer.from("garbage")), null);
@@ -135,6 +135,36 @@ test(
       assetIds.push(asset.id);
       assert.equal(asset.kind, "image");
       assert.equal(asset.mime, "image/png");
+      const svg = Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" onload="bad()"><rect width="40" height="40" fill="white" fill-opacity="0.5"/><script>bad()</script></svg>',
+      );
+      const svgForm = multipart(svg, "overlay.svg");
+      const svgUpload = await app.inject({
+        method: "POST",
+        url: `/api/media/assets?folderId=${child.id}`,
+        ...svgForm,
+        headers: { ...svgForm.headers, ...auth() },
+      });
+      assert.equal(svgUpload.statusCode, 201, svgUpload.body);
+      const svgAsset = svgUpload.json();
+      assetIds.push(svgAsset.id);
+      assert.equal(svgAsset.mime, "image/svg+xml");
+      const svgContent = await app.inject(
+        `/api/media/assets/${svgAsset.id}/content`,
+      );
+      assert.equal(svgContent.statusCode, 200);
+      assert.ok(svgContent.body.includes('fill-opacity="0.5"'));
+      assert.ok(!svgContent.body.includes("onload"));
+      assert.ok(!svgContent.body.includes("<script"));
+      assert.ok(
+        String(svgContent.headers["content-security-policy"]).includes(
+          "sandbox",
+        ),
+      );
+      assert.equal(
+        Number(svgContent.headers["content-length"]),
+        svgAsset.bytes,
+      );
       const mp4 = Buffer.concat([
           Buffer.from([0, 0, 0, 24]),
           Buffer.from("ftypisom"),
@@ -150,7 +180,7 @@ test(
       assert.equal(videoRes.statusCode, 201, videoRes.body);
       const video = videoRes.json();
       assetIds.push(video.id);
-      const bad = multipart(Buffer.from("<svg>no</svg>"), "bad.png");
+      const bad = multipart(Buffer.from("<svg><broken></svg>"), "bad.png");
       assert.equal(
         (
           await app.inject({
@@ -164,7 +194,7 @@ test(
       );
       assert.equal(
         (await readdir(join(dir, "projection"))).length,
-        2,
+        3,
         "Failed uploads leave no orphaned file",
       );
       const listing = await call(
@@ -176,8 +206,8 @@ test(
         [name, "Backgrounds"],
       );
       assert.deepEqual(
-        listing.assets.map((a: any) => a.id),
-        [asset.id],
+        listing.assets.map((a: any) => a.id).sort(),
+        [asset.id, svgAsset.id].sort(),
       );
       assert.equal(
         (await call("GET", `/api/media?folderId=${root.id}`)).folders[0].id,

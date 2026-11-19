@@ -101,6 +101,11 @@ export function MediaPicker({
       for (const file of Array.from(files)) {
         if (file.size > 100 * 1024 * 1024)
           throw new Error(`${file.name} is larger than 100 MB.`);
+        if (
+          (file.type === "image/svg+xml" || /\.svg$/i.test(file.name)) &&
+          file.size > 5 * 1024 * 1024
+        )
+          throw new Error(`${file.name} is larger than the 5 MB SVG limit.`);
         const data = new FormData();
         data.append("file", file);
         await request(`/assets${folder ? `?folderId=${folder}` : ""}`, {
@@ -149,10 +154,10 @@ export function MediaPicker({
           multiple
           accept={
             kind === "image"
-              ? "image/png,image/jpeg,image/gif,image/webp"
+              ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg"
               : kind === "video"
                 ? "video/mp4,video/webm"
-                : "image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm"
+                : "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm"
           }
           onChange={(e) => void uploadFiles(e.target.files)}
         />
@@ -233,7 +238,8 @@ export function MediaPicker({
         )}
       </div>
       <p className="media-help">
-        PNG, JPEG, GIF, WebP, MP4 or WebM · Up to 100 MB per file
+        PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB; other files up
+        to 100 MB
       </p>
       <div className="media-actions">
         <button onClick={close} disabled={busy}>

@@ -372,7 +372,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         const target =
           event.target instanceof HTMLElement ? event.target : null;
         const typing =
-          !!target?.closest("input,textarea,select,[role=textbox]") ||
+          !!target?.closest("dialog,input,textarea,select,[role=textbox]") ||
           !!target?.isContentEditable;
         if (
           mediaPicker ||

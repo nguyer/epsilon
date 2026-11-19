@@ -109,6 +109,9 @@ test(
       const firstEvent = JSON.parse(String((await stageMessage)[0]));
       assert.equal(firstEvent.type, "confidence");
       assert.equal(firstEvent.output.nextLine, "Always");
+      assert.deepEqual(firstEvent.output.nextChords, [
+        { column: 0, chord: "Am" },
+      ]);
       assert.deepEqual(firstEvent.output.lines[0], {
         text: "We sing",
         chords: [
@@ -116,6 +119,28 @@ test(
           { column: 3, chord: "G" },
         ],
       });
+      // Editing only the next cue's chords must push an update at the same live revision.
+      let cueChordMessage = once(stage.socket, "message");
+      await call("PUT", `/api/arrangements/${arr.id}`, {
+        name: arr.name,
+        musicalKey: arr.musicalKey,
+        chart: arr.chart.replace("[Am]Always", "[Dm]Always"),
+      });
+      const chordCue = JSON.parse(String((await cueChordMessage)[0]));
+      assert.equal(chordCue.output.nextLine, "Always");
+      assert.equal(chordCue.output.nextChords[0].chord, "Dm");
+      assert.equal(chordCue.output.lines[0].chords[0].chord, "C");
+      cueChordMessage = once(stage.socket, "message");
+      await call("PUT", `/api/arrangements/${arr.id}`, {
+        name: arr.name,
+        musicalKey: arr.musicalKey,
+        chart: arr.chart,
+      });
+      assert.equal(
+        JSON.parse(String((await cueChordMessage)[0])).output.nextChords[0]
+          .chord,
+        "Am",
+      );
       const started = firstEvent.output.itemStartedAt;
       assert.ok(Number.isFinite(Date.parse(started)));
       stageMessage = once(stage.socket, "message");

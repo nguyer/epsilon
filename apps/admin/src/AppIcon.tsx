@@ -1,4 +1,7 @@
 const paths: Record<string, string> = {
+  bible:
+    "M6 3h14v18H6C2 21 2 16 6 16h14M3 18.5V6c0-2 1-3 3-3v13M13 6.5v6M11 8.5h4",
+  filter: "M3 4h18l-7 8v7l-4 2v-9Z",
   edit: "m16 3 5 5L8 21H3v-5ZM14 5l5 5",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
   grip: "M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01",

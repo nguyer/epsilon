@@ -1,9 +1,10 @@
+import { looksLikeSvg, prepareSvg, svgPolicy } from "./svg.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { mediaAssets, mediaFolders, type Database } from "@church/database";
 import { eq, isNull, asc } from "drizzle-orm";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink, stat } from "node:fs/promises";
+import { mkdir, unlink, stat, readFile, writeFile } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -45,6 +46,7 @@ export function mediaType(bytes: Buffer) {
     bytes.includes(Buffer.from("webm"))
   )
     return { kind: "video", mime: "video/webm" };
+  if (looksLikeSvg(bytes)) return { kind: "image", mime: "image/svg+xml" };
   return null;
 }
 export async function validateMedia(
@@ -184,9 +186,22 @@ export async function mediaLibrary(
       );
       if (file.file.truncated)
         throw fail(413, "Files must be 100 MB or smaller.");
-      const type = mediaType(prefix);
+      let type = mediaType(prefix);
+      if (
+        type?.mime === "image/svg+xml" ||
+        (!type &&
+          (file.mimetype === "image/svg+xml" || /\.svg$/i.test(file.filename)))
+      ) {
+        const cleaned = prepareSvg(await readFile(path));
+        await writeFile(path, cleaned);
+        bytes = cleaned.length;
+        type = { kind: "image", mime: "image/svg+xml" };
+      }
       if (!type || !bytes)
-        throw fail(415, "Choose a PNG, JPEG, GIF, WebP, MP4 or WebM file.");
+        throw fail(
+          415,
+          "Choose a PNG, JPEG, GIF, WebP, SVG, MP4 or WebM file.",
+        );
       const name =
         file.filename
           .split(/[\\/]/)
@@ -220,6 +235,8 @@ export async function mediaLibrary(
         .header("X-Content-Type-Options", "nosniff")
         .header("Accept-Ranges", "bytes")
         .header("Cache-Control", "public, max-age=31536000, immutable");
+      if (asset.mime === "image/svg+xml")
+        reply.header("Content-Security-Policy", svgPolicy);
       const range = req.headers.range;
       if (range) {
         const match = /^bytes=(\d*)-(\d*)$/.exec(range);

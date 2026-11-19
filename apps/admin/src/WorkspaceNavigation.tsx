@@ -39,6 +39,7 @@ export function WorkspaceSidebar({
   add,
   disabled = false,
   filters,
+  tools,
 }: {
   label: string;
   items: { id: string; label: string; detail?: string }[];
@@ -48,30 +49,34 @@ export function WorkspaceSidebar({
   add?: () => void;
   disabled?: boolean;
   filters?: ReactNode;
+  tools?: ReactNode;
 }) {
   return (
     <aside className="people-sidebar" aria-label={label}>
-      {(add || filters) && (
+      {(add || filters || tools) && (
         <div className="people-sidebar-actions">
-          {add && (
-            <button type="button" disabled={disabled} onClick={add}>
-              <svg
-                className="people-plus-icon"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <path
-                  d="M12 5v14M5 12h14"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </svg>
-              {addLabel}
-            </button>
-          )}
+          <div className="workspace-sidebar-toolbar">
+            {add && (
+              <button type="button" disabled={disabled} onClick={add}>
+                <svg
+                  className="people-plus-icon"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path
+                    d="M12 5v14M5 12h14"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                {addLabel}
+              </button>
+            )}
+            {tools}
+          </div>
           {filters}
         </div>
       )}

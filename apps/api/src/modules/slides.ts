@@ -27,6 +27,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import {
   churchDefaultThemeId,
+  chartChangedWarning,
   songRecordKey,
   themeBindingInput,
   resolveThemeStyle,
@@ -34,6 +35,7 @@ import {
   type ThemeAppearance,
   confidenceForSlide,
   nextConfidenceLine,
+  nextConfidenceCue,
   audienceOutput,
   styleInput,
   customInput,
@@ -103,7 +105,7 @@ export async function slides(
           .from(serviceTypes)
           .where(eq(serviceTypes.id, service.serviceTypeId))
       : [];
-    const serviceThemeId = serviceType?.defaultThemeId ?? churchDefaultThemeId;
+    let serviceThemeId = serviceType?.defaultThemeId ?? churchDefaultThemeId;
     const rows = await db
       .select({
         item: serviceItems,
@@ -128,6 +130,8 @@ export async function slides(
       .from(slideRecords)
       .where(inArray(slideRecords.key, keys));
     const catalog = await themeCatalog(db);
+    if (!catalog.themes.some((theme) => theme.id === serviceThemeId))
+      serviceThemeId = churchDefaultThemeId;
     const items = rows.map(({ item, chart, songTitle }) => {
       const key = item.arrangementId
           ? songRecordKey(item.arrangementId, service.serviceTypeId)
@@ -136,12 +140,22 @@ export async function slides(
           key,
           records.find((r) => r.key === key),
         );
-      const sourceHash = hash(chart ?? "");
       const parsed = lyricLines(
         chart ??
           (service.isTemplate && item.placeholder
             ? "Song lyrics\nYour song will appear here"
             : ""),
+      );
+      const sourceHash = hash(
+        (parsed.lines.some(
+          (line) =>
+            !line.text ||
+            /^(?:verso|estrofa|coro|pre[- ]?coro|puente|interludio|refrain|refrán|estribillo|instrumental|final)(?:\s|$)/iu.test(
+              line.section,
+            ),
+        )
+          ? "projection-v2\n"
+          : "") + (chart ?? ""),
       );
       const config = saved.data as {
         theme?: ThemeBinding;
@@ -160,9 +174,18 @@ export async function slides(
               ...(service.serviceTypeId ? { useServiceTypeDefault: true } : {}),
             }
           : undefined);
-      const binding = storedBinding?.useServiceTypeDefault
+      let binding = storedBinding?.useServiceTypeDefault
         ? { ...storedBinding, themeId: serviceThemeId }
         : storedBinding;
+      if (
+        binding &&
+        !catalog.themes.some((theme) => theme.id === binding!.themeId)
+      )
+        binding = {
+          ...binding,
+          themeId: serviceThemeId,
+          useServiceTypeDefault: true,
+        };
       const theme = binding
         ? catalog.themes.find(
             (theme) => theme.id === (binding.themeId ?? churchDefaultThemeId),
@@ -205,14 +228,7 @@ export async function slides(
         lines: item.kind === "song" ? parsed.lines : [],
         warnings:
           item.kind === "song"
-            ? [
-                ...parsed.warnings,
-                ...(changed
-                  ? [
-                      "The library chart changed. Saved custom breaks are suspended; review and save formatting again.",
-                    ]
-                  : []),
-              ]
+            ? [...parsed.warnings, ...(changed ? [chartChangedWarning] : [])]
             : [],
         slides:
           item.kind === "song"
@@ -236,6 +252,7 @@ export async function slides(
         confidence: {
           ...old.confidence,
           nextLine: nextConfidenceLine(items, old.itemId, old.slideId),
+          nextChords: nextConfidenceCue(items, old.itemId, old.slideId).chords,
         },
       };
     if (old && !old.confidence && old.itemId && old.slideId) {

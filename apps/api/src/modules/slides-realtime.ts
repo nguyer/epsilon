@@ -78,7 +78,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
       type?: string;
       serviceId?: string;
       revision?: number;
-      output?: { nextLine?: string };
+      output?: { nextLine?: string; nextChords?: unknown };
     };
     if (update.type === "confidence") {
       // Current words/chords/timing are immutable for a live revision; only the upcoming cue can change independently.
@@ -86,6 +86,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
         update.serviceId,
         update.revision,
         update.output?.nextLine,
+        update.output?.nextChords ?? [],
       ]);
       if (client.lastConfidenceKey === key) return;
       client.lastConfidenceKey = key;

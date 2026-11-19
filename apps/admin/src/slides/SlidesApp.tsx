@@ -1,3 +1,5 @@
+import { initialFrame, payload } from "./editor-state";
+import { chartChangedWarning } from "@church/slides-model";
 import { AppBrand, AccountToolbar } from "../AppHeader";
 import { AppIcon } from "../AppIcon";
 import { useCurrentUser, canAccess } from "../auth";
@@ -150,6 +152,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   const [settings, setSettings] = useState(() =>
     location.pathname.endsWith("/settings"),
   );
+  const [acknowledgingWarning, setAcknowledgingWarning] = useState(false);
   const [showServices, setShowServices] = useState(() => {
     try {
       return localStorage.getItem("church.slides.serviceSidebar") !== "hidden";
@@ -408,6 +411,37 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       return next;
     } finally {
       setBusy(false);
+    }
+  }
+  async function acknowledgeChartChange() {
+    if (
+      !item ||
+      !room ||
+      !session ||
+      busy ||
+      acknowledgingWarning ||
+      !connected
+    )
+      return;
+    const id = room.service.id;
+    setAcknowledgingWarning(true);
+    setError("");
+    try {
+      await request<RecordState>(
+        `/services/${id}/items/${item.id}`,
+        session,
+        "PUT",
+        {
+          revision: item.record.revision,
+          sourceHash: item.sourceHash,
+          data: payload(item, initialFrame(item).document),
+        },
+      );
+      await reloadPlan(id);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAcknowledgingWarning(false);
     }
   }
   async function reloadPlan(id: string) {
@@ -934,7 +968,24 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                   </div>
                   {item?.warnings.map((w) => (
                     <p className="slide-warning" key={w}>
-                      {w}
+                      <span>{w}</span>
+                      {w === chartChangedWarning && (
+                        <button
+                          type="button"
+                          className="secondary warning-dismiss"
+                          aria-label="Acknowledge chart changes"
+                          title="Acknowledge and dismiss"
+                          disabled={
+                            busy ||
+                            acknowledgingWarning ||
+                            !connected ||
+                            !!room?.service.archivedAt
+                          }
+                          onClick={() => void acknowledgeChartChange()}
+                        >
+                          <SlidesIcon name="close" />
+                        </button>
+                      )}
                     </p>
                   ))}
                   <div className="slide-grid">

@@ -1,0 +1,116 @@
+.epsilon-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+.epsilon-shell > header {
+  flex-shrink: 0;
+}
+.platform-app[data-appearance] main.epsilon-home {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: clamp(28px, 7vh, 64px) 24px;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+}
+.epsilon-home > .home-apps {
+  max-height: none;
+  overflow: visible;
+  margin: 0;
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+  max-width: 1120px;
+}
+.platform-app[data-appearance] .home-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  flex: 0 1 150px;
+  min-height: 164px;
+  padding: 24px 12px;
+  color: var(--cue);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  text-decoration: none;
+}
+.home-app .app-icon {
+  width: 64px;
+  height: 64px;
+}
+.home-app span {
+  font-size: 18px;
+  font-weight: 500;
+}
+.platform-app[data-appearance] .home-app:hover {
+  background: var(--panel);
+  border-color: var(--line);
+}
+.home-app:focus-visible {
+  outline: 2px solid var(--cue);
+  outline-offset: 4px;
+}
+.home-wordmark {
+  color: #deded8;
+  font-size: clamp(60px, 13vw, 180px);
+  font-weight: 200;
+  line-height: 1;
+  letter-spacing: -0.055em;
+  user-select: none;
+  pointer-events: none;
+  white-space: nowrap;
+}
+@media (max-width: 1100px) {
+  .platform-app[data-appearance] main.epsilon-home {
+    justify-content: flex-start;
+    padding-top: 28px;
+  }
+}
+@media (max-width: 600px) {
+  .platform-app[data-appearance] main.epsilon-home {
+    padding-top: 12px;
+    gap: 0;
+  }
+  .home-apps {
+    gap: 8px;
+  }
+  .platform-app[data-appearance] .home-app {
+    flex-basis: calc(50% - 8px);
+    min-height: 140px;
+    gap: 16px;
+  }
+  .home-app .app-icon {
+    width: 56px;
+    height: 56px;
+  }
+}
+
+@media (max-height: 700px) {
+  .platform-app[data-appearance] main.epsilon-home {
+    padding-top: 12px;
+    padding-bottom: 12px;
+    gap: 0;
+  }
+  .platform-app[data-appearance] .home-app {
+    min-height: 96px;
+    padding: 12px;
+    gap: 10px;
+  }
+  .home-app .app-icon {
+    width: 40px;
+    height: 40px;
+  }
+}

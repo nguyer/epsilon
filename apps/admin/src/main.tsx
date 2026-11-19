@@ -1,4 +1,5 @@
 import { AppBrand, AccountToolbar } from "./AppHeader";
+import { Home } from "./Home";
 import { AuthGate } from "./auth";
 import { People } from "./People";
 import React, { lazy, Suspense, useEffect, useState } from "react";
@@ -83,6 +84,7 @@ const canonical = canonicalRoute(new URL(location.href));
 if (canonical !== location.pathname + location.search)
   history.replaceState(null, "", canonical);
 function Root() {
+  if (location.pathname === "/") return <Home />;
   if (location.pathname === "/people") return <People />;
   const placeholder = (
     {

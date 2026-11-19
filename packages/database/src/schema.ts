@@ -273,3 +273,8 @@ export const groupMembers = pgTable(
   },
   (t) => [uniqueIndex("group_member_unique").on(t.groupId, t.userId)],
 );
+
+export const slideThemeCatalog = pgTable("slide_theme_catalog", {
+  id: text().primaryKey(),
+  revision: integer().notNull().default(1),
+});

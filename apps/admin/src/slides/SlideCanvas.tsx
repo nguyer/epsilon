@@ -87,6 +87,7 @@ export function SlideCanvas({
     };
   }, [
     text,
+    blank,
     style.fontSize,
     style.font,
     style.bold,
@@ -109,6 +110,7 @@ export function SlideCanvas({
       onChange?.(raw.slice(0, 2000));
     }
   }
+  const hasText = !blank && text.trim().length > 0;
   return (
     <div
       ref={box}
@@ -119,7 +121,7 @@ export function SlideCanvas({
         background:
           blank ||
           media?.kind === "video" ||
-          (!media && style.backgroundMedia?.kind === "video")
+          style.backgroundMedia?.kind === "video"
             ? "#000000"
             : style.background,
         color: style.foreground,
@@ -128,7 +130,7 @@ export function SlideCanvas({
     >
       {!blank && (
         <SlideBackground
-          media={media ? undefined : style.backgroundMedia}
+          media={media?.kind === "video" ? undefined : style.backgroundMedia}
           color={media?.kind === "video" ? "#000" : style.background}
           playing={playMedia}
         />
@@ -142,51 +144,57 @@ export function SlideCanvas({
           silent={mutedMedia}
         />
       )}
-      <div className="slide-text" ref={textViewport}>
-        <div
-          ref={textLayout}
-          className="slide-text-layout"
-          style={{ lineHeight: style.lineHeight ?? 1.25 }}
-        >
-          <span
-            style={textAppearance(style)}
-            ref={content}
-            contentEditable={editable ? "plaintext-only" : undefined}
-            suppressContentEditableWarning
-            role={editable ? "textbox" : undefined}
-            aria-label={editable ? "Slide text" : undefined}
-            aria-multiline={editable ? true : undefined}
-            tabIndex={editable ? 0 : undefined}
-            onInput={editable ? changed : undefined}
-            onPaste={
-              editable
-                ? (e) => {
-                    e.preventDefault();
-                    const selection = window.getSelection();
-                    if (!selection?.rangeCount) return;
-                    const range = selection.getRangeAt(0);
-                    if (
-                      !content.current?.contains(range.commonAncestorContainer)
-                    )
-                      return;
-                    range.deleteContents();
-                    const node = document.createTextNode(
-                      e.clipboardData.getData("text/plain"),
-                    );
-                    range.insertNode(node);
-                    range.setStartAfter(node);
-                    range.collapse(true);
-                    selection.removeAllRanges();
-                    selection.addRange(range);
-                    changed();
-                  }
-                : undefined
-            }
+      {!blank && (hasText || editable) && (
+        <div className="slide-text" ref={textViewport}>
+          <div
+            ref={textLayout}
+            className="slide-text-layout"
+            style={{ lineHeight: style.lineHeight ?? 1.25 }}
           >
-            {editable ? undefined : blank ? "" : text}
-          </span>
+            <span
+              style={textAppearance(
+                hasText ? style : { ...style, textBackgroundOpacity: 0 },
+              )}
+              ref={content}
+              contentEditable={editable ? "plaintext-only" : undefined}
+              suppressContentEditableWarning
+              role={editable ? "textbox" : undefined}
+              aria-label={editable ? "Slide text" : undefined}
+              aria-multiline={editable ? true : undefined}
+              tabIndex={editable ? 0 : undefined}
+              onInput={editable ? changed : undefined}
+              onPaste={
+                editable
+                  ? (e) => {
+                      e.preventDefault();
+                      const selection = window.getSelection();
+                      if (!selection?.rangeCount) return;
+                      const range = selection.getRangeAt(0);
+                      if (
+                        !content.current?.contains(
+                          range.commonAncestorContainer,
+                        )
+                      )
+                        return;
+                      range.deleteContents();
+                      const node = document.createTextNode(
+                        e.clipboardData.getData("text/plain"),
+                      );
+                      range.insertNode(node);
+                      range.setStartAfter(node);
+                      range.collapse(true);
+                      selection.removeAllRanges();
+                      selection.addRange(range);
+                      changed();
+                    }
+                  : undefined
+              }
+            >
+              {editable ? undefined : blank ? "" : text}
+            </span>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

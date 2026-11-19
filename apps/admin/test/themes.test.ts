@@ -139,3 +139,26 @@ test("theme editor return context survives its URL and restores only the origina
     null,
   );
 });
+
+test("newer catalogs remove deleted themes and stale catalogs cannot resurrect them", () => {
+  const theme = {
+    id: "gone",
+    name: "Old",
+    style: themeAppearance(defaultStyle),
+    revision: 2,
+    updatedBy: "test",
+    updatedAt: "",
+  };
+  const before: ThemeCatalog = {
+    themes: [theme],
+    defaultThemeId: churchDefaultThemeId,
+    revision: 3,
+  };
+  const after = mergeThemeCatalog(before, {
+    ...before,
+    themes: [],
+    revision: 4,
+  });
+  assert.deepEqual(after.themes, []);
+  assert.deepEqual(mergeThemeCatalog(after, before).themes, []);
+});

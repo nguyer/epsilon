@@ -46,32 +46,13 @@ export function ConfidenceCanvas({
       <div className="confidence-content" style={{ fontSize: font }}>
         <div className="confidence-current">
           {rows.map((line, index) => (
-            <div key={index} className="confidence-line">
-              {line.chords && (
-                <div
-                  className="confidence-chords"
-                  aria-label={line.chords.trim()}
-                >
-                  {Array.from(line.chords.matchAll(/\S+/gu), (match) => (
-                    <span
-                      key={match.index}
-                      style={{
-                        left: `${Array.from(line.chords.slice(0, match.index)).length * 0.602}em`,
-                      }}
-                    >
-                      <span>{match[0]}</span>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <pre className="confidence-lyrics">{line.text || " "}</pre>
-            </div>
+            <ConfidenceRow key={index} line={line} />
           ))}
         </div>
         {next.length > 0 && (
           <div className="confidence-next">
             {next.map((line, index) => (
-              <pre key={index}>{line.text}</pre>
+              <ConfidenceRow key={index} line={line} />
             ))}
           </div>
         )}
@@ -129,6 +110,30 @@ export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
         {screenError && <span role="status">{screenError}</span>}
         {!connected && <span>Connection lost · holding last slide</span>}
       </div>
+    </div>
+  );
+}
+
+function ConfidenceRow({ line }: { line: { text: string; chords: string } }) {
+  return (
+    <div className="confidence-line">
+      {line.chords && (
+        <div className="confidence-chords" aria-label={line.chords.trim()}>
+          {Array.from(line.chords.matchAll(/\S+/gu), (match) => (
+            <span
+              key={match.index}
+              style={{
+                left: `${Array.from(line.chords.slice(0, match.index)).length * 0.602}em`,
+              }}
+            >
+              <span>{match[0]}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {(line.text || !line.chords) && (
+        <pre className="confidence-lyrics">{line.text || " "}</pre>
+      )}
     </div>
   );
 }

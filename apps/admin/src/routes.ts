@@ -81,6 +81,6 @@ export function canonicalRoute(url: URL) {
       ? "/slides"
       : url.searchParams.has("musician")
         ? "/charts"
-        : "/songs";
+        : url.pathname + url.search;
   return url.pathname + url.search;
 }

@@ -156,3 +156,97 @@ test("item duration derives from its timestamp rather than accumulating browser 
   assert.equal(elapsedTime(start, time - 1000), "00:00");
   assert.equal(elapsedTime(null, time), "00:00");
 });
+
+test("Spanish headers create sections and instrumental sections project one blank slide with confidence chords", () => {
+  const chart =
+    "[Verso 1]\n[C]Primera línea\n[Coro]\n[G]Cantamos\n[Pre-coro 2]\n[Am]Preparación\n[Interludio]\n[C] [G/B] [Am] [F]\n\n[Dm] [G]\n[Refrain]\n[F]Otra letra\n[Instrumental]\n| [C] / / / | [F] / / / |";
+  const parsed = lyricLines(chart),
+    slides = lyricSlides(parsed.lines, { ...defaultStyle, linesPerSlide: 1 });
+  assert.deepEqual(
+    slides.map((s) => s.section),
+    ["Verso 1", "Coro", "Pre-coro 2", "Interludio", "Refrain", "Instrumental"],
+  );
+  assert.equal(slides[3].text, "");
+  assert.equal(slides[5].text, "");
+  assert.ok(!parsed.lines.some((l) => l.text.includes("Interludio")));
+  assert.deepEqual(parsed.warnings, []);
+  const item = {
+    id: "song",
+    kind: "song",
+    lines: parsed.lines,
+    slides,
+  } as DeckItem;
+  const previous = {
+    itemId: null,
+    slideId: null,
+    text: "",
+    style: defaultStyle,
+    blank: true,
+  } as OutputState;
+  const cue = confidenceForSlide([item], item.id, slides[2].id, previous);
+  assert.equal(cue.nextLine, "");
+  assert.deepEqual(
+    cue.nextChords?.map((c) => c.chord),
+    ["C", "G/B", "Am", "F"],
+  );
+  const instrumental = confidenceForSlide(
+    [item],
+    item.id,
+    slides[3].id,
+    previous,
+  );
+  assert.equal(instrumental.lines.length, 2);
+  assert.ok(instrumental.lines.every((l) => l.text === ""));
+  assert.deepEqual(
+    instrumental.lines[1].chords.map((c) => c.chord),
+    ["Dm", "G"],
+  );
+  assert.equal(instrumental.nextLine, "Otra letra");
+  assert.equal(instrumental.nextChords?.[0].chord, "F");
+  const layout = confidenceLayout(cue, 1280, 720);
+  assert.ok(layout.next[0].chords.includes("G/B"));
+  assert.ok(layout.units * layout.font <= 720 * 0.84);
+  assert.equal(lyricLines("[Verso]\n[C] [G]\n[C]Letra").lines.length, 1);
+});
+test("upcoming chords retain Unicode lyric anchors across slides and service items", () => {
+  const lines = lyricLines("[Verso]\n[C]Una línea\n[G]Ángel [D/F#]canta").lines,
+    item = {
+      id: "song",
+      kind: "song",
+      lines,
+      slides: lyricSlides(lines, { ...defaultStyle, linesPerSlide: 1 }),
+    } as DeckItem;
+  const previous = {
+    itemId: null,
+    slideId: null,
+    text: "",
+    style: defaultStyle,
+    blank: true,
+  } as OutputState;
+  const output = confidenceForSlide(
+    [item],
+    item.id,
+    item.slides[0].id,
+    previous,
+  );
+  assert.equal(output.nextLine, "Ángel canta");
+  assert.deepEqual(output.nextChords, [
+    { column: 0, chord: "G" },
+    { column: 6, chord: "D/F#" },
+  ]);
+  const layout = confidenceLayout(output, 1280, 720);
+  assert.equal(layout.next[0].chords.indexOf("D/F#"), 6);
+  assert.ok(layout.units * layout.font <= 720 * 0.84);
+  const other = { ...item, id: "other" },
+    across = confidenceForSlide(
+      [item, other],
+      item.id,
+      item.slides[1].id,
+      previous,
+    );
+  assert.equal(across.nextLine, "Una línea");
+  assert.equal(across.nextChords?.[0].chord, "C");
+  const chorus = lyricLines("[Coro]\n[C]Canta\n[Verso]\n[G]Verso\n{chorus}");
+  assert.equal(chorus.lines.at(-1)?.text, "Canta");
+  assert.equal(chorus.lines.at(-1)?.chords?.[0].chord, "C");
+});

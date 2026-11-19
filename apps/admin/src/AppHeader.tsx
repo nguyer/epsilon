@@ -5,10 +5,10 @@ import { useCurrentUser, signOut } from "./auth";
 import { apps } from "./routes";
 export function AppBrand({ app }: { app: string }) {
   const entry = apps.find((a) => a.path === "/" + app),
-    name = entry?.name ?? "System settings";
+    name = app === "home" ? "εpsilon" : (entry?.name ?? "System settings");
   return (
     <div className="app-brand">
-      <AppIcon name={entry?.icon ?? "settings"} />
+      <AppIcon name={app === "home" ? "bible" : (entry?.icon ?? "settings")} />
       <h1>{name}</h1>
     </div>
   );

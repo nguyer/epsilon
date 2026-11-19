@@ -1,3 +1,5 @@
+import { ServiceTypeFilter, useServiceTypeFilter } from "../ServiceTypeFilter";
+import { matchesServiceType } from "../service-type-filter";
 import { SidebarRow } from "./SidebarRow";
 import type { ServicePlan } from "@church/planning-model";
 import { groupServices, localDate } from "./service-groups";
@@ -25,10 +27,18 @@ export function ServiceSelector({
       document.removeEventListener("visibilitychange", update);
     };
   }, [today]);
-  const groups = groupServices(services, today);
+  const typeFilter = useServiceTypeFilter("slides");
+  const visibleServices = services.filter((s) =>
+    matchesServiceType(s, typeFilter.selection),
+  );
+  const groups = groupServices(visibleServices, today);
   return (
     <aside className="slides-service-selector" aria-label="Services">
-      <h2>Services</h2>
+      <ServiceTypeFilter
+        filter={typeFilter}
+        disabled={disabled}
+        heading={<h2>Services</h2>}
+      />
       <div id="slides-services-list">
         {(
           [
@@ -60,10 +70,11 @@ export function ServiceSelector({
           ))}
         <details>
           <summary>
-            Templates <span>{services.filter((s) => s.isTemplate).length}</span>
+            Templates{" "}
+            <span>{visibleServices.filter((s) => s.isTemplate).length}</span>
           </summary>
           <div>
-            {services
+            {visibleServices
               .filter((s) => s.isTemplate)
               .sort((a, b) => a.title.localeCompare(b.title))
               .map((service) => (
@@ -76,7 +87,7 @@ export function ServiceSelector({
                   detail={service.startTime ?? "Template"}
                 />
               ))}
-            {!services.some((s) => s.isTemplate) && <p>No templates.</p>}
+            {!visibleServices.some((s) => s.isTemplate) && <p>No templates.</p>}
           </div>
         </details>
       </div>

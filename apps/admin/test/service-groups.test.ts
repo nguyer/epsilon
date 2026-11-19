@@ -35,7 +35,7 @@ test("service sidebar groups local calendar dates, sorts times and places unspec
 test("legacy links have stable canonical app routes and preserve audience IDs", () => {
   assert.equal(canonicalRoute(new URL("http://church/?slides")), "/slides");
   assert.equal(canonicalRoute(new URL("http://church/?musician")), "/charts");
-  assert.equal(canonicalRoute(new URL("http://church/")), "/songs");
+  assert.equal(canonicalRoute(new URL("http://church/")), "/");
   assert.equal(
     canonicalRoute(
       new URL("http://church/?screen=00000000-0000-4000-8000-000000000001"),

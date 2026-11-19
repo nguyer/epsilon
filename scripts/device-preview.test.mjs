@@ -225,6 +225,7 @@ test("device media reads preserve video ranges and immutable caching", async () 
       "Cache-Control": "public, max-age=31536000, immutable",
       "Content-Range": "bytes 0-3/20",
       "Accept-Ranges": "bytes",
+      "Content-Security-Policy": "sandbox; default-src 'none'",
     });
     res.end(req.headers.range === "bytes=0-3" ? "ftyp" : "fail");
   });
@@ -243,6 +244,10 @@ test("device media reads preserve video ranges and immutable caching", async () 
     assert.equal(response.status, 206);
     assert.match(response.headers.get("cache-control"), /immutable/);
     assert.equal(response.headers.get("content-range"), "bytes 0-3/20");
+    assert.equal(
+      response.headers.get("content-security-policy"),
+      "sandbox; default-src 'none'",
+    );
     assert.equal(await response.text(), "ftyp");
   } finally {
     await new Promise((resolve) => server.close(resolve));

@@ -1,6 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { slideThemes, type Database } from "@church/database";
-import { eq, and, asc } from "drizzle-orm";
+import {
+  slideThemes,
+  slideThemeCatalog,
+  slideRecords,
+  serviceTypes,
+  type Database,
+} from "@church/database";
+import { eq, and, asc, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   churchDefaultThemeId,
@@ -17,19 +23,27 @@ const convert = (theme: typeof slideThemes.$inferSelect): SlideTheme => ({
   updatedAt: theme.updatedAt.toISOString(),
 });
 export async function themeCatalog(db: Database): Promise<ThemeCatalog> {
-  return {
-    themes: (await db.select().from(slideThemes).orderBy(asc(slideThemes.name)))
-      .map(convert)
-      .sort((a, b) =>
-        a.id === churchDefaultThemeId
-          ? -1
-          : b.id === churchDefaultThemeId
-            ? 1
-            : a.name.localeCompare(b.name),
-      ),
-    defaultThemeId: churchDefaultThemeId,
-    revision: 1,
-  };
+  return db.transaction(
+    async (tx) => {
+      const [state] = await tx.select().from(slideThemeCatalog);
+      return {
+        themes: (
+          await tx.select().from(slideThemes).orderBy(asc(slideThemes.name))
+        )
+          .map(convert)
+          .sort((a, b) =>
+            a.id === churchDefaultThemeId
+              ? -1
+              : b.id === churchDefaultThemeId
+                ? 1
+                : a.name.localeCompare(b.name),
+          ),
+        defaultThemeId: churchDefaultThemeId,
+        revision: state.revision,
+      };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 export async function registerThemes(
   app: FastifyInstance,
@@ -51,10 +65,16 @@ export async function registerThemes(
       data = input.parse(req.body);
     await validateMedia(db, [data.style.backgroundMedia]);
     try {
-      const [theme] = await db
-        .insert(slideThemes)
-        .values({ ...data, updatedBy: user.name })
-        .returning();
+      const theme = await db.transaction(async (tx) => {
+        await tx
+          .update(slideThemeCatalog)
+          .set({ revision: sql`${slideThemeCatalog.revision}+1` });
+        const [theme] = await tx
+          .insert(slideThemes)
+          .values({ ...data, updatedBy: user.name })
+          .returning();
+        return theme;
+      });
       return reply.code(201).send(convert(theme));
     } catch (e) {
       if ((e as any).cause?.code === "23505" || (e as any).code === "23505")
@@ -68,31 +88,40 @@ export async function registerThemes(
       data = input
         .extend({ revision: z.number().int().min(1) })
         .parse(req.body);
-    if (id === churchDefaultThemeId && data.name !== "Church default")
+    if (id === churchDefaultThemeId && data.name !== "Default")
       throw fail(
         400,
-        "The Church default theme keeps its name. Its style can be edited.",
+        "The Default theme keeps its name. Its style can be edited.",
       );
     await validateMedia(db, [data.style.backgroundMedia]);
     try {
-      const [theme] = await db
-        .update(slideThemes)
-        .set({
-          name: data.name,
-          style: data.style,
-          revision: data.revision + 1,
-          updatedBy: user.name,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(eq(slideThemes.id, id), eq(slideThemes.revision, data.revision)),
-        )
-        .returning();
-      if (!theme)
-        throw fail(
-          409,
-          "This theme changed. Your draft is kept; reload before saving again.",
-        );
+      const theme = await db.transaction(async (tx) => {
+        await tx
+          .update(slideThemeCatalog)
+          .set({ revision: sql`${slideThemeCatalog.revision}+1` });
+        const [theme] = await tx
+          .update(slideThemes)
+          .set({
+            name: data.name,
+            style: data.style,
+            revision: data.revision + 1,
+            updatedBy: user.name,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(slideThemes.id, id),
+              eq(slideThemes.revision, data.revision),
+            ),
+          )
+          .returning();
+        if (!theme)
+          throw fail(
+            409,
+            "This theme changed. Your draft is kept; reload before saving again.",
+          );
+        return theme;
+      });
       return convert(theme);
     } catch (e) {
       if ((e as any).cause?.code === "23505" || (e as any).code === "23505")
@@ -100,4 +129,47 @@ export async function registerThemes(
       throw e;
     }
   });
+  app.delete<{ Params: { id: string } }>(
+    "/api/slides/themes/:id",
+    async (req) => {
+      const user = await operator(req),
+        id = z.string().uuid().parse(req.params.id);
+      const { revision } = z
+        .object({ revision: z.number().int().min(1) })
+        .strict()
+        .parse(req.body);
+      if (id === churchDefaultThemeId)
+        throw fail(400, "The Default theme cannot be deleted.");
+      await db.transaction(async (tx) => {
+        await tx
+          .update(slideThemeCatalog)
+          .set({ revision: sql`${slideThemeCatalog.revision}+1` });
+        const [theme] = await tx
+          .select()
+          .from(slideThemes)
+          .where(eq(slideThemes.id, id));
+        if (!theme) throw fail(404, "This theme has already been deleted.");
+        if (theme.revision !== revision)
+          throw fail(409, "This theme changed. Review it before deleting.");
+        await tx
+          .update(serviceTypes)
+          .set({
+            defaultThemeId: churchDefaultThemeId,
+            revision: sql`${serviceTypes.revision}+1`,
+          })
+          .where(eq(serviceTypes.defaultThemeId, id));
+        await tx
+          .update(slideRecords)
+          .set({
+            data: sql`jsonb_set(${slideRecords.data}, '{theme}', (${slideRecords.data}->'theme') || jsonb_build_object('themeId', ${churchDefaultThemeId}::text, 'useServiceTypeDefault', true))`,
+            revision: sql`${slideRecords.revision}+1`,
+            updatedAt: new Date(),
+            updatedBy: user.name,
+          })
+          .where(sql`${slideRecords.data}->'theme'->>'themeId'=${id}`);
+        await tx.delete(slideThemes).where(eq(slideThemes.id, id));
+      });
+      return { deleted: true };
+    },
+  );
 }

@@ -152,9 +152,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
         </form>
       </main>
     );
-  const path = location.pathname.split("/")[1] || "songs";
+  const path = location.pathname.split("/")[1] || "";
   const allowed =
-    path === "settings" ? user.userType === "Admin" : canAccess(user, path);
+    path === "" ||
+    (path === "settings" ? user.userType === "Admin" : canAccess(user, path));
   return (
     <Auth.Provider value={user}>
       <div className="platform-app" data-appearance="light">

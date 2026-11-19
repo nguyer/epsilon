@@ -34,7 +34,9 @@ test("ChordPro projection omits chords and metadata, respects sections and expan
     4,
   );
   assert.equal(
-    lyricLines("[Intro]\n[C] [G]\n[Verse]\n[C]Only lyrics").lines[0].text,
+    lyricLines("[Intro]\n[C] [G]\n[Verse]\n[C]Only lyrics").lines.find(
+      (line) => line.text,
+    )?.text,
     "Only lyrics",
   );
   assert.equal(lyricLines("").lines.length, 0);
@@ -243,6 +245,34 @@ test(
       assert.ok(
         room.items[0].warnings.some((w) => w.includes("chart changed")),
       );
+      const reviewed = room.items[0];
+      const acknowledged = await call(
+        "PUT",
+        `${base}/items/${reviewed.id}`,
+        {
+          revision: reviewed.record.revision,
+          sourceHash: reviewed.sourceHash,
+          data: reviewed.theme
+            ? { style: reviewed.style, theme: reviewed.theme }
+            : reviewed.style,
+        },
+        tokens[0],
+      );
+      assert.equal(acknowledged.statusCode, 200, acknowledged.body);
+      const afterReview = (
+        await call("GET", base, undefined, tokens[0])
+      ).json();
+      assert.ok(
+        !afterReview.items[0].warnings.some((w: string) =>
+          w.includes("chart changed"),
+        ),
+      );
+      assert.deepEqual(afterReview.items[0].style, reviewed.style);
+      assert.equal(
+        afterReview.items[0].record.data.sourceHash,
+        reviewed.sourceHash,
+      );
+      assert.deepEqual(afterReview.live, room.live);
       assert.equal(
         (
           await call(

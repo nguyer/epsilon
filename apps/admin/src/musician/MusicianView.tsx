@@ -1,3 +1,5 @@
+import { ServiceTypeFilter, useServiceTypeFilter } from "../ServiceTypeFilter";
+import { matchesServiceType } from "../service-type-filter";
 import { AppBrand, AccountToolbar } from "../AppHeader";
 import { useEffect, useState } from "react";
 import type { ServiceDetail, ServicePlan } from "@church/planning-model";
@@ -24,6 +26,10 @@ export function MusicianView({ exit }: { exit: () => void }) {
     [penOnly, setPenOnly] = useState(true);
   const [documentId, setDocumentId] = useState<string | null>(null),
     [audioMode, setAudioMode] = useState<"stems" | "practice">("stems");
+  const typeFilter = useServiceTypeFilter("charts");
+  const filteredServices = services.filter((s) =>
+    matchesServiceType(s, typeFilter.selection),
+  );
   const queue = plan?.items.filter((i) => i.kind === "song") ?? [],
     item = queue[index];
   const arrangement =
@@ -156,7 +162,11 @@ export function MusicianView({ exit }: { exit: () => void }) {
       </header>
       {showList && (
         <aside className="musician-list">
-          <h2>Your service</h2>
+          <ServiceTypeFilter
+            filter={typeFilter}
+            disabled={loading}
+            heading={<h2>Your service</h2>}
+          />
           <label>
             Select service
             <select
@@ -167,7 +177,12 @@ export function MusicianView({ exit }: { exit: () => void }) {
               <option value="" disabled>
                 Choose a service
               </option>
-              {services.map((s) => (
+              {plan && !filteredServices.some((s) => s.id === plan.id) && (
+                <option value={plan.id} disabled>
+                  {plan.title} (outside filter)
+                </option>
+              )}
+              {filteredServices.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.serviceDate} · {s.title}
                 </option>

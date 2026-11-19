@@ -92,3 +92,12 @@
   padding: 8px 0;
   white-space: nowrap;
 }
+
+.confidence-next .confidence-lyrics {
+  color: inherit;
+}
+.confidence-next {
+  display: flex;
+  flex-direction: column;
+  gap: 0.04em;
+}
