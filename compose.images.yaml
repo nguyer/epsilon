@@ -1,0 +1,45 @@
+# Standalone deployment from published images; no source checkout/build required.
+name: epsilon-preview
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: church
+      POSTGRES_USER: church
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment file}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U church -d church"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    image: ${EPSILON_IMAGE:-ghcr.io/nguyer/epsilon:edge}
+    init: true
+    restart: "no"
+    command: ["node", "--import", "tsx", "packages/database/src/migrate.ts"]
+    environment:
+      DATABASE_URL: postgres://church:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment file}@db:5432/church
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+  app:
+    image: ${EPSILON_IMAGE:-ghcr.io/nguyer/epsilon:edge}
+    init: true
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://church:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment file}@db:5432/church
+    ports:
+      - "${EPSILON_BIND_ADDRESS:-127.0.0.1}:${EPSILON_PORT:-3005}:3001"
+    volumes:
+      - media_data:/app/data/media
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+volumes:
+  postgres_data:
+  media_data:

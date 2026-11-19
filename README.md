@@ -7,6 +7,8 @@ A self-hosted, single-church modular monolith. Includes a persistent music libra
 - WSL Ubuntu 24.04, Node 22+ (Node 24 is installed under `~/.nvm/versions/node/v24.13.0` on this machine), pnpm 10.15.1.
 - Docker with Compose and permission to access its socket.
 
+For automatic GitHub Container Registry builds and a separate Compose installation using published images, see [Testing published Docker images](docs/docker-images.md).
+
 ## Run the complete application
 
 From `/home/nguyer/Code/church-app-ecosystem`:

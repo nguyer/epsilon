@@ -6,3 +6,10 @@ node_modules
 data
 .turbo
 work
+
+.env.*
+**/.env*
+**/.turbo
+.github
+.codex
+.agents
