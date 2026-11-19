@@ -1,0 +1,78 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseChart, layoutChart } from "../src/musician/chord-chart";
+test("musician charts align chords above lyrics and retain instrumental rows and section instructions", () => {
+  const rows = parseChart(
+    "{title: Metadata}\n[Verso 1]\n[C]Amazing [G/B]grace\n[C] [F] [G]\n{comment: Softly}\n{soc}\n[F]Coro\n{eoc}\n{chorus}",
+  );
+  assert.equal(rows[0].text, "Verso 1");
+  const line = rows.find((row) => row.text === "Amazing grace")!;
+  assert.equal(line.chords?.indexOf("G/B"), line.text.indexOf("grace"));
+  assert.ok(
+    rows.some(
+      (row) => row.kind === "line" && !row.text && row.chords?.includes("F"),
+    ),
+  );
+  assert.ok(rows.some((row) => row.kind === "note" && row.text === "Softly"));
+  assert.equal(rows.filter((row) => row.text === "Coro").length, 2);
+  assert.ok(!rows.some((row) => row.text.includes("Metadata")));
+});
+test("charts fill columns before paging and preserve every row while reflowing", () => {
+  const chart = Array.from({ length: 55 }, (_, i) => `Line ${i}`).join("\n");
+  const wide = layoutChart(chart, 1280, 750),
+    narrow = layoutChart(chart, 500, 750);
+  assert.equal(wide.columns, 3);
+  assert.equal(narrow.columns, 1);
+  assert.equal(wide.pages.length, 1);
+  assert.ok(narrow.pages.length > 1);
+  for (const layout of [wide, narrow])
+    assert.deepEqual(
+      layout.pages.flat(2).map((row) => row.text),
+      chart.split("\n"),
+    );
+  assert.notEqual(wide.signature, narrow.signature);
+});
+test("section titles stay with their first line and explicit breaks advance columns or pages", () => {
+  const layout = layoutChart(
+    "One\nTwo\n[Verse]\nNext\n{column_break}\nOther\n{new_page}\nLast",
+    1280,
+    230,
+  );
+  const columns = layout.pages.flat();
+  const section = columns.find((column) =>
+    column.some((row) => row.text === "Verse"),
+  )!;
+  assert.ok(section.some((row) => row.text === "Next"));
+  assert.equal(layout.pages.at(-1)?.[0][0].text, "Last");
+});
+test("long paired rows wrap without losing lyric words or chord labels", () => {
+  const layout = layoutChart(
+    "[C]A long lyric line with many words that wraps across the available space [F#m7]and ends here",
+    400,
+    800,
+  );
+  const rows = layout.pages.flat(2);
+  assert.equal(
+    rows.map((row) => row.text.trim()).join(" "),
+    "A long lyric line with many words that wraps across the available space and ends here",
+  );
+  assert.equal(
+    rows
+      .map((row) => row.chords ?? "")
+      .join(" ")
+      .match(/F#m7/g)?.length,
+    1,
+  );
+});
+
+test("only the first chart page reserves compact metadata header space", () => {
+  const chart = Array.from({ length: 20 }, (_, i) => `Line ${i}`).join("\n"),
+    layout = layoutChart(chart, 500, 250);
+  assert.equal(layout.header, 54);
+  assert.equal(layout.pages[0][0].length, 5);
+  assert.equal(layout.pages[1][0].length, 7);
+  assert.deepEqual(
+    layout.pages.flat(2).map((row) => row.text),
+    chart.split("\n"),
+  );
+});

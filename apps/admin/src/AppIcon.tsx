@@ -1,4 +1,9 @@
 const paths: Record<string, string> = {
+  play: "m8 4 12 8-12 8Z",
+  pause: "M8 5v14M16 5v14",
+  stop: "M6 6h12v12H6Z",
+  chevronUp: "m6 15 6-6 6 6",
+  chevronDown: "m6 9 6 6 6-6",
   bible:
     "M6 3h14v18H6C2 21 2 16 6 16h14M3 18.5V6c0-2 1-3 3-3v13M13 6.5v6M11 8.5h4",
   filter: "M3 4h18l-7 8v7l-4 2v-9Z",

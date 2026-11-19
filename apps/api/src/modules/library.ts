@@ -10,8 +10,10 @@ import {
 } from "@church/music-model";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile, unlink } from "node:fs/promises";
-import { createReadStream } from "node:fs";
+import { mkdir, stat, unlink } from "node:fs/promises";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createReadStream, createWriteStream } from "node:fs";
 import { join } from "node:path";
 const id = z.string().uuid();
 const songActive = sql`exists(select 1 from ${songs} where ${songs.id}=${arrangements.songId} and ${songs.deletedAt} is null)`;
@@ -220,7 +222,13 @@ export async function library(
         ),
       );
     if (!arr) return reply.code(404).send({ message: "Arrangement not found" });
-    const file = await req.file();
+    const file = await req.file({
+      limits: {
+        fileSize: (kind === "pdf" ? 100 : 1024) * 1024 * 1024,
+        files: 1,
+        fields: 0,
+      },
+    });
     if (!file) return reply.code(400).send({ message: "Choose a file" });
     const mime = file.mimetype;
     const allowed =
@@ -237,14 +245,33 @@ export async function library(
           ];
     if (!allowed.includes(mime))
       return reply.code(400).send({ message: "Unsupported file type" });
-    const data = await file.toBuffer();
-    if (kind === "pdf" && data.subarray(0, 5).toString() !== "%PDF-")
-      return reply.code(400).send({ message: "Invalid PDF" });
     const storageKey = randomUUID();
     await mkdir(mediaDir, { recursive: true });
     const path = join(mediaDir, storageKey);
-    await writeFile(path, data, { flag: "wx" });
+    let bytes = 0,
+      prefix = Buffer.alloc(0);
     try {
+      await pipeline(
+        file.file,
+        new Transform({
+          transform(chunk, encoding, callback) {
+            bytes += chunk.length;
+            if (prefix.length < 5)
+              prefix = Buffer.concat([
+                prefix,
+                chunk.subarray(0, 5 - prefix.length),
+              ]);
+            callback(null, chunk);
+          },
+        }),
+        createWriteStream(path, { flags: "wx" }),
+      );
+      if (file.file.truncated)
+        throw Object.assign(new Error("File exceeds the upload size limit."), {
+          statusCode: 413,
+        });
+      if (kind === "pdf" && prefix.toString() !== "%PDF-")
+        throw Object.assign(new Error("Invalid PDF"), { statusCode: 400 });
       const row = await db.transaction(async (tx) => {
         const [arr] = await tx
           .select({ id: arrangements.id })
@@ -271,7 +298,7 @@ export async function library(
             name: file.filename.slice(0, 255),
             storageKey,
             mime,
-            bytes: data.length,
+            bytes,
           })
           .returning({
             id: resources.id,
@@ -282,7 +309,7 @@ export async function library(
       });
       return reply.code(201).send(row);
     } catch (e) {
-      await unlink(path);
+      await unlink(path).catch(() => {});
       throw e;
     }
   });
@@ -350,7 +377,38 @@ export async function library(
           ),
         );
       if (!row) return reply.code(404).send({ message: "Resource not found" });
+      const path = join(mediaDir, row.storageKey),
+        size = (await stat(path)).size;
+      reply.header("Accept-Ranges", "bytes");
+      let start = 0,
+        end = size - 1;
+      if (req.headers.range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+        const invalid = () =>
+          reply.code(416).header("Content-Range", `bytes */${size}`).send();
+        if (!match || (!match[1] && !match[2])) return invalid();
+        if (match[1]) {
+          start = Number(match[1]);
+          end = match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+        } else {
+          const suffix = Number(match[2]);
+          if (!Number.isSafeInteger(suffix) || suffix <= 0) return invalid();
+          start = Math.max(0, size - suffix);
+        }
+        if (
+          !Number.isSafeInteger(start) ||
+          !Number.isSafeInteger(end) ||
+          start < 0 ||
+          start >= size ||
+          end < start
+        )
+          return invalid();
+        reply
+          .code(206)
+          .header("Content-Range", `bytes ${start}-${end}/${size}`);
+      }
       return reply
+        .header("Content-Length", Math.max(0, end - start + 1))
         .header("Cache-Control", "no-store")
         .header("X-Content-Type-Options", "nosniff")
         .header(
@@ -358,7 +416,7 @@ export async function library(
           `attachment; filename*=UTF-8''${encodeURIComponent(row.name)}`,
         )
         .type(row.mime)
-        .send(createReadStream(join(mediaDir, row.storageKey)));
+        .send(createReadStream(path, size ? { start, end } : undefined));
     },
   );
 }

@@ -121,6 +121,31 @@ test(
         (await app.inject(`/api/resources/${practice.json().id}`)).body,
         "test practice mix",
       );
+      const resourceUrl = `/api/resources/${practice.json().id}`;
+      for (const [range, expected] of [
+        ["bytes=0-3", "test"],
+        ["bytes=5-", "practice mix"],
+        ["bytes=-3", "mix"],
+      ]) {
+        const part = await app.inject({ url: resourceUrl, headers: { range } });
+        assert.equal(part.statusCode, 206);
+        assert.equal(part.body, expected);
+        assert.equal(part.headers["accept-ranges"], "bytes");
+        assert.equal(Number(part.headers["content-length"]), expected.length);
+      }
+      for (const range of [
+        "bytes=100-200",
+        "bytes=5-3",
+        "bytes=0-1,3-4",
+        "bytes=-0",
+      ]) {
+        const invalid = await app.inject({
+          url: resourceUrl,
+          headers: { range },
+        });
+        assert.equal(invalid.statusCode, 416);
+        assert.equal(invalid.headers["content-range"], "bytes */17");
+      }
       const pdf = "%PDF-1.4\n%%EOF";
       const uploaded = await upload("pdf", "", "application/pdf", pdf);
       assert.equal(uploaded.statusCode, 201);

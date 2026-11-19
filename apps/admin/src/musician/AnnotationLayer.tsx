@@ -3,12 +3,14 @@ import { notesKey, readNotes, writeNotes, type Mark } from "./annotations";
 export type Tool = "turn" | "text" | "pen" | "highlight";
 export function AnnotationLayer({
   pageKey,
+  showControls = true,
   tool,
   text,
   color,
   penOnly,
 }: {
   pageKey: string;
+  showControls?: boolean;
   tool: Tool;
   text: string;
   color: string;
@@ -156,31 +158,39 @@ export function AnnotationLayer({
           ),
         )}
       </svg>
-      <div className="annotation-actions">
-        <button
-          disabled={!marks.length || !!initial.error}
-          onClick={() => save(marks.slice(0, -1))}
-        >
-          Undo last mark
-        </button>
-        <button
-          onClick={() => {
-            const blob = new Blob(
-              [JSON.stringify({ pageKey, ...{ version: 1, marks } }, null, 2)],
-              { type: "application/json" },
-            );
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = "music-annotations.json";
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          }}
-        >
-          Export page notes
-        </button>
-        {error && <span role="alert">{error}</span>}
-      </div>
+      {showControls && (
+        <div className="annotation-actions">
+          <button
+            disabled={!marks.length || !!initial.error}
+            onClick={() => save(marks.slice(0, -1))}
+          >
+            Undo last mark
+          </button>
+          <button
+            onClick={() => {
+              const blob = new Blob(
+                [
+                  JSON.stringify(
+                    { pageKey, ...{ version: 1, marks } },
+                    null,
+                    2,
+                  ),
+                ],
+                { type: "application/json" },
+              );
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "music-annotations.json";
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}
+          >
+            Export page notes
+          </button>
+          {error && <span role="alert">{error}</span>}
+        </div>
+      )}
     </>
   );
 }

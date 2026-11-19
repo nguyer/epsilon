@@ -1,17 +1,19 @@
 import { ServiceTypeFilter, useServiceTypeFilter } from "../ServiceTypeFilter";
 import { matchesServiceType } from "../service-type-filter";
 import { AppBrand, AccountToolbar } from "../AppHeader";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ServiceDetail, ServicePlan } from "@church/planning-model";
 import type { Song } from "@church/music-model";
 import { api } from "../api";
 import { RehearsalPlayer } from "../RehearsalPlayer";
+import { PageTransition } from "./page-transition";
 import { MusicPage } from "./MusicPage";
-import type { Tool } from "./AnnotationLayer";
 import { chartIdentity } from "./annotations";
 import "./musician.css";
 import { routeId, writeRoute } from "../routes";
 export function MusicianView({ exit }: { exit: () => void }) {
+  const transition = useMemo(() => new PageTransition(), []);
+  useEffect(() => () => transition.cancel(), [transition]);
   const [services, setServices] = useState<ServicePlan[]>([]),
     [plan, setPlan] = useState<ServiceDetail | null>(null),
     [song, setSong] = useState<{ itemId: string; song: Song } | null>(null);
@@ -20,10 +22,6 @@ export function MusicianView({ exit }: { exit: () => void }) {
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
     [showList, setShowList] = useState(true);
-  const [tool, setTool] = useState<Tool>("turn"),
-    [text, setText] = useState(""),
-    [color, setColor] = useState("#d94634"),
-    [penOnly, setPenOnly] = useState(true);
   const [documentId, setDocumentId] = useState<string | null>(null),
     [audioMode, setAudioMode] = useState<"stems" | "practice">("stems");
   const typeFilter = useServiceTypeFilter("charts");
@@ -57,7 +55,6 @@ export function MusicianView({ exit }: { exit: () => void }) {
     let active = true;
     setSong(null);
     setError("");
-    setTool("turn");
     setDocumentId(null);
     if (item?.songId)
       void api<Song>(`/songs/${item.songId}`)
@@ -94,7 +91,11 @@ export function MusicianView({ exit }: { exit: () => void }) {
       active = false;
     };
   }, [item?.id]);
+  useEffect(() => {
+    if (error) transition.cancel();
+  }, [error, transition]);
   async function selectService(id: string, restore = false) {
+    transition.cancel();
     setLoading(true);
     setError("");
     setPlan(null);
@@ -120,8 +121,9 @@ export function MusicianView({ exit }: { exit: () => void }) {
       setLoading(false);
     }
   }
-  function navigate(n: number, last = false) {
+  function navigate(n: number, last = false, swiped = false) {
     if (n < 0 || n >= queue.length) return;
+    if (!swiped) transition.cancel();
     setIndex(n);
     writeRoute(`/charts/services/${plan!.id}`, { item: queue[n].id });
     setFirstPage(last ? -1 : 0);
@@ -155,9 +157,6 @@ export function MusicianView({ exit }: { exit: () => void }) {
           <small>{plan?.title ?? "CHARTS"}</small>
           <h2>{item?.title || item?.songTitle || "Choose a service"}</h2>
         </div>
-        {arrangement && (
-          <span className="musical-key">{arrangement.musicalKey}</span>
-        )}
         <AccountToolbar />
       </header>
       {showList && (
@@ -214,10 +213,6 @@ export function MusicianView({ exit }: { exit: () => void }) {
               )}
             </>
           )}
-          <p className="muted">
-            Annotations are private to this device and browser. Export page
-            notes to keep a separate copy.
-          </p>
         </aside>
       )}
       <div className="musician-workspace">
@@ -232,97 +227,14 @@ export function MusicianView({ exit }: { exit: () => void }) {
         )}
         {arrangement && (
           <>
-            <div
-              className="musician-toolbar"
-              role="toolbar"
-              aria-label="Music tools"
-            >
-              <label>
-                Music
-                <select
-                  value={documentId ?? "chart"}
-                  onChange={(e) => {
-                    setDocumentId(
-                      e.target.value === "chart" ? null : e.target.value,
-                    );
-                    setFirstPage(0);
-                    writeRoute(`/charts/services/${plan!.id}`, {
-                      item: item.id,
-                      document: e.target.value,
-                      page: 0,
-                    });
-                  }}
-                >
-                  {arrangement.resources
-                    .filter((r) => r.kind === "pdf")
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  <option value="chart">Editable chart / lyrics</option>
-                </select>
-              </label>
-              <label>
-                Tool
-                <select
-                  value={tool}
-                  onChange={(e) => setTool(e.target.value as Tool)}
-                >
-                  <option value="turn">Turn pages</option>
-                  <option value="text">Type note</option>
-                  <option value="highlight">Highlight</option>
-                  <option value="pen">Draw</option>
-                </select>
-              </label>
-              {tool !== "turn" && (
-                <label>
-                  Ink
-                  <input
-                    aria-label="Ink color"
-                    type="color"
-                    value={color}
-                    onChange={(e) => setColor(e.target.value)}
-                  />
-                </label>
-              )}
-              {tool === "text" && (
-                <label>
-                  Note
-                  <input
-                    maxLength={300}
-                    value={text}
-                    placeholder="Type, then tap the music"
-                    onChange={(e) => setText(e.target.value)}
-                  />
-                </label>
-              )}
-              {(tool === "pen" || tool === "highlight") && (
-                <label className="pen-only">
-                  <input
-                    type="checkbox"
-                    checked={penOnly}
-                    onChange={(e) => setPenOnly(e.target.checked)}
-                  />{" "}
-                  Pen only (ignore fingers)
-                </label>
-              )}
-            </div>
-            {tool !== "turn" && (
-              <p className="annotation-hint">
-                {tool === "text"
-                  ? "Type a note above, then tap to place it."
-                  : penOnly
-                    ? "Draw with your pen or mouse. Turn off Pen only to use a finger."
-                    : "Draw on the page with a pen or finger."}{" "}
-                Choose Turn pages to swipe again.
-              </p>
-            )}
             <MusicPage
               key={`${item.id}:${documentId ?? "chart"}`}
+              transition={transition}
               resourceId={documentId}
-              chart={arrangement.chart || song?.song.lyrics || ""}
-              identity={`${arrangement.id}:${chartIdentity(arrangement.chart || song?.song.lyrics || "")}`}
+              chart={arrangement.chart}
+              title={song?.song.title ?? item.songTitle ?? "Song"}
+              arrangementInfo={`${arrangement.name} · Key ${arrangement.musicalKey}${arrangement.bpm ? ` · ${arrangement.bpm} BPM` : ""} · ${arrangement.timeSignature}`}
+              identity={`${arrangement.id}:${chartIdentity(arrangement.chart)}`}
               firstPage={firstPage}
               onPage={(page) => {
                 if (plan && item)
@@ -332,32 +244,15 @@ export function MusicianView({ exit }: { exit: () => void }) {
                     page,
                   });
               }}
-              nextSong={() => navigate(index + 1)}
-              previousSong={() => navigate(index - 1, true)}
+              nextSong={() => navigate(index + 1, false, true)}
+              previousSong={() => navigate(index - 1, true, true)}
               hasNextSong={index < queue.length - 1}
               hasPreviousSong={index > 0}
-              tool={tool}
-              text={text}
-              color={color}
-              penOnly={penOnly}
+              tool="turn"
+              text=""
+              color="#d94634"
+              penOnly
             />
-            <div className="musician-song-nav">
-              <button
-                disabled={index === 0}
-                onClick={() => navigate(index - 1)}
-              >
-                Previous song
-              </button>
-              <span>
-                Song {index + 1} / {queue.length}
-              </span>
-              <button
-                disabled={index === queue.length - 1}
-                onClick={() => navigate(index + 1)}
-              >
-                Next song
-              </button>
-            </div>
           </>
         )}
         {!plan && !loading && (
@@ -369,6 +264,11 @@ export function MusicianView({ exit }: { exit: () => void }) {
             </p>
           </div>
         )}
+        <div
+          ref={transition.attach}
+          className="chart-transition-layer"
+          aria-hidden="true"
+        />
       </div>
       {audioArrangement && (hasStems || selectedPractice) && (
         <footer className="musician-audio">

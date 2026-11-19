@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Arrangement, RehearsalMix } from "@church/music-model";
 import { RehearsalEngine, type OutputRoute } from "./audio/engine";
+import { chartsShortcut } from "./musician/shortcuts";
+import { AppIcon } from "./AppIcon";
 import { RehearsalPresets } from "./RehearsalPresets";
 import { parseRoute, routeValue } from "./audio/presets";
 const clock = (seconds: number) =>
@@ -34,7 +36,8 @@ export function RehearsalPlayer({
   const [error, setError] = useState(""),
     [position, setPosition] = useState(0),
     [playing, setPlaying] = useState(false),
-    [working, setWorking] = useState(false);
+    [working, setWorking] = useState(false),
+    [buffering, setBuffering] = useState(false);
   const [mix, setMix] = useState<
       Record<string, { volume: number; muted: boolean }>
     >({}),
@@ -49,6 +52,8 @@ export function RehearsalPlayer({
         setPosition(engine.current.position);
         setPlaying(engine.current.playing);
         setAudioStatus(engine.current.audioStatus);
+        setBuffering(engine.current.buffering);
+        if (engine.current.runtimeError) setError(engine.current.runtimeError);
       }
     }, 100);
     return () => {
@@ -113,6 +118,17 @@ export function RehearsalPlayer({
       }
     }
   }
+  useEffect(() => {
+    if (!dock) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (chartsShortcut(event) !== "play-pause") return;
+      event.preventDefault();
+      if (!ready || working || presetBlocked) return;
+      void act((player) => (player.playing ? player.pause() : player.play()));
+    };
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [dock, ready, working, presetBlocked]);
   function changeTrack(id: string, volume: number, muted: boolean) {
     setMix((previous) => ({ ...previous, [id]: { volume, muted } }));
     engine.current?.setTrack(id, volume, muted);
@@ -182,45 +198,177 @@ export function RehearsalPlayer({
       className={`player ${dock ? "musician-player" : ""} ${expanded ? "expanded" : ""}`}
       aria-label="Rehearsal player"
     >
-      {dock && (
-        <button
-          className="dock-toggle secondary"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? "Collapse mixer" : "Expand mixer"} · {arrangement.name}
-        </button>
-      )}
-      <div className="row">
-        <div>
-          <small>REHEARSAL</small>
-          <h2>
-            {arrangement.name} · {arrangement.musicalKey}
-          </h2>
+      <div className="player-mixer-panel" hidden={dock && !expanded}>
+        <div className="row">
+          <div>
+            <small>REHEARSAL</small>
+            <h2>
+              {arrangement.name} · {arrangement.musicalKey}
+            </h2>
+          </div>
+          <button type="button" className="secondary" onClick={close}>
+            Close player
+          </button>
         </div>
-        <button type="button" className="secondary" onClick={close}>
-          Close player
-        </button>
+        <p className="muted">
+          {stems.length} stems · Start-aligned files play on one shared clock.
+          Keep the master volume low while checking your mix.
+        </p>
+        <p className="muted">
+          Connect your USB interface before loading. Output numbers are USB
+          playback channels; route those returns to the desired buses on your
+          mixer.
+        </p>
+        {!!outputChannels && (
+          <div className="output-status" role="status">
+            <strong>Browser exposes {outputChannels} output channels</strong>
+            <p>
+              {outputChannels < 4
+                ? "Stereo rehearsal is available when two channels are exposed. Separate click, guide and stereo backing need at least four. Android browsers exposed only two channels in our device testing, even with a multichannel USB interface."
+                : "For example: backing → stereo 1–2, click → mono 3, guide → mono 4. Pause to change routing and verify the physical outputs before use."}
+            </p>
+          </div>
+        )}
+        {ready && (
+          <>
+            {audioMode === "stems" && (
+              <RehearsalPresets
+                arrangementId={arrangement.id}
+                stems={stems}
+                channels={outputChannels}
+                busy={working}
+                snapshot={snapshot}
+                stop={stopForPreset}
+                apply={applyPreset}
+                block={setPresetBlocked}
+              />
+            )}
+            <details className="output-status">
+              <summary>Check USB audio outputs</summary>
+              <p>{audioStatus}</p>
+              <p>
+                Stop playback and start with low mixer levels. Each button sends
+                a quiet, short tone only to that USB channel, through the master
+                volume. Look for signal on the Zoom’s USB-return meters.
+              </p>
+              <div className="transport">
+                {Array.from({ length: outputChannels }, (_, channel) => (
+                  <button
+                    key={channel}
+                    type="button"
+                    disabled={playing || working || presetBlocked}
+                    onClick={() => void act((p) => p.testOutput(channel))}
+                  >
+                    Test output {channel + 1}
+                  </button>
+                ))}
+              </div>
+            </details>
+            <label>
+              Master volume · {Math.round(master * 100)}%
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={master}
+                disabled={presetBlocked}
+                onChange={(e) => {
+                  const volume = Number(e.target.value);
+                  setMaster(volume);
+                  engine.current?.setMaster(volume);
+                }}
+              />
+            </label>
+            <div className="mixer">
+              {stems.map((stem) => {
+                const track = mix[stem.id] ?? { volume: 1, muted: false };
+                return (
+                  <div className="mixer-track" key={stem.id}>
+                    <label>
+                      {stem.name} · {Math.round(track.volume * 100)}%
+                      <input
+                        aria-label={`${stem.name} volume`}
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={track.volume}
+                        disabled={presetBlocked}
+                        onChange={(e) =>
+                          changeTrack(
+                            stem.id,
+                            Number(e.target.value),
+                            track.muted,
+                          )
+                        }
+                      />
+                    </label>
+                    <label className="output-route">
+                      Output for {stem.name}
+                      <select
+                        aria-label={`${stem.name} output`}
+                        disabled={playing || working || presetBlocked}
+                        value={
+                          routes[stem.id] ??
+                          (outputChannels >= 2 ? "stereo:0" : "mono:0")
+                        }
+                        onChange={(e) => routeStem(stem.id, e.target.value)}
+                      >
+                        {Array.from(
+                          { length: Math.floor(outputChannels / 2) },
+                          (_, pair) => (
+                            <option
+                              key={"stereo" + pair}
+                              value={"stereo:" + pair * 2}
+                            >
+                              Stereo {pair * 2 + 1}–{pair * 2 + 2}
+                            </option>
+                          ),
+                        )}
+                        {Array.from(
+                          { length: outputChannels },
+                          (_, channel) => (
+                            <option
+                              key={"mono" + channel}
+                              value={"mono:" + channel}
+                            >
+                              Mono {channel + 1}
+                              {outputChannels === 2
+                                ? channel === 0
+                                  ? " (left)"
+                                  : " (right)"
+                                : ""}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      className={track.muted ? "" : "secondary"}
+                      aria-label={`Mute ${stem.name}`}
+                      aria-pressed={track.muted}
+                      disabled={presetBlocked}
+                      onClick={() =>
+                        changeTrack(stem.id, track.volume, !track.muted)
+                      }
+                    >
+                      {track.muted ? "Unmute" : "Mute"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+        <p className="muted">
+          PCM and floating-point WAV stems stream in short sections on one
+          shared clock. Start and seek may take a moment to buffer. Keep Charts
+          open and connected during playback. Compressed formats still load into
+          memory.
+        </p>
       </div>
-      <p className="muted">
-        {stems.length} stems · Start-aligned files play on one shared clock.
-        Keep the master volume low while checking your mix.
-      </p>
-      <p className="muted">
-        Connect your USB interface before loading. Output numbers are USB
-        playback channels; route those returns to the desired buses on your
-        mixer.
-      </p>
-      {!!outputChannels && (
-        <div className="output-status" role="status">
-          <strong>Browser exposes {outputChannels} output channels</strong>
-          <p>
-            {outputChannels < 4
-              ? "Stereo rehearsal is available when two channels are exposed. Separate click, guide and stereo backing need at least four. Android browsers exposed only two channels in our device testing, even with a multichannel USB interface."
-              : "For example: backing → stereo 1–2, click → mono 3, guide → mono 4. Pause to change routing and verify the physical outputs before use."}
-          </p>
-        </div>
-      )}
       {!ready && (
         <div className="row player-load">
           <button
@@ -251,63 +399,50 @@ export function RehearsalPlayer({
         </p>
       )}
       {ready && (
-        <>
-          {audioMode === "stems" && (
-            <RehearsalPresets
-              arrangementId={arrangement.id}
-              stems={stems}
-              channels={outputChannels}
-              busy={working}
-              snapshot={snapshot}
-              stop={stopForPreset}
-              apply={applyPreset}
-              block={setPresetBlocked}
-            />
-          )}
-          <details className="output-status">
-            <summary>Check USB audio outputs</summary>
-            <p>{audioStatus}</p>
-            <p>
-              Stop playback and start with low mixer levels. Each button sends a
-              quiet, short tone only to that USB channel, through the master
-              volume. Look for signal on the Zoom’s USB-return meters.
-            </p>
-            <div className="transport">
-              {Array.from({ length: outputChannels }, (_, channel) => (
-                <button
-                  key={channel}
-                  type="button"
-                  disabled={playing || working || presetBlocked}
-                  onClick={() => void act((p) => p.testOutput(channel))}
-                >
-                  Test output {channel + 1}
-                </button>
-              ))}
-            </div>
-          </details>
-          <div className="transport">
-            <button
-              type="button"
-              disabled={working || presetBlocked}
-              onClick={() => void act((p) => (playing ? p.pause() : p.play()))}
-            >
-              {playing ? "Pause" : "Play"}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={working}
-              onClick={() => void act((p) => p.stop())}
-            >
-              Stop
-            </button>
-            <output aria-live="off">
-              {clock(position)} / {clock(duration)}
-            </output>
-          </div>
+        <div
+          className={dock ? "charts-playback-bar" : "transport"}
+          aria-busy={buffering}
+        >
+          <button
+            type="button"
+            className={buffering ? "is-buffering" : ""}
+            aria-label={
+              buffering ? "Buffering audio" : playing ? "Pause" : "Play"
+            }
+            title={buffering ? "Buffering audio" : playing ? "Pause" : "Play"}
+            disabled={working || presetBlocked}
+            onClick={() => void act((p) => (playing ? p.pause() : p.play()))}
+          >
+            {dock ? (
+              <AppIcon
+                name={buffering ? "reload" : playing ? "pause" : "play"}
+              />
+            ) : buffering ? (
+              "Buffering…"
+            ) : playing ? (
+              "Pause"
+            ) : (
+              "Play"
+            )}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            aria-label="Stop"
+            title="Stop"
+            onClick={() => {
+              engine.current?.stop();
+              setPlaying(false);
+              setBuffering(false);
+              setPosition(0);
+            }}
+          >
+            {dock ? <AppIcon name="stop" /> : "Stop"}
+          </button>
           <label className="player-seek">
-            <span>Playback position</span>
+            {!dock && <span>Playback position</span>}
             <input
+              aria-label="Playback position"
               type="range"
               min={0}
               max={duration}
@@ -321,106 +456,23 @@ export function RehearsalPlayer({
               }}
             />
           </label>
-          <label>
-            Master volume · {Math.round(master * 100)}%
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={master}
-              disabled={presetBlocked}
-              onChange={(e) => {
-                const volume = Number(e.target.value);
-                setMaster(volume);
-                engine.current?.setMaster(volume);
-              }}
-            />
-          </label>
-          <div className="mixer">
-            {stems.map((stem) => {
-              const track = mix[stem.id] ?? { volume: 1, muted: false };
-              return (
-                <div className="mixer-track" key={stem.id}>
-                  <label>
-                    {stem.name} · {Math.round(track.volume * 100)}%
-                    <input
-                      aria-label={`${stem.name} volume`}
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      value={track.volume}
-                      disabled={presetBlocked}
-                      onChange={(e) =>
-                        changeTrack(
-                          stem.id,
-                          Number(e.target.value),
-                          track.muted,
-                        )
-                      }
-                    />
-                  </label>
-                  <label className="output-route">
-                    Output for {stem.name}
-                    <select
-                      aria-label={`${stem.name} output`}
-                      disabled={playing || working || presetBlocked}
-                      value={
-                        routes[stem.id] ??
-                        (outputChannels >= 2 ? "stereo:0" : "mono:0")
-                      }
-                      onChange={(e) => routeStem(stem.id, e.target.value)}
-                    >
-                      {Array.from(
-                        { length: Math.floor(outputChannels / 2) },
-                        (_, pair) => (
-                          <option
-                            key={"stereo" + pair}
-                            value={"stereo:" + pair * 2}
-                          >
-                            Stereo {pair * 2 + 1}–{pair * 2 + 2}
-                          </option>
-                        ),
-                      )}
-                      {Array.from({ length: outputChannels }, (_, channel) => (
-                        <option
-                          key={"mono" + channel}
-                          value={"mono:" + channel}
-                        >
-                          Mono {channel + 1}
-                          {outputChannels === 2
-                            ? channel === 0
-                              ? " (left)"
-                              : " (right)"
-                            : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    type="button"
-                    className={track.muted ? "" : "secondary"}
-                    aria-label={`Mute ${stem.name}`}
-                    aria-pressed={track.muted}
-                    disabled={presetBlocked}
-                    onClick={() =>
-                      changeTrack(stem.id, track.volume, !track.muted)
-                    }
-                  >
-                    {track.muted ? "Unmute" : "Mute"}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </>
+          <output aria-label="Playback time" aria-live="off">
+            {clock(position)} / {clock(duration)}
+          </output>
+          {dock && (
+            <button
+              type="button"
+              className="dock-toggle secondary"
+              aria-label={expanded ? "Collapse mixer" : "Expand mixer"}
+              title={expanded ? "Collapse mixer" : "Expand mixer"}
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              <AppIcon name={expanded ? "chevronDown" : "chevronUp"} />
+            </button>
+          )}
+        </div>
       )}
-      <p className="muted">
-        Loads complete audio into memory (up to 32 stems / 250 MB source / 512
-        MB decoded). Shorter stems finish first. No time stretching, automatic
-        alignment, offline cache or live-performance guarantees yet.
-      </p>
     </section>
   );
 }

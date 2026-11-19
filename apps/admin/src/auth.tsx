@@ -158,7 +158,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
     (path === "settings" ? user.userType === "Admin" : canAccess(user, path));
   return (
     <Auth.Provider value={user}>
-      <div className="platform-app" data-appearance="light">
+      <div
+        className="platform-app"
+        data-appearance={path === "charts" ? "dark" : "light"}
+      >
         {allowed ? (
           children
         ) : (

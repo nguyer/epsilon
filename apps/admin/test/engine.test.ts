@@ -98,6 +98,19 @@ class FakeContext {
     this.sources.push(source);
     return source;
   }
+  createBuffer(channels: number, length: number, sampleRate: number) {
+    const samples = Array.from(
+      { length: channels },
+      () => new Float32Array(length),
+    );
+    return {
+      duration: length / sampleRate,
+      length,
+      sampleRate,
+      numberOfChannels: channels,
+      getChannelData: (channel: number) => samples[channel],
+    };
+  }
   async decodeAudioData(data: ArrayBuffer) {
     const duration = new Uint8Array(data)[0];
     return { duration, length: duration * 48000, numberOfChannels: 1 };
@@ -114,7 +127,7 @@ const resources = [10, 5].map((duration, index) => ({
   name: `Stem ${index}`,
   kind: "stem",
   source: "existing",
-  mime: "audio/wav",
+  mime: "audio/mpeg",
   bytes: duration,
 })) as Resource[];
 async function loaded() {
@@ -346,6 +359,228 @@ test("invalid mix snapshots stop playback and leave routing unchanged; valid sna
     assert.equal(engine.position, 0);
     assert.equal(engine.playing, false);
     assert.deepEqual(splitter.connections, []);
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+
+function virtualWav(duration = 8000, sampleRate = 8000) {
+  const bytes = 44 + duration * sampleRate * 2,
+    header = new Uint8Array(44),
+    view = new DataView(header.buffer);
+  const text = (offset: number, value: string) =>
+    Array.from(value).forEach((c, i) =>
+      view.setUint8(offset + i, c.charCodeAt(0)),
+    );
+  text(0, "RIFF");
+  view.setUint32(4, bytes - 8, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, bytes - 44, true);
+  let downloaded = 0;
+  const ranges: { id: string; start: number; end: number }[] = [];
+  const fetcher = async (input: unknown, init?: RequestInit) => {
+    const range = new Headers(init?.headers).get("Range");
+    assert.ok(range, "Streaming never requests a full WAV");
+    const match = /bytes=(\d+)-(\d+)/.exec(range)!;
+    const start = Number(match[1]),
+      end = Number(match[2]);
+    ranges.push({ id: String(input), start, end });
+    downloaded += end - start + 1;
+    const data = new Uint8Array(end - start + 1);
+    for (let i = 0; i < data.length; i++)
+      data[i] = start + i < 44 ? header[start + i] : (start + i) % 256;
+    return new Response(data, {
+      status: 206,
+      headers: { "Content-Range": `bytes ${start}-${end}/${bytes}` },
+    });
+  };
+  return {
+    bytes,
+    fetcher,
+    ranges,
+    get downloaded() {
+      return downloaded;
+    },
+  };
+}
+test("arrangements over 1.2 GB use bounded range reads and a shared gapless chunk timeline, including seeks", async () => {
+  const wav = virtualWav(),
+    context = new FakeContext(),
+    engine = new RehearsalEngine(context as unknown as AudioContext);
+  let tick = () => {};
+  mock.method(globalThis, "setInterval", (callback: () => void) => {
+    tick = callback;
+    return {} as any;
+  });
+  mock.method(globalThis, "fetch", wav.fetcher);
+  const large = Array.from({ length: 10 }, (_, i) => ({
+    ...resources[0],
+    id: String(i),
+    mime: "audio/wav",
+    name: `Stem ${i}.wav`,
+    bytes: wav.bytes,
+  }));
+  assert.ok(large.reduce((sum, r) => sum + r.bytes, 0) > 1.2e9);
+  try {
+    await engine.load(large, new AbortController().signal, () => {});
+    assert.equal(engine.streaming, true);
+    assert.equal(engine.duration, 8000);
+    assert.ok(wav.downloaded < 4096, "Load reads metadata only");
+    await engine.play();
+    assert.equal(engine.bufferedUntil, 20);
+    assert.ok(
+      wav.downloaded < 4 * 1024 * 1024,
+      "Only the initial playback window is downloaded",
+    );
+    for (let chunk = 0; chunk < 10; chunk++) {
+      const starts = context.sources
+        .slice(chunk * 10, chunk * 10 + 10)
+        .map((source) => source.starts[0]);
+      assert.ok(
+        starts.every(
+          (start) =>
+            Math.abs(start[0] - (10.15 + chunk * 2)) < 1e-9 &&
+            start[1] === (chunk === 0 ? 0 : 32 / 8000) &&
+            start[2] === 2,
+        ),
+      );
+    }
+    const firstBuffer = context.sources[0].buffer as {
+      length: number;
+      getChannelData: (c: number) => Float32Array;
+    };
+    const secondBuffer = context.sources[10].buffer as {
+      length: number;
+      getChannelData: (c: number) => Float32Array;
+    };
+    assert.equal(firstBuffer.length, 16032);
+    assert.equal(secondBuffer.length, 16064);
+    assert.equal(
+      firstBuffer.getChannelData(0)[16000],
+      secondBuffer.getChannelData(0)[32],
+      "Guard samples match the next chunk's first played frame",
+    );
+    assert.equal(
+      firstBuffer.getChannelData(0)[15999],
+      secondBuffer.getChannelData(0)[31],
+    );
+    context.currentTime = 12.4;
+    context.sources.slice(0, 10).forEach((source) => source.onended?.());
+    tick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(engine.bufferedUntil, 22);
+    const before = context.sources.length;
+    await engine.seek(5000);
+    assert.ok(
+      context.sources
+        .slice(before)
+        .slice(0, 10)
+        .every((source) => Math.abs(source.starts[0][0] - 12.55) < 1e-9),
+    );
+    assert.ok(
+      wav.ranges.some((range) => range.start === 44 + (5000 * 8000 - 32) * 2),
+    );
+    assert.ok(
+      wav.downloaded < 8 * 1024 * 1024,
+      "A long seek does not read intervening audio",
+    );
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+test("streaming underruns stop all stems together and preserve position for a buffered retry", async () => {
+  const wav = virtualWav(100),
+    context = new FakeContext(),
+    engine = new RehearsalEngine(context as unknown as AudioContext);
+  let tick = () => {};
+  mock.method(globalThis, "setInterval", (callback: () => void) => {
+    tick = callback;
+    return {} as any;
+  });
+  mock.method(globalThis, "fetch", wav.fetcher);
+  try {
+    await engine.load(
+      [0, 1].map((id) => ({
+        ...resources[0],
+        id: String(id),
+        name: "Track.wav",
+        mime: "audio/wav",
+        bytes: wav.bytes,
+      })),
+      new AbortController().signal,
+      () => {},
+    );
+    await engine.play();
+    context.currentTime = 30.2;
+    tick();
+    assert.equal(engine.playing, false);
+    assert.ok(context.sources.every((source) => source.stopped));
+    assert.match(engine.runtimeError, /buffer ran out/);
+    const position = engine.position;
+    await engine.play();
+    assert.equal(engine.runtimeError, "");
+    assert.ok(engine.playing);
+    assert.ok(engine.bufferedUntil > position);
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+test("stopping a pending stream start aborts range reads and cannot restart playback", async () => {
+  const wav = virtualWav(100),
+    context = new FakeContext(),
+    engine = new RehearsalEngine(context as unknown as AudioContext);
+  let pendingSignal: AbortSignal | undefined;
+  mock.method(
+    globalThis,
+    "fetch",
+    async (input: unknown, init?: RequestInit) => {
+      const range = new Headers(init?.headers).get("Range")!;
+      if (Number(/bytes=(\d+)/.exec(range)![1]) >= 44) {
+        pendingSignal = init!.signal!;
+        await new Promise((_, reject) =>
+          pendingSignal!.addEventListener(
+            "abort",
+            () => reject(pendingSignal!.reason),
+            { once: true },
+          ),
+        );
+      }
+      return wav.fetcher(input, init);
+    },
+  );
+  try {
+    await engine.load(
+      [
+        {
+          ...resources[0],
+          name: "Track.wav",
+          mime: "audio/wav",
+          bytes: wav.bytes,
+        },
+      ],
+      new AbortController().signal,
+      () => {},
+    );
+    const starting = engine.play();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.ok(engine.buffering);
+    engine.stop();
+    await starting;
+    assert.ok(pendingSignal!.aborted);
+    assert.equal(engine.playing, false);
+    assert.equal(context.sources.length, 0);
   } finally {
     engine.dispose();
     mock.restoreAll();

@@ -7,6 +7,7 @@ import {
   type ArrangementInput,
 } from "@church/music-model";
 import { api } from "./api";
+import { uploadResources, type UploadProgress } from "./resource-uploads";
 import { writeRoute, routeId } from "./routes";
 import { WorkspaceSidebar, WorkspaceTabs } from "./WorkspaceNavigation";
 import { AppIcon } from "./AppIcon";
@@ -390,18 +391,34 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                           await reload();
                         })
                       }
-                      upload={(file, kind, source) =>
-                        run(async () => {
-                          const body = new FormData();
-                          body.append("file", file);
-                          await api(
-                            `/arrangements/${arrangement.id}/resources?kind=${kind}&source=${source}`,
-                            "POST",
-                            body,
-                          );
+                      upload={async (files, kind, source, progress) => {
+                        setBusy(true);
+                        setError("");
+                        const result = await uploadResources(
+                          files,
+                          async (file) => {
+                            const body = new FormData();
+                            body.append("file", file);
+                            await api(
+                              `/arrangements/${arrangement.id}/resources?kind=${kind}&source=${source}`,
+                              "POST",
+                              body,
+                            );
+                          },
+                          progress,
+                        );
+                        try {
                           await reload();
-                        })
-                      }
+                        } catch (e) {
+                          result.errors.push(
+                            `Could not refresh resources: ${(e as Error).message}`,
+                          );
+                        } finally {
+                          setBusy(false);
+                        }
+                        setError(result.errors.join("\n"));
+                        return result.failed;
+                      }}
                     />
                   ) : (
                     <p className="arrangement-empty">
@@ -465,7 +482,12 @@ function ArrangementEditor({
   value?: Arrangement;
   busy: boolean;
   save: (data: ArrangementInput) => Promise<void>;
-  upload?: (file: File, kind: string, source: string) => Promise<void>;
+  upload?: (
+    files: File[],
+    kind: string,
+    source: string,
+    progress: (value: UploadProgress) => void,
+  ) => Promise<File[]>;
   resourceAction?: ResourceAction;
   trash?: () => Promise<void>;
   readOnly?: boolean;
@@ -475,7 +497,9 @@ function ArrangementEditor({
     ),
     [kind, setKind] = useState("pdf"),
     [source, setSource] = useState("existing"),
-    [file, setFile] = useState<File | null>(null);
+    [files, setFiles] = useState<File[]>([]),
+    [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null),
+    [fileInputVersion, setFileInputVersion] = useState(0);
   useEffect(() => setDraft(value ?? emptyArrangement), [value]);
   return (
     <article>
@@ -600,9 +624,22 @@ function ArrangementEditor({
               </a>
             ))}
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              if (file && upload) void upload(file, kind, source);
+              if (
+                !files.length ||
+                !upload ||
+                busy ||
+                readOnly ||
+                uploadProgress
+              )
+                return;
+              try {
+                setFiles(await upload(files, kind, source, setUploadProgress));
+              } finally {
+                setUploadProgress(null);
+                setFileInputVersion((v) => v + 1);
+              }
             }}
           >
             <div className="grid">
@@ -610,9 +647,10 @@ function ArrangementEditor({
                 Resource type
                 <select
                   value={kind}
+                  disabled={busy || readOnly}
                   onChange={(e) => {
                     setKind(e.target.value);
-                    setFile(null);
+                    setFiles([]);
                   }}
                 >
                   <option value="pdf">PDF chart / sheet music</option>
@@ -625,6 +663,7 @@ function ArrangementEditor({
                   Stem source
                   <select
                     value={source}
+                    disabled={busy || readOnly}
                     onChange={(e) => setSource(e.target.value)}
                   >
                     <option value="existing">Existing / licensed</option>
@@ -633,22 +672,46 @@ function ArrangementEditor({
                 </label>
               )}
               <label>
-                File (up to 100 MB)
+                {kind === "stem"
+                  ? "Files (up to 1 GB each)"
+                  : kind === "pdf"
+                    ? "File (up to 100 MB)"
+                    : "File (up to 1 GB)"}
                 <input
-                  key={kind}
-                  required
+                  key={`${kind}:${fileInputVersion}`}
                   type="file"
+                  multiple={kind === "stem"}
+                  disabled={busy || readOnly}
                   accept={
                     kind === "pdf"
                       ? ".pdf"
                       : "audio/wav,audio/mpeg,audio/flac,audio/mp4,audio/ogg"
                   }
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
                 />
               </label>
             </div>
-            <button disabled={busy || !file || readOnly}>
-              Upload resource
+            {files.length > 0 && (
+              <ul className="upload-file-list" aria-label="Files to upload">
+                {files.map((file, index) => (
+                  <li key={`${file.name}:${index}`}>{file.name}</li>
+                ))}
+              </ul>
+            )}
+            {uploadProgress && (
+              <p role="status">
+                Uploading {uploadProgress.index} of {uploadProgress.total}:{" "}
+                {uploadProgress.name}
+              </p>
+            )}
+            <button
+              disabled={busy || !files.length || readOnly || !!uploadProgress}
+            >
+              {uploadProgress
+                ? "Uploading…"
+                : kind === "stem" && files.length > 1
+                  ? `Upload ${files.length} stems`
+                  : "Upload resource"}
             </button>
           </form>
         </div>
