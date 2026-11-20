@@ -1,9 +1,9 @@
+import { itemThemeId, itemThemeBinding } from "./theme-catalog";
 import { markThemeControls } from "./theme-controls";
 import {
   themeChanges,
   resolveThemeStyle,
   type ThemeCatalog,
-  type ThemeBinding,
   type ThemeOverrides,
   type ThemeAppearance,
 } from "@church/slides-model";
@@ -284,14 +284,11 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         commit({ ...current, document });
         return;
       }
-      const binding: ThemeBinding = {
-        themeId: id === "service-default" ? item.serviceDefaultThemeId! : id,
-        ...(id === "service-default" ? { useServiceTypeDefault: true } : {}),
-        overrides: {},
-      };
+      const binding = itemThemeBinding(id, item.serviceDefaultThemeId);
       const chosen = themeCatalog?.themes.find(
         (theme) =>
-          theme.id === (binding.themeId ?? themeCatalog.defaultThemeId),
+          theme.id ===
+          itemThemeId(binding, themeCatalog, item.serviceDefaultThemeId),
       );
       if (!chosen) return;
       commit({
@@ -313,7 +310,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       if (!binding) return;
       const chosen = themeCatalog?.themes.find(
         (theme) =>
-          theme.id === (binding.themeId ?? themeCatalog.defaultThemeId),
+          theme.id ===
+          itemThemeId(binding, themeCatalog, item.serviceDefaultThemeId),
       );
       if (!chosen) return;
       const overrides = { ...binding.overrides } as Record<string, unknown>;
@@ -425,19 +423,14 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             <label>
               Theme
               <select
-                value={
-                  frame.document.theme?.useServiceTypeDefault
-                    ? "service-default"
-                    : frame.document.theme
-                      ? frame.document.theme.themeId
-                      : "custom"
-                }
+                value={itemThemeId(
+                  frame.document.theme,
+                  themeCatalog,
+                  item.serviceDefaultThemeId,
+                )}
                 onChange={(e) => applyTheme(e.target.value)}
               >
                 <option value="custom">Custom formatting</option>
-                {item.serviceDefaultThemeId && (
-                  <option value="service-default">Service type default</option>
-                )}
                 {themeCatalog.themes.map((theme) => (
                   <option key={theme.id} value={theme.id}>
                     {theme.name}

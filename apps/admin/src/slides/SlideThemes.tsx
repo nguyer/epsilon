@@ -227,15 +227,15 @@ export const SlideThemes = forwardRef<
               }
             />
           ))}
-        </div>
-        <div className="theme-list-actions">
-          <button
-            disabled={busy || !connected || !theme}
-            onClick={() => void openDialog("create")}
-          >
-            <SlidesIcon name="add" />
-            Create theme
-          </button>
+          <div className="theme-list-actions">
+            <button
+              disabled={busy || !connected || !theme}
+              onClick={() => void openDialog("create")}
+            >
+              <SlidesIcon name="add" />
+              Create theme
+            </button>
+          </div>
         </div>
         {error && !dialog && (
           <p role="alert" className="theme-list-error">

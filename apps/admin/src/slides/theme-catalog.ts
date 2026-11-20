@@ -1,4 +1,4 @@
-import type { ThemeCatalog } from "@church/slides-model";
+import type { ThemeCatalog, ThemeBinding } from "@church/slides-model";
 export function mergeThemeCatalog(
   previous: ThemeCatalog | null,
   next: ThemeCatalog,
@@ -19,5 +19,29 @@ export function mergeThemeCatalog(
           ? 1
           : a.name.localeCompare(b.name),
     ),
+  };
+}
+
+/** Inheritance is internal; the picker always selects a real named theme. */
+export function itemThemeId(
+  binding: ThemeBinding | undefined,
+  catalog: Pick<ThemeCatalog, "defaultThemeId">,
+  serviceDefaultThemeId?: string,
+) {
+  if (!binding) return "custom";
+  return (
+    (binding.useServiceTypeDefault ? serviceDefaultThemeId : undefined) ??
+    binding.themeId ??
+    catalog.defaultThemeId
+  );
+}
+export function itemThemeBinding(
+  id: string,
+  serviceDefaultThemeId?: string,
+): ThemeBinding {
+  return {
+    themeId: id,
+    ...(id === serviceDefaultThemeId ? { useServiceTypeDefault: true } : {}),
+    overrides: {},
   };
 }

@@ -162,3 +162,28 @@ test("newer catalogs remove deleted themes and stale catalogs cannot resurrect t
   assert.deepEqual(after.themes, []);
   assert.deepEqual(mergeThemeCatalog(after, before).themes, []);
 });
+
+test("the item theme picker shows the effective named theme while preserving service-type inheritance internally", async () => {
+  const { itemThemeId, itemThemeBinding } =
+    await import("../src/slides/theme-catalog");
+  const catalog = { defaultThemeId: "global" };
+  const binding = itemThemeBinding("youth", "youth");
+  assert.equal(binding.useServiceTypeDefault, true);
+  assert.equal(itemThemeId(binding, catalog, "youth"), "youth");
+  assert.equal(
+    itemThemeId(binding, catalog, "sunday"),
+    "sunday",
+    "A changed service-type default resolves to its actual theme",
+  );
+  const explicit = itemThemeBinding("other", "youth");
+  assert.equal(explicit.useServiceTypeDefault, undefined);
+  assert.equal(itemThemeId(explicit, catalog, "sunday"), "other");
+  assert.equal(
+    itemThemeId(
+      themeBindingInput.parse({ themeId: null, overrides: {} }),
+      catalog,
+    ),
+    churchDefaultThemeId,
+  );
+  assert.equal(itemThemeId(undefined, catalog, "youth"), "custom");
+});

@@ -893,13 +893,13 @@
   line-height: 18px;
 }
 .slides-console[data-appearance] .order-heading > .service-sidebar-toggle {
-  width: 34px;
-  height: 34px;
-  min-height: 34px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 5px;
   display: grid;
   place-items: center;
-  flex: 0 0 34px;
+  flex: 0 0 36px;
   border: 1px solid var(--line);
   border-radius: 3px;
   background: var(--control);
