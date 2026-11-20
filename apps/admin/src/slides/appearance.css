@@ -971,23 +971,7 @@
   flex: 1;
   min-height: 0;
 }
-.theme-management {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--line);
-}
-.theme-management h2 {
-  flex: 1;
-  margin: 0;
-  font-size: 16px;
-}
-.theme-management button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
+
 .theme-list-actions button {
   display: inline-flex;
   align-items: center;
@@ -1015,4 +999,14 @@
 }
 .theme-list-error {
   padding: 0 12px;
+}
+
+.slides-console[data-appearance] .editor-toolbar .editor-icon-button {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 6px;
+  flex: 0 0 36px;
+  display: grid;
+  place-items: center;
 }

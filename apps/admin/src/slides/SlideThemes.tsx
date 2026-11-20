@@ -244,32 +244,35 @@ export const SlideThemes = forwardRef<
         )}
       </aside>
       <div className="theme-editor">
-        {theme && (
-          <div className="theme-management">
-            <h2>{theme.name}</h2>
-            {theme.id !== churchDefaultThemeId && (
-              <>
-                <button
-                  disabled={busy || !connected}
-                  onClick={() => void openDialog("rename")}
-                >
-                  Rename
-                </button>
-                <button
-                  disabled={busy || !connected}
-                  onClick={() => void openDialog("delete")}
-                >
-                  Delete theme
-                </button>
-              </>
-            )}
-          </div>
-        )}
         {item && theme && (
           <SlideEditor
             key={`${theme.id}:${editorVersion}`}
             ref={editor}
             themeMode
+            toolbarActions={
+              theme.id !== churchDefaultThemeId ? (
+                <>
+                  <button
+                    className="secondary editor-icon-button"
+                    aria-label="Rename theme"
+                    title="Rename theme"
+                    disabled={busy || !connected}
+                    onClick={() => void openDialog("rename")}
+                  >
+                    <SlidesIcon name="rename" />
+                  </button>
+                  <button
+                    className="secondary editor-icon-button"
+                    aria-label="Delete theme"
+                    title="Delete theme"
+                    disabled={busy || !connected}
+                    onClick={() => void openDialog("delete")}
+                  >
+                    <SlidesIcon name="trash" />
+                  </button>
+                </>
+              ) : undefined
+            }
             item={item}
             mediaToken={token}
             removed={false}

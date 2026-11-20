@@ -1,4 +1,8 @@
 const paths: Record<string, string> = {
+  download: "M12 3v12M7 10l5 5 5-5M4 16v5h16v-5",
+  trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
+  undo: "M9 4 3 10l6 6M3 10h11a7 7 0 0 1 7 7v3",
+  rename: "M15 4l5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z",
   close: "M6 6l12 12M18 6 6 18",
   bold: "M6 4h7a4 4 0 0 1 0 8H6Zm0 8h8a4 4 0 0 1 0 8H6Z",
   italic: "M10 4h10M4 20h10M15 4 9 20",

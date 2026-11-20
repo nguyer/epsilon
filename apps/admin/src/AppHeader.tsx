@@ -17,10 +17,12 @@ export function AccountToolbar({
   beforeLeave,
   children,
   status,
+  beforeApps,
 }: {
   beforeLeave?: () => Promise<boolean>;
   children?: ReactNode;
   status?: ReactNode;
+  beforeApps?: ReactNode;
 }) {
   const user = useCurrentUser();
   return (
@@ -34,6 +36,7 @@ export function AccountToolbar({
       >
         <AppIcon name="user" />
       </span>
+      {beforeApps}
       <AppLauncher beforeLeave={beforeLeave} />
       {children}
       <button

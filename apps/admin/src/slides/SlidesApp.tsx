@@ -45,9 +45,11 @@ async function request<T>(
   session: Session | null,
   method = "GET",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const res = await fetch("/api/slides" + path, {
     method,
+    signal,
     headers: {
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
@@ -115,6 +117,60 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       return null;
     }
   });
+  const exportAbort = useRef<AbortController | null>(null);
+  const [exportProgress, setExportProgress] = useState<{
+    done: number;
+    total: number;
+    title: string;
+    error?: string;
+  } | null>(null);
+  useEffect(() => () => exportAbort.current?.abort(), []);
+  async function exportService() {
+    if (!room || exportAbort.current) return;
+    const controller = new AbortController();
+    exportAbort.current = controller;
+    setExportProgress({ done: 0, total: 0, title: room.service.title });
+    try {
+      const saved = themes
+        ? await themeEditor.current?.flush()
+        : editing
+          ? await editor.current?.flush()
+          : true;
+      if (saved === false)
+        throw new Error("Save the current changes before exporting.");
+      controller.signal.throwIfAborted();
+      const snapshot = await request<Room>(
+        `/services/${room.service.id}`,
+        session,
+        "GET",
+        undefined,
+        controller.signal,
+      );
+      controller.signal.throwIfAborted();
+      const { exportPowerPoint } = await import("./powerpoint-export");
+      await exportPowerPoint(
+        snapshot,
+        controller.signal,
+        (done, total, title) => setExportProgress({ done, total, title }),
+      );
+      setExportProgress(null);
+    } catch (error) {
+      if (controller.signal.aborted) setExportProgress(null);
+      else
+        setExportProgress((old) => ({
+          done: old?.done ?? 0,
+          total: old?.total ?? 0,
+          title: room.service.title,
+          error: (error as Error).message,
+        }));
+    } finally {
+      exportAbort.current = null;
+    }
+  }
+  function closeExport() {
+    exportAbort.current?.abort();
+    setExportProgress(null);
+  }
   const [services, setServices] = useState<ServicePlan[]>([]),
     [serviceId, setServiceId] = useState(
       () =>
@@ -611,7 +667,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       const element = event.target instanceof HTMLElement ? event.target : null;
       const typing =
         !!element?.closest(
-          "input, textarea, select, [role=textbox], .app-launcher",
+          "dialog, input, textarea, select, [role=textbox], .app-launcher",
         ) || !!element?.isContentEditable;
       const direction = arrowDirection(
         event,
@@ -670,6 +726,17 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         </span>
         <AccountToolbar
           beforeLeave={leaveDraft}
+          beforeApps={
+            <button
+              className="secondary service-powerpoint-export"
+              aria-label="Export service to PowerPoint"
+              title="Export service to PowerPoint"
+              disabled={!room || !connected || busy || !!exportProgress}
+              onClick={() => void exportService()}
+            >
+              <SlidesIcon name="download" />
+            </button>
+          }
           status={
             <span
               className={`toolbar-connection ${connected ? "connected" : "disconnected"}`}
@@ -717,6 +784,40 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           </button>
         </AccountToolbar>
       </header>
+      {exportProgress && (
+        <Modal
+          title={
+            exportProgress.error ? "PowerPoint export" : "Exporting PowerPoint"
+          }
+          close={closeExport}
+        >
+          {exportProgress.error ? (
+            <p className="error" role="alert">
+              {exportProgress.error}
+            </p>
+          ) : (
+            <>
+              <p role="status">
+                {exportProgress.total
+                  ? `${exportProgress.done} of ${exportProgress.total} slides · ${exportProgress.title}`
+                  : "Preparing service slides…"}
+              </p>
+              {exportProgress.total > 0 && (
+                <progress
+                  max={exportProgress.total}
+                  value={exportProgress.done}
+                  aria-label="Export progress"
+                />
+              )}
+            </>
+          )}
+          <div className="modal-actions">
+            <button className="secondary" onClick={closeExport}>
+              {exportProgress.error ? "Close" : "Cancel"}
+            </button>
+          </div>
+        </Modal>
+      )}
       {adding && (
         <AddServiceItem
           template={!!room?.service.isTemplate}

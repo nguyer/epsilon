@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
   type RefObject,
+  type ReactNode,
 } from "react";
 import { NumericSlider } from "./NumericSlider";
 import { fontWeights, resolvedFontWeight } from "@church/slides-model";
@@ -72,6 +73,7 @@ type Props = {
     sourceHash: string,
   ) => Promise<RecordState>;
   done: () => void;
+  toolbarActions?: ReactNode;
   removeItem?: () => void;
   removeDisabled?: boolean;
   discard: () => void;
@@ -92,6 +94,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       done,
       discard,
       presence,
+      toolbarActions,
       removeItem,
       removeDisabled,
     },
@@ -912,21 +915,26 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                     ? "Save conflict"
                     : "Not saved"}
           </span>
+          {toolbarActions}
           {removeItem && (
             <button
-              className="secondary delete-service-item"
+              className="secondary editor-icon-button"
+              aria-label="Delete item"
+              title="Delete item"
               disabled={removeDisabled}
               onClick={removeItem}
             >
-              Delete item
+              <SlidesIcon name="trash" />
             </button>
           )}
           <button
-            className="secondary"
+            className="secondary editor-icon-button"
+            aria-label="Undo"
+            title="Undo"
             disabled={!history.past.length}
             onClick={undo}
           >
-            Undo
+            <SlidesIcon name="undo" />
           </button>
           <button onClick={done}>Done editing</button>
         </div>

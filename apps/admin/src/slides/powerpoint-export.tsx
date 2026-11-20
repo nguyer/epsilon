@@ -1,0 +1,185 @@
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { mediaUrl, type Room, type MediaReference } from "@church/slides-model";
+import { SlideCanvas } from "./SlideCanvas";
+import { powerPointSlides, powerPointFilename } from "./powerpoint-model";
+import {
+  powerPointDeck,
+  type PowerPointImage,
+  type PowerPointTextLayout,
+} from "./powerpoint-deck";
+
+function wait<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+  label: string,
+): Promise<T> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => finish(signal.reason);
+    const timer = setTimeout(
+      () =>
+        finish(new Error(`${label} timed out. Please try exporting again.`)),
+      30000,
+    );
+    let settled = false;
+    const finish = (error: unknown, value?: T) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      if (error) reject(error);
+      else resolve(value!);
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(
+      (value) => finish(null, value),
+      (error) => finish(error),
+    );
+  });
+}
+async function imageAsset(
+  media: MediaReference,
+  signal: AbortSignal,
+): Promise<PowerPointImage> {
+  const response = await fetch(mediaUrl(media), {
+    signal,
+    credentials: "same-origin",
+  });
+  if (!response.ok)
+    throw new Error(
+      "An image could not be downloaded for the PowerPoint export.",
+    );
+  const blob = await response.blob(),
+    url = URL.createObjectURL(blob),
+    image = new Image();
+  image.src = url;
+  try {
+    await wait(image.decode(), signal, "Image loading");
+    signal.throwIfAborted();
+    const width = image.naturalWidth,
+      height = image.naturalHeight;
+    if (!width || !height)
+      throw new Error("An export image has no usable dimensions.");
+    let data: string;
+    if (blob.type === "image/png" || blob.type === "image/jpeg") {
+      data = await wait(
+        new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        }),
+        signal,
+        "Image preparation",
+      );
+    } else {
+      // PowerPoint compatibility: SVG/GIF/WebP are embedded as standalone PNGs,
+      // retaining alpha transparency and leaving slide text fully editable.
+      const canvas = document.createElement("canvas"),
+        scale = Math.min(1, 2048 / Math.max(width, height));
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      canvas
+        .getContext("2d")!
+        .drawImage(image, 0, 0, canvas.width, canvas.height);
+      data = canvas.toDataURL("image/png");
+    }
+    return { data, width, height };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+const frame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+export async function exportPowerPoint(
+  room: Room,
+  signal: AbortSignal,
+  progress: (done: number, total: number, title: string) => void,
+) {
+  const slides = powerPointSlides(room);
+  if (!slides.length) throw new Error("This service has no slides to export.");
+  const host = document.createElement("div");
+  host.setAttribute("aria-hidden", "true");
+  Object.assign(host.style, {
+    position: "fixed",
+    left: "-20000px",
+    top: "0",
+    width: "1280px",
+    height: "720px",
+    pointerEvents: "none",
+  });
+  document.body.append(host);
+  const root = createRoot(host),
+    deck = powerPointDeck(room.service.title);
+  const assets = new Map<string, Promise<PowerPointImage>>();
+  const asset = (media?: MediaReference) => {
+    if (!media) return Promise.resolve(undefined);
+    let promise = assets.get(media.id);
+    if (!promise) {
+      promise = imageAsset(media, signal);
+      assets.set(media.id, promise);
+    }
+    return promise;
+  };
+  try {
+    for (const [index, slide] of slides.entries()) {
+      signal.throwIfAborted();
+      progress(index, slides.length, slide.title);
+      flushSync(() =>
+        root.render(
+          <SlideCanvas
+            key={index}
+            text={slide.text}
+            style={{ ...slide.style, backgroundMedia: undefined }}
+            label="PowerPoint slide"
+          />,
+        ),
+      );
+      await wait(document.fonts.ready, signal, "Font loading");
+      const node = host.querySelector<HTMLElement>(".slide-canvas")!;
+      node.style.borderRadius = "0";
+      await wait(frame().then(frame), signal, "Slide layout");
+      const textLayout = node.querySelector<HTMLElement>(".slide-text-layout"),
+        span = textLayout?.querySelector("span");
+      let metrics: PowerPointTextLayout | undefined;
+      if (textLayout && span) {
+        const origin = node.getBoundingClientRect(),
+          box = textLayout.getBoundingClientRect();
+        metrics = {
+          fontSize: parseFloat(getComputedStyle(textLayout).fontSize),
+          x: box.left - origin.left,
+          y: box.top - origin.top,
+          width: box.width,
+          height: box.height,
+          backgrounds: [...span.getClientRects()].map((rect) => ({
+            x: rect.left - origin.left,
+            y: rect.top - origin.top,
+            width: rect.width,
+            height: rect.height,
+          })),
+        };
+      }
+      const [background, content] = await Promise.all([
+        asset(slide.style.backgroundMedia),
+        asset(slide.media),
+      ]);
+      signal.throwIfAborted();
+      deck.add(slide, { background, content }, metrics);
+      progress(index + 1, slides.length, slide.title);
+    }
+    const blob = await wait(deck.blob(), signal, "PowerPoint creation");
+    signal.throwIfAborted();
+    const url = URL.createObjectURL(blob),
+      link = document.createElement("a");
+    link.href = url;
+    link.download = powerPointFilename(room.service.title);
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+}

@@ -390,3 +390,16 @@ their size without allocating canvases. Touch inertia and interruption are
 handled by the browser. Mouse dragging and arrow keys use the same strip.
 Song/audio selection updates only when a page settles. Incoming metadata and
 PDF page counts are applied while idle, preserving the logical page anchor.
+
+### Temporary PowerPoint export
+
+Slides has an export/download icon in the top toolbar for the selected service.
+It flushes the current editor, fetches a fresh resolved service snapshot and
+exports every slide in service order as a 16:9 `.pptx`. Items with no slides are
+skipped; intentional blank slides are retained. Text is exported as editable PowerPoint text boxes, with image backgrounds
+and image slide content as separate layers. Native text formatting follows the
+slide theme; install the same fonts in PowerPoint for the closest match. Text is
+also included in speaker notes.
+Video backgrounds and video slide content are omitted, using black underneath;
+image content (including PNG/SVG transparency) remains included. Generation runs
+locally in the browser with progress and cancellation and never changes live output.
