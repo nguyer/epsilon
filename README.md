@@ -365,3 +365,20 @@ PCM WAV (8/16/24/32-bit), float WAV (32/64-bit), and supported extensible/RF64 f
 Audio uploads now stream directly to disk and accept up to 1 GB per file; PDF uploads remain limited to 100 MB. `/api/resources/:id` supports standard single byte ranges, suffix ranges and HEAD, including through the device proxy. This is an initial streaming implementation and requires end-to-end testing with the intended iPad/interface and real arrangements before relying on it live.
 
 Charts now uses a minimal reader interface: swipe horizontally through pages and across songs, or select a song from the set list. The music/tool selectors, page/song navigation bars, and annotation action buttons are temporarily removed. Existing annotations remain stored and visible. The compact dock places icon-only Play/Pause and Stop controls before the seek bar, playback time after it, and a chevron above it for opening the scrolling mixer while transport remains visible.
+
+### Device audio preparation
+
+Charts automatically caches immutable audio byte blocks in IndexedDB, partitioned by signed-in user and server origin. It prepares and decodes the current song's starting window before enabling Play, reads WAV headers in one request for ordinary files, and warms the next song's starting source audio at lower network priority. Play then schedules already prepared buffers rather than beginning the starting download. RAM use remains bounded; persisted source blocks are assembled only for the requested interval.
+
+In the set list, **Device audio → Save service audio** downloads the service's stems (or the first practice track when no stems exist). It reports progress, supports cancellation/resume without re-downloading completed files, and checks successful storage writes before reporting completion. **Clear saved audio** removes this account's audio cache on this browser. If IndexedDB or its quota is unavailable, streaming continues and saving reports the problem. The cache requests persistent storage when the user chooses Save, but browsers may still remove site data. Use the same website address when preparing and performing; public-domain and LAN addresses have separate storage. Audio caching does not make sign-in, services, PDFs or the whole app available offline.
+
+For remote live use, save the entire service on each device before the service and verify completion. Automatic next-song preparation is best-effort; it is not a replacement for preparing the service. Saved raw WAV audio still needs decoding when a new song is selected, and Safari still requires an audio-unlock user interaction. The initial download cannot be eliminated; caching avoids repeating it and moves preparation ahead of the performance.
+
+Saved WAV arrangements use a shorter decoded startup buffer (normally four seconds,
+subject to the existing memory window) and fill the larger playback runway after
+starting. WAV sample conversion runs in a Web Worker, with a cooperative fallback
+when workers are unavailable. A separate 48 MiB decoded-buffer LRU accelerates
+reopening songs and exact chunk reuse; it is disposable, clears when accounts or
+the device audio cache change, and does not replace the persistent source files.
+The next song's first decoded chunks are prepared without opening another audio
+device. Internet streams retain the larger startup buffer for continuity.

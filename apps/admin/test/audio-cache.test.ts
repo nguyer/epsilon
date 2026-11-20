@@ -1,0 +1,107 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { IDBFactory } from "fake-indexeddb";
+import { DeviceAudioStore, type AudioStore } from "../src/audio/device-store";
+import { AudioRangeCache, audioBlockCount } from "../src/audio/range-cache";
+import type { Resource } from "@church/music-model";
+const resource = { id: "stem", name: "Stem.wav", bytes: 1500000 } as Resource;
+const bytes = (start: number, end: number) =>
+  Uint8Array.from({ length: end - start + 1 }, (_, i) => (start + i) % 251)
+    .buffer;
+test("saved byte blocks survive a new reader, reassemble exact ranges and are partitioned by user", async () => {
+  const store = new DeviceAudioStore(new IDBFactory(), "cache-test"),
+    calls: { start: number; end: number }[] = [];
+  const cache = new AudioRangeCache(store, async (_, start, end) => {
+    calls.push({ start, end });
+    return bytes(start, end);
+  });
+  cache.setUser("alice");
+  const signal = new AbortController().signal;
+  await cache.save([resource], signal, () => {});
+  assert.equal(calls.length, audioBlockCount(resource.bytes));
+  const status = await cache.status();
+  assert.equal(status.bytes, resource.bytes);
+  assert.equal(status.files[0].savedBlocks, status.files[0].blocks);
+  const reopened = new AudioRangeCache(store, async () => {
+    throw new Error("Network is offline");
+  });
+  reopened.setUser("alice");
+  const range = new Uint8Array(
+    await reopened.range(resource, 65000, 70000, signal),
+  );
+  assert.deepEqual(range, new Uint8Array(bytes(65000, 70000)));
+  await reopened.save([resource], signal, () => {});
+  reopened.setUser("bob");
+  await assert.rejects(reopened.range(resource, 0, 11, signal), /offline/);
+  assert.equal((await reopened.status()).bytes, 0);
+  reopened.setUser("alice");
+  await reopened.clear();
+  assert.equal((await reopened.status()).bytes, 0);
+  await assert.rejects(reopened.range(resource, 0, 11, signal), /offline/);
+});
+test("one cancelled cache reader does not cancel another reader of the same download", async () => {
+  const store = new DeviceAudioStore(new IDBFactory(), "shared-test");
+  let release!: (data: ArrayBuffer) => void,
+    calls = 0,
+    networkSignal: AbortSignal | undefined;
+  const cache = new AudioRangeCache(store, async (_, start, end, signal) => {
+    calls++;
+    networkSignal = signal;
+    return new Promise((resolve) => {
+      release = () => resolve(bytes(start, end));
+    });
+  });
+  cache.setUser("user");
+  const a = new AbortController(),
+    b = new AbortController();
+  const first = cache.range(resource, 0, 11, a.signal),
+    second = cache.range(resource, 0, 11, b.signal);
+  const rejected = assert.rejects(first, { name: "AbortError" });
+  while (!release) await new Promise((resolve) => setTimeout(resolve, 0));
+  a.abort();
+  await rejected;
+  assert.equal(networkSignal!.aborted, false);
+  release(new ArrayBuffer(0));
+  assert.deepEqual(new Uint8Array(await second), new Uint8Array(bytes(0, 11)));
+  assert.equal(calls, 1);
+});
+test("unavailable or full device storage does not break streaming and cannot report a successful save", async () => {
+  const store: AudioStore = {
+    get: async () => null,
+    put: async () => false,
+    files: async () => [],
+    clear: async () => {},
+  };
+  const cache = new AudioRangeCache(store, async (_, start, end) =>
+    bytes(start, end),
+  );
+  cache.setUser("user");
+  assert.equal(
+    (await cache.range(resource, 0, 11, new AbortController().signal))
+      .byteLength,
+    12,
+  );
+  assert.match(cache.storageWarning, /full or unavailable/);
+  await assert.rejects(
+    cache.save([resource], new AbortController().signal, () => {}),
+    /full or unavailable/,
+  );
+});
+test("new resource versions never reuse old cached bytes and playback aborts queued reads", async () => {
+  const store = new DeviceAudioStore(new IDBFactory(), "version-test");
+  let calls = 0;
+  const cache = new AudioRangeCache(store, async (_, start, end) => {
+    calls++;
+    return bytes(start, end);
+  });
+  cache.setUser("user");
+  const signal = new AbortController().signal;
+  await cache.range(resource, 0, 11, signal);
+  await cache.range({ ...resource, bytes: resource.bytes + 1 }, 0, 11, signal);
+  assert.equal(calls, 2);
+  const aborted = new AbortController();
+  aborted.abort();
+  await assert.rejects(cache.range(resource, 0, 11, aborted.signal), {
+    name: "AbortError",
+  });
+});

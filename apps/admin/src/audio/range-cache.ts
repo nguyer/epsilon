@@ -1,0 +1,358 @@
+import { decodedAudio } from "./decoded-cache";
+import type { Resource } from "@church/music-model";
+import {
+  DeviceAudioStore,
+  type AudioStore,
+  type SavedAudio,
+} from "./device-store";
+export type AudioPriority = "playback" | "background";
+const headerBytes = 64 * 1024,
+  blockBytes = 1024 * 1024;
+export function audioBlock(index: number, bytes: number) {
+  const start = index === 0 ? 0 : headerBytes + (index - 1) * blockBytes;
+  return {
+    start,
+    end: Math.min(
+      bytes - 1,
+      start + (index === 0 ? headerBytes : blockBytes) - 1,
+    ),
+  };
+}
+export const audioBlockIndex = (position: number) =>
+  position < headerBytes
+    ? 0
+    : 1 + Math.floor((position - headerBytes) / blockBytes);
+export const audioBlockCount = (bytes: number) =>
+  bytes > 0 ? audioBlockIndex(bytes - 1) + 1 : 0;
+type Download = (
+  resource: Resource,
+  start: number,
+  end: number,
+  signal: AbortSignal,
+  priority: AudioPriority,
+) => Promise<ArrayBuffer>;
+async function download(
+  resource: Resource,
+  start: number,
+  end: number,
+  signal: AbortSignal,
+  priority: AudioPriority,
+) {
+  const response = await fetch(`/api/resources/${resource.id}`, {
+    signal,
+    cache: "no-store",
+    headers: { Range: `bytes=${start}-${end}` },
+    priority: priority === "background" ? "low" : "high",
+  });
+  if (
+    response.status !== 206 ||
+    response.headers.get("content-range") !==
+      `bytes ${start}-${end}/${resource.bytes}`
+  ) {
+    await response.body?.cancel();
+    throw new Error(
+      `Cannot stream ${resource.name}: the server did not return the requested audio range.`,
+    );
+  }
+  const data = await response.arrayBuffer();
+  if (data.byteLength !== end - start + 1)
+    throw new Error(`Incomplete audio range for ${resource.name}.`);
+  return data;
+}
+type Job = { priority: AudioPriority; run: () => void; signal: AbortSignal };
+class NetworkQueue {
+  private active = 0;
+  private background = 0;
+  private jobs: Job[] = [];
+  run<T>(priority: AudioPriority, signal: AbortSignal, work: () => Promise<T>) {
+    return new Promise<T>((resolve, reject) => {
+      const job: Job = {
+        priority,
+        signal,
+        run: () => {
+          signal.removeEventListener("abort", cancel);
+          if (signal.aborted) {
+            reject(signal.reason);
+            this.pump();
+            return;
+          }
+          this.active++;
+          const runningPriority = job.priority;
+          if (runningPriority === "background") this.background++;
+          void work()
+            .then(resolve, reject)
+            .finally(() => {
+              this.active--;
+              if (runningPriority === "background") this.background--;
+              this.pump();
+            });
+        },
+      };
+      const cancel = () => {
+        const index = this.jobs.indexOf(job);
+        if (index >= 0) {
+          this.jobs.splice(index, 1);
+          reject(signal.reason);
+        }
+      };
+      if (signal.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      signal.addEventListener("abort", cancel, { once: true });
+      this.jobs.push(job);
+      this.pump();
+    });
+  }
+  promote(signal: AbortSignal) {
+    const job = this.jobs.find((job) => job.signal === signal);
+    if (job) {
+      job.priority = "playback";
+      this.pump();
+    }
+  }
+  private pump() {
+    while (this.active < 4) {
+      let index = this.jobs.findIndex((job) => job.priority === "playback");
+      if (index < 0) {
+        if (this.active || this.background) return;
+        index = this.jobs.findIndex((job) => job.priority === "background");
+      }
+      if (index < 0) return;
+      this.jobs.splice(index, 1)[0].run();
+    }
+  }
+}
+type Pending = {
+  controller: AbortController;
+  promise: Promise<ArrayBuffer>;
+  users: number;
+};
+export class AudioRangeCache {
+  private user = "";
+  private epoch = 0;
+  private memory = new Map<string, ArrayBuffer>();
+  private memoryBytes = 0;
+  private pending = new Map<string, Pending>();
+  private queue = new NetworkQueue();
+  storageWarning = "";
+  constructor(
+    private store: AudioStore = new DeviceAudioStore(),
+    private fetcher: Download = download,
+    private memoryLimit = 32 * 1024 * 1024,
+  ) {}
+  get namespace() {
+    return `${this.user}:${this.epoch}`;
+  }
+  setUser(user: string | null) {
+    if (this.user === (user ?? "")) return;
+    this.user = user ?? "";
+    this.epoch++;
+    decodedAudio.clear();
+    this.memory.clear();
+    this.memoryBytes = 0;
+    this.storageWarning = "";
+  }
+  private file(resource: Resource, user = this.user): SavedAudio {
+    return {
+      key: `${user}:${resource.id}:${resource.bytes}`,
+      user,
+      id: resource.id,
+      name: resource.name,
+      bytes: resource.bytes,
+      blocks: audioBlockCount(resource.bytes),
+      savedBlocks: 0,
+      savedBytes: 0,
+    };
+  }
+  private remember(key: string, data: ArrayBuffer) {
+    const old = this.memory.get(key);
+    if (old) this.memoryBytes -= old.byteLength;
+    this.memory.delete(key);
+    this.memory.set(key, data);
+    this.memoryBytes += data.byteLength;
+    while (this.memoryBytes > this.memoryLimit && this.memory.size) {
+      const first = this.memory.keys().next().value!;
+      this.memoryBytes -= this.memory.get(first)!.byteLength;
+      this.memory.delete(first);
+    }
+  }
+  private async block(
+    resource: Resource,
+    index: number,
+    signal: AbortSignal,
+    priority: AudioPriority,
+    persistRequired = false,
+  ) {
+    signal.throwIfAborted();
+    const user = this.user,
+      epoch = this.epoch,
+      file = this.file(resource, user),
+      key = `${file.key}:${index}`,
+      bounds = audioBlock(index, resource.bytes);
+    const memory = user ? this.memory.get(key) : undefined;
+    if (memory) {
+      this.remember(key, memory);
+      if (
+        persistRequired &&
+        !(await this.store.put({ key, file: file.key, data: memory }, file))
+      )
+        throw new Error(
+          "Device storage is full or unavailable. Audio can still stream.",
+        );
+      return memory;
+    }
+    let entry = this.pending.get(key);
+    if (!entry) {
+      const controller = new AbortController();
+      const promise = (async () => {
+        const stored = user ? await this.store.get(key) : null;
+        const data =
+          stored?.byteLength === bounds.end - bounds.start + 1
+            ? stored
+            : await this.queue.run(priority, controller.signal, () =>
+                this.fetcher(
+                  resource,
+                  bounds.start,
+                  bounds.end,
+                  controller.signal,
+                  priority,
+                ),
+              );
+        controller.signal.throwIfAborted();
+        if (user && epoch === this.epoch) {
+          this.remember(key, data);
+          if (
+            !stored &&
+            !(await this.store.put({ key, file: file.key, data }, file))
+          )
+            this.storageWarning =
+              "Device storage is full or unavailable. Audio can still stream.";
+        }
+        return data;
+      })();
+      entry = { controller, promise, users: 0 };
+      this.pending.set(key, entry);
+      const own = entry;
+      void promise
+        .finally(() => {
+          if (this.pending.get(key) === own) this.pending.delete(key);
+        })
+        .catch(() => {});
+    }
+    const current = entry;
+    if (priority === "playback") this.queue.promote(current.controller.signal);
+    current.users++;
+    const data = await new Promise<ArrayBuffer>((resolve, reject) => {
+      let done = false;
+      const finish = (error: unknown, value?: ArrayBuffer) => {
+        if (done) return;
+        done = true;
+        signal.removeEventListener("abort", abort);
+        current.users--;
+        if (current.users === 0 && error) current.controller.abort();
+        if (error) reject(error);
+        else resolve(value!);
+      };
+      const abort = () =>
+        finish(signal.reason ?? new DOMException("Aborted", "AbortError"));
+      signal.addEventListener("abort", abort, { once: true });
+      current.promise.then(
+        (value) => finish(null, value),
+        (error) => finish(error),
+      );
+      if (signal.aborted) abort();
+    });
+    signal.throwIfAborted();
+    if (persistRequired) {
+      if (!user) throw new Error("Sign in before saving audio on this device.");
+      if (!(await this.store.put({ key, file: file.key, data }, file)))
+        throw new Error(
+          "Device storage is full or unavailable. Audio can still stream.",
+        );
+    }
+    return data;
+  }
+  async range(
+    resource: Resource,
+    start: number,
+    end: number,
+    signal: AbortSignal,
+    priority: AudioPriority = "playback",
+  ) {
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < 0 ||
+      end < start ||
+      end >= resource.bytes
+    )
+      throw new Error("Invalid audio byte range.");
+    const output = new Uint8Array(end - start + 1);
+    for (
+      let index = audioBlockIndex(start);
+      index <= audioBlockIndex(end);
+      index++
+    ) {
+      const bounds = audioBlock(index, resource.bytes),
+        data = await this.block(resource, index, signal, priority);
+      const first = Math.max(start, bounds.start),
+        last = Math.min(end, bounds.end);
+      output.set(
+        new Uint8Array(data, first - bounds.start, last - first + 1),
+        first - start,
+      );
+    }
+    return output.buffer;
+  }
+  async save(
+    resources: Resource[],
+    signal: AbortSignal,
+    progress: (done: number, total: number, name: string) => void,
+  ) {
+    if (!this.user)
+      throw new Error("Sign in before saving audio on this device.");
+    const unique = [...new Map(resources.map((r) => [r.id, r])).values()],
+      total = unique.reduce((sum, r) => sum + r.bytes, 0);
+    let done = 0;
+    const saved = await this.store.files(this.user);
+    for (const resource of unique) {
+      signal.throwIfAborted();
+      const file = saved.find((file) => file.key === this.file(resource).key);
+      if (
+        file?.savedBlocks === audioBlockCount(resource.bytes) &&
+        file.savedBytes === resource.bytes
+      ) {
+        done += resource.bytes;
+        progress(done, total, resource.name);
+        continue;
+      }
+      for (let index = 0; index < audioBlockCount(resource.bytes); index++) {
+        signal.throwIfAborted();
+        const bounds = audioBlock(index, resource.bytes);
+        await this.block(resource, index, signal, "background", true);
+        done += bounds.end - bounds.start + 1;
+        progress(done, total, resource.name);
+      }
+    }
+  }
+  async status() {
+    const files = await this.store.files(this.user);
+    return {
+      bytes: files.reduce((sum, file) => sum + file.savedBytes, 0),
+      files,
+    };
+  }
+  async clear() {
+    const user = this.user;
+    this.epoch++;
+    decodedAudio.clear();
+    this.memory.clear();
+    this.memoryBytes = 0;
+    await this.store.clear(user);
+    this.storageWarning = "";
+  }
+}
+export const audioCache = new AudioRangeCache();
+export const setAudioCacheUser = (user: string | null) =>
+  audioCache.setUser(user);

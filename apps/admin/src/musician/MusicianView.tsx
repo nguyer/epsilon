@@ -1,10 +1,12 @@
 import { ServiceTypeFilter, useServiceTypeFilter } from "../ServiceTypeFilter";
 import { matchesServiceType } from "../service-type-filter";
 import { AppBrand, AccountToolbar } from "../AppHeader";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ServiceDetail, ServicePlan } from "@church/planning-model";
 import type { Song } from "@church/music-model";
 import { api } from "../api";
+import { ServiceAudioCache, arrangementAudio } from "./ServiceAudioCache";
+import { prepareAudioBeginning } from "../audio/preparation";
 import { RehearsalPlayer } from "../RehearsalPlayer";
 import { PageTransition } from "./page-transition";
 import { MusicPage } from "./MusicPage";
@@ -17,6 +19,8 @@ export function MusicianView({ exit }: { exit: () => void }) {
   const [services, setServices] = useState<ServicePlan[]>([]),
     [plan, setPlan] = useState<ServiceDetail | null>(null),
     [song, setSong] = useState<{ itemId: string; song: Song } | null>(null);
+  const [preparedItem, setPreparedItem] = useState<string | null>(null),
+    [nextStatus, setNextStatus] = useState("");
   const [index, setIndex] = useState(0),
     [firstPage, setFirstPage] = useState(0),
     [error, setError] = useState(""),
@@ -30,10 +34,54 @@ export function MusicianView({ exit }: { exit: () => void }) {
   );
   const queue = plan?.items.filter((i) => i.kind === "song") ?? [],
     item = queue[index];
-  const arrangement =
-    song?.itemId === item?.id
-      ? song?.song.arrangements.find((a) => a.id === item?.arrangementId)
+  const [neighbors, setNeighbors] = useState<Record<string, Song>>({});
+  const activeSong =
+    song && song.itemId === item?.id ? song.song : neighbors[item?.id ?? ""];
+  const arrangement = activeSong?.arrangements.find(
+    (a) => a.id === item?.arrangementId,
+  );
+  const songCache = useRef(new Map<string, Promise<Song>>());
+  function loadSong(id: string) {
+    let pending = songCache.current.get(id);
+    if (!pending) {
+      pending = api<Song>(`/songs/${id}`).catch((error) => {
+        songCache.current.delete(id);
+        throw error;
+      });
+      songCache.current.set(id, pending);
+    }
+    return pending;
+  }
+  useEffect(() => {
+    let active = true;
+    for (const adjacent of [queue[index - 1], queue[index + 1]]) {
+      if (!adjacent?.songId) continue;
+      void loadSong(adjacent.songId)
+        .then((value) => {
+          if (active) setNeighbors((old) => ({ ...old, [adjacent.id]: value }));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, [plan, index]);
+  const neighborPage = (n: number) => {
+    const adjacent = queue[n],
+      value = adjacent && neighbors[adjacent.id];
+    const arr = value?.arrangements.find(
+      (a) => a.id === adjacent.arrangementId,
+    );
+    return arr && value
+      ? {
+          chart: arr.chart,
+          resourceId: arr.resources.find((r) => r.kind === "pdf")?.id ?? null,
+          identity: `${arr.id}:${chartIdentity(arr.chart)}`,
+          title: value.title,
+          arrangementInfo: `${arr.name} · Key ${arr.musicalKey}${arr.bpm ? ` · ${arr.bpm} BPM` : ""} · ${arr.timeSignature}`,
+        }
       : undefined;
+  };
   useEffect(() => {
     let active = true;
     void api<ServicePlan[]>("/services")
@@ -53,11 +101,9 @@ export function MusicianView({ exit }: { exit: () => void }) {
   }, []);
   useEffect(() => {
     let active = true;
-    setSong(null);
     setError("");
-    setDocumentId(null);
     if (item?.songId)
-      void api<Song>(`/songs/${item.songId}`)
+      void loadSong(item.songId)
         .then((value) => {
           if (active) {
             const arr = value.arrangements.find(
@@ -96,6 +142,8 @@ export function MusicianView({ exit }: { exit: () => void }) {
   }, [error, transition]);
   async function selectService(id: string, restore = false) {
     transition.cancel();
+    songCache.current.clear();
+    setNeighbors({});
     setLoading(true);
     setError("");
     setPlan(null);
@@ -124,11 +172,62 @@ export function MusicianView({ exit }: { exit: () => void }) {
   function navigate(n: number, last = false, swiped = false) {
     if (n < 0 || n >= queue.length) return;
     if (!swiped) transition.cancel();
+    const target = queue[n];
+    const arr = neighbors[target.id]?.arrangements.find(
+      (arrangement) => arrangement.id === target.arrangementId,
+    );
+    setDocumentId(
+      arr?.resources.find((resource) => resource.kind === "pdf")?.id ?? null,
+    );
+    if (arr)
+      setAudioMode(
+        arr.resources.some((resource) => resource.kind === "stem")
+          ? "stems"
+          : "practice",
+      );
     setIndex(n);
     writeRoute(`/charts/services/${plan!.id}`, { item: queue[n].id });
     setFirstPage(last ? -1 : 0);
     setShowList(false);
   }
+  const nextItem = queue[index + 1];
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setNextStatus("");
+    if (
+      preparedItem === item?.id &&
+      nextItem?.songId &&
+      nextItem.arrangementId
+    ) {
+      setNextStatus("Preparing the next song’s audio…");
+      void api<Song>(`/songs/${nextItem.songId}`)
+        .then(async (song) => {
+          controller.signal.throwIfAborted();
+          const next = song.arrangements.find(
+            (arrangement) => arrangement.id === nextItem.arrangementId,
+          );
+          if (next && arrangementAudio(next).length)
+            await prepareAudioBeginning(
+              arrangementAudio(next),
+              controller.signal,
+            );
+          if (active)
+            setNextStatus(
+              next && arrangementAudio(next).length
+                ? "The next song’s starting audio is prepared."
+                : "",
+            );
+        })
+        .catch(() => {
+          if (active) setNextStatus("");
+        });
+    }
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [preparedItem, item?.id, nextItem?.songId, nextItem?.arrangementId]);
   const hasStems = arrangement?.resources.some((r) => r.kind === "stem"),
     practices =
       arrangement?.resources.filter((r) => r.kind === "practice") ?? [];
@@ -159,8 +258,8 @@ export function MusicianView({ exit }: { exit: () => void }) {
         </div>
         <AccountToolbar />
       </header>
-      {showList && (
-        <aside className="musician-list">
+      {
+        <aside className="musician-list" hidden={!showList}>
           <ServiceTypeFilter
             filter={typeFilter}
             disabled={loading}
@@ -213,8 +312,16 @@ export function MusicianView({ exit }: { exit: () => void }) {
               )}
             </>
           )}
+          {plan && (
+            <ServiceAudioCache
+              key={plan.id}
+              service={plan}
+              nextStatus={nextStatus}
+              visible={showList}
+            />
+          )}
         </aside>
-      )}
+      }
       <div className="musician-workspace">
         {error && (
           <p className="error" role="alert">
@@ -230,9 +337,11 @@ export function MusicianView({ exit }: { exit: () => void }) {
             <MusicPage
               key={`${item.id}:${documentId ?? "chart"}`}
               transition={transition}
+              previousPage={neighborPage(index - 1)}
+              nextPage={neighborPage(index + 1)}
               resourceId={documentId}
               chart={arrangement.chart}
-              title={song?.song.title ?? item.songTitle ?? "Song"}
+              title={activeSong?.title ?? item.songTitle ?? "Song"}
               arrangementInfo={`${arrangement.name} · Key ${arrangement.musicalKey}${arrangement.bpm ? ` · ${arrangement.bpm} BPM` : ""} · ${arrangement.timeSignature}`}
               identity={`${arrangement.id}:${chartIdentity(arrangement.chart)}`}
               firstPage={firstPage}
@@ -304,6 +413,8 @@ export function MusicianView({ exit }: { exit: () => void }) {
           <RehearsalPlayer
             key={`${item.id}:${audioMode}:${audioMode === "practice" ? selectedPractice?.id : ""}`}
             arrangement={audioArrangement}
+            onPrepared={() => setPreparedItem(item.id)}
+            beforeLoad={transition.whenIdle}
             close={() => setShowList(true)}
             dock
             autoLoad

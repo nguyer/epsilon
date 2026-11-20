@@ -1,3 +1,7 @@
+import { decodedAudio } from "./decoded-cache";
+import { decodePcm } from "./pcm-decoder";
+export { pcmSample } from "./pcm";
+import { audioCache, type AudioPriority } from "./range-cache";
 import type { Resource } from "@church/music-model";
 export type WavChunk = { buffer: AudioBuffer; offset: number };
 export type WavInfo = {
@@ -15,40 +19,40 @@ const tag = (view: DataView, start: number) =>
   String.fromCharCode(
     ...Array.from({ length: 4 }, (_, i) => view.getUint8(start + i)),
   );
-/** A response must be a real, exact byte range; never silently download a whole stem. */
 export async function audioRange(
   resource: Resource,
   start: number,
   end: number,
   signal: AbortSignal,
+  priority: AudioPriority = "playback",
 ) {
-  signal.throwIfAborted();
-  const response = await fetch(`/api/resources/${resource.id}`, {
-    signal,
-    cache: "no-store",
-    headers: { Range: `bytes=${start}-${end}` },
-  });
-  const expected = `bytes ${start}-${end}/${resource.bytes}`;
-  if (
-    response.status !== 206 ||
-    response.headers.get("content-range") !== expected
-  ) {
-    await response.body?.cancel();
-    throw new Error(
-      `Cannot stream ${resource.name}: the server did not return the requested audio range.`,
-    );
-  }
-  const data = await response.arrayBuffer();
-  if (data.byteLength !== end - start + 1)
-    throw new Error(`Incomplete audio range for ${resource.name}.`);
-  return new DataView(data);
+  return new DataView(
+    await audioCache.range(resource, start, end, signal, priority),
+  );
 }
 export async function openWav(
   resource: Resource,
   signal: AbortSignal,
+  priority: AudioPriority = "playback",
 ): Promise<WavInfo> {
   if (resource.bytes < 44) throw new Error(`Invalid WAV: ${resource.name}.`);
-  const header = await audioRange(resource, 0, 11, signal);
+  const header = await audioRange(
+    resource,
+    0,
+    Math.min(resource.bytes, 64 * 1024) - 1,
+    signal,
+    priority,
+  );
+  const read = (start: number, end: number) =>
+    end < header.byteLength
+      ? Promise.resolve(
+          new DataView(
+            header.buffer,
+            header.byteOffset + start,
+            end - start + 1,
+          ),
+        )
+      : audioRange(resource, start, end, signal, priority);
   if (!["RIFF", "RF64"].includes(tag(header, 0)) || tag(header, 8) !== "WAVE")
     throw new Error(
       `Unsupported WAV container: ${resource.name}. Export PCM or floating-point WAV.`,
@@ -61,18 +65,13 @@ export async function openWav(
     blockAlign = 0,
     rf64Bytes = 0;
   for (let count = 0; offset + 8 <= resource.bytes && count < 1024; count++) {
-    const chunk = await audioRange(resource, offset, offset + 7, signal),
+    const chunk = await read(offset, offset + 7),
       name = tag(chunk, 0),
       size = chunk.getUint32(4, true);
     if (name === "fmt ") {
       if (size < 16 || size > 65536 || offset + 8 + size > resource.bytes)
         throw new Error(`Invalid WAV format: ${resource.name}.`);
-      const fmt = await audioRange(
-        resource,
-        offset + 8,
-        offset + 8 + Math.min(size, 40) - 1,
-        signal,
-      );
+      const fmt = await read(offset + 8, offset + 8 + Math.min(size, 40) - 1);
       format = fmt.getUint16(0, true);
       channels = fmt.getUint16(2, true);
       sampleRate = fmt.getUint32(4, true);
@@ -90,7 +89,7 @@ export async function openWav(
       }
     } else if (name === "ds64") {
       if (size < 28) throw new Error("Invalid RF64 metadata.");
-      const ds = await audioRange(resource, offset + 8, offset + 35, signal);
+      const ds = await read(offset + 8, offset + 35);
       rf64Bytes = Number(ds.getBigUint64(8, true));
       if (!Number.isSafeInteger(rf64Bytes))
         throw new Error("RF64 file is too large.");
@@ -131,37 +130,14 @@ export async function openWav(
   }
   throw new Error(`No supported audio data found in ${resource.name}.`);
 }
-export function pcmSample(
-  view: DataView,
-  offset: number,
-  format: number,
-  bits: number,
-) {
-  let value: number;
-  if (format === 3)
-    value =
-      bits === 32
-        ? view.getFloat32(offset, true)
-        : view.getFloat64(offset, true);
-  else if (bits === 8) value = (view.getUint8(offset) - 128) / 128;
-  else if (bits === 16) value = view.getInt16(offset, true) / 32768;
-  else if (bits === 24) {
-    let raw =
-      view.getUint8(offset) |
-      (view.getUint8(offset + 1) << 8) |
-      (view.getUint8(offset + 2) << 16);
-    if (raw & 0x800000) raw -= 0x1000000;
-    value = raw / 8388608;
-  } else value = view.getInt32(offset, true) / 2147483648;
-  return Number.isFinite(value) ? value : 0;
-}
 export async function wavBuffer(
-  context: AudioContext,
+  context: Pick<AudioContext, "createBuffer">,
   resource: Resource,
   info: WavInfo,
   start: number,
   end: number,
   signal: AbortSignal,
+  priority: AudioPriority = "playback",
 ) {
   const first = Math.max(0, Math.round(start * info.sampleRate)),
     last = Math.min(info.frames, Math.round(end * info.sampleRate));
@@ -170,28 +146,30 @@ export async function wavBuffer(
   // against silence at each chunk edge. Only the requested interval is played.
   const readFirst = Math.max(0, first - 32),
     readLast = Math.min(info.frames, last + 32);
+  const key = `${audioCache.namespace}:${resource.id}:${resource.bytes}:${info.sampleRate}:${info.channels}:${info.format}:${info.bits}:${info.dataOffset}:${readFirst}:${readLast}`;
+  const cached = decodedAudio.get(key);
+  if (cached) {
+    signal.throwIfAborted();
+    return { buffer: cached, offset: (first - readFirst) / info.sampleRate };
+  }
   const data = await audioRange(
     resource,
     info.dataOffset + readFirst * info.blockAlign,
     info.dataOffset + readLast * info.blockAlign - 1,
     signal,
+    priority,
   );
   signal.throwIfAborted();
+  const channels = await decodePcm(data.buffer as ArrayBuffer, info, signal);
+  signal.throwIfAborted();
   const buffer = context.createBuffer(
-      info.channels,
-      readLast - readFirst,
-      info.sampleRate,
-    ),
-    bytes = info.bits / 8;
-  for (let channel = 0; channel < info.channels; channel++) {
-    const target = buffer.getChannelData(channel);
-    for (let frame = 0; frame < target.length; frame++)
-      target[frame] = pcmSample(
-        data,
-        frame * info.blockAlign + channel * bytes,
-        info.format,
-        info.bits,
-      );
-  }
+    info.channels,
+    readLast - readFirst,
+    info.sampleRate,
+  );
+  channels.forEach((samples, channel) =>
+    buffer.getChannelData(channel).set(samples),
+  );
+  decodedAudio.put(key, buffer);
   return { buffer, offset: (first - readFirst) / info.sampleRate };
 }

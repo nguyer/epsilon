@@ -44,7 +44,7 @@ test("streaming refuses full-file or incomplete responses rather than allocating
       async () =>
         new Response(new Uint8Array(4), {
           status: 206,
-          headers: { "Content-Range": "bytes 0-11/1200000000" },
+          headers: { "Content-Range": "bytes 0-65535/1200000000" },
         }),
     );
     await assert.rejects(

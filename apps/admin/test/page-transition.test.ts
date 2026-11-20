@@ -11,6 +11,7 @@ class Surface {
   };
   animations: {
     frames: Keyframe[];
+    options: KeyframeAnimationOptions;
     finish: () => void;
     cancel: () => void;
     finished: Promise<void>;
@@ -27,12 +28,12 @@ class Surface {
   replaceChildren(...children: Surface[]) {
     this.children = children;
   }
-  animate(frames: Keyframe[]) {
+  animate(frames: Keyframe[], options: KeyframeAnimationOptions) {
     let finish!: () => void;
     const finished = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    const animation = { frames, finish, cancel: finish, finished };
+    const animation = { frames, options, finish, cancel: finish, finished };
     this.animations.push(animation);
     return animation;
   }
@@ -137,15 +138,21 @@ test("dragged pages and their previews follow the finger and finish from the rel
     "Do not complete the turn while the finger is down",
   );
   transition.finishDrag();
+  const incomingSnapshot = host.children[0];
   const pending = transition.commit(element(incoming));
   assert.equal(
     outgoing.animations[0].frames[0].transform,
     "translateX(-160px)",
   );
-  assert.equal(incoming.animations[0].frames[0].transform, "translateX(640px)");
+  assert.equal(
+    incomingSnapshot.animations[0].frames[0].transform,
+    "translateX(640px)",
+  );
+  const idle = transition.whenIdle(new AbortController().signal);
   outgoing.animations[0].finish();
-  incoming.animations[0].finish();
+  incomingSnapshot.animations[0].finish();
   await pending;
+  await idle;
   assert.equal(transition.running, false);
 });
 test("incomplete drags spring back and book edges resist without turning", async () => {
@@ -185,5 +192,133 @@ test("reversing a drag removes the old direction preview", () => {
     (host.children[0].style as { transform: string }).transform,
     "translateX(40px)",
   );
+  transition.cancel();
+});
+
+test("song-boundary motion starts on release before the destination or audio is ready", async () => {
+  const transition = new PageTransition(),
+    host = new Surface(),
+    old = new Surface(),
+    neighbor = new Surface(),
+    incoming = new Surface();
+  transition.attach(element(host));
+  transition.startDrag(element(old), 1);
+  transition.dragTo(-240, 1, true);
+  transition.showPreview(element(neighbor));
+  const preview = host.children[0],
+    outgoing = host.children[1];
+  let audioReady = false;
+  const idle = transition.whenIdle(new AbortController().signal).then(() => {
+    audioReady = true;
+  });
+  transition.finishDrag();
+  assert.equal(
+    preview.animations.length,
+    1,
+    "Motion begins without waiting for destination rendering",
+  );
+  assert.equal(preview.animations[0].frames[0].transform, "translateX(560px)");
+  assert.ok(
+    Math.abs(Number(preview.animations[0].options.duration) - 532) < 1e-9,
+  );
+  assert.equal(preview.animations[0].options.easing, "cubic-bezier(.4,0,.2,1)");
+  outgoing.animations[0].finish();
+  preview.animations[0].finish();
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.ok(
+    transition.running,
+    "Keep the settled snapshot until the real page is ready",
+  );
+  assert.equal(audioReady, false);
+  await transition.commit(element(incoming));
+  await idle;
+  assert.equal(transition.running, false);
+  assert.equal(audioReady, true);
+});
+test("cancelling a turn releases waiting audio and aborted audio waiters are removed", async () => {
+  const transition = new PageTransition(),
+    host = new Surface(),
+    old = new Surface();
+  transition.attach(element(host));
+  transition.begin(element(old), 1);
+  const abort = new AbortController();
+  const waiting = transition.whenIdle(abort.signal);
+  abort.abort();
+  await assert.rejects(waiting);
+  const next = transition.whenIdle(new AbortController().signal);
+  transition.cancel();
+  await next;
+});
+
+test("a second swipe takes over a ready destination during motion without releasing audio or stale cleanup", async () => {
+  for (const direction of [1, -1]) {
+    const transition = new PageTransition(),
+      host = new Surface(),
+      first = new Surface(),
+      second = new Surface(),
+      third = new Surface();
+    transition.attach(element(host));
+    transition.begin(element(first), 1);
+    const oldCompletion = transition.commit(element(second));
+    let audioReady = false;
+    const idle = transition.whenIdle(new AbortController().signal).then(() => {
+      audioReady = true;
+    });
+    assert.ok(
+      transition.startDrag(element(second), direction),
+      "A follow-up gesture is accepted before the old animation finishes",
+    );
+    const newCopy = host.children[0];
+    transition.dragTo(direction * -100, direction, true);
+    await oldCompletion;
+    assert.equal(
+      host.children[0],
+      newCopy,
+      "Old completion cannot remove the new gesture",
+    );
+    assert.equal(
+      audioReady,
+      false,
+      "Audio stays deferred throughout chained gestures",
+    );
+    transition.finishDrag();
+    const completion = transition.commit(element(third));
+    newCopy.animations[0].finish();
+    third.animations[0].finish();
+    await completion;
+    await idle;
+    assert.equal(transition.running, false);
+    assert.equal(audioReady, true);
+  }
+});
+test("a pending song destination and an active finger drag cannot be interrupted", () => {
+  const transition = new PageTransition(),
+    host = new Surface(),
+    first = new Surface(),
+    next = new Surface();
+  transition.attach(element(host));
+  transition.begin(element(first), 1);
+  assert.equal(transition.startDrag(element(next), 1), false);
+  transition.cancel();
+  transition.startDrag(element(first), 1);
+  assert.equal(transition.startDrag(element(next), -1), false);
+  transition.cancel();
+});
+
+test("a new swipe can also interrupt a cancelled gesture's return animation", async () => {
+  const transition = new PageTransition(),
+    host = new Surface(),
+    page = new Surface();
+  transition.attach(element(host));
+  transition.startDrag(element(page), 1);
+  transition.dragTo(-30, 1, true);
+  const bounce = transition.snapBack();
+  assert.ok(transition.startDrag(element(page), -1));
+  const current = host.children[0];
+  await bounce;
+  assert.equal(host.children[0], current);
+  assert.ok(transition.running);
   transition.cancel();
 });

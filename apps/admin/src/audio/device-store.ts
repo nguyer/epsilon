@@ -1,0 +1,157 @@
+export type SavedAudio = {
+  key: string;
+  user: string;
+  id: string;
+  name: string;
+  bytes: number;
+  blocks: number;
+  savedBlocks: number;
+  savedBytes: number;
+};
+type Block = { key: string; file: string; data: ArrayBuffer };
+export interface AudioStore {
+  get(key: string): Promise<ArrayBuffer | null>;
+  put(block: Block, file: SavedAudio): Promise<boolean>;
+  files(user: string): Promise<SavedAudio[]>;
+  clear(user: string): Promise<void>;
+}
+export class DeviceAudioStore implements AudioStore {
+  private opening: Promise<IDBDatabase> | null = null;
+  constructor(
+    private factory: IDBFactory | undefined = globalThis.indexedDB,
+    private name = "epsilon-audio-v1",
+  ) {}
+  private open() {
+    if (!this.opening)
+      this.opening = new Promise<IDBDatabase>((resolve, reject) => {
+        if (!this.factory) {
+          reject(new Error("Device audio storage is unavailable."));
+          return;
+        }
+        let expired = false;
+        const timer = setTimeout(() => {
+          expired = true;
+          reject(new Error("Device audio storage is unavailable."));
+        }, 2000);
+        const request = this.factory.open(this.name, 1);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          db.createObjectStore("blocks", { keyPath: "key" }).createIndex(
+            "file",
+            "file",
+          );
+          db.createObjectStore("files", { keyPath: "key" }).createIndex(
+            "user",
+            "user",
+          );
+        };
+        request.onsuccess = () => {
+          clearTimeout(timer);
+          if (expired) {
+            request.result.close();
+            return;
+          }
+          const db = request.result;
+          db.onversionchange = () => {
+            db.close();
+            this.opening = null;
+          };
+          resolve(db);
+        };
+        request.onerror = () => {
+          clearTimeout(timer);
+          reject(request.error);
+        };
+      });
+    return this.opening;
+  }
+  async get(key: string) {
+    try {
+      const db = await this.open();
+      return await new Promise<ArrayBuffer | null>((resolve, reject) => {
+        const tx = db.transaction("blocks", "readonly"),
+          request = tx.objectStore("blocks").get(key);
+        let result: ArrayBuffer | null = null;
+        request.onsuccess = () => {
+          const data = request.result?.data;
+          if (data instanceof ArrayBuffer) result = data;
+        };
+        tx.oncomplete = () => resolve(result);
+        tx.onabort = tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      return null;
+    }
+  }
+  async put(block: Block, file: SavedAudio) {
+    try {
+      const db = await this.open();
+      return await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction(["blocks", "files"], "readwrite"),
+          blocks = tx.objectStore("blocks"),
+          files = tx.objectStore("files"),
+          old = blocks.get(block.key);
+        old.onsuccess = () => {
+          const meta = files.get(file.key);
+          meta.onsuccess = () => {
+            const previous = meta.result as SavedAudio | undefined;
+            blocks.put(block);
+            files.put({
+              ...file,
+              savedBlocks: (previous?.savedBlocks ?? 0) + (old.result ? 0 : 1),
+              savedBytes:
+                (previous?.savedBytes ?? 0) +
+                (old.result ? 0 : block.data.byteLength),
+            });
+          };
+        };
+        tx.oncomplete = () => resolve(true);
+        tx.onabort = tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      return false;
+    }
+  }
+  async files(user: string) {
+    try {
+      const db = await this.open();
+      return await new Promise<SavedAudio[]>((resolve, reject) => {
+        const tx = db.transaction("files", "readonly"),
+          request = tx.objectStore("files").index("user").getAll(user);
+        let result: SavedAudio[] = [];
+        request.onsuccess = () => {
+          result = request.result;
+        };
+        tx.oncomplete = () => resolve(result);
+        tx.onabort = tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      return [];
+    }
+  }
+  async clear(user: string) {
+    const db = await this.open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["blocks", "files"], "readwrite"),
+        files = tx.objectStore("files"),
+        blocks = tx.objectStore("blocks"),
+        cursor = files.index("user").openCursor(user);
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (!row) return;
+        const chunks = blocks.index("file").openCursor(row.primaryKey);
+        chunks.onsuccess = () => {
+          const chunk = chunks.result;
+          if (chunk) {
+            chunk.delete();
+            chunk.continue();
+          }
+        };
+        row.delete();
+        row.continue();
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = tx.onerror = () => reject(tx.error);
+    });
+  }
+}

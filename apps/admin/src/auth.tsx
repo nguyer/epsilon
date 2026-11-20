@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { setAudioCacheUser } from "./audio/range-cache";
 import { AppLauncher } from "./AppLauncher";
 import { canAccess, type CurrentUser } from "./access";
 export { canAccess } from "./access";
@@ -44,6 +45,7 @@ export async function signOut() {
   try {
     await fetch("/api/auth/logout", { method: "POST" });
   } finally {
+    setAudioCacheUser(null);
     sessionStorage.removeItem("church.slides.session");
     location.assign(location.pathname);
   }
@@ -65,6 +67,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         const res = await fetch("/api/auth/me");
         if (res.ok) {
           const u = await res.json();
+          setAudioCacheUser(u.id);
           setUser(u);
           sessionStorage.setItem(
             "church.slides.session",

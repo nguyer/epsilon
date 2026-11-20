@@ -13,12 +13,16 @@ export function RehearsalPlayer({
   dock = false,
   autoLoad = false,
   audioMode = "stems",
+  onPrepared,
+  beforeLoad,
 }: {
   arrangement: Arrangement;
   close: () => void;
   dock?: boolean;
   autoLoad?: boolean;
   audioMode?: "stems" | "practice";
+  onPrepared?: () => void;
+  beforeLoad?: (signal: AbortSignal) => Promise<void>;
 }) {
   const stems = arrangement.resources
     .filter((r) => r.kind === (audioMode === "practice" ? "practice" : "stem"))
@@ -80,13 +84,18 @@ export function RehearsalPlayer({
     setOutputChannels(0);
     setPresetBlocked(false);
     try {
+      await beforeLoad?.(controller.signal);
+      controller.signal.throwIfAborted();
       const player = new RehearsalEngine();
       engine.current = player;
       setOutputChannels(player.outputChannels);
       await player.load(stems, controller.signal, (count) => {
         if (current === generation.current) setProgress(count);
       });
-      if (current === generation.current) setReady(true);
+      if (current === generation.current) {
+        setReady(true);
+        onPrepared?.();
+      }
     } catch (e) {
       if (current === generation.current) {
         engine.current?.dispose();
@@ -377,7 +386,9 @@ export function RehearsalPlayer({
             onClick={() => void load()}
           >
             {loading
-              ? `Loading ${progress}/${stems.length} stems…`
+              ? progress === stems.length
+                ? "Preparing audio…"
+                : `Loading ${progress}/${stems.length} stems…`
               : audioMode === "practice"
                 ? "Load practice track"
                 : "Load stems"}

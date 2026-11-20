@@ -4,6 +4,8 @@ import {
   type RehearsalMix,
   type OutputRoute,
 } from "@church/music-model";
+import { audioCache } from "./range-cache";
+import { isWav, streamTiming } from "./preparation";
 import { openWav, wavBuffer, type WavInfo, type WavChunk } from "./wav";
 export type { OutputRoute } from "@church/music-model";
 type PlaybackNavigator = { audioSession?: { type: string } };
@@ -49,7 +51,12 @@ export class RehearsalEngine {
   private streamPending = false;
   private queuedUntil = 0;
   private streamWindow = 12;
+  private startupWindow = 12;
   private chunkSeconds = 2;
+  private prepared: {
+    offset: number;
+    chunks: { start: number; end: number; buffers: Map<string, WavChunk> }[];
+  } | null = null;
   get streaming() {
     return [...this.tracks.values()].some((track) => !!track.wav);
   }
@@ -97,8 +104,6 @@ export class RehearsalEngine {
     signal: AbortSignal,
     progress: (count: number) => void,
   ) {
-    const isWav = (r: Resource) =>
-      /^audio\/(?:x-)?wav$/i.test(r.mime) || /\.wav$/i.test(r.name);
     if (resources.length > 32)
       throw new Error("Playback supports up to 32 stems per arrangement.");
     if (
@@ -109,23 +114,27 @@ export class RehearsalEngine {
         "Compressed audio exceeds the 250 MB loading limit. Use PCM WAV stems for large arrangements.",
       );
     const decodedBudget = resources.some(isWav) ? 128 : 512;
+    const wavs = resources.filter(isWav),
+      headers = new Map<string, WavInfo>();
+    let nextHeader = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(4, wavs.length) }, async () => {
+        while (nextHeader < wavs.length) {
+          const resource = wavs[nextHeader++];
+          signal.throwIfAborted();
+          headers.set(resource.id, await openWav(resource, signal));
+        }
+      }),
+    );
     let memory = 0;
     for (const resource of resources) {
       signal.throwIfAborted();
       let buffer: AudioBuffer | undefined, wav: WavInfo | undefined;
-      if (isWav(resource)) wav = await openWav(resource, signal);
+      if (isWav(resource)) wav = headers.get(resource.id)!;
       else {
-        const response = await fetch(`/api/resources/${resource.id}`, {
-          signal,
-          cache: "no-store",
-        });
-        if (!response.ok)
-          throw new Error(
-            `Could not download ${resource.name}. Reload the song and try again.`,
-          );
         try {
           buffer = await this.context.decodeAudioData(
-            await response.arrayBuffer(),
+            await audioCache.range(resource, 0, resource.bytes - 1, signal),
           );
         } catch (error) {
           signal.throwIfAborted();
@@ -178,22 +187,31 @@ export class RehearsalEngine {
         sum + (track.wav ? track.wav.sampleRate * track.wav.channels * 4 : 0),
       0,
     );
-    this.chunkSeconds = Math.max(
-      0.25,
-      Math.min(
-        2,
-        Math.floor(((32 * 1024 * 1024) / Math.max(1, bytesPerSecond)) * 4) / 4,
-      ),
-    );
-    this.streamWindow = Math.max(
-      this.chunkSeconds * 3,
-      Math.min(
-        20,
-        Math.floor(
-          (96 * 1024 * 1024) / Math.max(1, bytesPerSecond) / this.chunkSeconds,
-        ) * this.chunkSeconds,
-      ),
-    );
+    const timing = streamTiming(bytesPerSecond);
+    this.chunkSeconds = timing.chunk;
+    this.streamWindow = timing.window;
+    // A complete local copy needs less startup runway than an internet stream.
+    const saved = (await audioCache.status()).files;
+    const local = resources
+      .filter(isWav)
+      .every((resource) =>
+        saved.some(
+          (file) =>
+            file.id === resource.id &&
+            file.bytes === resource.bytes &&
+            file.savedBytes === resource.bytes &&
+            file.savedBlocks === file.blocks,
+        ),
+      );
+    this.startupWindow = local
+      ? Math.min(timing.window, Math.max(4, timing.chunk * 2))
+      : timing.window;
+    if (this.streaming) {
+      const chunks = await this.prepareWindow(0, signal);
+      signal.throwIfAborted();
+      if (this.disposed) throw new Error("Player closed");
+      this.prepared = { offset: 0, chunks };
+    }
   }
   get position() {
     return Math.min(
@@ -344,28 +362,37 @@ export class RehearsalEngine {
     }
     this.queuedUntil = end;
   }
+  private async prepareWindow(offset: number, signal: AbortSignal) {
+    const prepared: {
+      start: number;
+      end: number;
+      buffers: Map<string, WavChunk>;
+    }[] = [];
+    for (
+      let start = offset;
+      start < Math.min(this.duration, offset + this.startupWindow);
+      start += this.chunkSeconds
+    ) {
+      const end = Math.min(this.duration, start + this.chunkSeconds);
+      prepared.push({
+        start,
+        end,
+        buffers: await this.prepareChunk(start, end, signal),
+      });
+    }
+    return prepared;
+  }
   private async playStream(command: number) {
     this.buffering = true;
     const controller = new AbortController();
     this.streamAbort = controller;
     try {
-      const prepared: {
-        start: number;
-        end: number;
-        buffers: Map<string, WavChunk>;
-      }[] = [];
-      for (
-        let start = this.offset;
-        start < Math.min(this.duration, this.offset + this.streamWindow);
-        start += this.chunkSeconds
-      ) {
-        const end = Math.min(this.duration, start + this.chunkSeconds);
-        prepared.push({
-          start,
-          end,
-          buffers: await this.prepareChunk(start, end, controller.signal),
-        });
-      }
+      const warmed = this.prepared;
+      this.prepared = null;
+      const prepared =
+        warmed?.offset === this.offset
+          ? warmed.chunks
+          : await this.prepareWindow(this.offset, controller.signal);
       if (command !== this.command || this.disposed) return;
       this.startedAt = this.context.currentTime + 0.15;
       this.playing = true;
@@ -546,6 +573,7 @@ export class RehearsalEngine {
     if (this.disposed) return;
     this.stop();
     this.disposed = true;
+    this.prepared = null;
     this.tracks.forEach((track) => {
       track.gain.disconnect();
       track.splitter.disconnect();

@@ -13,8 +13,19 @@ import { completesPageSwipe } from "./page-gesture";
 import { readerPage } from "./reader-page";
 import { layoutChart } from "./chord-chart";
 GlobalWorkerOptions.workerSrc = workerUrl;
+type NeighborPage = {
+  chart: string;
+  resourceId: string | null;
+  identity: string;
+  title: string;
+  arrangementInfo: string;
+};
 export function MusicPage({
   resourceId,
+  previewOnly = false,
+  onReady,
+  previousPage,
+  nextPage,
   transition,
   chart,
   identity,
@@ -32,6 +43,10 @@ export function MusicPage({
   penOnly,
 }: {
   resourceId: string | null;
+  previewOnly?: boolean;
+  onReady?: (paper: HTMLDivElement) => void;
+  previousPage?: NeighborPage;
+  nextPage?: NeighborPage;
   transition: PageTransition;
   chart: string;
   identity: string;
@@ -72,8 +87,17 @@ export function MusicPage({
       dragging: boolean;
       direction: number;
     } | null>(null);
+  const [neighborsEnabled, setNeighborsEnabled] = useState(!transition.running);
+  useEffect(() => {
+    const abort = new AbortController();
+    void transition
+      .whenIdle(abort.signal)
+      .then(() => setNeighborsEnabled(true))
+      .catch(() => {});
+    return () => abort.abort();
+  }, [transition]);
   const layout = useMemo(
-    () => layoutChart(chart, size.width, size.height),
+    () => layoutChart(measured ? chart : "", size.width, size.height),
     [chart, size.width, size.height],
   );
   const count = resourceId ? (pdf?.numPages ?? 0) : layout.pages.length;
@@ -167,8 +191,8 @@ export function MusicPage({
     if (measured && count) onPage?.(safePage);
   }, [measured, safePage, count]);
   useEffect(() => {
-    if (error) transition.cancel();
-  }, [error, transition]);
+    if (error && !previewOnly) transition.cancel();
+  }, [error, previewOnly, transition]);
   useLayoutEffect(() => {
     if (
       !measured ||
@@ -178,15 +202,19 @@ export function MusicPage({
       return;
     let second = 0;
     const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(
-        () => void transition.commit(paper.current),
-      );
+      second = requestAnimationFrame(() => {
+        if (previewOnly) {
+          if (paper.current) onReady?.(paper.current);
+        } else void transition.commit(paper.current);
+      });
     });
     return () => {
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
   }, [
+    previewOnly,
+    onReady,
     measured,
     error,
     resourceId,
@@ -220,9 +248,11 @@ export function MusicPage({
       event.preventDefault();
       turn(shortcut === "previous" ? -1 : 1);
     };
+    if (previewOnly) return;
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
   }, [
+    previewOnly,
     measured,
     count,
     safePage,
@@ -284,13 +314,47 @@ export function MusicPage({
           {error} <button onClick={nextSong}>Next song</button>
         </p>
       )}
+      {!previewOnly &&
+        neighborsEnabled &&
+        [previousPage, nextPage].map(
+          (neighbor, n) =>
+            neighbor && (
+              <div
+                className="neighbor-page-source"
+                aria-hidden="true"
+                key={`${n}:${neighbor.identity}:${neighbor.resourceId}`}
+              >
+                <MusicPage
+                  {...neighbor}
+                  transition={transition}
+                  previewOnly
+                  firstPage={n === 0 ? -1 : 0}
+                  onReady={(node) => {
+                    if (
+                      dragDirection === (n === 0 ? -1 : 1) &&
+                      (previewPage < 0 || previewPage >= count)
+                    )
+                      transition.showPreview(node);
+                  }}
+                  nextSong={() => {}}
+                  previousSong={() => {}}
+                  hasNextSong={false}
+                  hasPreviousSong={false}
+                  tool="turn"
+                  text=""
+                  color={color}
+                  penOnly
+                />
+              </div>
+            ),
+        )}
       <div
         ref={frame}
         className="music-frame"
         onPointerDown={(e) => {
           if (
+            previewOnly ||
             tool !== "turn" ||
-            transition.running ||
             !e.isPrimary ||
             (e.target as Element).closest("button, input, select, a")
           )
@@ -322,6 +386,7 @@ export function MusicPage({
           ) {
             gesture.dragging = transition.startDrag(paper.current, direction);
             if (gesture.dragging) {
+              setNeighborsEnabled(true);
               gesture.direction = direction;
               setDragDirection(direction);
             }
@@ -397,7 +462,7 @@ export function MusicPage({
               arrangementInfo={arrangementInfo}
             />
           )}
-          {count > 0 && !rendering && !error && (
+          {!previewOnly && count > 0 && !rendering && !error && (
             <AnnotationLayer
               key={`${resourceId || `${identity}:${layout.signature}`}:${safePage}`}
               pageKey={`${resourceId || `${identity}:${layout.signature}`}:${safePage}`}

@@ -1,7 +1,26 @@
-import { test, mock } from "node:test";
+import { DeviceAudioStore } from "../src/audio/device-store";
+import { IDBFactory } from "fake-indexeddb";
+import { AudioRangeCache, audioCache } from "../src/audio/range-cache";
+import { test, mock, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { RehearsalEngine, requestPlaybackSession } from "../src/audio/engine";
+import { setAudioCacheUser } from "../src/audio/range-cache";
 import type { Resource } from "@church/music-model";
+let cacheTest = 0;
+beforeEach(() => setAudioCacheUser(`engine-test-${++cacheTest}`));
+function compressedResponse(input: unknown, init?: RequestInit) {
+  const total = String(input).endsWith("/1") ? 5 : 10,
+    range = new Headers(init?.headers).get("Range")!,
+    match = /bytes=(\d+)-(\d+)/.exec(range)!;
+  const start = Number(match[1]),
+    end = Number(match[2]),
+    data = new Uint8Array(end - start + 1);
+  if (start === 0) data[0] = total;
+  return new Response(data, {
+    status: 206,
+    headers: { "Content-Range": `bytes ${start}-${end}/${total}` },
+  });
+}
 type FakeNode = {
   kind: string;
   connections: unknown[][];
@@ -131,12 +150,7 @@ const resources = [10, 5].map((duration, index) => ({
   bytes: duration,
 })) as Resource[];
 async function loaded() {
-  mock.method(
-    globalThis,
-    "fetch",
-    async (input: unknown) =>
-      new Response(new Uint8Array([String(input).endsWith("0") ? 10 : 5])),
-  );
+  mock.method(globalThis, "fetch", compressedResponse);
   const context = new FakeContext();
   const engine = new RehearsalEngine(context as unknown as AudioContext);
   await engine.load(resources, new AbortController().signal, () => {});
@@ -313,11 +327,7 @@ test("test tone uses one selected output and cannot run over stem playback", asy
 });
 
 test("invalid mix snapshots stop playback and leave routing unchanged; valid snapshots apply while stopped", async () => {
-  mock.method(
-    globalThis,
-    "fetch",
-    async () => new Response(new Uint8Array([10])),
-  );
+  mock.method(globalThis, "fetch", compressedResponse);
   const context = new FakeContext(),
     engine = new RehearsalEngine(context as unknown as AudioContext);
   const id = "00000000-0000-4000-8000-000000000001";
@@ -435,12 +445,16 @@ test("arrangements over 1.2 GB use bounded range reads and a shared gapless chun
     await engine.load(large, new AbortController().signal, () => {});
     assert.equal(engine.streaming, true);
     assert.equal(engine.duration, 8000);
-    assert.ok(wav.downloaded < 4096, "Load reads metadata only");
+    assert.ok(
+      wav.downloaded < 16 * 1024 * 1024,
+      "Loading prepares only a bounded starting window",
+    );
+    const preparedBytes = wav.downloaded;
     await engine.play();
     assert.equal(engine.bufferedUntil, 20);
     assert.ok(
-      wav.downloaded < 4 * 1024 * 1024,
-      "Only the initial playback window is downloaded",
+      wav.downloaded === preparedBytes,
+      "Play uses already prepared audio without network requests",
     );
     for (let chunk = 0; chunk < 10; chunk++) {
       const starts = context.sources
@@ -488,10 +502,14 @@ test("arrangements over 1.2 GB use bounded range reads and a shared gapless chun
         .every((source) => Math.abs(source.starts[0][0] - 12.55) < 1e-9),
     );
     assert.ok(
-      wav.ranges.some((range) => range.start === 44 + (5000 * 8000 - 32) * 2),
+      wav.ranges.some(
+        (range) =>
+          range.start <= 44 + (5000 * 8000 - 32) * 2 &&
+          range.end >= 44 + (5000 * 8000 - 32) * 2,
+      ),
     );
     assert.ok(
-      wav.downloaded < 8 * 1024 * 1024,
+      wav.downloaded < 32 * 1024 * 1024,
       "A long seek does not read intervening audio",
     );
   } finally {
@@ -538,16 +556,17 @@ test("streaming underruns stop all stems together and preserve position for a bu
   }
 });
 test("stopping a pending stream start aborts range reads and cannot restart playback", async () => {
-  const wav = virtualWav(100),
+  const wav = virtualWav(5000),
     context = new FakeContext(),
     engine = new RehearsalEngine(context as unknown as AudioContext);
+  let hold = false;
   let pendingSignal: AbortSignal | undefined;
   mock.method(
     globalThis,
     "fetch",
     async (input: unknown, init?: RequestInit) => {
       const range = new Headers(init?.headers).get("Range")!;
-      if (Number(/bytes=(\d+)/.exec(range)![1]) >= 44) {
+      if (hold && Number(/bytes=(\d+)/.exec(range)![1]) >= 44) {
         pendingSignal = init!.signal!;
         await new Promise((_, reject) =>
           pendingSignal!.addEventListener(
@@ -573,6 +592,8 @@ test("stopping a pending stream start aborts range reads and cannot restart play
       new AbortController().signal,
       () => {},
     );
+    await engine.seek(4000);
+    hold = true;
     const starting = engine.play();
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.ok(engine.buffering);
@@ -583,6 +604,76 @@ test("stopping a pending stream start aborts range reads and cannot restart play
     assert.equal(context.sources.length, 0);
   } finally {
     engine.dispose();
+    mock.restoreAll();
+  }
+});
+
+test("fully saved WAVs prepare a short startup runway, reuse decoded chunks and continue filling on the shared clock", async () => {
+  const wav = virtualWav(30),
+    context = new FakeContext();
+  const tracks = [0, 1].map((id) => ({
+    ...resources[0],
+    id: `saved-${id}`,
+    name: "Saved.wav",
+    mime: "audio/wav",
+    bytes: wav.bytes,
+  }));
+  const savedCache = new AudioRangeCache(
+    new DeviceAudioStore(new IDBFactory()),
+  );
+  savedCache.setUser("saved-test");
+  mock.method(audioCache, "status", () => savedCache.status());
+  mock.method(audioCache, "range", savedCache.range.bind(savedCache));
+  mock.method(globalThis, "fetch", wav.fetcher);
+  let tick = () => {};
+  mock.method(globalThis, "setInterval", (callback: () => void) => {
+    tick = callback;
+    return {} as any;
+  });
+  const first = new RehearsalEngine(context as unknown as AudioContext);
+  const secondContext = new FakeContext(),
+    second = new RehearsalEngine(secondContext as unknown as AudioContext);
+  try {
+    await savedCache.save(tracks, new AbortController().signal, () => {});
+    const downloads = wav.ranges.length;
+    await first.load(tracks, new AbortController().signal, () => {});
+    await first.play();
+    assert.equal(
+      first.bufferedUntil,
+      4,
+      "Local playback prepares four seconds instead of twenty",
+    );
+    assert.equal(context.sources.length, 4);
+    const original = context.sources[0].buffer;
+    first.dispose();
+    await second.load(tracks, new AbortController().signal, () => {});
+    await second.play();
+    assert.equal(
+      secondContext.sources[0].buffer,
+      original,
+      "Reopening reuses decoded audio buffers",
+    );
+    tick();
+    for (let n = 0; n < 50 && second.bufferedUntil === 4; n++)
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    assert.equal(
+      second.bufferedUntil,
+      6,
+      "The normal larger runway fills during playback",
+    );
+    assert.equal(
+      wav.ranges.length,
+      downloads,
+      "Saved audio does not require another download",
+    );
+    assert.ok(
+      secondContext.sources
+        .slice(-2)
+        .every((source) => source.starts[0][0] === 14.15),
+    );
+  } finally {
+    first.dispose();
+    second.dispose();
     mock.restoreAll();
   }
 });

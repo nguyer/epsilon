@@ -6,9 +6,31 @@ export class PageTransition {
   private preview: HTMLElement | null = null;
   private dragging = false;
   private dragOffset = 0;
+  private width = 1;
   private generation = 0;
   private direction = 1;
   private busy = false;
+  private destination: HTMLElement | null = null;
+  private motionFinished = false;
+  private returning = false;
+  private idle = new Set<() => void>();
+  whenIdle = (signal: AbortSignal): Promise<void> => {
+    signal.throwIfAborted();
+    if (!this.busy) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const done = () => {
+        signal.removeEventListener("abort", aborted);
+        this.idle.delete(done);
+        resolve();
+      };
+      const aborted = () => {
+        this.idle.delete(done);
+        reject(signal.reason);
+      };
+      this.idle.add(done);
+      signal.addEventListener("abort", aborted, { once: true });
+    });
+  };
   get running() {
     return this.busy;
   }
@@ -17,18 +39,26 @@ export class PageTransition {
     this.host = node;
   };
   begin(paper: HTMLElement | null, direction: number) {
-    if (this.busy) return false;
+    // Once the real destination is ready, a new gesture can finish the prior
+    // turn and take control. Pending destinations and active drags stay guarded.
+    if (this.busy && (this.dragging || (!this.destination && !this.returning)))
+      return false;
     if (
       !this.host ||
       !paper ||
       typeof paper.animate !== "function" ||
       (typeof matchMedia === "function" &&
         matchMedia("(prefers-reduced-motion: reduce)").matches)
-    )
+    ) {
+      this.cancel();
       return true;
-    this.cancel();
+    }
+    // Keep audio waiting across chained gestures rather than releasing it
+    // between cancellation of the old motion and the start of the next one.
+    this.reset(false);
     const bounds = paper.getBoundingClientRect(),
       frame = this.host.getBoundingClientRect();
+    this.width = Math.max(1, frame.width);
     const copy = paper.cloneNode(true) as HTMLElement;
     try {
       const original = paper.querySelectorAll("canvas"),
@@ -70,7 +100,7 @@ export class PageTransition {
       this.host.replaceChildren(this.outgoing);
     }
     this.direction = nextDirection;
-    const width = Math.max(1, this.host.getBoundingClientRect().width);
+    const width = this.width;
     this.dragOffset = canTurn
       ? Math.max(-width * 0.95, Math.min(width * 0.95, offset))
       : offset * 0.2;
@@ -109,15 +139,19 @@ export class PageTransition {
   }
   finishDrag() {
     this.dragging = false;
+    // The prepared neighbor can settle immediately, independently of React,
+    // PDF loading, and audio work for the newly selected song.
+    if (this.preview) void this.animatePage(this.preview, true);
   }
   async snapBack() {
     if (!this.busy || !this.outgoing) return;
     this.dragging = false;
+    this.returning = true;
     const token = this.generation,
-      width = Math.max(1, this.host?.getBoundingClientRect().width ?? 1);
+      width = this.width;
     const options: KeyframeAnimationOptions = {
-      duration: 180,
-      easing: "cubic-bezier(.22,.61,.36,1)",
+      duration: 390,
+      easing: "cubic-bezier(.4,0,.2,1)",
       fill: "both",
     };
     try {
@@ -151,28 +185,30 @@ export class PageTransition {
     }
   }
   async commit(paper: HTMLElement | null) {
-    if (
-      !this.busy ||
-      this.dragging ||
-      !this.host ||
-      !this.outgoing ||
-      !paper ||
-      this.animations.length
-    )
+    if (!this.busy || this.dragging || !paper) return;
+    this.destination = paper;
+    if (this.animations.length) {
+      if (this.motionFinished) this.cancel();
       return;
+    }
+    await this.animatePage(paper, false);
+  }
+  private async animatePage(paper: HTMLElement, snapshot: boolean) {
+    if (!this.host || !this.outgoing || this.animations.length) return;
     const token = this.generation;
-    const distance =
-      Math.max(1, this.host.getBoundingClientRect().width) * this.direction;
+    const distance = this.width * this.direction;
     const options: KeyframeAnimationOptions = {
       duration: Math.max(
-        120,
-        280 * (1 - Math.min(0.9, Math.abs(this.dragOffset / distance))),
+        510,
+        760 * (1 - Math.min(0.9, Math.abs(this.dragOffset / distance))),
       ),
-      easing: "cubic-bezier(.22,.61,.36,1)",
+      easing: "cubic-bezier(.4,0,.2,1)",
       fill: "both",
     };
     try {
-      this.host.replaceChildren(this.outgoing);
+      this.host.replaceChildren(
+        ...(snapshot ? [paper, this.outgoing] : [this.outgoing]),
+      );
       this.preview = null;
       this.animations = [
         this.outgoing.animate(
@@ -196,17 +232,21 @@ export class PageTransition {
       ];
       // Cover loading content only while waiting; the incoming page sits below
       // this overlay and must be visible as the outgoing snapshot slides away.
-      this.host.classList.remove("active");
+      if (!snapshot) this.host.classList.remove("active");
       await Promise.allSettled(
         this.animations.map((animation) => animation.finished),
       );
     } catch {
       // A browser that cannot animate can still turn pages normally.
     } finally {
-      if (token === this.generation) this.cancel();
+      if (token === this.generation) {
+        this.motionFinished = true;
+        if (!snapshot || this.destination) this.cancel();
+      }
     }
   }
-  cancel = () => {
+  cancel = () => this.reset(true);
+  private reset(releaseIdle: boolean) {
     ++this.generation;
     for (const animation of this.animations) animation.cancel();
     this.animations = [];
@@ -217,5 +257,9 @@ export class PageTransition {
     this.dragging = false;
     this.dragOffset = 0;
     this.busy = false;
-  };
+    this.destination = null;
+    this.motionFinished = false;
+    this.returning = false;
+    if (releaseIdle) for (const done of [...this.idle]) done();
+  }
 }
