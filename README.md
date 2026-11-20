@@ -382,3 +382,11 @@ reopening songs and exact chunk reuse; it is disposable, clears when accounts or
 the device audio cache change, and does not replace the persistent source files.
 The next song's first decoded chunks are prepared without opening another audio
 device. Internet streams retain the larger startup buffer for continuity.
+
+Charts uses one native horizontal scroll-snap strip across the service, with real
+pages sized to the reader viewport. The current and two neighboring pages on
+each side render in advance (including PDF canvases); other page slots retain
+their size without allocating canvases. Touch inertia and interruption are
+handled by the browser. Mouse dragging and arrow keys use the same strip.
+Song/audio selection updates only when a page settles. Incoming metadata and
+PDF page counts are applied while idle, preserving the logical page anchor.

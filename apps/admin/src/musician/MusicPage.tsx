@@ -6,140 +6,227 @@ import {
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { AnnotationLayer, type Tool } from "./AnnotationLayer";
-import type { PageTransition } from "./page-transition";
-import { chartsShortcut } from "./shortcuts";
 import { ChartContent } from "./ChartContent";
-import { completesPageSwipe } from "./page-gesture";
-import { readerPage } from "./reader-page";
-import { layoutChart } from "./chord-chart";
+import { chartsShortcut } from "./shortcuts";
+import {
+  readerSheets,
+  sheetIndex,
+  snappedSheet,
+  mouseSheet,
+  type ReaderSheet,
+  type ReaderSong,
+  type ReaderSelection,
+} from "./reader-pages";
+import type { ReaderMotion } from "./reader-motion";
 GlobalWorkerOptions.workerSrc = workerUrl;
-type NeighborPage = {
-  chart: string;
-  resourceId: string | null;
-  identity: string;
-  title: string;
-  arrangementInfo: string;
-};
-export function MusicPage({
-  resourceId,
-  previewOnly = false,
-  onReady,
-  previousPage,
-  nextPage,
-  transition,
-  chart,
-  identity,
-  title,
-  arrangementInfo,
-  firstPage,
-  onPage,
-  nextSong,
-  previousSong,
-  hasNextSong,
-  hasPreviousSong,
+
+function Sheet({
+  sheet,
+  pdf,
+  width,
+  height,
   tool,
   text,
   color,
   penOnly,
 }: {
-  resourceId: string | null;
-  previewOnly?: boolean;
-  onReady?: (paper: HTMLDivElement) => void;
-  previousPage?: NeighborPage;
-  nextPage?: NeighborPage;
-  transition: PageTransition;
-  chart: string;
-  identity: string;
-  title: string;
-  arrangementInfo: string;
-  firstPage: number;
-  onPage?: (page: number) => void;
-  nextSong: () => void;
-  previousSong: () => void;
-  hasNextSong: boolean;
-  hasPreviousSong: boolean;
+  sheet: ReaderSheet;
+  pdf?: PDFDocumentProxy;
+  width: number;
+  height: number;
   tool: Tool;
   text: string;
   color: string;
   penOnly: boolean;
 }) {
-  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null),
-    [page, setPage] = useState(firstPage),
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [ratio, setRatio] = useState(1 / Math.SQRT2),
+    [ready, setReady] = useState(false),
     [error, setError] = useState("");
-  const [rendering, setRendering] = useState(false),
-    [ratio, setRatio] = useState(1 / Math.SQRT2),
-    [size, setSize] = useState({ width: 0, height: 0 });
-  const paper = useRef<HTMLDivElement>(null),
-    previewPaper = useRef<HTMLDivElement>(null),
-    previewCanvas = useRef<HTMLCanvasElement>(null);
-  const [dragDirection, setDragDirection] = useState<number | null>(null);
-  const measured = size.width > 0 && size.height > 0;
-  const [pdfReady, setPdfReady] = useState("");
-  const canvas = useRef<HTMLCanvasElement>(null),
-    frame = useRef<HTMLDivElement>(null),
-    swipe = useRef<{
-      x: number;
-      y: number;
-      id: number;
-      lastX: number;
-      lastAt: number;
-      velocity: number;
-      dragging: boolean;
-      direction: number;
-    } | null>(null);
-  const [neighborsEnabled, setNeighborsEnabled] = useState(!transition.running);
   useEffect(() => {
-    const abort = new AbortController();
-    void transition
-      .whenIdle(abort.signal)
-      .then(() => setNeighborsEnabled(true))
-      .catch(() => {});
-    return () => abort.abort();
-  }, [transition]);
-  const layout = useMemo(
-    () => layoutChart(measured ? chart : "", size.width, size.height),
-    [chart, size.width, size.height],
-  );
-  const count = resourceId ? (pdf?.numPages ?? 0) : layout.pages.length;
-  const safePage = readerPage(page, count);
-  useEffect(() => {
-    if (!resourceId) return;
-    const task = getDocument({
-      url: `/api/resources/${resourceId}`,
-      cMapUrl: "/assets/pdfjs/cmaps/",
-      standardFontDataUrl: "/assets/pdfjs/standard_fonts/",
-      wasmUrl: "/assets/pdfjs/wasm/",
-      iccUrl: "/assets/pdfjs/iccs/",
-    });
-    let active = true;
-    task.promise
-      .then((doc) => {
-        if (active) {
-          setPdf(doc);
-        }
+    if (!pdf || !canvas.current || !width || !height) return;
+    let active = true,
+      cancel = () => {};
+    setReady(false);
+    setError("");
+    void pdf
+      .getPage(sheet.page + 1)
+      .then((page) => {
+        if (!active || !canvas.current) return;
+        const base = page.getViewport({ scale: 1 });
+        setRatio(base.width / base.height);
+        const scale =
+          Math.min(width / base.width, height / base.height) *
+          Math.min(devicePixelRatio || 1, 2);
+        const viewport = page.getViewport({ scale });
+        canvas.current.width = viewport.width;
+        canvas.current.height = viewport.height;
+        const task = page.render({ canvas: canvas.current, viewport });
+        cancel = () => task.cancel();
+        return task.promise;
+      })
+      .then(() => {
+        if (active) setReady(true);
       })
       .catch((e) => {
-        if (active) setError(`Cannot open this PDF: ${e.message}`);
+        if (active) setError(e.message);
       });
     return () => {
       active = false;
-      void task.destroy();
+      cancel();
     };
-  }, [resourceId]);
+  }, [pdf, sheet.page, width, height]);
+  const pdfWidth = Math.min(width, height * ratio);
+  const pageKey = `${sheet.song.resourceId || `${sheet.song.identity}:${sheet.layout?.signature}`}:${sheet.page}`;
+  return (
+    <div
+      className={`music-paper ${sheet.song.resourceId ? "" : "chord-paper"}`}
+      style={
+        sheet.song.resourceId
+          ? { width: pdfWidth, height: pdfWidth / ratio }
+          : { width: "100%", height: "100%" }
+      }
+    >
+      {sheet.song.resourceId ? (
+        <canvas ref={canvas} aria-label={`Music PDF page ${sheet.page + 1}`} />
+      ) : (
+        sheet.layout && (
+          <ChartContent
+            layout={sheet.layout}
+            pageIndex={sheet.page}
+            title={sheet.song.title}
+            arrangementInfo={sheet.song.arrangementInfo}
+          />
+        )
+      )}
+      {sheet.ready && (!sheet.song.resourceId || ready) && (
+        <AnnotationLayer
+          key={pageKey}
+          pageKey={pageKey}
+          showControls={false}
+          tool={tool}
+          text={text}
+          color={color}
+          penOnly={penOnly}
+        />
+      )}
+      {(!sheet.ready || (sheet.song.resourceId && !ready)) && !error && (
+        <span className="page-loading" role="status">
+          Loading music…
+        </span>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          Cannot render this page: {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** One native scrolling surface spans every page and song in the service. */
+export function MusicPage({
+  songs,
+  selection,
+  motion,
+  onSelect,
+  tool,
+  text,
+  color,
+  penOnly,
+}: {
+  songs: ReaderSong[];
+  selection: ReaderSelection;
+  motion: ReaderMotion;
+  onSelect: (itemId: string, page: number, resourceId: string | null) => void;
+  tool: Tool;
+  text: string;
+  color: string;
+  penOnly: boolean;
+}) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [pdfs, setPdfs] = useState(new Map<string, PDFDocumentProxy>());
+  const [pdfErrors, setPdfErrors] = useState(new Map<string, string>());
+  const pdfTasks = useRef(new Map<string, ReturnType<typeof getDocument>>());
+  const alive = useRef(true);
+  const counts = useMemo(
+    () => new Map([...pdfs].map(([id, pdf]) => [id, pdf.numPages])),
+    [pdfs],
+  );
+  const built = useMemo(
+    () => readerSheets(songs, size.width, size.height, counts),
+    [songs, size, counts],
+  );
+  const [sheets, setSheets] = useState(built),
+    [center, setCenter] = useState(0),
+    [settled, setSettled] = useState(0),
+    [idleEpoch, setIdleEpoch] = useState(0);
+  const mouseDrag = useRef<{
+    x: number;
+    left: number;
+    at: number;
+    lastX: number;
+    velocity: number;
+  } | null>(null);
+  const touch = useRef(false),
+    mouse = useRef(false),
+    frame = useRef(0),
+    timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const anchor = useRef<ReaderSelection>(selection),
+    pendingSelection = useRef<ReaderSelection | null>(selection),
+    lastSelection = useRef(selection);
+  const select = useRef(onSelect);
+  select.current = onSelect;
+  const sheetsRef = useRef(sheets);
+  sheetsRef.current = sheets;
+  const widthRef = useRef(size.width);
+  widthRef.current = size.width;
+  const settleRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    for (const song of songs) {
+      const id = song.resourceId;
+      if (!id || pdfTasks.current.has(id)) continue;
+      const task = getDocument({
+        url: `/api/resources/${id}`,
+        cMapUrl: "/assets/pdfjs/cmaps/",
+        standardFontDataUrl: "/assets/pdfjs/standard_fonts/",
+        wasmUrl: "/assets/pdfjs/wasm/",
+        iccUrl: "/assets/pdfjs/iccs/",
+      });
+      pdfTasks.current.set(id, task);
+      void task.promise
+        .then((pdf) => {
+          if (alive.current && pdfTasks.current.get(id) === task)
+            setPdfs((old) => new Map(old).set(id, pdf));
+        })
+        .catch((error) => {
+          if (alive.current && pdfTasks.current.get(id) === task)
+            setPdfErrors((old) => new Map(old).set(id, error.message));
+        });
+    }
+  }, [songs]);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      for (const task of pdfTasks.current.values()) void task.destroy();
+      pdfTasks.current.clear();
+      if (timer.current) clearTimeout(timer.current);
+      cancelAnimationFrame(frame.current);
+      motion.cancel();
+    };
+  }, [motion]);
   useLayoutEffect(() => {
-    const node = frame.current;
+    const node = viewport.current;
     if (!node) return;
     const measure = () => {
-      const bounds = node.getBoundingClientRect();
-      const next = {
-        width: Math.floor(bounds.width),
-        height: Math.floor(bounds.height),
-      };
-      if (next.width > 0 && next.height > 0)
-        setSize((previous) =>
-          previous.width === next.width && previous.height === next.height
-            ? previous
-            : next,
+      const { width, height } = node.getBoundingClientRect();
+      if (width && height)
+        setSize((old) =>
+          old.width === width && old.height === height
+            ? old
+            : { width, height },
         );
     };
     measure();
@@ -147,361 +234,231 @@ export function MusicPage({
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    if (!pdf || !canvas.current) return;
-    let active = true;
-    let cancel: () => void = () => {};
-    setRendering(true);
-    setError("");
-    void pdf
-      .getPage(safePage + 1)
-      .then((pdfPage) => {
-        if (!active || !canvas.current) return;
-        const viewport = pdfPage.getViewport({ scale: 1 });
-        setRatio(viewport.width / viewport.height);
-        const scale =
-          Math.min(size.width / viewport.width, size.height / viewport.height) *
-          Math.min(window.devicePixelRatio || 1, 2);
-        const scaled = pdfPage.getViewport({ scale: Math.max(0.1, scale) });
-        const target = canvas.current;
-        target.width = scaled.width;
-        target.height = scaled.height;
-        const task = pdfPage.render({ canvas: target, viewport: scaled });
-        cancel = () => task.cancel();
-        return task.promise;
-      })
-      .then(() => {
-        if (active) {
-          setRendering(false);
-          setPdfReady(`${safePage}:${size.width}:${size.height}`);
-        }
-      })
-      .catch((e) => {
-        if (active) {
-          setRendering(false);
-          setError(`Cannot render this page: ${e.message}`);
-        }
-      });
-    return () => {
-      active = false;
-      cancel();
-    };
-  }, [pdf, safePage, size]);
-  useEffect(() => {
-    if (measured && count) onPage?.(safePage);
-  }, [measured, safePage, count]);
-  useEffect(() => {
-    if (error && !previewOnly) transition.cancel();
-  }, [error, previewOnly, transition]);
+  // Metadata and PDF counts may finish during a swipe. Apply them only after
+  // settling, preserving the logical page as preceding page counts change.
   useLayoutEffect(() => {
-    if (
-      !measured ||
-      error ||
-      (resourceId && pdfReady !== `${safePage}:${size.width}:${size.height}`)
-    )
-      return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        if (previewOnly) {
-          if (paper.current) onReady?.(paper.current);
-        } else void transition.commit(paper.current);
-      });
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [
-    previewOnly,
-    onReady,
-    measured,
-    error,
-    resourceId,
-    pdfReady,
-    page,
-    size.width,
-    size.height,
-    safePage,
-    transition,
-  ]);
-  const canTurn = (direction: number) =>
-    (safePage + direction >= 0 && safePage + direction < count) ||
-    (direction < 0 ? hasPreviousSong : hasNextSong);
-  const turn = (direction: number, prepared = false) => {
-    if (!measured || !count || rendering || (transition.running && !prepared))
-      return;
-    const target = safePage + direction;
-    if ((target < 0 && !hasPreviousSong) || (target >= count && !hasNextSong))
-      return;
-    if (!prepared && !transition.begin(paper.current, direction)) return;
-    if (target < 0) {
-      if (hasPreviousSong) previousSong();
-    } else if (target >= count) {
-      if (hasNextSong) nextSong();
-    } else setPage(target);
+    if (!motion.running) setSheets(built);
+  }, [built, idleEpoch, motion]);
+  useLayoutEffect(() => {
+    if (lastSelection.current !== selection) {
+      pendingSelection.current = selection;
+      lastSelection.current = selection;
+      touch.current = false;
+      mouse.current = false;
+      motion.cancel();
+      setIdleEpoch((old) => old + 1);
+    }
+    const node = viewport.current;
+    if (!node || !size.width || !sheets.length) return;
+    const target = pendingSelection.current ?? anchor.current;
+    const index = sheetIndex(sheets, target),
+      sheet = sheets[index];
+    node.scrollTo({ left: index * size.width, behavior: "instant" });
+    setCenter(index);
+    setSettled(index);
+    if (sheet.ready) {
+      anchor.current = { itemId: sheet.song.itemId, page: sheet.page };
+      pendingSelection.current = null;
+      select.current(sheet.song.itemId, sheet.page, sheet.song.resourceId);
+    }
+  }, [sheets, selection, size.width, size.height, motion]);
+  function scheduleSettle() {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => settleRef.current(), 140);
+  }
+  settleRef.current = () => {
+    const node = viewport.current;
+    if (!node || touch.current || mouse.current) return;
+    const index = snappedSheet(
+      node.scrollLeft,
+      widthRef.current,
+      sheetsRef.current.length,
+    );
+    if (index === null) return;
+    const sheet = sheetsRef.current[index];
+    anchor.current = { itemId: sheet.song.itemId, page: sheet.page };
+    pendingSelection.current = null;
+    setCenter(index);
+    setSettled(index);
+    // Notify selection before releasing audio waiters so intermediate songs
+    // crossed by a fling never start preparing their players.
+    if (sheet.ready)
+      select.current(sheet.song.itemId, sheet.page, sheet.song.resourceId);
+    motion.setMoving(false);
+    setIdleEpoch((old) => old + 1);
   };
   useEffect(() => {
+    const node = viewport.current;
+    if (!node) return;
+    const end = () => settleRef.current();
+    node.addEventListener("scrollend", end);
+    return () => node.removeEventListener("scrollend", end);
+  }, []);
+  useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      const shortcut = chartsShortcut(event);
-      if (shortcut !== "previous" && shortcut !== "next") return;
+      const shortcut = chartsShortcut(event),
+        node = viewport.current;
+      if (!node || (shortcut !== "next" && shortcut !== "previous")) return;
       event.preventDefault();
-      turn(shortcut === "previous" ? -1 : 1);
+      pendingSelection.current = null;
+      motion.setMoving(true);
+      const index = Math.round(node.scrollLeft / Math.max(1, widthRef.current));
+      const target = Math.max(
+        0,
+        Math.min(
+          sheetsRef.current.length - 1,
+          index + (shortcut === "next" ? 1 : -1),
+        ),
+      );
+      node.scrollTo({
+        left: target * widthRef.current,
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+      });
+      scheduleSettle();
     };
-    if (previewOnly) return;
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [
-    previewOnly,
-    measured,
-    count,
-    safePage,
-    rendering,
-    transition,
-    hasNextSong,
-    hasPreviousSong,
-    nextSong,
-    previousSong,
-  ]);
-  const previewPage = dragDirection === null ? -1 : safePage + dragDirection;
-  useLayoutEffect(() => {
-    if (dragDirection !== null && !resourceId)
-      transition.showPreview(previewPaper.current);
-  }, [dragDirection, safePage, layout, resourceId, transition]);
-  useEffect(() => {
-    if (
-      dragDirection === null ||
-      !resourceId ||
-      !pdf ||
-      previewPage < 0 ||
-      previewPage >= count ||
-      !previewCanvas.current
-    )
-      return;
-    let active = true,
-      cancel = () => {};
-    void pdf
-      .getPage(previewPage + 1)
-      .then((pdfPage) => {
-        if (!active || !previewCanvas.current || !paper.current) return;
-        const bounds = paper.current.getBoundingClientRect(),
-          base = pdfPage.getViewport({ scale: 1 });
-        const scale =
-          Math.min(bounds.width / base.width, bounds.height / base.height) *
-          Math.min(window.devicePixelRatio || 1, 2);
-        const viewport = pdfPage.getViewport({ scale: Math.max(0.1, scale) }),
-          target = previewCanvas.current;
-        target.width = viewport.width;
-        target.height = viewport.height;
-        const task = pdfPage.render({ canvas: target, viewport });
-        cancel = () => task.cancel();
-        return task.promise;
-      })
-      .then(() => {
-        if (active) transition.showPreview(previewPaper.current);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      cancel();
-    };
-  }, [dragDirection, previewPage, count, pdf, resourceId, transition, size]);
-  const width = Math.max(100, Math.min(size.width, size.height * ratio));
+  }, [motion]);
   return (
     <section className="music-reader" aria-label="Music pages">
-      {error && (
-        <p className="error" role="alert">
-          {error} <button onClick={nextSong}>Next song</button>
-        </p>
-      )}
-      {!previewOnly &&
-        neighborsEnabled &&
-        [previousPage, nextPage].map(
-          (neighbor, n) =>
-            neighbor && (
-              <div
-                className="neighbor-page-source"
-                aria-hidden="true"
-                key={`${n}:${neighbor.identity}:${neighbor.resourceId}`}
-              >
-                <MusicPage
-                  {...neighbor}
-                  transition={transition}
-                  previewOnly
-                  firstPage={n === 0 ? -1 : 0}
-                  onReady={(node) => {
-                    if (
-                      dragDirection === (n === 0 ? -1 : 1) &&
-                      (previewPage < 0 || previewPage >= count)
-                    )
-                      transition.showPreview(node);
-                  }}
-                  nextSong={() => {}}
-                  previousSong={() => {}}
-                  hasNextSong={false}
-                  hasPreviousSong={false}
-                  tool="turn"
-                  text=""
-                  color={color}
-                  penOnly
-                />
-              </div>
-            ),
-        )}
       <div
-        ref={frame}
-        className="music-frame"
-        onPointerDown={(e) => {
+        ref={viewport}
+        className="chart-scrollport"
+        tabIndex={0}
+        aria-label="Swipe through service music"
+        onTouchStart={() => {
+          touch.current = true;
+          pendingSelection.current = null;
+          motion.setMoving(true);
+        }}
+        onTouchEnd={(event) => {
+          touch.current = event.touches.length > 0;
+          scheduleSettle();
+        }}
+        onTouchCancel={() => {
+          touch.current = false;
+          scheduleSettle();
+        }}
+        onPointerDown={(event) => {
           if (
-            previewOnly ||
-            tool !== "turn" ||
-            !e.isPrimary ||
-            (e.target as Element).closest("button, input, select, a")
+            event.pointerType !== "mouse" ||
+            event.button !== 0 ||
+            tool !== "turn"
           )
             return;
-          if (e.button !== 0 || !measured || rendering || !count) return;
-          swipe.current = {
-            x: e.clientX,
-            y: e.clientY,
-            id: e.pointerId,
-            lastX: e.clientX,
-            lastAt: performance.now(),
+          mouse.current = true;
+          motion.setMoving(true);
+          pendingSelection.current = null;
+          mouseDrag.current = {
+            x: event.clientX,
+            left: event.currentTarget.scrollLeft,
+            at: performance.now(),
+            lastX: event.clientX,
             velocity: 0,
-            dragging: false,
-            direction: 1,
           };
-          e.currentTarget.setPointerCapture(e.pointerId);
+          event.currentTarget.classList.add("mouse-dragging");
+          event.currentTarget.setPointerCapture(event.pointerId);
         }}
-        onPointerMove={(e) => {
-          const gesture = swipe.current;
-          if (!gesture || gesture.id !== e.pointerId) return;
-          const delta = e.clientX - gesture.x,
-            vertical = e.clientY - gesture.y,
-            now = performance.now(),
-            direction = delta < 0 ? 1 : -1;
-          if (
-            !gesture.dragging &&
-            Math.abs(delta) > 8 &&
-            Math.abs(delta) > Math.abs(vertical) * 1.2
-          ) {
-            gesture.dragging = transition.startDrag(paper.current, direction);
-            if (gesture.dragging) {
-              setNeighborsEnabled(true);
-              gesture.direction = direction;
-              setDragDirection(direction);
-            }
+        onPointerMove={(event) => {
+          const drag = mouseDrag.current;
+          if (!drag || event.pointerType !== "mouse") return;
+          const now = performance.now(),
+            elapsed = now - drag.at;
+          if (elapsed) drag.velocity = (event.clientX - drag.lastX) / elapsed;
+          drag.at = now;
+          drag.lastX = event.clientX;
+          event.currentTarget.scrollLeft = drag.left - (event.clientX - drag.x);
+        }}
+        onPointerUp={(event) => {
+          const drag = mouseDrag.current;
+          mouse.current = false;
+          mouseDrag.current = null;
+          if (drag) {
+            const node = event.currentTarget;
+            const velocity =
+              performance.now() - drag.at < 100 ? drag.velocity : 0;
+            const index = mouseSheet(
+              node.scrollLeft,
+              drag.left,
+              velocity,
+              widthRef.current,
+              sheetsRef.current.length,
+            );
+            node.classList.remove("mouse-dragging");
+            if (node.hasPointerCapture(event.pointerId))
+              node.releasePointerCapture(event.pointerId);
+            node.scrollTo({
+              left: index * widthRef.current,
+              behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+                ? "instant"
+                : "smooth",
+            });
           }
-          const elapsed = now - gesture.lastAt;
-          if (elapsed > 0)
-            gesture.velocity = (e.clientX - gesture.lastX) / elapsed;
-          gesture.lastX = e.clientX;
-          gesture.lastAt = now;
-          if (gesture.dragging) {
-            e.preventDefault();
-            transition.dragTo(delta, direction, canTurn(direction));
-            if (gesture.direction !== direction) {
-              gesture.direction = direction;
-              setDragDirection(direction);
-            }
-          }
+          scheduleSettle();
         }}
-        onPointerUp={(e) => {
-          const gesture = swipe.current;
-          swipe.current = null;
-          if (!gesture || gesture.id !== e.pointerId) return;
-          if (e.currentTarget.hasPointerCapture(e.pointerId))
-            e.currentTarget.releasePointerCapture(e.pointerId);
-          const delta = e.clientX - gesture.x,
-            direction = delta < 0 ? 1 : -1;
-          const velocity =
-            performance.now() - gesture.lastAt < 100 ? gesture.velocity : 0;
-          const completed =
-            Math.abs(e.clientY - gesture.y) < Math.max(70, Math.abs(delta)) &&
-            completesPageSwipe(delta, velocity, size.width, canTurn(direction));
-          if (gesture.dragging) {
-            transition.dragTo(delta, direction, canTurn(direction));
-            setDragDirection(null);
-            if (completed) {
-              transition.finishDrag();
-              turn(direction, true);
-            } else void transition.snapBack();
-          } else if (completed) turn(direction);
+        onPointerCancel={(event) => {
+          mouse.current = false;
+          mouseDrag.current = null;
+          event.currentTarget.classList.remove("mouse-dragging");
+          scheduleSettle();
         }}
-        onPointerCancel={() => {
-          const gesture = swipe.current;
-          swipe.current = null;
-          setDragDirection(null);
-          if (gesture?.dragging) void transition.snapBack();
-        }}
-        onLostPointerCapture={() => {
-          const gesture = swipe.current;
-          swipe.current = null;
-          setDragDirection(null);
-          if (gesture?.dragging) void transition.snapBack();
+        onScroll={() => {
+          motion.setMoving(true);
+          scheduleSettle();
+          if (!frame.current)
+            frame.current = requestAnimationFrame(() => {
+              frame.current = 0;
+              const node = viewport.current;
+              if (node)
+                setCenter(
+                  Math.max(
+                    0,
+                    Math.min(
+                      sheetsRef.current.length - 1,
+                      Math.round(
+                        node.scrollLeft / Math.max(1, widthRef.current),
+                      ),
+                    ),
+                  ),
+                );
+            });
         }}
       >
-        <div
-          ref={paper}
-          className={`music-paper ${resourceId ? "" : "chord-paper"}`}
-          style={
-            resourceId
-              ? { width, height: width / ratio }
-              : { width: "100%", height: "100%" }
-          }
-        >
-          {resourceId ? (
-            <canvas
-              ref={canvas}
-              aria-label={`Music PDF page ${safePage + 1}`}
-            />
-          ) : (
-            <ChartContent
-              layout={layout}
-              pageIndex={safePage}
-              title={title}
-              arrangementInfo={arrangementInfo}
-            />
-          )}
-          {!previewOnly && count > 0 && !rendering && !error && (
-            <AnnotationLayer
-              key={`${resourceId || `${identity}:${layout.signature}`}:${safePage}`}
-              pageKey={`${resourceId || `${identity}:${layout.signature}`}:${safePage}`}
-              showControls={false}
-              tool={tool}
-              text={text}
-              color={color}
-              penOnly={penOnly}
-            />
-          )}
+        <div className="chart-page-strip">
+          {sheets.map((sheet, index) => (
+            <div
+              key={sheet.key}
+              className="chart-page-slot"
+              data-page-key={sheet.key}
+              aria-hidden={index !== settled}
+            >
+              {Math.abs(index - center) <= 2 &&
+                (sheet.song.resourceId &&
+                pdfErrors.has(sheet.song.resourceId) ? (
+                  <p className="error" role="alert">
+                    Cannot open this PDF: {pdfErrors.get(sheet.song.resourceId)}
+                  </p>
+                ) : (
+                  <Sheet
+                    sheet={sheet}
+                    pdf={
+                      sheet.song.resourceId
+                        ? pdfs.get(sheet.song.resourceId)
+                        : undefined
+                    }
+                    width={size.width}
+                    height={size.height}
+                    tool={tool}
+                    text={text}
+                    color={color}
+                    penOnly={penOnly}
+                  />
+                ))}
+            </div>
+          ))}
         </div>
-        {dragDirection !== null && previewPage >= 0 && previewPage < count && (
-          <div
-            ref={previewPaper}
-            className={`music-paper music-preview-source ${resourceId ? "" : "chord-paper"}`}
-            aria-hidden="true"
-            style={
-              resourceId
-                ? { width, height: width / ratio }
-                : { width: "100%", height: "100%" }
-            }
-          >
-            {resourceId ? (
-              <canvas ref={previewCanvas} style={{ objectFit: "contain" }} />
-            ) : (
-              <ChartContent
-                layout={layout}
-                pageIndex={previewPage}
-                title={title}
-                arrangementInfo={arrangementInfo}
-              />
-            )}
-          </div>
-        )}
-        {(rendering || (resourceId && !pdf)) && !error && (
-          <span className="page-loading" role="status">
-            Loading music…
-          </span>
-        )}
       </div>
     </section>
   );

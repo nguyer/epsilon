@@ -1,0 +1,70 @@
+import { layoutChart } from "./chord-chart";
+import { readerPage } from "./reader-page";
+export type ReaderSong = {
+  itemId: string;
+  title: string;
+  arrangementInfo: string;
+  identity: string;
+  chart: string;
+  resourceId: string | null;
+  ready: boolean;
+};
+export type ReaderSelection = { itemId: string; page: number };
+export type ReaderSheet = {
+  key: string;
+  song: ReaderSong;
+  page: number;
+  layout: ReturnType<typeof layoutChart> | null;
+  ready: boolean;
+};
+export function readerSheets(
+  songs: ReaderSong[],
+  width: number,
+  height: number,
+  pdfCounts: ReadonlyMap<string, number>,
+) {
+  return songs.flatMap((song): ReaderSheet[] => {
+    const layout =
+      song.ready && !song.resourceId && width > 0 && height > 0
+        ? layoutChart(song.chart, width, height)
+        : null;
+    const count = song.resourceId
+      ? pdfCounts.get(song.resourceId)
+      : layout?.pages.length;
+    return Array.from({ length: count || 1 }, (_, page) => ({
+      key: `${song.itemId}:${song.resourceId ?? "chart"}:${page}`,
+      song,
+      page,
+      layout,
+      ready: song.ready && !!count,
+    }));
+  });
+}
+export function sheetIndex(sheets: ReaderSheet[], selection: ReaderSelection) {
+  const matches = sheets.flatMap((sheet, index) =>
+    sheet.song.itemId === selection.itemId ? [index] : [],
+  );
+  return matches[readerPage(selection.page, matches.length)] ?? 0;
+}
+export function snappedSheet(left: number, width: number, count: number) {
+  if (width <= 0 || !count) return null;
+  const index = Math.max(0, Math.min(count - 1, Math.round(left / width)));
+  return Math.abs(left - index * width) <= 1.5 ? index : null;
+}
+
+/** A mouse flick has the same one-page stop as native touch scroll snapping. */
+export function mouseSheet(
+  left: number,
+  startLeft: number,
+  velocity: number,
+  width: number,
+  count: number,
+) {
+  if (width <= 0 || !count) return 0;
+  const origin = Math.round(startLeft / width);
+  const projected = Math.round((left - velocity * 140) / width);
+  return Math.max(
+    0,
+    Math.min(count - 1, Math.max(origin - 1, Math.min(origin + 1, projected))),
+  );
+}
