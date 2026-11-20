@@ -66,6 +66,11 @@ export function createDevicePreview({
     // Restrict the proxy to library reads and built frontend assets, with a fixed upstream.
     if (!(
       pathname === "/" ||
+      pathname === "/manifest.webmanifest" ||
+      /^\/icons\/(?:icon-192|icon-512|maskable-512|apple-touch-icon)\.png$/.test(
+        pathname,
+      ) ||
+      pathname === "/icons/epsilon.svg" ||
       pathname === "/api/service-types" ||
       /^\/(?:songs(?:\/[0-9a-f-]{36})?|(?:plans|planning)(?:\/services\/[0-9a-f-]{36})?|(?:charts|music-stand)(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?|(?:people|admin|media|settings))\/?$/.test(
         pathname,

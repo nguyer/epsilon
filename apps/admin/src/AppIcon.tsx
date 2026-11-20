@@ -13,8 +13,7 @@ const paths: Record<string, string> = {
   print: "M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6ZM17 12h.01",
   archive: "M3 4h18v5H3ZM5 9v12h14V9M9 13h6",
   restore: "M3 4h18v5H3ZM5 9v12h14V9M12 18v-6m-3 3 3-3 3 3",
-  reload:
-    "M20 7v5h-5M4 17v-5h5M6.3 6.3A8 8 0 0 1 20 12M4 12a8 8 0 0 0 13.7 5.7",
+  reload: "M4 9C6 1 17 1 20 10M20 4V10H14M20 15C18 23 7 23 4 14M4 20V14H10",
   popout: "M14 3h7v7M21 3l-9 9M10 5H3v16h16v-7",
   copy: "M8 8h13v13H8ZM16 8V3H3v13h5",
   add: "M12 5v14M5 12h14",

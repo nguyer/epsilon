@@ -1,11 +1,13 @@
 import {
   rehearsalMixInput,
+  outputRouteInput,
   decibelsToGain,
   maxMixerGain,
   type Resource,
   type RehearsalMix,
   type OutputRoute,
 } from "@church/music-model";
+import { playbackRoute } from "./routing";
 import { audioCache } from "./range-cache";
 import { isWav, streamTiming } from "./preparation";
 import { openWav, wavBuffer, type WavInfo, type WavChunk } from "./wav";
@@ -45,7 +47,9 @@ export class RehearsalEngine {
   private masterVolume = 0.5;
   private arrangementLevelDb = 0;
   private merger: ChannelMergerNode;
-  readonly outputChannels: number;
+  outputChannels: number;
+  initialMaxChannels: number;
+  private preferredRoutes = new Map<string, OutputRoute>();
   private tracks = new Map<string, Track>();
   private sources: AudioBufferSourceNode[] = [];
   private offset = 0;
@@ -67,6 +71,9 @@ export class RehearsalEngine {
     offset: number;
     chunks: { start: number; end: number; buffers: Map<string, WavChunk> }[];
   } | null = null;
+  get outputContext() {
+    return this.context;
+  }
   get streaming() {
     return [...this.tracks.values()].some((track) => !!track.wav);
   }
@@ -90,6 +97,7 @@ export class RehearsalEngine {
         destination.maxChannelCount || destination.channelCount || 2,
       ),
     );
+    this.initialMaxChannels = available;
     try {
       destination.channelCount = available;
     } catch {
@@ -234,14 +242,6 @@ export class RehearsalEngine {
   async play() {
     if (this.playing || this.buffering || !this.duration || this.disposed)
       return;
-    if (
-      this.context.destination.channelCount !== this.outputChannels ||
-      (this.context.destination.maxChannelCount > 0 &&
-        this.context.destination.maxChannelCount < this.outputChannels)
-    )
-      throw new Error(
-        "Audio outputs changed. Close the player, connect your interface, then load stems again.",
-      );
     const command = ++this.command;
     this.runtimeError = "";
     this.stopTones();
@@ -250,6 +250,7 @@ export class RehearsalEngine {
     if (command !== this.command || this.disposed) return;
     if (this.context.state !== "running")
       throw new Error("Audio is suspended. Tap Play again to enable audio.");
+    this.refreshOutputChannels();
     if (this.offset >= this.duration) this.offset = 0;
     if (this.streaming) {
       await this.playStream(command);
@@ -487,6 +488,7 @@ export class RehearsalEngine {
       );
     const track = this.tracks.get(id);
     if (!track) throw new Error("Stem not loaded");
+    this.preferredRoutes.set(id, route);
     track.splitter.disconnect();
     track.mono.disconnect();
     if (route.kind === "mono") track.mono.connect(this.merger, 0, first);
@@ -495,7 +497,53 @@ export class RehearsalEngine {
       track.splitter.connect(this.merger, 1, first + 1);
     }
   }
-  applyMix(input: RehearsalMix) {
+  setPreferredRoute(id: string, input: OutputRoute) {
+    const preferred = outputRouteInput.parse(input);
+    this.setRoute(id, playbackRoute(preferred, this.outputChannels));
+    this.preferredRoutes.set(id, preferred);
+  }
+  /** Rebuild the actual bus when this context exposes a different channel count.
+   * Called again after resume because Safari may report stereo until audio unlocks. */
+  refreshOutputChannels() {
+    if (this.playing || this.buffering)
+      throw new Error("Pause playback before changing output routing.");
+    if (this.disposed || this.context.state === "closed") return false;
+    const destination = this.context.destination;
+    const available = Math.max(
+      1,
+      Math.min(
+        32,
+        destination.maxChannelCount || destination.channelCount || 2,
+      ),
+    );
+    try {
+      destination.channelCount = available;
+    } catch {
+      /* Use the accepted count. */
+    }
+    const accepted = Math.max(1, Math.min(available, destination.channelCount));
+    this.initialMaxChannels = available;
+    if (accepted === this.outputChannels) return false;
+    const metering = this.meters.size > 0;
+    this.setMetering(false);
+    for (const track of this.tracks.values()) {
+      track.splitter.disconnect();
+      track.mono.disconnect();
+    }
+    this.merger.disconnect();
+    this.merger = this.context.createChannelMerger(accepted);
+    this.master.channelCount = accepted;
+    this.merger.connect(this.master);
+    this.outputChannels = accepted;
+    for (const id of this.tracks.keys())
+      this.setPreferredRoute(
+        id,
+        this.preferredRoutes.get(id) ?? { kind: "stereo", firstChannel: 0 },
+      );
+    if (metering) this.setMetering(true);
+    return true;
+  }
+  applyMix(input: RehearsalMix, preferredRoutes?: Record<string, OutputRoute>) {
     // Fail closed: stop first, then validate the entire snapshot before rewiring any track.
     this.stop();
     const mix = rehearsalMixInput.parse(input);
@@ -521,7 +569,7 @@ export class RehearsalEngine {
         );
     }
     for (const [id, track] of Object.entries(mix.tracks)) {
-      this.setRoute(id, track.route);
+      this.setPreferredRoute(id, preferredRoutes?.[id] ?? track.route);
       this.setTrack(id, track.volume, track.muted);
     }
     this.setMaster(mix.master);
@@ -645,6 +693,7 @@ export class RehearsalEngine {
       track.mono.disconnect();
     });
     this.tracks.clear();
+    this.preferredRoutes.clear();
     this.master.disconnect();
     this.merger.disconnect();
     void this.context.close().catch(() => {});

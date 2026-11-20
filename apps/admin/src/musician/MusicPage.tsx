@@ -7,7 +7,7 @@ import {
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { AnnotationLayer, type Tool } from "./AnnotationLayer";
 import { ChartContent } from "./ChartContent";
-import { chartsShortcut } from "./shortcuts";
+import { useChartAction } from "./ChartControls";
 import {
   readerSheets,
   sheetIndex,
@@ -280,6 +280,7 @@ export function MusicPage({
     pendingSelection.current = null;
     setCenter(index);
     setSettled(index);
+    commandedPage.current = null;
     // Notify selection before releasing audio waiters so intermediate songs
     // crossed by a fling never start preparing their players.
     if (sheet.ready)
@@ -294,33 +295,33 @@ export function MusicPage({
     node.addEventListener("scrollend", end);
     return () => node.removeEventListener("scrollend", end);
   }, []);
+  const commandedPage = useRef<number | null>(null);
   useEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      const shortcut = chartsShortcut(event),
-        node = viewport.current;
-      if (!node || (shortcut !== "next" && shortcut !== "previous")) return;
-      event.preventDefault();
-      pendingSelection.current = null;
-      motion.setMoving(true);
-      const index = Math.round(node.scrollLeft / Math.max(1, widthRef.current));
-      const target = Math.max(
-        0,
-        Math.min(
-          sheetsRef.current.length - 1,
-          index + (shortcut === "next" ? 1 : -1),
-        ),
-      );
-      node.scrollTo({
-        left: target * widthRef.current,
-        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "instant"
-          : "smooth",
-      });
-      scheduleSettle();
-    };
-    window.addEventListener("keydown", keydown);
-    return () => window.removeEventListener("keydown", keydown);
-  }, [motion]);
+    commandedPage.current = null;
+  }, [selection.itemId, selection.page]);
+  function turnPage(direction: number) {
+    const node = viewport.current;
+    if (!node) return;
+    pendingSelection.current = null;
+    motion.setMoving(true);
+    const index =
+      commandedPage.current ??
+      Math.round(node.scrollLeft / Math.max(1, widthRef.current));
+    const target = Math.max(
+      0,
+      Math.min(sheetsRef.current.length - 1, index + direction),
+    );
+    commandedPage.current = target;
+    node.scrollTo({
+      left: target * widthRef.current,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+    scheduleSettle();
+  }
+  useChartAction("next-page", () => turnPage(1));
+  useChartAction("previous-page", () => turnPage(-1));
   return (
     <section className="music-reader" aria-label="Music pages">
       <div

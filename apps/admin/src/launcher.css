@@ -65,7 +65,7 @@
   border-radius: 3px;
   font-size: 13px;
 }
-.app-launcher-links a:hover,
+.app-launcher-links a:hover:not(:where([data-input-modality="touch"] *)),
 .app-launcher-links a:focus-visible {
   background: var(--cue-fill, #fff0c9);
   outline: 2px solid var(--cue, #996400);
@@ -182,7 +182,11 @@ header > .app-launcher {
 
 .app-launcher
   .app-launcher-links
-  a.system-settings-link:is(:hover, :active, [aria-current="page"]) {
+  a.system-settings-link:is(
+    :hover:not(:where([data-input-modality="touch"] *)),
+    :active,
+    [aria-current="page"]
+  ) {
   background: transparent;
   outline: none;
   border-top-color: var(--line, #ddd);

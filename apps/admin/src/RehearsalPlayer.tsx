@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  type Arrangement,
-  type RehearsalMix,
-  type PartRouting,
-} from "@church/music-model";
+import { type Arrangement, type PartRouting } from "@church/music-model";
 import { RehearsalEngine, type OutputRoute } from "./audio/engine";
-import { chartsShortcut } from "./musician/shortcuts";
+import { watchAudioOutputs } from "./audio/output-devices";
+import { useChartAction } from "./musician/ChartControls";
 import { AppIcon } from "./AppIcon";
 import { useCurrentUser } from "./auth";
+import { MixerChannelName } from "./MixerChannelName";
 import { VolumeFader } from "./VolumeFader";
 import { orderedMixerChannels } from "./audio/mixer";
 import { RouteOptions } from "./AudioPartRouting";
@@ -21,9 +19,14 @@ import {
   routeValue,
   routeLabel,
   routeAvailable,
-  preferredRoute,
   playbackRoute,
+  preferredRoute,
 } from "./audio/routing";
+import {
+  reconnectPreferences,
+  mixForOutputs,
+  type ReconnectSnapshot,
+} from "./audio/reconnection";
 const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 export function RehearsalPlayer({
@@ -82,9 +85,57 @@ export function RehearsalPlayer({
   const [routes, setRoutes] = useState<Record<string, string>>({});
   const [outputChannels, setOutputChannels] = useState(0);
   const [masterMuted, setMasterMuted] = useState(false);
+  const recovery = useRef<ReconnectSnapshot | null>(null);
+  const reconnectLatest = useRef<() => void>(() => {});
+  const [audioNotice, setAudioNotice] = useState("");
+  useEffect(() => {
+    if (!audioNotice.startsWith("Audio reconnected")) return;
+    const timer = window.setTimeout(() => setAudioNotice(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [audioNotice]);
+  reconnectLatest.current = () => {
+    const previous = engine.current;
+    if (!ready || loading || !previous) return;
+    previous.pause();
+    const snapshot: ReconnectSnapshot = {
+      position: previous.position,
+      defaults: defaultRoutes,
+      arrangement: {
+        master,
+        masterMuted,
+        tracks: Object.fromEntries(
+          stems.map((stem) => [
+            stem.id,
+            {
+              ...(mix[stem.id] ?? { volume: 1, muted: false }),
+              ...(routes[stem.id] && routes[stem.id] !== "default"
+                ? { route: parseRoute(routes[stem.id]) }
+                : {}),
+            },
+          ]),
+        ),
+      },
+    };
+    recovery.current = snapshot;
+    setAudioNotice("Reconnecting audio…");
+    void load(snapshot);
+  };
+  useEffect(() => {
+    const player = engine.current;
+    if (!ready || !player) return;
+    return watchAudioOutputs({
+      context: player.outputContext,
+      channels: player.outputChannels,
+      reportedChannels: player.initialMaxChannels,
+      onChange: () => {
+        if (engine.current === player) reconnectLatest.current();
+      },
+    });
+  }, [ready, outputChannels]);
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (engine.current) {
+        setOutputChannels(engine.current.outputChannels);
         setPosition(engine.current.position);
         setPlaying(engine.current.playing);
         setBuffering(engine.current.buffering);
@@ -102,58 +153,62 @@ export function RehearsalPlayer({
   useEffect(() => {
     engine.current?.setMetering(ready && (!dock || expanded));
   }, [ready, dock, expanded]);
-  async function load() {
+  async function load(restore = recovery.current) {
     const current = ++generation.current;
     abort.current?.abort();
-    engine.current?.dispose();
+    const previous = restore ? engine.current : null;
+    if (!restore) engine.current?.dispose();
     const controller = new AbortController();
     abort.current = controller;
     setError("");
     setLoading(true);
     setReady(false);
     setProgress(0);
-    setMix({});
-    setMaster(1);
-    setMasterMuted(false);
-    setRoutes({});
-    setOutputChannels(0);
+    setPlaying(false);
+    setWorking(false);
+    setBuffering(false);
+    setPosition(restore?.position ?? 0);
+    if (!restore) {
+      setMix({});
+      setMaster(1);
+      setMasterMuted(false);
+      setRoutes({});
+      setOutputChannels(0);
+    }
     try {
       await beforeLoad?.(controller.signal);
       controller.signal.throwIfAborted();
-      const player = new RehearsalEngine();
+      if (!user) throw new Error("Sign in before loading audio preferences.");
+      const refreshed = restore ? await reconnectPreferences(restore) : null;
+      controller.signal.throwIfAborted();
+      const reuse = previous?.refreshOutputChannels() ?? false;
+      if (!reuse) previous?.dispose();
+      const player = reuse ? previous! : new RehearsalEngine();
       engine.current = player;
       setOutputChannels(player.outputChannels);
-      if (!user) throw new Error("Sign in before loading audio preferences.");
       const [, preferences] = await Promise.all([
-        player.load(stems, controller.signal, (count) => {
-          if (current === generation.current) setProgress(count);
-        }),
-        loadAudioPreferences(user.id, arrangement.id, controller.signal),
+        reuse
+          ? Promise.resolve()
+          : player.load(stems, controller.signal, (count) => {
+              if (current === generation.current) setProgress(count);
+            }),
+        refreshed
+          ? Promise.resolve(refreshed)
+          : loadAudioPreferences(user.id, arrangement.id, controller.signal),
       ]);
       controller.signal.throwIfAborted();
       if (current !== generation.current) return;
-      const settings: RehearsalMix = {
-        master: preferences.arrangement.master,
-        tracks: Object.fromEntries(
+      const settings = mixForOutputs(stems, preferences, player.outputChannels);
+      player.setArrangementLevel(arrangement.playbackGainDb ?? 0);
+      player.applyMix(
+        settings,
+        Object.fromEntries(
           stems.map((stem) => [
             stem.id,
-            {
-              volume: preferences.arrangement.tracks[stem.id]?.volume ?? 1,
-              muted: preferences.arrangement.tracks[stem.id]?.muted ?? false,
-              route: playbackRoute(
-                preferredRoute(
-                  stem,
-                  preferences.defaults,
-                  preferences.arrangement,
-                ),
-                player.outputChannels,
-              ),
-            },
+            preferredRoute(stem, preferences.defaults, preferences.arrangement),
           ]),
         ),
-      };
-      player.setArrangementLevel(arrangement.playbackGainDb ?? 0);
-      player.applyMix(settings);
+      );
       player.setMaster(
         preferences.arrangement.masterMuted ? 0 : settings.master,
       );
@@ -178,7 +233,16 @@ export function RehearsalPlayer({
           ]),
         ),
       );
+      if (restore) await player.seek(restore.position);
+      controller.signal.throwIfAborted();
       if (current === generation.current) {
+        recovery.current = null;
+        setPosition(player.position);
+        setAudioNotice(
+          restore
+            ? `Audio reconnected · ${player.outputChannels} outputs. Press Play to resume.`
+            : "",
+        );
         setReady(true);
         onPrepared?.();
       }
@@ -186,7 +250,11 @@ export function RehearsalPlayer({
       if (current === generation.current) {
         engine.current?.dispose();
         engine.current = null;
-        if (!controller.signal.aborted) setError((e as Error).message);
+        if (!controller.signal.aborted) {
+          setError((e as Error).message);
+          if (restore)
+            setAudioNotice("Audio reconnection failed. Load audio to retry.");
+        }
         controller.abort();
       }
     } finally {
@@ -214,17 +282,28 @@ export function RehearsalPlayer({
       }
     }
   }
-  useEffect(() => {
-    if (!dock) return;
-    const keydown = (event: KeyboardEvent) => {
-      if (chartsShortcut(event) !== "play-pause") return;
-      event.preventDefault();
-      if (!ready || working) return;
-      void act((player) => (player.playing ? player.pause() : player.play()));
-    };
-    window.addEventListener("keydown", keydown);
-    return () => window.removeEventListener("keydown", keydown);
-  }, [dock, ready, working]);
+  useChartAction("play-pause", () => {
+    if (!ready || working) return;
+    void act((player) => (player.playing ? player.pause() : player.play()));
+  });
+  useChartAction("play", () => {
+    if (ready && !working && !engine.current?.playing)
+      void act((player) => player.play());
+  });
+  useChartAction("pause", () => {
+    engine.current?.pause();
+    setPlaying(false);
+    setBuffering(false);
+    setWorking(false);
+  });
+  function stopPlayback() {
+    engine.current?.stop();
+    setPlaying(false);
+    setBuffering(false);
+    setWorking(false);
+    setPosition(0);
+  }
+  useChartAction("stop", stopPlayback);
   function changeTrack(id: string, volume: number, muted: boolean) {
     setMix((previous) => ({ ...previous, [id]: { volume, muted } }));
     engine.current?.setTrack(id, volume, muted);
@@ -250,7 +329,7 @@ export function RehearsalPlayer({
     const preferred =
       value === "default" ? defaultRoute(stem) : parseRoute(value);
     try {
-      engine.current?.setRoute(id, playbackRoute(preferred, outputChannels));
+      engine.current?.setPreferredRoute(id, preferred);
       setRoutes((previous) => ({ ...previous, [id]: value }));
       writer.enqueue({
         resourceId: id,
@@ -290,11 +369,14 @@ export function RehearsalPlayer({
                       ? defaultRoute(stem)
                       : parseRoute(selectedRoute);
                   const available = routeAvailable(preferred, outputChannels);
+                  const activeRoute = playbackRoute(preferred, outputChannels);
+                  const outputNumber =
+                    activeRoute.kind === "mono"
+                      ? String(activeRoute.channel + 1)
+                      : `${activeRoute.firstChannel + 1}/${activeRoute.firstChannel + 2}`;
                   return (
                     <div className="mixer-track" key={stem.id}>
-                      <div className="mixer-channel-name" title={stem.name}>
-                        {channelName}
-                      </div>
+                      <MixerChannelName name={channelName} title={stem.name} />
                       <VolumeFader
                         name={stem.name}
                         gain={track.volume}
@@ -309,7 +391,7 @@ export function RehearsalPlayer({
                         title={`${routeLabel(playbackRoute(preferred, outputChannels))}${available ? "" : " (saved output unavailable)"}`}
                       >
                         <span aria-hidden="true">
-                          Output <AppIcon name="chevronDown" />
+                          {outputNumber} <AppIcon name="chevronDown" />
                         </span>
                         <select
                           aria-label={`${stem.name} output`}
@@ -345,7 +427,7 @@ export function RehearsalPlayer({
               )}
             </div>
             <div className="mixer-track mixer-master">
-              <div className="mixer-channel-name">Master</div>
+              <MixerChannelName name="Master" />
               <VolumeFader
                 name="Master"
                 gain={master}
@@ -357,7 +439,15 @@ export function RehearsalPlayer({
                   writer.enqueue({ master: volume });
                 }}
               />
-              <div className="mixer-master-output" aria-hidden="true" />
+              <button
+                className="mixer-master-output mixer-reconnect secondary"
+                type="button"
+                aria-label="Reconnect audio"
+                title={audioNotice || "Reconnect audio"}
+                onClick={() => reconnectLatest.current()}
+              >
+                <AppIcon name="reload" />
+              </button>
               <button
                 type="button"
                 className="mixer-mute"
@@ -383,9 +473,11 @@ export function RehearsalPlayer({
             onClick={() => void load()}
           >
             {loading
-              ? progress === stems.length
-                ? "Preparing audio…"
-                : `Loading ${progress}/${stems.length} stems…`
+              ? recovery.current
+                ? "Reconnecting audio…"
+                : progress === stems.length
+                  ? "Preparing audio…"
+                  : `Loading ${progress}/${stems.length} stems…`
               : audioMode === "practice"
                 ? "Load practice track"
                 : "Load stems"}
@@ -438,12 +530,7 @@ export function RehearsalPlayer({
             className="secondary"
             aria-label="Stop"
             title="Stop"
-            onClick={() => {
-              engine.current?.stop();
-              setPlaying(false);
-              setBuffering(false);
-              setPosition(0);
-            }}
+            onClick={stopPlayback}
           >
             {dock ? <AppIcon name="stop" /> : "Stop"}
           </button>
@@ -486,6 +573,9 @@ export function RehearsalPlayer({
               }
             />
           </output>
+          <span className="audio-connection-notice" role="status">
+            {audioNotice}
+          </span>
           {dock && (
             <button
               type="button"

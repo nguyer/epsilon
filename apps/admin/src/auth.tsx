@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { trackInputModality } from "./input-modality";
 import { setAudioCacheUser } from "./audio/range-cache";
 import { AppLauncher } from "./AppLauncher";
 import { canAccess, type CurrentUser } from "./access";
@@ -51,6 +52,13 @@ export async function signOut() {
   }
 }
 export function AuthGate({ children }: { children: ReactNode }) {
+  useEffect(
+    () =>
+      trackInputModality(document, (value) => {
+        document.documentElement.dataset.inputModality = value;
+      }),
+    [],
+  );
   const [user, setUser] = useState<CurrentUser | null>(null),
     [loaded, setLoaded] = useState(false),
     [setup, setSetup] = useState(false),

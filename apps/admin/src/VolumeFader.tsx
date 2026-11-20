@@ -167,6 +167,7 @@ export function VolumeFader({
           {[6, 0, -6, -12, -24, -36, -60].map((db) => (
             <span
               key={db}
+              data-db={db}
               style={{ bottom: `${gainToFader(decibelsToGain(db)) * 100}%` }}
             >
               {db > 0 ? `+${db}` : db}

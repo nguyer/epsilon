@@ -402,3 +402,102 @@ also included in speaker notes.
 Video backgrounds and video slide content are omitted, using black underneath;
 image content (including PNG/SVG transparency) remains included. Generation runs
 locally in the browser with progress and cancellation and never changes live output.
+
+### Audio interface changes in Charts
+
+Charts watches browser device/output changes and checks output capacity when the
+page returns to the foreground. A detected change reconnects audio, preserving
+the position and current personal mix, and leaves playback paused. Saved routes
+are reapplied where available, otherwise Stereo 1/2 is used without replacing the
+saved choice. The circular-arrow button below the Master fader reconnects manually.
+No microphone permission is requested. Device events/list visibility depend on
+browser support, permissions and HTTPS; on plain LAN HTTP or browsers that hide
+changes, use the manual button. Swaps between equally sized interfaces can be
+invisible to the browser. Reconnection uses the existing audio cache, but is not
+guaranteed to be instantaneous. Test USB hot-plug behavior on the actual device.
+
+### Foot pedals in Charts
+
+Open Set list → Foot pedals. AirTurn DUO BT-200 and similar Bluetooth keyboard
+pedals work through ordinary key events, including on iPad over LAN HTTP. Pair in
+keyboard mode: AirTurn recommends Mode 2 on iPad/iOS and Mode 3 on desktop. Mode 1
+(AirDirect) is not supported by this browser implementation. Arrow Up/Down,
+Left/Right, and Page Up/Down turn pages by default; Space toggles playback.
+
+Choose Learn beside an action, then press a pedal to assign it. Actions include
+previous/next page, previous/next song, play/pause, play, pause and stop. Mapping
+one input to a new action removes its previous action. Clear removes an action's
+bindings; Restore default mappings resets them. Mappings belong to the signed-in
+account in this browser's local storage (not synced between devices). Typing in
+inputs, open dialogs and native keyboard button activation are protected; a
+deliberately learned Space binding can override native button activation. Page
+turns use the same reader animation as keyboard/swipes and can cross song boundaries.
+
+MIDI requires HTTPS (or localhost), a browser implementing Web MIDI, and explicit
+Enable MIDI permission. Safari/iPadOS currently does not expose Web MIDI; use the
+pedal's keyboard mode there. No SysEx or MIDI output is requested or sent. Learn
+supports Note On, CC rising across value 64 (release below 64), and Program Change
+on channels 1–16. Note Off, velocity-zero notes, held CC/notes and MIDI clock do
+not cause extra actions. MIDI inputs reconnect while Charts stays open; selected
+input filtering is available. MIDI access is released on leaving Charts. Tap Play
+once to unlock browser audio before relying on MIDI playback commands. Switching
+songs stops the old player and loads the new song without starting it automatically.
+
+Sources: [AirTurn modes](https://www.airturn.com/blogs/support/faq),
+[Web MIDI requirements](https://www.w3.org/TR/webmidi/),
+[browser compatibility](https://github.com/mdn/browser-compat-data/blob/main/api/Navigator.json).
+
+#### iPad keyboard-pedal compatibility mode
+
+Some iPad/WebKit Bluetooth devices send keys to native apps but dispatch no web
+keyboard events unless a text field has focus. In Set list → Foot pedals, enable
+Compatibility mode to activate pedal input, then press a switch. Last key
+received shows whether Safari delivered it. The actual editable input stays
+visually concealed. A small Pedals button in the header shows a green dot when
+input is focused; tap it to reactivate input. Learn focuses it automatically.
+Chart/player taps restore focus, while ordinary text fields, menus and dropdowns
+are left alone. Safari may still require a tap after switching apps or reloading. This is an optional workaround, not a confirmed fix for every pedal or
+iPadOS version. It does not use MIDI or require HTTPS. If nothing is received even
+with that field focused, WebKit may still be withholding the input; trying a
+regular connected Bluetooth keyboard is another reported workaround.
+Reference: https://bugs.webkit.org/show_bug.cgi?id=290779
+
+### Install εpsilon on Android / iPad
+
+The frontend includes a web app manifest, standalone display settings, the Bible
+app icon (192/512px), a maskable Android icon and an Apple touch icon. Open your
+server's **HTTPS** address, sign in, then use Chrome → Install app / Add to Home
+screen on Android, or Safari → Share → Add to Home Screen on iPad. Browser wording
+varies. The installed app opens the εpsilon home page and all apps remain under
+the same installed scope. Direct app/service URLs remain bookmarkable.
+
+Ordinary `http://192.168…` and `http://100…` Tailscale addresses do not meet Android
+PWA secure-origin requirements. Tailscale encrypting the tunnel does not change
+the browser's HTTP origin. Use trusted HTTPS; accepting a certificate warning is
+not a substitute. Installed mode does not add offline sign-in/service loading:
+the existing Charts audio cache remains unchanged. Switching from an HTTP address
+to a new HTTPS origin requires signing in again. Device-local audio, annotations
+and pedal mappings belong to the old origin and do not automatically transfer;
+account-level routing and mixes stay on the server. No service worker intercepts
+API requests or caches private account data.
+
+Tailscale Serve is one private HTTPS option. On the machine running Tailscale
+that can reach the app at `http://127.0.0.1:3002`, review its current configuration:
+
+```sh
+tailscale serve status
+tailscale serve --bg http://127.0.0.1:3002
+```
+
+If you use Docker on another server, replace `3002` with its published application
+port. If Tailscale is on Windows and the app is in WSL, first confirm that the app
+loads at that localhost address in Windows. The command prints an
+`https://<machine>.<tailnet>.ts.net` URL; use that URL from the phone while Tailscale
+is connected. MagicDNS/HTTPS certificates may need enabling in the tailnet admin
+console. Keep any existing Serve configuration in mind; do not reset it blindly.
+Tailscale Serve stays private to the tailnet's access rules. Tailscale Funnel is
+a separate public-sharing feature and is not needed for this setup.
+
+The app does not configure Tailscale or issue certificates automatically.
+See [Chrome install criteria](https://web.dev/articles/install-criteria) and
+[Tailscale Serve](https://tailscale.com/kb/1312/serve).

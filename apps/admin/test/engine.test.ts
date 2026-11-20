@@ -800,3 +800,93 @@ test("live meters preserve audio routing, read separate stereo/output channels, 
     mock.restoreAll();
   }
 });
+
+test("stereo fallback rewires the actual audio bus to saved mono outputs when USB channels appear, and restores again after unplug/replug", async () => {
+  mock.method(globalThis, "fetch", compressedResponse);
+  const context = new FakeContext();
+  context.destination.maxChannelCount = 2;
+  const engine = new RehearsalEngine(context as unknown as AudioContext);
+  try {
+    await engine.load(resources, new AbortController().signal, () => {});
+    engine.setPreferredRoute("0", { kind: "mono", channel: 2 });
+    engine.setPreferredRoute("1", { kind: "mono", channel: 3 });
+    await engine.seek(3);
+    const oldMerger = context.nodes.find((node) => node.kind === "merger2")!;
+    context.destination.maxChannelCount = 4;
+    assert.equal(engine.refreshOutputChannels(), true);
+    const merger = context.nodes
+      .filter((node) => node.kind === "merger4")
+      .at(-1)!;
+    assert.equal(context.destination.channelCount, 4);
+    assert.equal(engine.outputChannels, 4);
+    assert.equal(engine.position, 3);
+    assert.equal(engine.playing, false);
+    assert.equal(oldMerger.connections.length, 0);
+    assert.ok(
+      context.nodes.some(
+        (node) =>
+          node.kind === "gain" &&
+          node.connections.some((c) => c[0] === merger && c[2] === 2),
+      ),
+    );
+    assert.ok(
+      context.nodes.some(
+        (node) =>
+          node.kind === "gain" &&
+          node.connections.some((c) => c[0] === merger && c[2] === 3),
+      ),
+    );
+    assert.ok(
+      context.nodes
+        .filter((node) => node.kind === "splitter2")
+        .every((node) => !node.connections.some((c) => c[0] === merger)),
+    );
+    context.destination.maxChannelCount = 2;
+    engine.refreshOutputChannels();
+    assert.equal(engine.outputChannels, 2);
+    context.destination.maxChannelCount = 4;
+    engine.refreshOutputChannels();
+    const restored = context.nodes
+      .filter((node) => node.kind === "merger4")
+      .at(-1)!;
+    assert.ok(
+      context.nodes.some(
+        (node) =>
+          node.kind === "gain" &&
+          node.connections.some((c) => c[0] === restored && c[2] === 3),
+      ),
+    );
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+test("channels exposed only after audio resume are wired before the first stem starts", async () => {
+  mock.method(globalThis, "fetch", compressedResponse);
+  const context = new FakeContext();
+  context.destination.maxChannelCount = 2;
+  const engine = new RehearsalEngine(context as unknown as AudioContext);
+  try {
+    await engine.load(resources, new AbortController().signal, () => {});
+    engine.setPreferredRoute("0", { kind: "mono", channel: 2 });
+    mock.method(context, "resume", async () => {
+      context.destination.maxChannelCount = 4;
+    });
+    await engine.play();
+    assert.equal(engine.outputChannels, 4);
+    assert.equal(context.destination.channelCount, 4);
+    const merger = context.nodes.find((node) => node.kind === "merger4")!;
+    assert.ok(
+      context.nodes.some(
+        (node) =>
+          node.kind === "gain" &&
+          node.connections.some((c) => c[0] === merger && c[2] === 2),
+      ),
+    );
+    assert.ok(context.sources.every((source) => source.starts[0][0] === 10.08));
+    assert.equal(engine.playing, true);
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});

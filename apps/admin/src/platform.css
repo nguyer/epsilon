@@ -48,7 +48,9 @@
   box-shadow: none;
 }
 .platform-app[data-appearance]
-  button:not(:where(.slides-app *)):not(:disabled):hover {
+  button:not(:where(.slides-app *)):not(:disabled):hover:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   border-color: var(--muted);
 }
 .platform-app[data-appearance]
@@ -138,7 +140,7 @@
 .platform-app[data-appearance]
   :where(.people-list button, aside nav button):not(
     :where(.slides-app *)
-  ):hover {
+  ):hover:not(:where([data-input-modality="touch"] *)) {
   background: var(--control);
   border-left-color: var(--muted);
   border-bottom-color: var(--line);
@@ -255,7 +257,7 @@
       .app-launcher button,
       .musician-toolbar button
     )
-  ):not(:disabled):hover {
+  ):not(:disabled):hover:not(:where([data-input-modality="touch"] *)) {
   background: #1c493c;
   border-color: #1c493c;
 }
@@ -265,7 +267,9 @@
   color: #245c4d;
 }
 .platform-app[data-appearance]
-  button.secondary:not(:where(.slides-app *)):not(:disabled):hover {
+  button.secondary:not(:where(.slides-app *)):not(:disabled):hover:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   background: #dbe9df;
   border-color: #6e9981;
 }
@@ -276,7 +280,9 @@
   border-left: 4px solid transparent;
   border-bottom: 1px solid var(--line);
 }
-.platform-app[data-appearance] .people-list button.secondary:hover {
+.platform-app[data-appearance]
+  .people-list
+  button.secondary:hover:not(:where([data-input-modality="touch"] *)) {
   background: var(--control);
   border-left-color: #6e9981;
   border-bottom-color: var(--line);
@@ -366,7 +372,7 @@
   color: var(--ink);
   text-decoration: none;
 }
-.service-pane-icon-link:hover {
+.service-pane-icon-link:hover:not(:where([data-input-modality="touch"] *)) {
   border-color: var(--muted);
 }
 .service-pane-icon-link:focus-visible {
@@ -490,8 +496,11 @@
 }
 .platform-app[data-appearance]
   :is(.service-item-actions, .service-pane-actions)
-  > button.secondary:not(:disabled):hover,
-.platform-app[data-appearance] .service-pane-icon-link:hover {
+  > button.secondary:not(:disabled):hover:not(
+    :where([data-input-modality="touch"] *)
+  ),
+.platform-app[data-appearance]
+  .service-pane-icon-link:hover:not(:where([data-input-modality="touch"] *)) {
   background: #e5e5e1;
   color: #171717;
   border-color: #777;
@@ -509,8 +518,18 @@
 }
 .platform-app[data-appearance]
   .service-pane-actions
-  > button.template-create-action:not(:disabled):hover {
+  > button.template-create-action:not(:disabled):hover:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   background: #1c493c;
   border-color: #1c493c;
   color: #fff;
+}
+
+/* Safari may retain :focus-visible after tapping a control. Keyboard focus
+   remains visible; touch/mouse focus must not leave a persistent ring. */
+:root[data-input-modality]:not([data-input-modality="keyboard"])
+  .platform-app
+  :is(button, input, select, textarea, a, [tabindex]):focus {
+  outline: none;
 }

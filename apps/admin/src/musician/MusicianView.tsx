@@ -1,3 +1,11 @@
+import { useCurrentUser } from "../auth";
+import {
+  ChartControlsProvider,
+  PedalControls,
+  PedalCompatibilityInput,
+  PedalCompatibilityStatus,
+  useChartAction,
+} from "./ChartControls";
 import { AudioPartRouting } from "../AudioPartRouting";
 import { ServiceTypeFilter, useServiceTypeFilter } from "../ServiceTypeFilter";
 import { matchesServiceType } from "../service-type-filter";
@@ -15,7 +23,15 @@ import { MusicPage } from "./MusicPage";
 import { chartIdentity } from "./annotations";
 import "./musician.css";
 import { routeId, writeRoute } from "../routes";
-export function MusicianView({ exit }: { exit: () => void }) {
+export function MusicianView(props: { exit: () => void }) {
+  const user = useCurrentUser();
+  return (
+    <ChartControlsProvider key={user?.id}>
+      <MusicianWorkspace {...props} />
+    </ChartControlsProvider>
+  );
+}
+function MusicianWorkspace({ exit }: { exit: () => void }) {
   const transition = useMemo(() => new ReaderMotion(), []);
   useEffect(() => () => transition.cancel(), [transition]);
   const [services, setServices] = useState<ServicePlan[]>([]),
@@ -191,6 +207,8 @@ export function MusicianView({ exit }: { exit: () => void }) {
     setReaderSelection({ itemId: target.id, page: last ? -1 : 0 });
     setShowList(false);
   }
+  useChartAction("previous-song", () => navigate(index - 1));
+  useChartAction("next-song", () => navigate(index + 1));
   const nextItem = queue[index + 1];
   useEffect(() => {
     const controller = new AbortController();
@@ -263,6 +281,7 @@ export function MusicianView({ exit }: { exit: () => void }) {
     : undefined;
   return (
     <div className="musician-app">
+      <PedalCompatibilityInput />
       <header className="musician-top">
         <AppBrand app="charts" />
         <button aria-expanded={showList} onClick={() => setShowList(!showList)}>
@@ -272,6 +291,7 @@ export function MusicianView({ exit }: { exit: () => void }) {
           <small>{plan?.title ?? "CHARTS"}</small>
           <h2>{item?.title || item?.songTitle || "Choose a service"}</h2>
         </div>
+        <PedalCompatibilityStatus />
         <AccountToolbar />
       </header>
       {
@@ -336,6 +356,7 @@ export function MusicianView({ exit }: { exit: () => void }) {
               visible={showList}
             />
           )}
+          <PedalControls visible={showList} />
           <AudioPartRouting />
         </aside>
       }

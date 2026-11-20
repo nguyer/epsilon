@@ -217,7 +217,8 @@
   flex-shrink: 0;
   background: #fff;
   border-top: 1px solid #b7c9bc;
-  padding: 0 12px env(safe-area-inset-bottom);
+  --audio-dock-gutter: 12px;
+  padding: 0 var(--audio-dock-gutter) env(safe-area-inset-bottom);
   position: relative;
 }
 .musician-audio .player {
@@ -344,7 +345,7 @@
 }
 .platform-app[data-appearance="dark"]
   .musician-app
-  button:not(:disabled):hover {
+  button:not(:disabled):hover:not(:where([data-input-modality="touch"] *)) {
   border-color: var(--cue);
 }
 .platform-app[data-appearance="dark"]
@@ -485,7 +486,7 @@
 .platform-app[data-appearance="dark"]
   .musician-app
   .musician-player
-  .dock-toggle:hover {
+  .dock-toggle:hover:not(:where([data-input-modality="touch"] *)) {
   color: var(--ink);
   background: var(--control);
 }
@@ -816,7 +817,7 @@
   appearance: none;
   -webkit-appearance: none;
   width: 20px;
-  height: 22px;
+  height: 34px;
   margin-left: -8px;
   border: 1px solid #aeb2b0;
   border-radius: 3px;
@@ -835,7 +836,7 @@
 }
 .player .mixer-fader input::-moz-range-thumb {
   width: 20px;
-  height: 22px;
+  height: 34px;
   border: 1px solid #aeb2b0;
   border-radius: 3px;
   background: repeating-linear-gradient(
@@ -867,7 +868,7 @@
 }
 .platform-app .player .mixer-track .mixer-mute[aria-pressed="true"] {
   background: #e23646;
-  border-color: #ff8290;
+  border-color: #6d1923;
   color: #fff;
   box-shadow: 0 0 9px #e2364655;
 }
@@ -906,7 +907,9 @@
   white-space: nowrap;
   gap: 2px;
 }
-.platform-app .player .mixer-db-value:hover {
+.platform-app
+  .player
+  .mixer-db-value:hover:not(:where([data-input-modality="touch"] *)) {
   border-color: var(--line, #555);
 }
 .player .mixer-db-entry input {
@@ -1004,7 +1007,7 @@
 }
 .player .mixer-db-scale {
   position: relative;
-  margin: 11px 0;
+  margin: 17px 0;
   font-size: 8px;
   line-height: 1;
   color: var(--muted, #aaa);
@@ -1018,7 +1021,10 @@
 /* Override shared green action styles, including Safari's persistent hover. */
 .platform-app[data-appearance="dark"]
   .musician-app
-  :is(button, button.secondary):not(:disabled):is(:hover, :active, :focus) {
+  :is(button, button.secondary):not(:disabled):is(
+    :hover:not(:where([data-input-modality="touch"] *)),
+    :active
+  ) {
   background: var(--control);
   border-color: var(--muted);
   color: var(--ink);
@@ -1047,10 +1053,10 @@
   .player
   .mixer-track
   button.mixer-mute[aria-pressed="true"] {
-  background: #f0102d;
-  border-color: #ff344d;
+  background: #f00000;
+  border-color: #6d1923;
   color: #fff;
-  box-shadow: 0 0 8px #f0102d44;
+  /* box-shadow: 0 0 8px #f0102d44; */
 }
 
 /* Chromium gives vertical range inputs an intrinsic minimum height. Keep the
@@ -1102,11 +1108,12 @@
 .musician-player.expanded > .player-mixer-panel {
   position: absolute;
   bottom: 60px;
-  left: 0;
-  right: 0;
+  left: calc(-1 * var(--audio-dock-gutter, 12px));
+  right: calc(-1 * var(--audio-dock-gutter, 12px));
   z-index: 1;
   background: var(--panel, #111);
   border-top: 1px solid var(--line, #39413e);
+  border-bottom: 1px solid var(--line, #39413e);
   box-shadow: 0 -8px 40px #0003;
 }
 .musician-player .charts-playback-bar output {
@@ -1127,4 +1134,221 @@
 }
 .mix-save-indicator[data-state="error"] {
   background: #f04454;
+}
+
+/* The dock has no enclosing card frame, even while its overlay is open. */
+.platform-app[data-appearance] .musician-audio .player {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.platform-app[data-appearance] .musician-audio .output-route:focus-within,
+.platform-app[data-appearance]
+  .musician-audio
+  .output-route
+  select:is(:focus, :focus-visible, :active) {
+  outline: none;
+  box-shadow: none;
+}
+.player .mixer-channel-name {
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: normal;
+}
+.player .mixer-channel-name > span {
+  white-space: nowrap;
+  flex: 0 0 auto;
+  width: max-content;
+  line-height: 1.2;
+}
+
+.player .output-route > span {
+  position: relative;
+  padding: 0 14px;
+  font-variant-numeric: tabular-nums;
+}
+.player .output-route > span svg {
+  position: absolute;
+  right: 3px;
+  top: calc(50% - 6px);
+}
+
+/* A inset edge remains visible against the illuminated mute face. */
+.platform-app[data-appearance="dark"]
+  .musician-app
+  .player
+  .mixer-track
+  button.mixer-mute[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px #6d1923;
+}
+
+.platform-app .player .mixer-reconnect {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  height: 36px;
+  padding: 6px;
+}
+.player .mixer-reconnect svg {
+  width: 20px;
+  height: 20px;
+}
+.audio-connection-notice {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Transient connection feedback overlays the dock rather than resizing it. */
+.musician-player .charts-playback-bar {
+  position: relative;
+}
+.player .audio-connection-notice:not(:empty) {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  top: auto;
+  width: max-content;
+  max-width: min(420px, 85vw);
+  height: auto;
+  padding: 8px 12px;
+  margin: 0;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  background: var(--panel, #111);
+  color: var(--ink, #fff);
+  border: 1px solid var(--line, #555);
+  border-radius: 4px;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.pedal-settings {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding: 16px 0;
+}
+.pedal-settings summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.musician-app .pedal-help {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.pedal-midi {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+}
+.pedal-midi small {
+  letter-spacing: 0;
+}
+.pedal-mapping {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.pedal-mapping strong {
+  display: block;
+  font-size: 13px;
+}
+.pedal-mapping span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+.pedal-mapping button {
+  padding: 6px 8px;
+  font-size: 11px;
+}
+.pedal-learning {
+  border: 1px solid var(--line);
+  padding: 10px;
+  font-size: 13px;
+}
+.pedal-learning button {
+  margin-top: 8px;
+}
+.pedal-last {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.pedal-settings > button {
+  margin-top: 12px;
+}
+
+.platform-app .musician-app .pedal-capture-input {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  clip-path: inset(50%);
+  opacity: 0.01;
+  font-size: 16px;
+  caret-color: transparent;
+  pointer-events: none;
+}
+.musician-app .pedal-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 10px;
+  flex: 0 0 auto;
+  font-size: 12px;
+}
+.pedal-status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.pedal-status[data-active="true"] .pedal-status-dot {
+  background: #5dbb85;
+}
+
+.pedal-compatibility-toggle {
+  margin: 14px 0;
+}
+
+/* Scale ticks cross the fader lane, below the native track and moving handle. */
+.player .mixer-db-scale {
+  z-index: 0;
+}
+.player .mixer-track .mixer-fader {
+  z-index: 1;
+}
+.player .mixer-db-scale span::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -27px;
+  width: 24px;
+  height: 1px;
+  background: var(--muted, #aaa);
+  opacity: 0.4;
+}
+.player .mixer-db-scale span[data-db="0"]::before {
+  opacity: 0.8;
 }
