@@ -1,5 +1,7 @@
 import {
   rehearsalMixInput,
+  decibelsToGain,
+  maxMixerGain,
   type Resource,
   type RehearsalMix,
   type OutputRoute,
@@ -29,11 +31,19 @@ type Track = {
   splitter: ChannelSplitterNode;
   mono: GainNode;
 };
+type LevelMeter = {
+  source: GainNode;
+  splitter: ChannelSplitterNode;
+  channels: { analyser: AnalyserNode; samples: Float32Array<ArrayBuffer> }[];
+};
 /** All sources share one local audio clock, start time and seek offset. */
 export class RehearsalEngine {
   private context: AudioContext;
   private tones = new Set<{ source: OscillatorNode; gain: GainNode }>();
+  private meters = new Map<string, LevelMeter>();
   private master: GainNode;
+  private masterVolume = 0.5;
+  private arrangementLevelDb = 0;
   private merger: ChannelMergerNode;
   readonly outputChannels: number;
   private tracks = new Map<string, Track>();
@@ -456,7 +466,12 @@ export class RehearsalEngine {
     this.tracks
       .get(id)
       ?.gain.gain.setTargetAtTime(
-        muted ? 0 : Math.max(0, Math.min(1, volume)),
+        muted
+          ? 0
+          : Math.max(
+              0,
+              Math.min(maxMixerGain, Number.isFinite(volume) ? volume : 0),
+            ),
         this.context.currentTime,
         0.01,
       );
@@ -490,7 +505,7 @@ export class RehearsalEngine {
       ids.some((id) => !this.tracks.has(id))
     )
       throw new Error(
-        "The preset stem list has changed. Review its routing before applying.",
+        "The saved mix stem list has changed. Review its routing before applying.",
       );
     for (const track of Object.values(mix.tracks)) {
       const first =
@@ -502,7 +517,7 @@ export class RehearsalEngine {
         this.outputChannels
       )
         throw new Error(
-          "The preset uses an unavailable output. Adjust its routing before applying.",
+          "The saved mix uses an unavailable output. Adjust its routing before applying.",
         );
     }
     for (const [id, track] of Object.entries(mix.tracks)) {
@@ -511,12 +526,61 @@ export class RehearsalEngine {
     }
     this.setMaster(mix.master);
   }
+  setArrangementLevel(db: number) {
+    if (!Number.isFinite(db) || db < -24 || db > 12)
+      throw new Error("Arrangement level must be between -24 and +12 dB.");
+    this.arrangementLevelDb = db;
+    this.setMaster(this.masterVolume);
+  }
   setMaster(volume: number) {
+    this.masterVolume = Math.max(
+      0,
+      Math.min(maxMixerGain, Number.isFinite(volume) ? volume : 0),
+    );
     this.master.gain.setTargetAtTime(
-      Math.max(0, Math.min(1, volume)),
+      this.masterVolume * decibelsToGain(this.arrangementLevelDb),
       this.context.currentTime,
       0.01,
     );
+  }
+  setMetering(enabled: boolean) {
+    if (!enabled || this.disposed) {
+      for (const meter of this.meters.values()) {
+        meter.source.disconnect(meter.splitter);
+        meter.splitter.disconnect();
+        for (const channel of meter.channels) channel.analyser.disconnect();
+      }
+      this.meters.clear();
+      return;
+    }
+    if (this.meters.size) return;
+    const attach = (id: string, source: GainNode, channels: number) => {
+      const splitter = this.context.createChannelSplitter(channels);
+      source.connect(splitter);
+      const readers = Array.from({ length: channels }, (_, index) => {
+        const analyser = this.context.createAnalyser();
+        analyser.fftSize = 1024;
+        analyser.channelCount = 1;
+        analyser.channelCountMode = "explicit";
+        analyser.channelInterpretation = "discrete";
+        splitter.connect(analyser, index, 0);
+        return { analyser, samples: new Float32Array(analyser.fftSize) };
+      });
+      this.meters.set(id, { source, splitter, channels: readers });
+    };
+    for (const [id, track] of this.tracks) attach(id, track.gain, 2);
+    attach("master", this.master, this.outputChannels);
+  }
+  /** Post-fader sample peak across every channel; never downmix opposite phases. */
+  meterPeak(id = "master") {
+    if (!this.playing || this.context.state !== "running") return 0;
+    let peak = 0;
+    for (const channel of this.meters.get(id)?.channels ?? []) {
+      channel.analyser.getFloatTimeDomainData(channel.samples);
+      for (const sample of channel.samples)
+        peak = Math.max(peak, Math.abs(sample));
+    }
+    return peak;
   }
   get audioStatus() {
     const session =
@@ -574,6 +638,7 @@ export class RehearsalEngine {
     this.stop();
     this.disposed = true;
     this.prepared = null;
+    this.setMetering(false);
     this.tracks.forEach((track) => {
       track.gain.disconnect();
       track.splitter.disconnect();

@@ -20,6 +20,7 @@ const emptyArrangement: ArrangementInput = {
   bpm: null,
   timeSignature: "4/4",
   chart: "",
+  playbackGainDb: 0,
 };
 export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
   const [songs, setSongs] = useState<Song[]>([]),
@@ -381,12 +382,16 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                         run(async () => {
                           await api(
                             `/resources/${resource.id}${action === "restore" ? "/restore" : ""}`,
-                            action === "rename"
+                            action === "rename" || action === "part"
                               ? "PATCH"
                               : action === "remove"
                                 ? "DELETE"
                                 : "POST",
-                            action === "rename" ? { name } : undefined,
+                            action === "rename"
+                              ? { name }
+                              : action === "part"
+                                ? { part: name || null }
+                                : undefined,
                           );
                           await reload();
                         })
@@ -586,6 +591,23 @@ function ArrangementEditor({
             </select>
           </label>
         </div>
+        <label>
+          Playback level adjustment (dB)
+          <input
+            type="number"
+            min={-24}
+            max={12}
+            step={0.5}
+            value={draft.playbackGainDb ?? 0}
+            disabled={busy || readOnly}
+            onChange={(event) =>
+              setDraft({ ...draft, playbackGainDb: Number(event.target.value) })
+            }
+          />
+          <small>
+            Shared by everyone. 0 dB leaves this arrangement unchanged.
+          </small>
+        </label>
         <label>
           ChordPro chart
           <textarea

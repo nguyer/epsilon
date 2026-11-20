@@ -55,12 +55,30 @@ class FakeContext {
       connect: (...args: unknown[]) => {
         node.connections.push(args);
       },
-      disconnect: () => {
-        node.connections = [];
+      disconnect: (target?: unknown) => {
+        node.connections = target
+          ? node.connections.filter((connection) => connection[0] !== target)
+          : [];
       },
     };
     this.nodes.push(node);
     return node;
+  }
+  analysers: {
+    level: number;
+    getFloatTimeDomainData: (samples: Float32Array) => void;
+  }[] = [];
+  createAnalyser() {
+    const analyser = {
+      ...this.node("analyser"),
+      fftSize: 1024,
+      level: 0,
+      getFloatTimeDomainData(samples: Float32Array) {
+        samples.fill(this.level);
+      },
+    };
+    this.analysers.push(analyser);
+    return analyser;
   }
   createChannelMerger(count: number) {
     return this.node("merger" + count);
@@ -674,6 +692,111 @@ test("fully saved WAVs prepare a short startup runway, reuse decoded chunks and 
   } finally {
     first.dispose();
     second.dispose();
+    mock.restoreAll();
+  }
+});
+
+test("shared arrangement gain composes with personal master volume without changing stem mixes or timing", async () => {
+  const { engine, context } = await loaded();
+  const master = context.nodes.find((node) => node.kind === "gain")!;
+  const values: number[] = [];
+  master.gain.setTargetAtTime = ((value: number) => {
+    values.push(value);
+  }) as () => void;
+  try {
+    engine.setMaster(0.4);
+    engine.setArrangementLevel(-6);
+    assert.ok(Math.abs(values.at(-1)! - 0.4 * Math.pow(10, -6 / 20)) < 1e-12);
+    engine.setMaster(0.2);
+    assert.ok(Math.abs(values.at(-1)! - 0.2 * Math.pow(10, -6 / 20)) < 1e-12);
+    engine.setArrangementLevel(0);
+    assert.equal(values.at(-1), 0.2);
+    assert.throws(() => engine.setArrangementLevel(13), /between/);
+    assert.throws(() => engine.setArrangementLevel(NaN), /between/);
+    await engine.play();
+    assert.ok(context.sources.every((source) => source.starts[0][0] === 10.08));
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+
+test("dB fader boost reaches stem and master gains without clamping at unity; mute and shared level still apply", async () => {
+  const { engine, context } = await loaded();
+  const master = context.nodes.find((node) => node.kind === "gain")!;
+  const stem = context.nodes.find(
+    (node) =>
+      node.kind === "gain" &&
+      node.connections.some(
+        (connection) => (connection[0] as FakeNode)?.kind === "splitter2",
+      ),
+  )!;
+  let masterGain = 0,
+    stemGain = 0;
+  master.gain.setTargetAtTime = ((value: number) => {
+    masterGain = value;
+  }) as () => void;
+  stem.gain.setTargetAtTime = ((value: number) => {
+    stemGain = value;
+  }) as () => void;
+  try {
+    const boost = Math.pow(10, 3 / 20);
+    engine.setTrack("0", boost, false);
+    engine.setMaster(boost);
+    assert.equal(stemGain, boost);
+    assert.equal(masterGain, boost);
+    engine.setArrangementLevel(-6);
+    assert.ok(Math.abs(masterGain - boost * Math.pow(10, -6 / 20)) < 1e-12);
+    engine.setTrack("0", boost, true);
+    assert.equal(stemGain, 0);
+    engine.setMaster(0);
+    assert.equal(masterGain, 0);
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+
+test("live meters preserve audio routing, read separate stereo/output channels, and release their branches when hidden", async () => {
+  const { engine, context } = await loaded();
+  const master = context.nodes.find((node) => node.kind === "gain")!;
+  const stem = context.nodes.find(
+    (node) =>
+      node.kind === "gain" &&
+      node.connections.some(
+        (connection) => (connection[0] as FakeNode)?.kind === "splitter2",
+      ),
+  )!;
+  const masterConnections = [...master.connections],
+    stemConnections = [...stem.connections];
+  try {
+    assert.equal(context.analysers.length, 0);
+    engine.setMetering(true);
+    assert.equal(context.analysers.length, 8); // Two channels per stem, four master outputs.
+    engine.setMetering(true);
+    assert.equal(context.analysers.length, 8);
+    context.analysers[0].level = 0.7;
+    context.analysers[1].level = -0.7;
+    context.analysers[7].level = 1.25;
+    assert.equal(engine.meterPeak("0"), 0);
+    await engine.play();
+    assert.ok(Math.abs(engine.meterPeak("0") - 0.7) < 1e-6);
+    assert.equal(engine.meterPeak(), 1.25);
+    engine.pause();
+    assert.equal(engine.meterPeak(), 0);
+    engine.setMetering(false);
+    assert.deepEqual(master.connections, masterConnections);
+    assert.deepEqual(stem.connections, stemConnections);
+    assert.equal(engine.meterPeak("0"), 0);
+    engine.setMetering(true);
+    engine.dispose();
+    assert.ok(
+      context.nodes
+        .filter((node) => node.kind === "analyser")
+        .every((node) => node.connections.length === 0),
+    );
+  } finally {
+    engine.dispose();
     mock.restoreAll();
   }
 });

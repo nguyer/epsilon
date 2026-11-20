@@ -1,0 +1,90 @@
+import { useEffect, useState } from "react";
+import {
+  routingPartIds,
+  stemPartLabels,
+  type PartRouting,
+} from "@church/music-model";
+import { loadPartRoutes, savePartRoute } from "./audio/preferences";
+import { routeValue, parseRoute } from "./audio/routing";
+export function RouteOptions({ channels = 32 }: { channels?: number }) {
+  return (
+    <>
+      {Array.from({ length: Math.floor(channels / 2) }, (_, pair) => (
+        <option key={`s${pair}`} value={`stereo:${pair * 2}`}>
+          Stereo {pair * 2 + 1}–{pair * 2 + 2}
+        </option>
+      ))}
+      {Array.from({ length: channels }, (_, channel) => (
+        <option key={`m${channel}`} value={`mono:${channel}`}>
+          Mono {channel + 1}
+        </option>
+      ))}
+    </>
+  );
+}
+export function AudioPartRouting() {
+  const [routes, setRoutes] = useState<PartRouting>({}),
+    [loaded, setLoaded] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [saved, setSaved] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void loadPartRoutes()
+      .then((value) => {
+        if (active) {
+          setRoutes(value.routes);
+          setLoaded(true);
+        }
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return (
+    <details className="audio-part-routing">
+      <summary>Default audio outputs</summary>
+      <p>
+        Saved to your account. Song overrides take priority. Unavailable outputs
+        use Stereo 1–2.
+      </p>
+      <div className="part-routing-list">
+        {routingPartIds.map((part) => (
+          <label key={part}>
+            {part === "unassigned" ? "Unassigned" : stemPartLabels[part]}
+            <select
+              aria-label={`Default output for ${part === "unassigned" ? "Unassigned" : stemPartLabels[part]}`}
+              disabled={!loaded || busy}
+              value={routeValue(
+                routes[part] ?? { kind: "stereo", firstChannel: 0 },
+              )}
+              onChange={(event) => {
+                setBusy(true);
+                setError("");
+                setSaved(false);
+                void savePartRoute(part, parseRoute(event.target.value))
+                  .then((value) => {
+                    setRoutes(value.routes);
+                    setSaved(true);
+                  })
+                  .catch((e) => setError(e.message))
+                  .finally(() => setBusy(false));
+              }}
+            >
+              <RouteOptions />
+            </select>
+          </label>
+        ))}
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {saved && <p role="status">Default outputs saved.</p>}
+    </details>
+  );
+}

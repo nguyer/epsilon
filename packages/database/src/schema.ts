@@ -5,6 +5,7 @@ import {
   uuid,
   text,
   integer,
+  real,
   timestamp,
   index,
   uniqueIndex,
@@ -36,10 +37,15 @@ export const arrangements = pgTable(
     bpm: integer(),
     timeSignature: text("time_signature").notNull().default("4/4"),
     chart: text().notNull().default(""),
+    playbackGainDb: real("playback_gain_db").notNull().default(0),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (t) => [
     index("arrangement_song_idx").on(t.songId),
+    check(
+      "arrangement_playback_gain",
+      sql`${t.playbackGainDb} between -24 and 12`,
+    ),
     check("bpm_range", sql`${t.bpm} between 20 and 300`),
   ],
 );
@@ -52,6 +58,7 @@ export const resources = pgTable(
       .references(() => arrangements.id, { onDelete: "cascade" }),
     kind: text().notNull(),
     source: text(),
+    part: text(),
     name: text().notNull(),
     storageKey: text("storage_key").notNull().unique(),
     mime: text().notNull(),
@@ -63,6 +70,10 @@ export const resources = pgTable(
   },
   (t) => [
     index("resource_arrangement_idx").on(t.arrangementId),
+    check(
+      "resource_part",
+      sql`${t.part} is null or (${t.kind} = 'stem' and ${t.part} in ('click','guide','reference','acoustic-guitar','electric-guitar','bass','drums','percussion','piano','keys','strings','brass','woodwinds','background-vocals','tenor','alto','fx'))`,
+    ),
     check("resource_kind", sql`${t.kind} in ('pdf','stem','practice')`),
     check(
       "resource_source",
@@ -278,3 +289,32 @@ export const slideThemeCatalog = pgTable("slide_theme_catalog", {
   id: text().primaryKey(),
   revision: integer().notNull().default(1),
 });
+
+export const audioUserDefaults = pgTable("audio_user_defaults", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => slideOperators.id, { onDelete: "cascade" }),
+  routes: jsonb("routes").notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+export const audioArrangementPreferences = pgTable(
+  "audio_arrangement_preferences",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => slideOperators.id, { onDelete: "cascade" }),
+    arrangementId: uuid("arrangement_id")
+      .notNull()
+      .references(() => arrangements.id, { onDelete: "cascade" }),
+    data: jsonb("data").notNull().default({ master: 1, tracks: {} }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("audio_arrangement_user_unique").on(t.userId, t.arrangementId),
+  ],
+);

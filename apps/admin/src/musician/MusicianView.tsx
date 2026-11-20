@@ -1,3 +1,4 @@
+import { AudioPartRouting } from "../AudioPartRouting";
 import { ServiceTypeFilter, useServiceTypeFilter } from "../ServiceTypeFilter";
 import { matchesServiceType } from "../service-type-filter";
 import { AppBrand, AccountToolbar } from "../AppHeader";
@@ -335,6 +336,7 @@ export function MusicianView({ exit }: { exit: () => void }) {
               visible={showList}
             />
           )}
+          <AudioPartRouting />
         </aside>
       }
       <div className="musician-workspace">

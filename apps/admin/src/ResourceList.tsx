@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
-import type { Resource } from "@church/music-model";
+import {
+  stemPartIds,
+  stemPartLabels,
+  type Resource,
+} from "@church/music-model";
 export type ResourceAction = (
   resource: Resource,
-  action: "rename" | "remove" | "restore",
+  action: "rename" | "remove" | "restore" | "part",
   name?: string,
 ) => Promise<void>;
 function ResourceRow({
@@ -37,6 +41,26 @@ function ResourceRow({
           void action(resource, "rename", name);
         }}
       >
+        {resource.kind === "stem" && (
+          <label>
+            Part
+            <select
+              aria-label={`Part for ${resource.name}`}
+              value={resource.part ?? ""}
+              disabled={busy}
+              onChange={(event) =>
+                void action(resource, "part", event.target.value)
+              }
+            >
+              <option value="">Unassigned</option>
+              {stemPartIds.map((part) => (
+                <option key={part} value={part}>
+                  {stemPartLabels[part]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           Resource name
           <input

@@ -7,6 +7,8 @@ import {
   arrangementInput,
   resourceKind,
   stemSource,
+  stemPartInput,
+  inferStemPart,
 } from "@church/music-model";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -88,6 +90,7 @@ export async function library(
             name: resources.name,
             kind: resources.kind,
             source: resources.source,
+            part: resources.part,
             mime: resources.mime,
             bytes: resources.bytes,
             deletedAt: resources.deletedAt,
@@ -296,6 +299,7 @@ export async function library(
             kind,
             source,
             name: file.filename.slice(0, 255),
+            part: kind === "stem" ? inferStemPart(file.filename) : null,
             storageKey,
             mime,
             bytes,
@@ -317,8 +321,26 @@ export async function library(
     "/api/resources/:id",
     async (req, reply) => {
       const data = z
-        .object({ name: z.string().trim().min(1).max(255) })
+        .object({
+          name: z.string().trim().min(1).max(255).optional(),
+          part: stemPartInput.nullable().optional(),
+        })
+        .strict()
+        .refine(
+          (value) => value.name !== undefined || value.part !== undefined,
+          "Choose a resource change",
+        )
         .parse(req.body);
+      if (data.part !== undefined) {
+        const [resource] = await db
+          .select({ kind: resources.kind })
+          .from(resources)
+          .where(eq(resources.id, id.parse(req.params.id)));
+        if (resource && resource.kind !== "stem")
+          return reply
+            .code(400)
+            .send({ message: "Only stems can be assigned a part." });
+      }
       const [row] = await db
         .update(resources)
         .set(data)
@@ -329,7 +351,11 @@ export async function library(
             parentActive,
           ),
         )
-        .returning({ id: resources.id, name: resources.name });
+        .returning({
+          id: resources.id,
+          name: resources.name,
+          part: resources.part,
+        });
       return row ?? reply.code(404).send({ message: "Resource not found" });
     },
   );

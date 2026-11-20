@@ -1,10 +1,29 @@
-import { useEffect, useRef, useState } from "react";
-import type { Arrangement, RehearsalMix } from "@church/music-model";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Arrangement,
+  type RehearsalMix,
+  type PartRouting,
+} from "@church/music-model";
 import { RehearsalEngine, type OutputRoute } from "./audio/engine";
 import { chartsShortcut } from "./musician/shortcuts";
 import { AppIcon } from "./AppIcon";
-import { RehearsalPresets } from "./RehearsalPresets";
-import { parseRoute, routeValue } from "./audio/presets";
+import { useCurrentUser } from "./auth";
+import { VolumeFader } from "./VolumeFader";
+import { orderedMixerChannels } from "./audio/mixer";
+import { RouteOptions } from "./AudioPartRouting";
+import {
+  preferenceWriter,
+  loadAudioPreferences,
+  type SaveState,
+} from "./audio/preferences";
+import {
+  parseRoute,
+  routeValue,
+  routeLabel,
+  routeAvailable,
+  preferredRoute,
+  playbackRoute,
+} from "./audio/routing";
 const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 export function RehearsalPlayer({
@@ -24,6 +43,20 @@ export function RehearsalPlayer({
   onPrepared?: () => void;
   beforeLoad?: (signal: AbortSignal) => Promise<void>;
 }) {
+  const user = useCurrentUser();
+  const writer = useMemo(
+    () => preferenceWriter(user?.id ?? "", arrangement.id),
+    [user?.id, arrangement.id],
+  );
+  const [preferenceStatus, setPreferenceStatus] = useState<SaveState>("saved"),
+    [defaultRoutes, setDefaultRoutes] = useState<PartRouting>({});
+  useEffect(() => {
+    const unsubscribe = writer.subscribe(setPreferenceStatus);
+    return () => {
+      unsubscribe();
+      void writer.flush();
+    };
+  }, [writer]);
   const stems = arrangement.resources
     .filter((r) => r.kind === (audioMode === "practice" ? "practice" : "stem"))
     .slice(0, audioMode === "practice" ? 1 : undefined);
@@ -45,17 +78,15 @@ export function RehearsalPlayer({
   const [mix, setMix] = useState<
       Record<string, { volume: number; muted: boolean }>
     >({}),
-    [master, setMaster] = useState(0.5);
+    [master, setMaster] = useState(1);
   const [routes, setRoutes] = useState<Record<string, string>>({});
   const [outputChannels, setOutputChannels] = useState(0);
-  const [audioStatus, setAudioStatus] = useState("");
-  const [presetBlocked, setPresetBlocked] = useState(false);
+  const [masterMuted, setMasterMuted] = useState(false);
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (engine.current) {
         setPosition(engine.current.position);
         setPlaying(engine.current.playing);
-        setAudioStatus(engine.current.audioStatus);
         setBuffering(engine.current.buffering);
         if (engine.current.runtimeError) setError(engine.current.runtimeError);
       }
@@ -68,6 +99,9 @@ export function RehearsalPlayer({
       engine.current = null;
     };
   }, []);
+  useEffect(() => {
+    engine.current?.setMetering(ready && (!dock || expanded));
+  }, [ready, dock, expanded]);
   async function load() {
     const current = ++generation.current;
     abort.current?.abort();
@@ -79,19 +113,71 @@ export function RehearsalPlayer({
     setReady(false);
     setProgress(0);
     setMix({});
-    setMaster(0.5);
+    setMaster(1);
+    setMasterMuted(false);
     setRoutes({});
     setOutputChannels(0);
-    setPresetBlocked(false);
     try {
       await beforeLoad?.(controller.signal);
       controller.signal.throwIfAborted();
       const player = new RehearsalEngine();
       engine.current = player;
       setOutputChannels(player.outputChannels);
-      await player.load(stems, controller.signal, (count) => {
-        if (current === generation.current) setProgress(count);
-      });
+      if (!user) throw new Error("Sign in before loading audio preferences.");
+      const [, preferences] = await Promise.all([
+        player.load(stems, controller.signal, (count) => {
+          if (current === generation.current) setProgress(count);
+        }),
+        loadAudioPreferences(user.id, arrangement.id, controller.signal),
+      ]);
+      controller.signal.throwIfAborted();
+      if (current !== generation.current) return;
+      const settings: RehearsalMix = {
+        master: preferences.arrangement.master,
+        tracks: Object.fromEntries(
+          stems.map((stem) => [
+            stem.id,
+            {
+              volume: preferences.arrangement.tracks[stem.id]?.volume ?? 1,
+              muted: preferences.arrangement.tracks[stem.id]?.muted ?? false,
+              route: playbackRoute(
+                preferredRoute(
+                  stem,
+                  preferences.defaults,
+                  preferences.arrangement,
+                ),
+                player.outputChannels,
+              ),
+            },
+          ]),
+        ),
+      };
+      player.setArrangementLevel(arrangement.playbackGainDb ?? 0);
+      player.applyMix(settings);
+      player.setMaster(
+        preferences.arrangement.masterMuted ? 0 : settings.master,
+      );
+      setMasterMuted(preferences.arrangement.masterMuted);
+      setDefaultRoutes(preferences.defaults);
+      setMaster(settings.master);
+      setMix(
+        Object.fromEntries(
+          Object.entries(settings.tracks).map(([id, track]) => [
+            id,
+            { volume: track.volume, muted: track.muted },
+          ]),
+        ),
+      );
+      setRoutes(
+        Object.fromEntries(
+          stems.map((stem) => [
+            stem.id,
+            preferences.arrangement.tracks[stem.id]?.route
+              ? routeValue(preferences.arrangement.tracks[stem.id].route!)
+              : "default",
+          ]),
+        ),
+      );
       if (current === generation.current) {
         setReady(true);
         onPrepared?.();
@@ -101,6 +187,7 @@ export function RehearsalPlayer({
         engine.current?.dispose();
         engine.current = null;
         if (!controller.signal.aborted) setError((e as Error).message);
+        controller.abort();
       }
     } finally {
       if (current === generation.current) setLoading(false);
@@ -132,75 +219,47 @@ export function RehearsalPlayer({
     const keydown = (event: KeyboardEvent) => {
       if (chartsShortcut(event) !== "play-pause") return;
       event.preventDefault();
-      if (!ready || working || presetBlocked) return;
+      if (!ready || working) return;
       void act((player) => (player.playing ? player.pause() : player.play()));
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [dock, ready, working, presetBlocked]);
+  }, [dock, ready, working]);
   function changeTrack(id: string, volume: number, muted: boolean) {
     setMix((previous) => ({ ...previous, [id]: { volume, muted } }));
     engine.current?.setTrack(id, volume, muted);
+    const previous = mix[id] ?? { volume: 1, muted: false };
+    if (previous.volume !== volume || previous.muted !== muted)
+      writer.enqueue({
+        resourceId: id,
+        ...(previous.volume !== volume ? { volume } : {}),
+        ...(previous.muted !== muted ? { muted } : {}),
+      });
   }
   const duration = engine.current?.duration ?? 0;
+  function defaultRoute(stem: (typeof stems)[number]): OutputRoute {
+    return (
+      defaultRoutes[stem.part ?? "unassigned"] ?? {
+        kind: "stereo",
+        firstChannel: 0,
+      }
+    );
+  }
   function routeStem(id: string, value: string) {
-    const [kind, index] = value.split(":");
-    const route: OutputRoute =
-      kind === "mono"
-        ? { kind: "mono", channel: Number(index) }
-        : { kind: "stereo", firstChannel: Number(index) };
+    const stem = stems.find((resource) => resource.id === id)!;
+    const preferred =
+      value === "default" ? defaultRoute(stem) : parseRoute(value);
     try {
-      engine.current?.setRoute(id, route);
+      engine.current?.setRoute(id, playbackRoute(preferred, outputChannels));
       setRoutes((previous) => ({ ...previous, [id]: value }));
+      writer.enqueue({
+        resourceId: id,
+        route: value === "default" ? null : preferred,
+      });
       setError("");
     } catch (e) {
       setError((e as Error).message);
     }
-  }
-  function snapshot(): RehearsalMix {
-    return {
-      master,
-      tracks: Object.fromEntries(
-        stems.map((stem) => [
-          stem.id,
-          {
-            ...(mix[stem.id] ?? { volume: 1, muted: false }),
-            route: parseRoute(
-              routes[stem.id] ?? (outputChannels >= 2 ? "stereo:0" : "mono:0"),
-            ),
-          },
-        ]),
-      ),
-    };
-  }
-  function stopForPreset() {
-    engine.current?.stop();
-    setPlaying(false);
-    setPosition(0);
-  }
-  function applyPreset(settings: RehearsalMix) {
-    if (!engine.current)
-      throw new Error("Load stems before applying a preset.");
-    engine.current.applyMix(settings);
-    setMaster(settings.master);
-    setMix(
-      Object.fromEntries(
-        Object.entries(settings.tracks).map(([id, track]) => [
-          id,
-          { volume: track.volume, muted: track.muted },
-        ]),
-      ),
-    );
-    setRoutes(
-      Object.fromEntries(
-        Object.entries(settings.tracks).map(([id, track]) => [
-          id,
-          routeValue(track.route),
-        ]),
-      ),
-    );
-    setPlaying(false);
-    setPosition(0);
   }
   return (
     <section
@@ -219,164 +278,102 @@ export function RehearsalPlayer({
             Close player
           </button>
         </div>
-        <p className="muted">
-          {stems.length} stems · Start-aligned files play on one shared clock.
-          Keep the master volume low while checking your mix.
-        </p>
-        <p className="muted">
-          Connect your USB interface before loading. Output numbers are USB
-          playback channels; route those returns to the desired buses on your
-          mixer.
-        </p>
-        {!!outputChannels && (
-          <div className="output-status" role="status">
-            <strong>Browser exposes {outputChannels} output channels</strong>
-            <p>
-              {outputChannels < 4
-                ? "Stereo rehearsal is available when two channels are exposed. Separate click, guide and stereo backing need at least four. Android browsers exposed only two channels in our device testing, even with a multichannel USB interface."
-                : "For example: backing → stereo 1–2, click → mono 3, guide → mono 4. Pause to change routing and verify the physical outputs before use."}
-            </p>
-          </div>
-        )}
         {ready && (
-          <>
-            {audioMode === "stems" && (
-              <RehearsalPresets
-                arrangementId={arrangement.id}
-                stems={stems}
-                channels={outputChannels}
-                busy={working}
-                snapshot={snapshot}
-                stop={stopForPreset}
-                apply={applyPreset}
-                block={setPresetBlocked}
-              />
-            )}
-            <details className="output-status">
-              <summary>Check USB audio outputs</summary>
-              <p>{audioStatus}</p>
-              <p>
-                Stop playback and start with low mixer levels. Each button sends
-                a quiet, short tone only to that USB channel, through the master
-                volume. Look for signal on the Zoom’s USB-return meters.
-              </p>
-              <div className="transport">
-                {Array.from({ length: outputChannels }, (_, channel) => (
-                  <button
-                    key={channel}
-                    type="button"
-                    disabled={playing || working || presetBlocked}
-                    onClick={() => void act((p) => p.testOutput(channel))}
-                  >
-                    Test output {channel + 1}
-                  </button>
-                ))}
-              </div>
-            </details>
-            <label>
-              Master volume · {Math.round(master * 100)}%
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={master}
-                disabled={presetBlocked}
-                onChange={(e) => {
-                  const volume = Number(e.target.value);
-                  setMaster(volume);
-                  engine.current?.setMaster(volume);
-                }}
-              />
-            </label>
-            <div className="mixer">
-              {stems.map((stem) => {
-                const track = mix[stem.id] ?? { volume: 1, muted: false };
-                return (
-                  <div className="mixer-track" key={stem.id}>
-                    <label>
-                      {stem.name} · {Math.round(track.volume * 100)}%
-                      <input
-                        aria-label={`${stem.name} volume`}
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        value={track.volume}
-                        disabled={presetBlocked}
-                        onChange={(e) =>
-                          changeTrack(
-                            stem.id,
-                            Number(e.target.value),
-                            track.muted,
-                          )
+          <div className="mixer-console">
+            <div className="mixer" aria-label="Stem channels">
+              {orderedMixerChannels(stems).map(
+                ({ stem, name: channelName }) => {
+                  const track = mix[stem.id] ?? { volume: 1, muted: false };
+                  const selectedRoute = routes[stem.id] ?? "default";
+                  const preferred =
+                    selectedRoute === "default"
+                      ? defaultRoute(stem)
+                      : parseRoute(selectedRoute);
+                  const available = routeAvailable(preferred, outputChannels);
+                  return (
+                    <div className="mixer-track" key={stem.id}>
+                      <div className="mixer-channel-name" title={stem.name}>
+                        {channelName}
+                      </div>
+                      <VolumeFader
+                        name={stem.name}
+                        gain={track.volume}
+                        active={!dock || expanded}
+                        getLevel={() => engine.current?.meterPeak(stem.id) ?? 0}
+                        onChange={(volume) =>
+                          changeTrack(stem.id, volume, track.muted)
                         }
                       />
-                    </label>
-                    <label className="output-route">
-                      Output for {stem.name}
-                      <select
-                        aria-label={`${stem.name} output`}
-                        disabled={playing || working || presetBlocked}
-                        value={
-                          routes[stem.id] ??
-                          (outputChannels >= 2 ? "stereo:0" : "mono:0")
-                        }
-                        onChange={(e) => routeStem(stem.id, e.target.value)}
+                      <label
+                        className="output-route"
+                        title={`${routeLabel(playbackRoute(preferred, outputChannels))}${available ? "" : " (saved output unavailable)"}`}
                       >
-                        {Array.from(
-                          { length: Math.floor(outputChannels / 2) },
-                          (_, pair) => (
-                            <option
-                              key={"stereo" + pair}
-                              value={"stereo:" + pair * 2}
-                            >
-                              Stereo {pair * 2 + 1}–{pair * 2 + 2}
+                        <span aria-hidden="true">
+                          Output <AppIcon name="chevronDown" />
+                        </span>
+                        <select
+                          aria-label={`${stem.name} output`}
+                          disabled={playing || working}
+                          value={selectedRoute}
+                          onChange={(e) => routeStem(stem.id, e.target.value)}
+                        >
+                          <option value="default">
+                            Default · {routeLabel(defaultRoute(stem))}
+                          </option>
+                          {selectedRoute !== "default" && !available && (
+                            <option value={selectedRoute} disabled>
+                              {routeLabel(preferred)} (unavailable)
                             </option>
-                          ),
-                        )}
-                        {Array.from(
-                          { length: outputChannels },
-                          (_, channel) => (
-                            <option
-                              key={"mono" + channel}
-                              value={"mono:" + channel}
-                            >
-                              Mono {channel + 1}
-                              {outputChannels === 2
-                                ? channel === 0
-                                  ? " (left)"
-                                  : " (right)"
-                                : ""}
-                            </option>
-                          ),
-                        )}
-                      </select>
-                    </label>
-                    <button
-                      type="button"
-                      className={track.muted ? "" : "secondary"}
-                      aria-label={`Mute ${stem.name}`}
-                      aria-pressed={track.muted}
-                      disabled={presetBlocked}
-                      onClick={() =>
-                        changeTrack(stem.id, track.volume, !track.muted)
-                      }
-                    >
-                      {track.muted ? "Unmute" : "Mute"}
-                    </button>
-                  </div>
-                );
-              })}
+                          )}
+                          <RouteOptions channels={outputChannels} />
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        className="mixer-mute"
+                        aria-label={`Mute ${stem.name}`}
+                        aria-pressed={track.muted}
+                        onClick={() =>
+                          changeTrack(stem.id, track.volume, !track.muted)
+                        }
+                      >
+                        MUTE
+                      </button>
+                    </div>
+                  );
+                },
+              )}
             </div>
-          </>
+            <div className="mixer-track mixer-master">
+              <div className="mixer-channel-name">Master</div>
+              <VolumeFader
+                name="Master"
+                gain={master}
+                active={!dock || expanded}
+                getLevel={() => engine.current?.meterPeak() ?? 0}
+                onChange={(volume) => {
+                  setMaster(volume);
+                  engine.current?.setMaster(masterMuted ? 0 : volume);
+                  writer.enqueue({ master: volume });
+                }}
+              />
+              <div className="mixer-master-output" aria-hidden="true" />
+              <button
+                type="button"
+                className="mixer-mute"
+                aria-label="Mute master"
+                aria-pressed={masterMuted}
+                onClick={() => {
+                  setMasterMuted(!masterMuted);
+                  engine.current?.setMaster(masterMuted ? master : 0);
+                  writer.enqueue({ masterMuted: !masterMuted });
+                }}
+              >
+                MUTE
+              </button>
+            </div>
+          </div>
         )}
-        <p className="muted">
-          PCM and floating-point WAV stems stream in short sections on one
-          shared clock. Start and seek may take a moment to buffer. Keep Charts
-          open and connected during playback. Compressed formats still load into
-          memory.
-        </p>
       </div>
       {!ready && (
         <div className="row player-load">
@@ -421,7 +418,7 @@ export function RehearsalPlayer({
               buffering ? "Buffering audio" : playing ? "Pause" : "Play"
             }
             title={buffering ? "Buffering audio" : playing ? "Pause" : "Play"}
-            disabled={working || presetBlocked}
+            disabled={working}
             onClick={() => void act((p) => (playing ? p.pause() : p.play()))}
           >
             {dock ? (
@@ -459,7 +456,7 @@ export function RehearsalPlayer({
               max={duration}
               step={0.1}
               value={position}
-              disabled={working || presetBlocked}
+              disabled={working}
               onChange={(e) => {
                 const seconds = Number(e.target.value);
                 setPosition(seconds);
@@ -469,6 +466,25 @@ export function RehearsalPlayer({
           </label>
           <output aria-label="Playback time" aria-live="off">
             {clock(position)} / {clock(duration)}
+            <span
+              className="mix-save-indicator"
+              data-state={preferenceStatus}
+              role="status"
+              aria-label={
+                preferenceStatus === "error"
+                  ? "Mix not saved. Retrying automatically."
+                  : preferenceStatus === "saving"
+                    ? "Saving mix"
+                    : "Mix saved"
+              }
+              title={
+                preferenceStatus === "error"
+                  ? "Mix not saved. Retrying automatically."
+                  : preferenceStatus === "saving"
+                    ? "Saving mix"
+                    : "Mix saved"
+              }
+            />
           </output>
           {dock && (
             <button

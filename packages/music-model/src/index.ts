@@ -32,6 +32,7 @@ export const arrangementInput = z.object({
     .enum(["2/4", "3/4", "4/4", "6/8", "9/8", "12/8"])
     .default("4/4"),
   chart: z.string().max(100000).default(""),
+  playbackGainDb: z.number().min(-24).max(12).default(0),
 });
 export const resourceKind = z.enum(["pdf", "stem", "practice"]);
 export const stemSource = z.enum(["existing", "self-recorded"]);
@@ -42,6 +43,7 @@ export type Resource = {
   name: string;
   kind: "pdf" | "stem" | "practice";
   source: string | null;
+  part?: StemPart | null;
   mime: string;
   bytes: number;
 };
@@ -78,15 +80,17 @@ export const outputRouteInput = z.discriminatedUnion("kind", [
     })
     .strict(),
 ]);
+export const maxMixerGain = Math.pow(10, 6 / 20);
+export const mixerGainInput = z.number().min(0).max(maxMixerGain);
 export const rehearsalMixInput = z
   .object({
-    master: z.number().min(0).max(1),
+    master: mixerGainInput,
     tracks: z
       .record(
         z.string().uuid(),
         z
           .object({
-            volume: z.number().min(0).max(1),
+            volume: mixerGainInput,
             muted: z.boolean(),
             route: outputRouteInput,
           })
@@ -95,28 +99,142 @@ export const rehearsalMixInput = z
       .refine((tracks) => Object.keys(tracks).length <= 128, "Too many stems"),
   })
   .strict();
-export const rehearsalPresetInput = z
-  .object({
-    id: z.string().min(1).max(100),
-    name: z.string().trim().min(1).max(80),
-    arrangementId: z.string().uuid(),
-    mix: rehearsalMixInput,
-  })
-  .strict();
-export const rehearsalPresetLibraryInput = z
-  .object({
-    version: z.literal(1),
-    presets: z.array(rehearsalPresetInput).max(100),
-  })
-  .strict()
-  .refine(
-    (library) =>
-      new Set(library.presets.map((p) => p.id)).size === library.presets.length,
-    "Duplicate preset IDs",
-  );
 export type OutputRoute = z.infer<typeof outputRouteInput>;
 export type RehearsalMix = z.infer<typeof rehearsalMixInput>;
-export type RehearsalPreset = z.infer<typeof rehearsalPresetInput>;
-export type RehearsalPresetLibrary = z.infer<
-  typeof rehearsalPresetLibraryInput
->;
+
+export const stemPartIds = [
+  "click",
+  "guide",
+  "reference",
+  "acoustic-guitar",
+  "electric-guitar",
+  "bass",
+  "drums",
+  "percussion",
+  "piano",
+  "keys",
+  "strings",
+  "brass",
+  "woodwinds",
+  "background-vocals",
+  "tenor",
+  "alto",
+  "fx",
+] as const;
+export const stemPartInput = z.enum(stemPartIds);
+export type StemPart = z.infer<typeof stemPartInput>;
+export const stemPartLabels: Record<StemPart, string> = {
+  click: "Click",
+  guide: "Guide",
+  reference: "Reference",
+  "acoustic-guitar": "Acoustic Guitar",
+  "electric-guitar": "Electric Guitar",
+  bass: "Bass",
+  drums: "Drums",
+  percussion: "Percussion",
+  piano: "Piano",
+  keys: "Keys",
+  strings: "Strings",
+  brass: "Brass",
+  woodwinds: "Woodwinds",
+  "background-vocals": "Background Vocals",
+  tenor: "Tenor",
+  alto: "Alto",
+  fx: "FX",
+};
+const stemRules: [StemPart, RegExp][] = [
+  ["click", /\b(click|metronome|metronomo)\b/],
+  ["guide", /\b(guide|guia|cues?|count ?in)\b/],
+  ["reference", /\b(reference|referencia|ref|demo|full ?mix|original)\b/],
+  [
+    "acoustic-guitar",
+    /\b(acoustic(?: guitar)?|ac ?gtr|a ?gtr|ag|guitarra acustica)\b/,
+  ],
+  [
+    "electric-guitar",
+    /\b(electric guitar|elec(?:tric)? ?gtr|e ?gtr|eg|guitarra electrica)\b/,
+  ],
+  ["bass", /\b(bass|bajo)\b/],
+  [
+    "percussion",
+    /\b(percussion|percusion|precusion|perc|congas?|bongos?|shakers?|tambourine|tamborines?)\b/,
+  ],
+  [
+    "drums",
+    /\b(drums?|drumloop|bateria|kick|snare|toms?|cymbals?|hi ?hat|overheads?)\b/,
+  ],
+  ["piano", /\b(piano|pno)\b/],
+  [
+    "keys",
+    /\b(keys?|keyboards?|organ|organo|teclados?|synth(?:s|esizer)?|pads?|hammond|rhodes)\b/,
+  ],
+  ["strings", /\b(strings?|cuerdas|violins?|violas?|cellos?)\b/],
+  ["brass", /\b(brass|horns?|trumpets?|trombones?|tuba|metales)\b/],
+  [
+    "woodwinds",
+    /\b(woodwinds?|sax(?:ophone)?|saxofon|flutes?|clarinets?|oboe|bassoon|flauta|vientos)\b/,
+  ],
+  [
+    "background-vocals",
+    /\b(background vocals?|backing vocals?|bgv|bvs?|choirs?|chorus|coros?)\b/,
+  ],
+  ["tenor", /\b(tenor)\b/],
+  ["alto", /\b(alto)\b/],
+  ["fx", /\b(fx|sfx|effects?|risers?|sweeps?|ambience|ambient)\b/],
+];
+export function inferStemPart(filename: string): StemPart | null {
+  const name = filename
+    .replace(/\.[^.]+$/, "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .replace(/[^a-z]+/g, " ");
+  return stemRules.find(([, pattern]) => pattern.test(name))?.[0] ?? null;
+}
+export const routingPartIds = [...stemPartIds, "unassigned"] as const;
+export type RoutingPart = (typeof routingPartIds)[number];
+export const partRoutingPatch = z
+  .object({ part: z.enum(routingPartIds), route: outputRouteInput.nullable() })
+  .strict();
+export const partRoutingInput = z.partialRecord(
+  z.enum(routingPartIds),
+  outputRouteInput,
+);
+export type PartRouting = Partial<Record<RoutingPart, OutputRoute>>;
+export const personalStemInput = z
+  .object({
+    volume: mixerGainInput.optional(),
+    muted: z.boolean().optional(),
+    route: outputRouteInput.optional(),
+  })
+  .strict();
+export const arrangementAudioInput = z
+  .object({
+    master: mixerGainInput.default(1),
+    masterMuted: z.boolean().default(false),
+    tracks: z.record(z.string().uuid(), personalStemInput).default({}),
+  })
+  .strict();
+export type ArrangementAudioPreferences = z.infer<typeof arrangementAudioInput>;
+export const arrangementAudioPatch = z.union([
+  z.object({ master: mixerGainInput }).strict(),
+  z.object({ masterMuted: z.boolean() }).strict(),
+  z
+    .object({
+      resourceId: z.string().uuid(),
+      volume: mixerGainInput.optional(),
+      muted: z.boolean().optional(),
+      route: outputRouteInput.nullable().optional(),
+    })
+    .strict()
+    .refine(
+      (value) =>
+        value.volume !== undefined ||
+        value.muted !== undefined ||
+        value.route !== undefined,
+      "Choose a preference to update",
+    ),
+]);
+export type ArrangementAudioPatch = z.infer<typeof arrangementAudioPatch>;
+export const decibelsToGain = (db: number) => Math.pow(10, db / 20);

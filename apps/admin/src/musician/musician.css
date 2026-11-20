@@ -5,8 +5,8 @@
   display: flex;
   flex-direction: column;
   color: #1e3029;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right)
-    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0
+    env(safe-area-inset-left);
 }
 .musician-app button {
   min-height: 44px;
@@ -217,7 +217,7 @@
   flex-shrink: 0;
   background: #fff;
   border-top: 1px solid #b7c9bc;
-  padding: 0 12px 6px 12px;
+  padding: 0 12px env(safe-area-inset-bottom);
   position: relative;
 }
 .musician-audio .player {
@@ -239,9 +239,9 @@
 .musician-player.expanded {
   display: flex;
   flex-direction: column;
-  max-height: 70dvh;
+  max-height: 80dvh;
   overflow: hidden;
-  padding: 12px;
+  padding: 0;
 }
 .musician-player.expanded > .row:first-of-type {
   display: none;
@@ -294,13 +294,9 @@
   color: #d3e5dc;
   opacity: 1;
 }
+/* The footer stays in normal flow; only the mixer floats above it. */
 .musician-audio:has(.expanded) {
-  position: absolute;
-  bottom: env(safe-area-inset-bottom);
-  left: 0;
-  right: 0;
   z-index: 20;
-  box-shadow: 0 -8px 40px #0003;
 }
 .musician-audio .audio-choice {
   position: static;
@@ -328,7 +324,6 @@
     .musician-audio,
     .musician-list,
     .player,
-    .preset-panel,
     .output-status,
     .mixer-track,
     .resource,
@@ -580,7 +575,7 @@
 .musician-app .musician-player:not(.expanded) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 44px;
+  grid-template-rows: 60px;
 }
 .musician-player:not(.expanded) > .dock-toggle {
   grid-row: 1;
@@ -590,10 +585,10 @@
 .musician-player:not(.expanded) > :is(.charts-playback-bar, .player-load) {
   grid-row: 1;
   grid-column: 1;
-  min-height: 44px;
-  height: 44px;
+  min-height: 60px;
+  height: 60px;
   margin: 0;
-  padding: 0;
+  padding: 8px 0;
 }
 .musician-player:not(.expanded) > .error {
   grid-row: 2;
@@ -713,4 +708,423 @@
 .chart-scrollport.mouse-dragging {
   scroll-snap-type: none;
   cursor: grabbing;
+}
+
+.audio-part-routing {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 16px;
+}
+.audio-part-routing > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.audio-part-routing p {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.part-routing-list {
+  display: grid;
+  gap: 10px;
+  max-height: 45vh;
+  overflow: auto;
+}
+.part-routing-list label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.personal-mix-status {
+  font-size: 12px;
+  color: var(--muted);
+}
+.mixer-track small {
+  display: block;
+  color: var(--muted);
+}
+
+/* Fixed master strip beside a horizontally scrolling bank of channels. */
+.player .mixer-console {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+}
+.player .mixer {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  padding-bottom: 10px;
+}
+.player .mixer-track {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  flex: 0 0 76px;
+  gap: 10px;
+  padding: 12px 8px;
+  border-top: 0;
+  border-right: 1px solid var(--line, #39413e);
+}
+.player .mixer-channel-name {
+  height: 34px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.player .mixer-track label {
+  margin: 0;
+  flex: none;
+  min-width: 0;
+}
+.player .mixer-track .mixer-fader {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+.player .mixer-fader input[type="range"] {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 100%;
+  width: 24px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.player .mixer-fader input::-webkit-slider-runnable-track {
+  width: 5px;
+  height: 100%;
+  background: #151817;
+  border: 1px solid #505653;
+  border-radius: 3px;
+}
+.player .mixer-fader input::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 20px;
+  height: 22px;
+  margin-left: -8px;
+  border: 1px solid #aeb2b0;
+  border-radius: 3px;
+  background: repeating-linear-gradient(
+    to bottom,
+    #979c99 0 5px,
+    #555c58 5px 6px,
+    #979c99 6px 9px
+  );
+  box-shadow: 0 2px 4px #0008;
+}
+.player .mixer-fader input::-moz-range-track {
+  width: 5px;
+  background: #151817;
+  border: 1px solid #505653;
+}
+.player .mixer-fader input::-moz-range-thumb {
+  width: 20px;
+  height: 22px;
+  border: 1px solid #aeb2b0;
+  border-radius: 3px;
+  background: repeating-linear-gradient(
+    to bottom,
+    #979c99 0 5px,
+    #555c58 5px 6px,
+    #979c99 6px 9px
+  );
+}
+.player .mixer-track .output-route {
+  flex: none;
+  min-width: 0;
+}
+.player .mixer-track select,
+.player .mixer-master-output {
+  height: 40px;
+  font-size: 11px;
+  padding: 5px 2px;
+}
+.platform-app .player .mixer-track .mixer-mute {
+  background: #371b1e;
+  color: #cb757d;
+  border: 1px solid #693039;
+  height: 40px;
+  padding: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+}
+.platform-app .player .mixer-track .mixer-mute[aria-pressed="true"] {
+  background: #e23646;
+  border-color: #ff8290;
+  color: #fff;
+  box-shadow: 0 0 9px #e2364655;
+}
+.player .mixer-master {
+  border-right: 0;
+  border-left: 1px solid var(--line, #39413e);
+  flex-basis: 76px;
+}
+.musician-player .player-mixer-panel {
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.player .mixer-save-error {
+  margin: 4px;
+}
+
+.player .mixer-volume {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.platform-app .player .mixer-db-value,
+.player .mixer-db-entry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--ink, #eee);
+  white-space: nowrap;
+  gap: 2px;
+}
+.platform-app .player .mixer-db-value:hover {
+  border-color: var(--line, #555);
+}
+.player .mixer-db-entry input {
+  width: 47px;
+  min-width: 0;
+  padding: 2px;
+  height: 28px;
+  font-size: 12px;
+  text-align: center;
+  appearance: textfield;
+}
+.player .mixer-db-entry input::-webkit-inner-spin-button,
+.player .mixer-db-entry input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.player .mixer-track .output-route {
+  position: relative;
+  height: 36px;
+}
+.player .output-route > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 36px;
+  border: 1px solid var(--line, #555);
+  border-radius: 5px;
+  background: var(--control, #333);
+  font-size: 11px;
+  pointer-events: none;
+}
+.player .output-route > span svg {
+  width: 12px;
+  height: 12px;
+}
+.player .mixer-track .output-route select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  height: 36px;
+  cursor: pointer;
+}
+.player .output-route:focus-within {
+  outline: 2px solid var(--cue, #bbb);
+  outline-offset: 2px;
+}
+.player .mixer-master-output {
+  height: 36px;
+}
+
+/* Keep the transport anchored identically in both mixer states. The safe area
+   belongs to the audio dock once, rather than to both dock and app shell. */
+.musician-player > :is(.charts-playback-bar, .player-load) {
+  min-height: 60px;
+  height: 60px;
+  margin: 0;
+  padding: 8px 0;
+}
+
+.player .mixer-fader-bank {
+  display: grid;
+  grid-template-columns: 8px 24px 18px;
+  justify-content: center;
+  gap: 3px;
+  --fader-height: clamp(40px, calc(80dvh - 275px), 340px);
+  height: var(--fader-height);
+  flex: 0 0 var(--fader-height);
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.player .mixer-level-meter {
+  position: relative;
+  margin: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #444a46;
+  border-radius: 2px;
+  background: #101512;
+  --meter-level: 0;
+}
+.player .mixer-level-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, #29bb55 0 68%, #e4cd28 85%, #f03535 98%);
+  clip-path: inset(calc((1 - var(--meter-level)) * 100%) 0 0 0);
+}
+.player .mixer-level-meter[data-clip="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5px;
+  background: #ff2424;
+  box-shadow: 0 0 5px #ff2424;
+}
+.player .mixer-db-scale {
+  position: relative;
+  margin: 11px 0;
+  font-size: 8px;
+  line-height: 1;
+  color: var(--muted, #aaa);
+  pointer-events: none;
+}
+.player .mixer-db-scale span {
+  position: absolute;
+  left: 0;
+  transform: translateY(50%);
+}
+/* Override shared green action styles, including Safari's persistent hover. */
+.platform-app[data-appearance="dark"]
+  .musician-app
+  :is(button, button.secondary):not(:disabled):is(:hover, :active, :focus) {
+  background: var(--control);
+  border-color: var(--muted);
+  color: var(--ink);
+}
+.musician-app button {
+  -webkit-tap-highlight-color: transparent;
+}
+.platform-app[data-appearance="dark"]
+  .musician-app
+  :is(button, input):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.platform-app[data-appearance="dark"]
+  .musician-app
+  .player
+  .mixer-track
+  button.mixer-mute {
+  background: #181214;
+  border-color: #6d1923;
+  color: #ad656c;
+  box-shadow: none;
+}
+.platform-app[data-appearance="dark"]
+  .musician-app
+  .player
+  .mixer-track
+  button.mixer-mute[aria-pressed="true"] {
+  background: #f0102d;
+  border-color: #ff344d;
+  color: #fff;
+  box-shadow: 0 0 8px #f0102d44;
+}
+
+/* Chromium gives vertical range inputs an intrinsic minimum height. Keep the
+   input out of grid sizing so its native dimensions cannot stretch the strip. */
+.player .mixer-volume {
+  min-height: 0;
+  flex: 0 0 auto;
+}
+.player .mixer-track .mixer-fader {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  width: 24px;
+}
+.player .mixer-fader input[type="range"] {
+  position: absolute;
+  inset: 0;
+  width: 24px;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 24px;
+  max-height: 100%;
+}
+.platform-app .player .mixer-db-value {
+  min-height: 28px;
+  flex: 0 0 28px;
+}
+.player .mixer-db-entry {
+  min-height: 28px;
+  flex: 0 0 28px;
+}
+
+.musician-app .musician-player.expanded {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 60px;
+  height: 60px;
+  min-height: 60px;
+  max-height: none;
+  overflow: visible;
+}
+.musician-player.expanded > .charts-playback-bar {
+  grid-row: 1;
+  grid-column: 1;
+}
+.musician-player.expanded > .player-mixer-panel {
+  position: absolute;
+  bottom: 60px;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  background: var(--panel, #111);
+  border-top: 1px solid var(--line, #39413e);
+  box-shadow: 0 -8px 40px #0003;
+}
+.musician-player .charts-playback-bar output {
+  position: relative;
+  padding-right: 12px;
+}
+.mix-save-indicator {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  right: 0;
+  top: calc(50% - 3px);
+  border-radius: 50%;
+  background: transparent;
+}
+.mix-save-indicator[data-state="saving"] {
+  background: #d4ac3d;
+}
+.mix-save-indicator[data-state="error"] {
+  background: #f04454;
 }

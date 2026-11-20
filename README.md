@@ -66,7 +66,7 @@ Resource uploads stream to disk, one file per request, with limits of 1 GB for a
 
 In an arrangement's Resources, edit a name and choose **Rename**. **Move to trash** hides the resource from downloads and rehearsal; expand **Trash** and choose **Restore** to bring it back. Files stay on disk, including in backups. There is no permanent purge yet. Migration `0001` adds a nullable `deleted_at` column; existing resources stay active without moving or rewriting their files.
 
-Choose **Rehearse stems**, then **Load stems**. Every active stem must download and decode before playback is enabled. Failures identify the file and allow retry. Use **Play/Pause**, **Stop**, the position slider, master volume and individual volume/mute controls. Only one arrangement's player is open at once. Closing it, selecting another song, or changing its active stem list stops playback and releases audio memory. Renaming updates labels without interrupting playback. Save a preset to retain mix settings between sessions.
+Choose **Rehearse stems**, then **Load stems**. Every active stem must download and decode before playback is enabled. Failures identify the file and allow retry. Use **Play/Pause**, **Stop**, the position slider, master volume and individual volume/mute controls. Only one arrangement's player is open at once. Closing it, selecting another song, or changing its active stem list stops playback and releases audio memory. Renaming updates labels without interrupting playback. Personal mix settings save automatically to your account.
 
 Stems must be exports from the same timeline, including leading silence. Sources start on one Web Audio clock, and pause/resume and seeking use a shared offset. Shorter files finish first. Codec support varies by browser; WAV or MP3 is a useful fallback. After loading, playback runs locally, but reloading the page requires the server. There is no persistent offline cache yet.
 
@@ -78,36 +78,35 @@ The platform remains browser-based. Native Android playback and custom USB drive
 
 The user verified browser playback on an iPad Pro M5 with iPadOS 27.0.1 and a Zoom L6max: backing stems on stereo 1–2, click on mono 3 and guide on mono 4 were isolated correctly. Earlier desktop listening confirmed full-song synchronization and repeated seeking. XR18 playback has not been physically verified. Continue detecting channel availability at runtime rather than imposing an Android-specific hard limit or inventing unsupported outputs.
 
-Connect the USB interface before **Load stems**. The player reports the output channels exposed by that browser and interface. Each stem has an **Output** selector: mono channel or stereo pair. For the desired four-channel layout, select backing stems → **Stereo 1–2**, click → **Mono 3**, guide → **Mono 4**. Pause before changing routing. Volume and mute remain independent of the chosen output, and all sources retain the same audio clock. Mono routing sums stereo audio to mono; stereo routing preserves left/right. The master controls every output. Named presets can retain these settings for later sessions.
+Connect the USB interface before **Load stems**. The player reports the output channels exposed by that browser and interface. Each stem has an **Output** selector: mono channel or stereo pair. For the desired four-channel layout, select backing stems → **Stereo 1–2**, click → **Mono 3**, guide → **Mono 4**. Pause before changing routing. Volume and mute remain independent of the chosen output, and all sources retain the same audio clock. Mono routing sums stereo audio to mono; stereo routing preserves left/right. The master controls every output. Personal mix settings save automatically for this arrangement.
 
-### Saved rehearsal presets
+### Personal multitrack preferences
 
-After loading stems, adjust the master, stem volumes/mutes and outputs. Enter a name such as **Zoom L6max** or **Personal rehearsal**, then choose **Save new preset**. Choose a saved preset and **Load preset** to restore it. **Update selected preset** explicitly replaces that preset with the current mix and entered name; saving a new name with **Save new preset** preserves the original. Names must be unique within an arrangement. Presets do not automatically load or start audio.
+Named device presets have been replaced. Songs assigns a part to each stem from
+its filename on upload; existing stems are classified during migration. Change
+the Part dropdown beside a stem to correct it. Unknown files remain Unassigned.
 
-Presets are saved per arrangement in this device's browser storage, independently of the read-only library connection. Android, iPad and desktop browser stores do not overwrite each other. They are also separate between browsers and site addresses: `127.0.0.1:3002` and `192.168.0.69:3003` have separate preset libraries. Use the same address to see previously saved settings. Clearing site data, private-browsing expiry or changing browser/device can remove or hide them. This first version has no server synchronization, export/import or preset deletion. Song and media data remain in PostgreSQL and media storage; no database migration is needed for presets.
+In Charts, open Set list → Default audio outputs to save a default mono output or
+stereo pair for each part. These defaults belong to the signed-in account and
+are stored on the server. The mixer loads them automatically. Choosing an output
+for a stem creates a personal override for that arrangement; choose Default to
+remove the override. Stem mute/volume, personal master level, and master mute save
+automatically per user and arrangement. New mixes start at 0 dB (80% of fader travel);
+saved levels are preserved. The mixer scrolls horizontally with the Master strip
+pinned on the right. Faders range from silence through -60 to +6 dB; tap a
+readout to enter an exact dB value. Existing saved gains keep the same audible
+level. Boosting above 0 dB can clip loud sources or summed outputs. Double-tap/click a
+fader to reset to 0 dB. Live peak meters sit beside each fader; stem meters are
+post-fader, while Master measures every routed output after the shared level
+adjustment. Red indicates a peak at or above digital full scale. Meter analysis
+runs only while the mixer is open. Unavailable saved routes play through Stereo 1–2 (or
+Mono 1 on a mono-only device) without replacing the saved choice.
 
-Loading always stops transport and diagnostic tones. If a saved route is unavailable, playback and normal mixer controls are blocked until you choose available outputs and **Apply adjusted preset**, or **Cancel preset load**. For example, an iPad preset using mono 3/4 cannot silently become stereo on a two-channel connection. Adjusting the loaded copy does not overwrite the saved preset. New stems require explicit routes; removed/trashed saved stems are omitted with a notice. Settings use resource IDs, so renaming an uploaded stem retains its saved mix. A different arrangement cannot load the preset.
-
-Browser storage failures and invalid/future-version stored data are reported; existing stored data is not silently replaced. Updates re-read the library before writing to preserve other presets saved by another tab. Simultaneous writes still follow browser storage's last-write behavior; this is not a synchronized multi-user preset service.
-
-Only browser-exposed channels are offered (up to 32). If Safari reports two channels, this web session cannot provide separate click, guide and stereo backing. Do not assume that an interface's advertised channel count is available to Safari. Verify isolated click/guide returns and backing L/R on the mixer before any live use, including after reconnecting hardware. No physical iPad/USB interface validation has been performed by the agent.
-
-- **Zoom L6max:** USB playback 1/2 returns to mixer channel 7, and 3/4 to channel 8. The click/guide pair therefore enters one stereo strip; check the mixer's routing for the separation you need. See the [manufacturer's USB return instructions](https://zoomcorp.com/manuals/l6max-en/#Assigning_USB_audio_to_L6max_inputs).
-- **Behringer XR18:** the hardware has an 18×18 USB interface. App output numbers refer to USB playback channels, not directly to physical main/aux sockets. Configure USB returns and buses on the mixer separately. See [XR18 specifications](https://behringer.com/en/products/0605-AAD).
-
-For same-network testing, `scripts/device-preview.mjs` is a temporary Windows-side gateway to the existing loopback preview at port 3002. It opens directly without an access code, restricts source clients to an explicitly configured IPv4 subnet, rejects unexpected Host headers, and allows only library reads and built frontend assets. Mutations are blocked by the gateway; the iPad UI disables save/upload/remove controls. Desktop editing remains available at its original loopback address. Audio is played by the iPad and its connected interface, not remotely by the computer.
-
-Only enable the gateway after approving the exact network exposure. From PowerShell in the repository, for this machine's current LAN:
-
-```powershell
-$env:DEVICE_HOST = '192.168.0.69'
-$env:DEVICE_SUBNET = '192.168.0.0/24'
-node scripts/device-preview.mjs
-```
-
-The command prints `http://192.168.0.69:3003`. Open that URL in Safari on the same LAN; no access code or login is required. The computer must stay awake with the original preview running. Stop the gateway process to end access. The URL and read-only mode are stored in ignored `work/device-preview-access.json`. Any device in the approved subnet can read the library and download resources while this preview runs. This is HTTP for trusted local-network testing, not HTTPS or production authentication; do not forward this port from a router. If Windows Firewall blocks it, the proposed exception must be limited to TCP 3003 on the selected local IP and the approved local subnet. Do not change the computer's network category or disable its firewall.
-
-Keep Safari foregrounded and the iPad awake while testing. Start at low volume. Test full-song sync, repeated seeking, pause/resume, individual output isolation, and interruption/reconnection behavior. The physical test and actual Safari channel count must be reported from the iPad; desktop viewport testing cannot establish either.
+Songs users can set Playback level adjustment in dB on the arrangement. This is a
+shared gain adjustment applied in addition to each user's mix, from -24 to +12 dB;
+0 dB preserves the source level. It applies to stems and practice tracks. Charts
+users cannot change this shared value or stem classifications. Legacy browser
+preset data is left untouched, but is no longer used.
 
 ### No audio on the USB interface
 
@@ -156,7 +155,7 @@ Archive services to move them out of the active list. Use **Show archived servic
 
 **Print saved order** opens a clean preview with arrangement names, keys, notes and estimated times. **Print / Save PDF** uses the browser print dialog. Unsaved edits are excluded.
 
-**Rehearse service songs** opens the saved song order, including repeated songs. Previous/Next or selecting another song stops the current player. Each song requires loading its stems and pressing Play; there is no automatic transition. Existing device-local arrangement presets remain available. Close and reopen the setlist to refresh its saved order after editing a plan.
+**Rehearse service songs** opens the saved song order, including repeated songs. Previous/Next or selecting another song stops the current player. Each song requires loading its stems and pressing Play; there is no automatic transition. Personal routing and mix preferences load automatically. Close and reopen the setlist to refresh its saved order after editing a plan.
 
 ### Musician view (web, iPad first)
 
@@ -164,7 +163,7 @@ Open **Musician view** from the main navigation, or use `/?musician` (including 
 
 Music occupies the main page in portrait or landscape. Choose an uploaded PDF or the editable chart/lyrics. PDFs use a locally bundled PDF.js worker, fonts and image decoders; no external PDF service or CDN is used. When multiple PDFs exist, choose the version you want in **Music**. Swipe left/right in **Turn pages** mode, or use Previous/Next page. Turning past the last page opens the next song; turning back from its first page opens the previous song's last page. Editable charts have a basic 34-line page layout.
 
-The bottom bar appears when stems or a practice track exist. Audio loads automatically when entering a song, but **Play** is always explicit. Switching songs or audio sources disposes the previous player and cancels pending downloads. Turning pages within a song does not stop playback. **Expand mixer** reveals volume, mute and output routing for every stem plus existing local stem presets. When stems and a full mix both exist, choose **Audio**. Upload full mixes as **Practice track (full mix)** in the desktop music library. Practice tracks use the same player; stem presets are not applied to full mixes. Browser output-count and memory limits still apply. Connect the interface first and check routing before playback; loading does not automatically apply a saved preset.
+The bottom bar appears when stems or a practice track exist. Audio loads automatically when entering a song, but **Play** is always explicit. Switching songs or audio sources disposes the previous player and cancels pending downloads. Turning pages within a song does not stop playback. **Expand mixer** reveals volume, mute and output routing for every stem with automatic personal mix saving. When stems and a full mix both exist, choose **Audio**. Upload full mixes as **Practice track (full mix)** in the desktop music library. Practice tracks use the same player; personal settings also apply to practice tracks. Browser output-count and memory limits still apply. Connect the interface first and check routing before playback; loading applies your account’s default outputs and arrangement overrides.
 
 Choose **Type note**, enter text and tap to place it, or choose **Highlight** / **Draw**. Pen-only mode ignores fingers when drawing; turn it off for finger drawing. Mouse drawing also works. Return to **Turn pages** to swipe. **Undo last mark** removes the most recent annotation; **Export page notes** downloads this page's notes as JSON. Annotations are separate from the source PDF, saved privately in this browser's local storage, and are not embedded in PDF exports. They do not sync across devices, browser profiles or origins (desktop loopback and LAN URLs have separate storage). Replacing a PDF or changing chart text creates a new annotation identity. Storage failures and conflicting edits from another tab are reported rather than silently overwriting stored notes. Keep separate exported copies before clearing browser data. User accounts, cloud annotation sync/import, offline scores, embedded annotated-PDF export and native apps remain future work. Physical Apple Pencil behavior and iPad orientation/audio transitions still need testing on the user's device.
 
@@ -360,7 +359,7 @@ Charts currently uses the shared dark appearance. Native ChordPro charts show so
 
 ### Large WAV arrangements
 
-PCM WAV (8/16/24/32-bit), float WAV (32/64-bit), and supported extensible/RF64 files use byte-range streaming. Song length and total WAV file size no longer determine browser memory use: the player reads metadata, prepares a bounded window of audio, schedules each stem on the same clock, and releases played sections. Existing mono/stereo USB routing, gain, mute, and presets still apply. Start and seek buffer before playback resumes. If data arrives too late, all stems stop together and Play buffers a synchronized retry; it does not let individual stems drift. Keep the browser visible and the network connected. The window adapts to channel count and sample rate. Up to 32 stems are supported. MP3/FLAC/M4A/Ogg still use whole-file decoding (250 MB combined source, 512 MB decoded, or 128 MB decoded when mixed with streaming WAV).
+PCM WAV (8/16/24/32-bit), float WAV (32/64-bit), and supported extensible/RF64 files use byte-range streaming. Song length and total WAV file size no longer determine browser memory use: the player reads metadata, prepares a bounded window of audio, schedules each stem on the same clock, and releases played sections. Existing mono/stereo USB routing, gain, mute, and personal preferences still apply. Start and seek buffer before playback resumes. If data arrives too late, all stems stop together and Play buffers a synchronized retry; it does not let individual stems drift. Keep the browser visible and the network connected. The window adapts to channel count and sample rate. Up to 32 stems are supported. MP3/FLAC/M4A/Ogg still use whole-file decoding (250 MB combined source, 512 MB decoded, or 128 MB decoded when mixed with streaming WAV).
 
 Audio uploads now stream directly to disk and accept up to 1 GB per file; PDF uploads remain limited to 100 MB. `/api/resources/:id` supports standard single byte ranges, suffix ranges and HEAD, including through the device proxy. This is an initial streaming implementation and requires end-to-end testing with the intended iPad/interface and real arrangements before relying on it live.
 

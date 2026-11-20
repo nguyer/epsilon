@@ -89,26 +89,7 @@ input[type="range"] {
   padding: 8px 0;
   overflow-wrap: anywhere;
 }
-.preset-panel {
-  background: #f4f7f2;
-  border: 1px solid #cdd8d1;
-  border-radius: 8px;
-  padding: 18px;
-  margin: 18px 0;
-}
-.preset-panel h3 {
-  margin-top: 0;
-}
-.preset-review {
-  border: 2px solid #ba8b3e;
-  padding: 16px;
-  border-radius: 8px;
-  margin-top: 18px;
-}
-.preset-review p {
-  font-size: 14px;
-  line-height: 1.6;
-}
+
 :root {
   font-family: system-ui, sans-serif;
   color: #203c38;

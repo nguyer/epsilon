@@ -1,0 +1,239 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes, createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  connect,
+  slideOperators,
+  slideSessions,
+  songs,
+} from "@church/database";
+import { eq, inArray } from "drizzle-orm";
+import { buildApp } from "../src/app.js";
+test(
+  "multitrack parts, shared levels and per-user audio preferences persist with app permissions and isolated field updates",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    process.env.NODE_ENV = "test";
+    const c = connect(process.env.TEST_DATABASE_URL!),
+      dir = await mkdtemp(join(tmpdir(), "church-audio-test-")),
+      app = await buildApp(c.db, dir);
+    const users: string[] = [],
+      createdSongs: string[] = [];
+    async function account(apps: string[]) {
+      const token = randomBytes(24).toString("hex"),
+        [user] = await c.db
+          .insert(slideOperators)
+          .values({
+            name: `audio-${token.slice(0, 16)}`,
+            passwordHash: "fixture",
+            userType: "User",
+            appAccess: apps,
+          })
+          .returning();
+      users.push(user.id);
+      await c.db.insert(slideSessions).values({
+        operatorId: user.id,
+        tokenHash: createHash("sha256").update(token).digest("hex"),
+        expiresAt: new Date(Date.now() + 600000),
+      });
+      return { authorization: `Bearer ${token}` };
+    }
+    try {
+      const music = await account(["songs"]),
+        a = await account(["charts"]),
+        b = await account(["charts"]);
+      const create = await app.inject({
+        method: "POST",
+        url: "/api/songs",
+        headers: music,
+        payload: { title: "Audio mapping test" },
+      });
+      assert.equal(create.statusCode, 201);
+      const song = create.json();
+      createdSongs.push(song.id);
+      const arr = song.arrangements[0];
+      const upload = await app.inject({
+        method: "POST",
+        url: `/api/arrangements/${arr.id}/resources?kind=stem&source=existing`,
+        headers: {
+          ...music,
+          "content-type": "multipart/form-data; boundary=audio-test",
+        },
+        payload: Buffer.from(
+          '--audio-test\r\nContent-Disposition: form-data; name="file"; filename="01_Click.wav"\r\nContent-Type: audio/wav\r\n\r\nRIFFtestWAVE\r\n--audio-test--\r\n',
+        ),
+      });
+      assert.equal(upload.statusCode, 201);
+      const resourceId = upload.json().id;
+      const detail = (
+        await app.inject({ url: `/api/songs/${song.id}`, headers: a })
+      ).json();
+      assert.equal(detail.arrangements[0].resources[0].part, "click");
+      assert.equal(
+        (
+          await app.inject({
+            method: "PATCH",
+            url: `/api/resources/${resourceId}`,
+            headers: a,
+            payload: { part: "guide" },
+          })
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "PATCH",
+            url: `/api/resources/${resourceId}`,
+            headers: music,
+            payload: { part: "guide" },
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "PUT",
+            url: `/api/arrangements/${arr.id}`,
+            headers: a,
+            payload: { ...arr, playbackGainDb: -6 },
+          })
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "PUT",
+            url: `/api/arrangements/${arr.id}`,
+            headers: music,
+            payload: { ...arr, playbackGainDb: -6 },
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (await app.inject({ url: "/api/audio-preferences" })).statusCode,
+        401,
+      );
+      assert.equal(
+        (await app.inject({ url: "/api/audio-preferences", headers: music }))
+          .statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "PATCH",
+            url: "/api/audio-preferences",
+            headers: a,
+            payload: { part: "guide", route: { kind: "mono", channel: 3 } },
+          })
+        ).statusCode,
+        200,
+      );
+      assert.deepEqual(
+        (
+          await app.inject({ url: "/api/audio-preferences", headers: b })
+        ).json(),
+        { routes: {} },
+      );
+      const url = `/api/audio-preferences/arrangements/${arr.id}`;
+      const initial = (await app.inject({ url, headers: a })).json();
+      assert.equal(initial.master, 1);
+      assert.equal(initial.masterMuted, false);
+      const changes = await Promise.all(
+        [
+          { master: 0.65 },
+          { masterMuted: true },
+          { resourceId, volume: 0.4 },
+          { resourceId, muted: true },
+          { resourceId, route: { kind: "mono", channel: 5 } },
+        ].map((payload) =>
+          app.inject({ method: "PATCH", url, headers: a, payload }),
+        ),
+      );
+      assert.ok(changes.every((result) => result.statusCode === 200));
+      const saved = (await app.inject({ url, headers: a })).json();
+      assert.equal(saved.master, 0.65);
+      assert.equal(saved.masterMuted, true);
+      assert.deepEqual(saved.tracks[resourceId], {
+        volume: 0.4,
+        muted: true,
+        route: { kind: "mono", channel: 5 },
+      });
+      assert.deepEqual(
+        (await app.inject({ url, headers: b })).json().tracks,
+        {},
+      );
+      const unmute = await app.inject({
+        method: "PATCH",
+        url,
+        headers: a,
+        payload: { masterMuted: false },
+      });
+      assert.equal(unmute.json().master, 0.65);
+      assert.equal(unmute.json().masterMuted, false);
+      const boosted = await app.inject({
+        method: "PATCH",
+        url,
+        headers: a,
+        payload: { resourceId, volume: Math.pow(10, 3 / 20) },
+      });
+      assert.equal(boosted.statusCode, 200);
+      assert.equal(
+        boosted.json().tracks[resourceId].volume,
+        Math.pow(10, 3 / 20),
+      );
+      await app.inject({
+        method: "PATCH",
+        url,
+        headers: a,
+        payload: { resourceId, volume: 0.4 },
+      });
+      const reset = await app.inject({
+        method: "PATCH",
+        url,
+        headers: a,
+        payload: { resourceId, route: null },
+      });
+      assert.deepEqual(reset.json().tracks[resourceId], {
+        volume: 0.4,
+        muted: true,
+      });
+      assert.equal(
+        (
+          await app.inject({
+            method: "PATCH",
+            url,
+            headers: a,
+            payload: {
+              resourceId: "00000000-0000-4000-8000-000000000000",
+              volume: 0.5,
+            },
+          })
+        ).statusCode,
+        400,
+      );
+      const after = (
+        await app.inject({ url: `/api/songs/${song.id}`, headers: b })
+      ).json().arrangements[0];
+      assert.equal(after.playbackGainDb, -6);
+      assert.equal(after.resources[0].part, "guide");
+    } finally {
+      await app.close();
+      if (createdSongs.length)
+        await c.db.delete(songs).where(inArray(songs.id, createdSongs));
+      if (users.length)
+        await c.db
+          .delete(slideOperators)
+          .where(inArray(slideOperators.id, users));
+      await c.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

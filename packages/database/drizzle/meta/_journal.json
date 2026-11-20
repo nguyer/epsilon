@@ -113,6 +113,27 @@
       "when": 1795040000000,
       "tag": "0015_theme_management",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795150000000,
+      "tag": "0016_multitrack_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795150000001,
+      "tag": "0017_mixer_master_default",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795150000002,
+      "tag": "0018_mixer_unity_default",
+      "breakpoints": true
     }
   ]
 }
