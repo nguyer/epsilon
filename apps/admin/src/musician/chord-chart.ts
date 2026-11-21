@@ -1,3 +1,4 @@
+import { capoLine } from "./capo";
 import { chordLine, confidenceRows } from "@church/slides-model";
 import { wrapConfidenceRow } from "../slides/confidence-layout";
 export type ChartRow = {
@@ -7,7 +8,7 @@ export type ChartRow = {
 };
 const sectionHeader =
   /^\[(intro|verse|verso|estrofa|chorus|coro|bridge|puente|outro|interlude|interludio|pre[- ]?(?:chorus|coro)|refrain|refrán|estribillo|instrumental|tag|ending|final|solo)(?:\s+(?:\d+|[ivx]+))?\]$/iu;
-export function parseChart(chart: string): ChartRow[] {
+export function parseChart(chart: string, capo = 0, key = ""): ChartRow[] {
   const rows: ChartRow[] = [];
   let chorusStart = -1,
     chorus: ChartRow[] = [],
@@ -84,7 +85,7 @@ export function parseChart(chart: string): ChartRow[] {
     }
     const paired = tab
       ? { text: original, chords: "" }
-      : confidenceRows(chordLine(original));
+      : confidenceRows(chordLine(capoLine(original, capo, key)));
     rows.push({ kind: "line", ...paired });
   }
   while (rows.at(-1)?.kind === "space") rows.pop();
@@ -97,7 +98,13 @@ export function parseChart(chart: string): ChartRow[] {
         },
       ];
 }
-export function layoutChart(chart: string, width: number, height: number) {
+export function layoutChart(
+  chart: string,
+  width: number,
+  height: number,
+  capo = 0,
+  key = "",
+) {
   const font = 18,
     padding = 20,
     gap = 32,
@@ -124,7 +131,7 @@ export function layoutChart(chart: string, width: number, height: number) {
         : row.kind === "note"
           ? 28
           : ((row.text ? 1 : 0) + (row.chords ? 1 : 0) || 1) * font * 1.25 + 6;
-  const rows = parseChart(chart).flatMap((row) => {
+  const rows = parseChart(chart, capo, key).flatMap((row) => {
     if (row.kind === "space" || row.kind === "page" || row.kind === "column")
       return [row];
     return wrapConfidenceRow(
@@ -161,6 +168,6 @@ export function layoutChart(chart: string, width: number, height: number) {
     padding,
     gap,
     header,
-    signature: `columns-v2:${Math.round(width / 8)}:${Math.round(height / 8)}:${columns}:${chars}`,
+    signature: `columns-v2:${Math.round(width / 8)}:${Math.round(height / 8)}:${columns}:${chars}:capo-${capo}`,
   };
 }

@@ -93,7 +93,7 @@ input[type="range"] {
 :root {
   font-family: system-ui, sans-serif;
   color: #203c38;
-  background: #f6f7f3;
+  background: var(--boot-bg, #f2f2ef);
   font-synthesis: none;
 }
 * {

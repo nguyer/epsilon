@@ -1,0 +1,42 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { transposeChord, capoLine, capoKey } from "../src/musician/capo";
+import { parseChart, layoutChart } from "../src/musician/chord-chart";
+test("capo lowers shapes, supports negative frets, slash bass and chord qualities", () => {
+  assert.equal(capoLine("[D]Words [A/C#]here", 2), "[C]Words [G/B]here");
+  assert.equal(capoLine("[C]Words [G/B]here", -2), "[D]Words [A/C#]here");
+  assert.equal(transposeChord("F#m7(b5)/C#", -2), "Em7(b5)/B");
+  assert.equal(transposeChord("B♭sus4/F", 2, true), "Csus4/G");
+  assert.equal(transposeChord("C", -1), "B");
+  assert.equal(transposeChord("B", 1), "C");
+  for (const unknown of ["N.C.", "MUTE", "Coro", "Bridge", "%", "1"])
+    assert.equal(transposeChord(unknown, 2), unknown);
+});
+test("display transposition preserves lyrics, instructions, repeats and chord alignment", () => {
+  const chart =
+    "[Verso]\n[D]Sing [A/C#]now\n{comment: Stay in D}\n{soc}\n[D]Again\n{eoc}\n{chorus}\n{start_of_tab}\nD|--0--\n{end_of_tab}";
+  const original = parseChart(chart),
+    changed = parseChart(chart, 2, "D");
+  assert.deepEqual(
+    changed.map((r) => r.text),
+    original.map((r) => r.text),
+  );
+  const line = changed.find((r) => r.text === "Sing now")!;
+  assert.equal(line.chords, "C    G/B");
+  assert.equal(line.chords!.indexOf("G/B"), line.text.indexOf("now"));
+  assert.equal(
+    changed.filter((r) => r.text === "Again" && r.chords === "C").length,
+    2,
+  );
+  assert.deepEqual(parseChart(chart), original);
+  assert.notEqual(
+    layoutChart(chart, 800, 600).signature,
+    layoutChart(chart, 800, 600, 2).signature,
+  );
+});
+test("capo selections are isolated by service and set-list entry", () => {
+  const selections = { [capoKey("service1", "item1")]: 3 };
+  assert.equal(selections[capoKey("service1", "item1")], 3);
+  assert.equal(selections[capoKey("service2", "item1")] ?? 0, 0);
+  assert.equal(selections[capoKey("service1", "item2")] ?? 0, 0);
+});

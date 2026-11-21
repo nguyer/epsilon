@@ -1,0 +1,19 @@
+.signin-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  padding: 8vh 16px 24px;
+  background: #f2f2ef;
+  color: #171717;
+  color-scheme: light;
+  display: flow-root;
+}
+.signin-page > .people-signin {
+  display: block;
+  width: 100%;
+  max-width: 400px;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 24px;
+  background: transparent;
+}

@@ -1,3 +1,4 @@
+import { chartPreferences } from "./modules/chart-preferences.js";
 import { audioPreferences } from "./modules/audio-preferences.js";
 import { serviceTypeRoutes } from "./modules/service-types.js";
 import { people, peopleAuth } from "./modules/people.js";
@@ -49,6 +50,7 @@ export async function buildApp(db: Database, mediaDir: string) {
   await people(app, db, auth);
   await library(app, db, mediaDir);
   await audioPreferences(app, db, auth);
+  await chartPreferences(app, db, auth);
   await planning(app, db);
   await serviceTypeRoutes(app, db);
   await slides(app, db, mediaDir, auth);

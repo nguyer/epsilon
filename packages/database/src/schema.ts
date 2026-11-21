@@ -323,3 +323,21 @@ export const audioArrangementPreferences = pgTable(
     uniqueIndex("audio_arrangement_user_unique").on(t.userId, t.arrangementId),
   ],
 );
+
+export const chartItemPreferences = pgTable(
+  "chart_item_preferences",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => slideOperators.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => serviceItems.id, { onDelete: "cascade" }),
+    capo: integer().notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex("chart_item_user_unique").on(t.userId, t.itemId),
+    check("chart_capo_range", sql`${t.capo} between -12 and 12`),
+  ],
+);

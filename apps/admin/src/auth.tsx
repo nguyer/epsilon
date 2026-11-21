@@ -7,6 +7,7 @@ import {
 } from "react";
 import { trackInputModality } from "./input-modality";
 import { setAudioCacheUser } from "./audio/range-cache";
+import "./signin.css";
 import { LoadingShell } from "./LoadingShell";
 import { AppLauncher } from "./AppLauncher";
 import { canAccess, type CurrentUser } from "./access";
@@ -99,70 +100,72 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (!loaded) return <LoadingShell />;
   if (!user)
     return (
-      <main className="people-signin">
-        <h1>{setup ? "Create your Admin account" : "Sign in"}</h1>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setBusy(true);
-            setError("");
-            const f = new FormData(e.currentTarget);
-            try {
-              const res = await fetch(
-                `/api/auth/${setup ? "register" : "login"}`,
-                {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    name: f.get("name"),
-                    password: f.get("password"),
-                  }),
-                },
-              );
-              const data = await res.json();
-              if (!res.ok) throw new Error(data.message);
-              sessionStorage.setItem(
-                "church.slides.session",
-                JSON.stringify(data),
-              );
-              location.reload();
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <label>
-            Username
-            <input
-              name="name"
-              required
-              autoComplete="username"
-              pattern="[a-zA-Z0-9_-]{3,40}"
-              minLength={3}
-            />
-          </label>
-          <label>
-            Password
-            <input
-              name="password"
-              required
-              type="password"
-              minLength={setup ? 10 : 1}
-              autoComplete={setup ? "new-password" : "current-password"}
-            />
-          </label>
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
-          <button disabled={busy}>
-            {setup ? "Create Admin account" : "Sign in"}
-          </button>
-        </form>
-      </main>
+      <div className="signin-page">
+        <main className="people-signin">
+          <h1>{setup ? "Create your Admin account" : "Sign in"}</h1>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              setError("");
+              const f = new FormData(e.currentTarget);
+              try {
+                const res = await fetch(
+                  `/api/auth/${setup ? "register" : "login"}`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      name: f.get("name"),
+                      password: f.get("password"),
+                    }),
+                  },
+                );
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message);
+                sessionStorage.setItem(
+                  "church.slides.session",
+                  JSON.stringify(data),
+                );
+                location.reload();
+              } catch (e) {
+                setError((e as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <label>
+              Username
+              <input
+                name="name"
+                required
+                autoComplete="username"
+                pattern="[a-zA-Z0-9_-]{3,40}"
+                minLength={3}
+              />
+            </label>
+            <label>
+              Password
+              <input
+                name="password"
+                required
+                type="password"
+                minLength={setup ? 10 : 1}
+                autoComplete={setup ? "new-password" : "current-password"}
+              />
+            </label>
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            <button disabled={busy}>
+              {setup ? "Create Admin account" : "Sign in"}
+            </button>
+          </form>
+        </main>
+      </div>
     );
   const path = location.pathname.split("/")[1] || "";
   const allowed =

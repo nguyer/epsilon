@@ -1,3 +1,5 @@
+import { CapoMenu } from "./CapoMenu";
+import { capoKey } from "./capo";
 import { useCurrentUser } from "../auth";
 import {
   ChartControlsProvider,
@@ -32,6 +34,9 @@ export function MusicianView(props: { exit: () => void }) {
   );
 }
 function MusicianWorkspace({ exit }: { exit: () => void }) {
+  const capoSaves = useRef<Promise<unknown>>(Promise.resolve());
+  const [capos, setCapos] = useState<Record<string, number>>({});
+  const [tracksEnabled, setTracksEnabled] = useState(true);
   const transition = useMemo(() => new ReaderMotion(), []);
   useEffect(() => () => transition.cancel(), [transition]);
   const [services, setServices] = useState<ServicePlan[]>([]),
@@ -162,7 +167,20 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     setError("");
     setPlan(null);
     try {
-      const next = await api<ServiceDetail>(`/services/${id}`);
+      await capoSaves.current;
+      const [next, preferences] = await Promise.all([
+        api<ServiceDetail>(`/services/${id}`),
+        api<Record<string, number>>(`/chart-preferences/services/${id}`),
+      ]);
+      setCapos((old) => ({
+        ...old,
+        ...Object.fromEntries(
+          Object.entries(preferences).map(([itemId, value]) => [
+            capoKey(id, itemId),
+            value,
+          ]),
+        ),
+      }));
       setPlan(next);
       const params = new URLSearchParams(location.search);
       const itemId = restore ? params.get("item") : null;
@@ -215,6 +233,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     let active = true;
     setNextStatus("");
     if (
+      tracksEnabled &&
       preparedItem === item?.id &&
       nextItem?.songId &&
       nextItem.arrangementId
@@ -246,7 +265,13 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       active = false;
       controller.abort();
     };
-  }, [preparedItem, item?.id, nextItem?.songId, nextItem?.arrangementId]);
+  }, [
+    tracksEnabled,
+    preparedItem,
+    item?.id,
+    nextItem?.songId,
+    nextItem?.arrangementId,
+  ]);
   const hasStems = arrangement?.resources.some((r) => r.kind === "stem"),
     practices =
       arrangement?.resources.filter((r) => r.kind === "practice") ?? [];
@@ -291,6 +316,25 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           <small>{plan?.title ?? "CHARTS"}</small>
           <h2>{item?.title || item?.songTitle || "Choose a service"}</h2>
         </div>
+        <CapoMenu
+          value={plan && item ? (capos[capoKey(plan.id, item.id)] ?? 0) : 0}
+          disabled={!arrangement?.chart.trim()}
+          change={(value) => {
+            if (!plan || !item || !arrangement?.chart.trim()) return;
+            transition.cancel();
+            setCapos((old) => ({ ...old, [capoKey(plan.id, item.id)]: value }));
+            const path = `/chart-preferences/services/${plan.id}/items/${item.id}`;
+            capoSaves.current = capoSaves.current
+              .then(() => api(path, "PATCH", { capo: value }))
+              .catch(() => {
+                setError(
+                  "Transpose could not be saved. Check your connection and select the value again.",
+                );
+              });
+            setDocumentChoices((old) => ({ ...old, [item.id]: null }));
+            setReaderSelection({ itemId: item.id, page: 0 });
+          }}
+        />
         <PedalCompatibilityStatus />
         <AccountToolbar />
       </header>
@@ -348,7 +392,19 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               )}
             </>
           )}
-          {plan && (
+          <label className="charts-enable-tracks">
+            <input
+              type="checkbox"
+              checked={tracksEnabled}
+              onChange={(event) => {
+                setTracksEnabled(event.target.checked);
+                setPreparedItem(null);
+                setNextStatus("");
+              }}
+            />
+            Enable tracks
+          </label>
+          {tracksEnabled && plan && (
             <ServiceAudioCache
               key={plan.id}
               service={plan}
@@ -357,7 +413,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             />
           )}
           <PedalControls visible={showList} />
-          <AudioPartRouting />
+          {tracksEnabled && <AudioPartRouting />}
         </aside>
       }
       <div className="musician-workspace">
@@ -382,19 +438,26 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               const arr = value?.arrangements.find(
                 (a) => a.id === entry.arrangementId,
               );
+              const capo = capos[capoKey(plan.id, entry.id)] ?? 0;
               return {
+                capo,
+                musicalKey: arr?.musicalKey,
                 itemId: entry.id,
                 ready: !!arr,
-                resourceId: Object.hasOwn(documentChoices, entry.id)
-                  ? documentChoices[entry.id]
-                  : (arr?.resources.find((r) => r.kind === "pdf")?.id ?? null),
+                resourceId:
+                  capo && arr?.chart.trim()
+                    ? null
+                    : Object.hasOwn(documentChoices, entry.id)
+                      ? documentChoices[entry.id]
+                      : (arr?.resources.find((r) => r.kind === "pdf")?.id ??
+                        null),
                 chart: arr?.chart ?? "",
                 title: value?.title ?? entry.songTitle ?? "Song",
                 identity: arr
                   ? `${arr.id}:${chartIdentity(arr.chart)}`
                   : entry.id,
                 arrangementInfo: arr
-                  ? `${arr.name} · Key ${arr.musicalKey}${arr.bpm ? ` · ${arr.bpm} BPM` : ""} · ${arr.timeSignature}`
+                  ? `${arr.name} · Key ${arr.musicalKey}${capo ? ` · Capo ${capo}` : ""}${arr.bpm ? ` · ${arr.bpm} BPM` : ""} · ${arr.timeSignature}`
                   : "",
               };
             })}
@@ -429,7 +492,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           </div>
         )}
       </div>
-      {plan &&
+      {tracksEnabled &&
+        plan &&
         queue.length > 0 &&
         !(audioArrangement && (hasStems || selectedPractice)) && (
           <footer
@@ -438,7 +502,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             aria-hidden="true"
           />
         )}
-      {audioArrangement && (hasStems || selectedPractice) && (
+      {tracksEnabled && audioArrangement && (hasStems || selectedPractice) && (
         <footer style={{ minHeight: audioHeight }} className="musician-audio">
           {hasStems && practices.length > 0 && (
             <label className="audio-choice">

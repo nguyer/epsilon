@@ -148,6 +148,13 @@
       "when": 1795150000004,
       "tag": "0020_arrangement_length",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795150000005,
+      "tag": "0021_chart_item_preferences",
+      "breakpoints": true
     }
   ]
 }

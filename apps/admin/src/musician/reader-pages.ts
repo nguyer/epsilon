@@ -6,6 +6,8 @@ export type ReaderSong = {
   arrangementInfo: string;
   identity: string;
   chart: string;
+  capo?: number;
+  musicalKey?: string;
   resourceId: string | null;
   ready: boolean;
 };
@@ -26,7 +28,7 @@ export function readerSheets(
   return songs.flatMap((song): ReaderSheet[] => {
     const layout =
       song.ready && !song.resourceId && width > 0 && height > 0
-        ? layoutChart(song.chart, width, height)
+        ? layoutChart(song.chart, width, height, song.capo, song.musicalKey)
         : null;
     const count = song.resourceId
       ? pdfCounts.get(song.resourceId)

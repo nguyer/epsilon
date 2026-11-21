@@ -1,0 +1,150 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes, createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  connect,
+  slideOperators,
+  slideSessions,
+  songs,
+  arrangements,
+  services,
+  serviceItems,
+} from "@church/database";
+import { eq, inArray } from "drizzle-orm";
+import { buildApp } from "../src/app.js";
+test(
+  "transpose preferences persist per user and service entry with Charts permission",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    process.env.NODE_ENV = "test";
+    const c = connect(process.env.TEST_DATABASE_URL!),
+      dir = await mkdtemp(join(tmpdir(), "capo-test-"));
+    let app = await buildApp(c.db, dir);
+    const users: string[] = [],
+      serviceIds: string[] = [];
+    let songId: string | undefined;
+    async function account(access: string[]) {
+      const token = randomBytes(24).toString("hex");
+      const [u] = await c.db
+        .insert(slideOperators)
+        .values({
+          name: "capo-" + token.slice(0, 12),
+          passwordHash: "fixture",
+          appAccess: access,
+        })
+        .returning();
+      users.push(u.id);
+      await c.db.insert(slideSessions).values({
+        operatorId: u.id,
+        tokenHash: createHash("sha256").update(token).digest("hex"),
+        expiresAt: new Date(Date.now() + 600000),
+      });
+      return { authorization: `Bearer ${token}` };
+    }
+    try {
+      const a = await account(["charts"]),
+        b = await account(["charts"]),
+        blocked = await account(["songs"]);
+      const [song] = await c.db
+        .insert(songs)
+        .values({ title: "Capo test" })
+        .returning();
+      songId = song.id;
+      const [arr] = await c.db
+        .insert(arrangements)
+        .values({
+          songId,
+          name: "Default",
+          musicalKey: "D",
+          chart: "[D]Unchanged",
+        })
+        .returning();
+      const items: (typeof serviceItems.$inferSelect)[] = [];
+      for (let n = 0; n < 2; n++) {
+        const [service] = await c.db
+          .insert(services)
+          .values({ title: "Capo service", serviceDate: "2026-11-21" })
+          .returning();
+        serviceIds.push(service.id);
+        const [item] = await c.db
+          .insert(serviceItems)
+          .values({
+            serviceId: service.id,
+            position: 0,
+            kind: "song",
+            arrangementId: arr.id,
+          })
+          .returning();
+        items.push(item);
+      }
+      const path = `/api/chart-preferences/services/${serviceIds[0]}`;
+      assert.equal((await app.inject(path)).statusCode, 401);
+      assert.equal(
+        (await app.inject({ url: path, headers: blocked })).statusCode,
+        403,
+      );
+      assert.deepEqual(
+        (await app.inject({ url: path, headers: a })).json(),
+        {},
+      );
+      const patch = (headers: typeof a, capo: number, item = items[0].id) =>
+        app.inject({
+          method: "PATCH",
+          url: `${path}/items/${item}`,
+          headers,
+          payload: { capo },
+        });
+      assert.equal((await patch(a, 3)).statusCode, 200);
+      assert.equal((await patch(a, 13)).statusCode, 400);
+      assert.equal((await patch(a, 1.5)).statusCode, 400);
+      assert.equal((await patch(a, 2, items[1].id)).statusCode, 404);
+      assert.equal((await patch(blocked, 2)).statusCode, 403);
+      assert.deepEqual(
+        (await app.inject({ url: path, headers: b })).json(),
+        {},
+      );
+      assert.deepEqual(
+        (
+          await app.inject({
+            url: `/api/chart-preferences/services/${serviceIds[1]}`,
+            headers: a,
+          })
+        ).json(),
+        {},
+      );
+      await patch(b, -2);
+      await app.close();
+      app = await buildApp(c.db, dir);
+      assert.deepEqual((await app.inject({ url: path, headers: a })).json(), {
+        [items[0].id]: 3,
+      });
+      assert.deepEqual((await app.inject({ url: path, headers: b })).json(), {
+        [items[0].id]: -2,
+      });
+      await patch(a, 0);
+      assert.deepEqual((await app.inject({ url: path, headers: a })).json(), {
+        [items[0].id]: 0,
+      });
+      const [unchanged] = await c.db
+        .select()
+        .from(arrangements)
+        .where(eq(arrangements.id, arr.id));
+      assert.equal(unchanged.chart, "[D]Unchanged");
+      assert.equal(unchanged.musicalKey, "D");
+    } finally {
+      await app.close();
+      if (serviceIds.length)
+        await c.db.delete(services).where(inArray(services.id, serviceIds));
+      if (songId) await c.db.delete(songs).where(eq(songs.id, songId));
+      if (users.length)
+        await c.db
+          .delete(slideOperators)
+          .where(inArray(slideOperators.id, users));
+      await c.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

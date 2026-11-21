@@ -1,4 +1,6 @@
 const paths: Record<string, string> = {
+  transpose: "M8 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4",
+  minus: "M5 12h14",
   close: "M6 6l12 12M18 6 6 18",
   download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
   play: "m8 4 12 8-12 8Z",
