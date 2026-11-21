@@ -23,7 +23,6 @@ export const songInput = z.object({
   author: z.string().trim().max(200).default(""),
   lyrics: z.string().max(100000).default(""),
   ccli: z.string().max(40).default(""),
-  durationSeconds: z.number().int().min(0).max(14400).nullable().default(null),
 });
 export const arrangementInput = z.object({
   name: z.string().trim().min(1).max(200),
@@ -34,6 +33,7 @@ export const arrangementInput = z.object({
     .default("4/4"),
   chart: z.string().max(100000).default(""),
   playbackGainDb: z.number().min(-24).max(12).default(0),
+  durationSeconds: z.number().int().min(0).max(14400).nullable().default(null),
 });
 export const resourceKind = z.enum(["pdf", "stem", "practice"]);
 export const stemSource = z.enum(["existing", "self-recorded"]);

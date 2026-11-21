@@ -502,8 +502,8 @@ The app does not configure Tailscale or issue certificates automatically.
 See [Chrome install criteria](https://web.dev/articles/install-criteria) and
 [Tailscale Serve](https://tailscale.com/kb/1312/serve).
 
-### Song lengths and slide fitting
+### Arrangement lengths and slide fitting
 
-Songs have an optional length, editable in Songs as `minutes:seconds`. The first successful stem or practice-track upload with readable audio metadata fills an unset length. Existing lengths are preserved; PDF uploads do not affect them. Adding a song to a service selects its first arrangement and rounds its length up to whole minutes for the estimated duration. The estimate remains editable.
+Arrangements have an optional length, editable in their Songs tab as `minutes:seconds`. The first successful stem or practice-track upload with readable audio metadata fills that arrangement’s unset length. Existing lengths are preserved; PDF uploads do not affect them. Adding a song to a service selects its first arrangement. Selecting an arrangement rounds its length up to whole minutes for the estimated duration. The estimate remains editable.
 
 In Slides formatting and theme typography, **Shrink text without wrapping** preserves explicit line breaks and reduces each slide's text size independently when needed. Existing themes retain normal wrapping until enabled.

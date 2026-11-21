@@ -46,9 +46,12 @@ export function ItemForm({
             setArrangementId(song.arrangements[0]?.id ?? "");
             if (!durationEdited.current)
               setDuration(
-                song.durationSeconds == null
+                song.arrangements[0]?.durationSeconds == null
                   ? 0
-                  : Math.min(240, Math.ceil(song.durationSeconds / 60)),
+                  : Math.min(
+                      240,
+                      Math.ceil(song.arrangements[0]?.durationSeconds / 60),
+                    ),
               );
             defaultSong.current = null;
           }
@@ -151,14 +154,7 @@ export function ItemForm({
                   durationEdited.current = false;
                   setSongId(e.target.value);
                   setArrangementId("");
-                  const seconds = songs.find(
-                    (song) => song.id === e.target.value,
-                  )?.durationSeconds;
-                  setDuration(
-                    seconds == null
-                      ? 0
-                      : Math.min(240, Math.ceil(seconds / 60)),
-                  );
+                  setDuration(0);
                 }}
               >
                 <option value="">Choose a song</option>
@@ -175,7 +171,18 @@ export function ItemForm({
                 required
                 disabled={loading || !songId}
                 value={arrangementId}
-                onChange={(e) => setArrangementId(e.target.value)}
+                onChange={(e) => {
+                  setArrangementId(e.target.value);
+                  durationEdited.current = false;
+                  const selected = arrangements.find(
+                    (a) => a.id === e.target.value,
+                  );
+                  setDuration(
+                    selected?.durationSeconds == null
+                      ? 0
+                      : Math.min(240, Math.ceil(selected.durationSeconds / 60)),
+                  );
+                }}
               >
                 <option value="">
                   {loading ? "Loading arrangements…" : "Choose an arrangement"}

@@ -159,7 +159,7 @@ test(
           .statusCode,
         201,
       );
-      // A valid WAV fills an unknown song length, then preserves a manual edit.
+      // A valid WAV fills an unknown arrangement length, then preserves a manual edit.
       const wav = Buffer.alloc(44 + 16000);
       wav.write("RIFF", 0);
       wav.writeUInt32LE(wav.length - 8, 4);
@@ -188,25 +188,44 @@ test(
             Buffer.from("\r\n--length-test--\r\n"),
           ]),
         });
+      const defaultArrangementId = created.json().arrangements[0].id;
       assert.equal((await uploadWav()).statusCode, 201);
       assert.equal(
-        (await app.inject(`/api/songs/${songId}`)).json().durationSeconds,
+        (await app.inject(`/api/songs/${songId}`))
+          .json()
+          .arrangements.find((a: { id: string }) => a.id === aid)
+          .durationSeconds,
         1,
       );
       assert.equal(
         (
           await app.inject({
             method: "PUT",
-            url: `/api/songs/${songId}`,
-            payload: { title: "Integration hymn", durationSeconds: 245 },
+            url: `/api/arrangements/${aid}`,
+            payload: {
+              name: "Acoustic",
+              musicalKey: "D",
+              durationSeconds: 245,
+            },
           })
         ).statusCode,
         200,
       );
       assert.equal((await uploadWav()).statusCode, 201);
       assert.equal(
-        (await app.inject(`/api/songs/${songId}`)).json().durationSeconds,
+        (await app.inject(`/api/songs/${songId}`))
+          .json()
+          .arrangements.find((a: { id: string }) => a.id === aid)
+          .durationSeconds,
         245,
+      );
+      const lengths = (await app.inject(`/api/songs/${songId}`)).json();
+      assert.equal(Object.hasOwn(lengths, "durationSeconds"), false);
+      assert.equal(
+        lengths.arrangements.find(
+          (a: { id: string }) => a.id === defaultArrangementId,
+        ).durationSeconds,
+        null,
       );
       await app.close();
       app = await buildApp(c.db, dir);

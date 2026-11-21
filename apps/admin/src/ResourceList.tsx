@@ -73,6 +73,14 @@ function ResourceRow({
           />
         </label>
         <div className="resource-actions">
+          <button
+            className="secondary resource-icon-button"
+            aria-label={`Rename ${resource.name}`}
+            title="Rename"
+            disabled={busy || !name.trim() || name.trim() === resource.name}
+          >
+            <AppIcon name="edit" />
+          </button>
           <a
             className="resource-icon-button"
             href={"/api/resources/" + resource.id}
@@ -82,14 +90,6 @@ function ResourceRow({
           >
             <AppIcon name="download" />
           </a>
-          <button
-            className="secondary resource-icon-button"
-            aria-label={`Rename ${resource.name}`}
-            title="Rename"
-            disabled={busy || !name.trim() || name.trim() === resource.name}
-          >
-            <AppIcon name="edit" />
-          </button>
           <button
             type="button"
             className="secondary resource-icon-button"

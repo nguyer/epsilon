@@ -14,24 +14,17 @@ import {
   jsonb,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-export const songs = pgTable(
-  "songs",
-  {
-    deletedAt: timestamp("deleted_at", { withTimezone: true }),
-    id: uuid().primaryKey().defaultRandom(),
-    title: text().notNull(),
-    author: text().notNull().default(""),
-    lyrics: text().notNull().default(""),
-    ccli: text().notNull().default(""),
-    durationSeconds: integer("duration_seconds"),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (t) => [
-    check("song_duration_range", sql`${t.durationSeconds} between 0 and 14400`),
-  ],
-);
+export const songs = pgTable("songs", {
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  id: uuid().primaryKey().defaultRandom(),
+  title: text().notNull(),
+  author: text().notNull().default(""),
+  lyrics: text().notNull().default(""),
+  ccli: text().notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 export const arrangements = pgTable(
   "arrangements",
   {
@@ -45,10 +38,15 @@ export const arrangements = pgTable(
     timeSignature: text("time_signature").notNull().default("4/4"),
     chart: text().notNull().default(""),
     playbackGainDb: real("playback_gain_db").notNull().default(0),
+    durationSeconds: integer("duration_seconds"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (t) => [
     index("arrangement_song_idx").on(t.songId),
+    check(
+      "arrangement_duration_range",
+      sql`${t.durationSeconds} between 0 and 14400`,
+    ),
     check(
       "arrangement_playback_gain",
       sql`${t.playbackGainDb} between -24 and 12`,

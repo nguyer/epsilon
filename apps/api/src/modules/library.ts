@@ -289,7 +289,7 @@ export async function library(
           : null;
       const row = await db.transaction(async (tx) => {
         const [arr] = await tx
-          .select({ id: arrangements.id, songId: arrangements.songId })
+          .select({ id: arrangements.id })
           .from(arrangements)
           .where(
             and(
@@ -306,10 +306,13 @@ export async function library(
           );
         if (durationSeconds != null)
           await tx
-            .update(songs)
+            .update(arrangements)
             .set({ durationSeconds })
             .where(
-              and(eq(songs.id, arr.songId), isNull(songs.durationSeconds)),
+              and(
+                eq(arrangements.id, arr.id),
+                isNull(arrangements.durationSeconds),
+              ),
             );
         const [row] = await tx
           .insert(resources)

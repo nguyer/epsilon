@@ -18,7 +18,6 @@ const emptySong: SongInput = {
   author: "",
   ccli: "",
   lyrics: "",
-  durationSeconds: null,
 };
 const emptyArrangement: ArrangementInput = {
   name: "",
@@ -27,6 +26,7 @@ const emptyArrangement: ArrangementInput = {
   timeSignature: "4/4",
   chart: "",
   playbackGainDb: 0,
+  durationSeconds: null,
 };
 export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
   const [songs, setSongs] = useState<Song[]>([]),
@@ -63,7 +63,6 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
       author: s.author,
       ccli: s.ccli,
       lyrics: s.lyrics,
-      durationSeconds: s.durationSeconds,
     });
     setCreating(false);
     const next =
@@ -286,15 +285,6 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                         value={draft.author}
                         onChange={(e) =>
                           setDraft({ ...draft, author: e.target.value })
-                        }
-                      />
-                    </label>
-                    <label>
-                      Song length (minutes:seconds)
-                      <SongLengthInput
-                        value={draft.durationSeconds}
-                        change={(durationSeconds) =>
-                          setDraft({ ...draft, durationSeconds })
                         }
                       />
                     </label>
@@ -575,6 +565,15 @@ function ArrangementEditor({
             </select>
           </label>
           <label>
+            Duration
+            <ArrangementLengthInput
+              value={draft.durationSeconds}
+              change={(durationSeconds) =>
+                setDraft({ ...draft, durationSeconds })
+              }
+            />
+          </label>
+          <label>
             Tempo (BPM)
             <input
               type="number"
@@ -758,7 +757,7 @@ function ArrangementEditor({
   );
 }
 
-function SongLengthInput({
+function ArrangementLengthInput({
   value,
   change,
 }: {
