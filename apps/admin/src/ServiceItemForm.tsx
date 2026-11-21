@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ServiceItem, ServiceItemInput } from "@church/planning-model";
 import { itemKinds } from "@church/planning-model";
 import type { Song, Arrangement } from "@church/music-model";
@@ -27,6 +27,8 @@ export function ItemForm({
     [arrangements, setArrangements] = useState<Arrangement[]>([]),
     [loading, setLoading] = useState(false),
     [error, setError] = useState("");
+  const defaultSong = useRef<string | null>(null),
+    durationEdited = useRef(false);
   useEffect(() => {
     let active = true;
     setArrangements([]);
@@ -38,7 +40,24 @@ export function ItemForm({
     setLoading(true);
     void api<Song>("/songs/" + songId)
       .then((song) => {
-        if (active) setArrangements(song.arrangements);
+        if (active) {
+          setArrangements(song.arrangements);
+          if (defaultSong.current === songId) {
+            setArrangementId(song.arrangements[0]?.id ?? "");
+            if (!durationEdited.current)
+              setDuration(
+                song.durationSeconds == null
+                  ? 0
+                  : Math.min(240, Math.ceil(song.durationSeconds / 60)),
+              );
+            defaultSong.current = null;
+          }
+          setArrangementId((current) =>
+            song.arrangements.some((a) => a.id === current)
+              ? current
+              : (song.arrangements[0]?.id ?? ""),
+          );
+        }
       })
       .catch((e) => {
         if (active) setError(e.message);
@@ -113,7 +132,10 @@ export function ItemForm({
               max={240}
               step={1}
               value={duration}
-              onChange={(e) => setDuration(Number(e.target.value))}
+              onChange={(e) => {
+                durationEdited.current = true;
+                setDuration(Number(e.target.value));
+              }}
             />
           </label>
         </div>
@@ -125,8 +147,18 @@ export function ItemForm({
                 required
                 value={songId}
                 onChange={(e) => {
+                  defaultSong.current = e.target.value;
+                  durationEdited.current = false;
                   setSongId(e.target.value);
                   setArrangementId("");
+                  const seconds = songs.find(
+                    (song) => song.id === e.target.value,
+                  )?.durationSeconds;
+                  setDuration(
+                    seconds == null
+                      ? 0
+                      : Math.min(240, Math.ceil(seconds / 60)),
+                  );
                 }}
               >
                 <option value="">Choose a song</option>

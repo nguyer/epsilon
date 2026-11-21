@@ -1352,3 +1352,12 @@
 .player .mixer-db-scale span[data-db="0"]::before {
   opacity: 0.8;
 }
+
+.musician-player
+  .charts-playback-bar[data-ready="false"]
+  :is(button, input, output) {
+  opacity: 0.4;
+}
+.musician-player .charts-playback-bar[data-ready="false"] :is(button, input) {
+  cursor: default;
+}

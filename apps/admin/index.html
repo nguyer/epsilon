@@ -14,9 +14,100 @@
     <link rel="icon" type="image/svg+xml" href="/icons/epsilon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>εpsilon</title>
+    <script>
+      (() => {
+        const app = location.pathname.split("/")[1];
+        const names = {
+          plans: "Plans",
+          slides: "Slides",
+          media: "Media",
+          songs: "Songs",
+          charts: "Charts",
+          people: "People",
+          settings: "System settings",
+        };
+        document.title = names[app] ? names[app] + " · εpsilon" : "εpsilon";
+        document.documentElement.dataset.bootOutput =
+          /\/(audience|confidence)\/?$/.test(location.pathname)
+            ? "true"
+            : "false";
+        let dark =
+          app === "charts" ||
+          /\/(audience|confidence)\/?$/.test(location.pathname);
+        try {
+          if (app === "slides" && !dark)
+            dark = localStorage.getItem("church.slides.appearance") === "dark";
+        } catch {}
+        document.documentElement.dataset.bootAppearance = dark
+          ? "dark"
+          : "light";
+        document.documentElement.dataset.bootSlides =
+          app === "slides" ? "true" : "false";
+      })();
+    </script>
+    <style>
+      html {
+        --boot-bg: #f2f2ef;
+        --boot-panel: #e5e5e1;
+        --boot-line: #b9b9b4;
+        background: var(--boot-bg);
+      }
+      html[data-boot-appearance="dark"] {
+        --boot-bg: #000;
+        --boot-panel: #090909;
+        --boot-line: #414141;
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        background: var(--boot-bg) !important;
+      }
+      .app-loading-shell {
+        position: fixed;
+        inset: 0;
+        background: var(--boot-bg);
+        display: grid;
+        grid-template-rows: 64px 1fr;
+      }
+      .app-loading-shell > div:first-child {
+        background: var(--boot-panel);
+        border-bottom: 1px solid var(--boot-line);
+      }
+      .app-loading-columns {
+        display: grid;
+        grid-template-columns: 240px 260px 1fr 320px;
+      }
+      .app-loading-columns > div {
+        border-right: 1px solid var(--boot-line);
+      }
+      html:not([data-boot-slides="true"]) .app-loading-columns {
+        display: none;
+      }
+      html[data-boot-output="true"] .app-loading-shell > div {
+        display: none;
+      }
+      @media (max-width: 1000px) {
+        .app-loading-columns {
+          grid-template-columns: 200px 1fr 280px;
+        }
+        .app-loading-columns > div:first-child {
+          display: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="app-loading-shell" aria-hidden="true">
+        <div></div>
+        <div class="app-loading-columns">
+          <div></div>
+          <div></div>
+          <div></div>
+          <div></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -14,17 +14,24 @@ import {
   jsonb,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-export const songs = pgTable("songs", {
-  deletedAt: timestamp("deleted_at", { withTimezone: true }),
-  id: uuid().primaryKey().defaultRandom(),
-  title: text().notNull(),
-  author: text().notNull().default(""),
-  lyrics: text().notNull().default(""),
-  ccli: text().notNull().default(""),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const songs = pgTable(
+  "songs",
+  {
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    id: uuid().primaryKey().defaultRandom(),
+    title: text().notNull(),
+    author: text().notNull().default(""),
+    lyrics: text().notNull().default(""),
+    ccli: text().notNull().default(""),
+    durationSeconds: integer("duration_seconds"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    check("song_duration_range", sql`${t.durationSeconds} between 0 and 14400`),
+  ],
+);
 export const arrangements = pgTable(
   "arrangements",
   {

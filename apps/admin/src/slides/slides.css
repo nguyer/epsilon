@@ -600,8 +600,8 @@
   line-height: 1.25;
 }
 .slide-text-layout > span {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: inherit;
+  overflow-wrap: inherit;
 }
 .slides-console .editor-format .format-toggle {
   display: flex;

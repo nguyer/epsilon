@@ -127,3 +127,52 @@
 .upload-file-list li {
   margin: 4px 0;
 }
+
+.songs-content .resource-row {
+  padding: 8px 0;
+}
+.resource-summary {
+  text-align: left;
+  font-size: 14px;
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.resource-summary small {
+  font-size: 12px;
+  margin-left: 8px;
+}
+.resource-edit {
+  align-items: flex-end;
+}
+.resource-edit label {
+  margin: 0;
+  gap: 4px;
+}
+.resource-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding-bottom: 0;
+}
+.platform-app[data-appearance] .resource-icon-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--control);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.platform-app[data-appearance]
+  .songs-content
+  .resource-actions
+  > .resource-icon-button {
+  background: var(--control);
+  color: var(--ink);
+  border-color: var(--line);
+}

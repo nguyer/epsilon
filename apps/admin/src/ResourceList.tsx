@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AppIcon } from "./AppIcon";
 import {
   stemPartIds,
   stemPartLabels,
@@ -22,7 +23,7 @@ function ResourceRow({
   useEffect(() => setName(resource.name), [resource.name]);
   return (
     <div className="resource-row">
-      <a className="resource" href={"/api/resources/" + resource.id}>
+      <div className="resource-summary">
         {resource.kind === "pdf"
           ? "PDF"
           : resource.kind === "practice"
@@ -31,9 +32,9 @@ function ResourceRow({
         · {resource.name}
         <small>
           {" "}
-          {resource.source} · {(resource.bytes / 1024 / 1024).toFixed(1)} MB ↓
+          {resource.source} · {(resource.bytes / 1024 / 1024).toFixed(1)} MB
         </small>
-      </a>
+      </div>
       <form
         className="resource-edit"
         onSubmit={(e) => {
@@ -71,19 +72,35 @@ function ResourceRow({
             onChange={(e) => setName(e.target.value)}
           />
         </label>
-        <button
-          disabled={busy || !name.trim() || name.trim() === resource.name}
-        >
-          Rename
-        </button>
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy}
-          onClick={() => void action(resource, "remove")}
-        >
-          Move to trash
-        </button>
+        <div className="resource-actions">
+          <a
+            className="resource-icon-button"
+            href={"/api/resources/" + resource.id}
+            download={resource.name}
+            aria-label={`Download ${resource.name}`}
+            title="Download"
+          >
+            <AppIcon name="download" />
+          </a>
+          <button
+            className="secondary resource-icon-button"
+            aria-label={`Rename ${resource.name}`}
+            title="Rename"
+            disabled={busy || !name.trim() || name.trim() === resource.name}
+          >
+            <AppIcon name="edit" />
+          </button>
+          <button
+            type="button"
+            className="secondary resource-icon-button"
+            aria-label={`Move ${resource.name} to trash`}
+            title="Move to trash"
+            disabled={busy}
+            onClick={() => void action(resource, "remove")}
+          >
+            <AppIcon name="trash" />
+          </button>
+        </div>
       </form>
     </div>
   );

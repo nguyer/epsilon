@@ -43,6 +43,7 @@ const styleSchema = z
     fontWeight: z.number().int().min(100).max(900).multipleOf(100).default(500),
     italic: z.boolean().default(false),
     lineHeight: z.number().min(0.8).max(2.5).default(1.25),
+    shrinkWithoutWrapping: z.boolean().default(false),
     shadowAngle: z.number().min(0).max(360).default(45),
     shadowOffset: z.number().min(0).max(30).default(4),
     shadowBlur: z.number().min(0).max(30).default(4),

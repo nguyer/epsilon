@@ -159,6 +159,55 @@ test(
           .statusCode,
         201,
       );
+      // A valid WAV fills an unknown song length, then preserves a manual edit.
+      const wav = Buffer.alloc(44 + 16000);
+      wav.write("RIFF", 0);
+      wav.writeUInt32LE(wav.length - 8, 4);
+      wav.write("WAVEfmt ", 8);
+      wav.writeUInt32LE(16, 16);
+      wav.writeUInt16LE(1, 20);
+      wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(8000, 24);
+      wav.writeUInt32LE(16000, 28);
+      wav.writeUInt16LE(2, 32);
+      wav.writeUInt16LE(16, 34);
+      wav.write("data", 36);
+      wav.writeUInt32LE(16000, 40);
+      const uploadWav = () =>
+        app.inject({
+          method: "POST",
+          url: `/api/arrangements/${aid}/resources?kind=practice`,
+          headers: {
+            "content-type": "multipart/form-data; boundary=length-test",
+          },
+          payload: Buffer.concat([
+            Buffer.from(
+              '--length-test\r\nContent-Disposition: form-data; name="file"; filename="test.wav"\r\nContent-Type: audio/wav\r\n\r\n',
+            ),
+            wav,
+            Buffer.from("\r\n--length-test--\r\n"),
+          ]),
+        });
+      assert.equal((await uploadWav()).statusCode, 201);
+      assert.equal(
+        (await app.inject(`/api/songs/${songId}`)).json().durationSeconds,
+        1,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "PUT",
+            url: `/api/songs/${songId}`,
+            payload: { title: "Integration hymn", durationSeconds: 245 },
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal((await uploadWav()).statusCode, 201);
+      assert.equal(
+        (await app.inject(`/api/songs/${songId}`)).json().durationSeconds,
+        245,
+      );
       await app.close();
       app = await buildApp(c.db, dir);
       const detail = (await app.inject(`/api/songs/${songId}`)).json();
@@ -169,7 +218,7 @@ test(
         ).source,
         null,
       );
-      assert.equal(detail.arrangements[0].resources.length, 4);
+      assert.equal(detail.arrangements[0].resources.length, 6);
       const download = await app.inject(`/api/resources/${uploaded.json().id}`);
       assert.equal(download.statusCode, 200);
       assert.equal(download.body, pdf);
@@ -215,7 +264,7 @@ test(
       app = await buildApp(c.db, dir);
       const trashed = (await app.inject(`/api/songs/${songId}`)).json()
         .arrangements[0];
-      assert.equal(trashed.resources.length, 3);
+      assert.equal(trashed.resources.length, 5);
       assert.equal(trashed.trashedResources[0].name, "New chart.pdf");
       assert.equal(
         (

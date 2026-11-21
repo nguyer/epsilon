@@ -94,6 +94,7 @@ export function SlideCanvas({
     style.fontWeight,
     style.italic,
     style.lineHeight,
+    style.shrinkWithoutWrapping,
     style.allCaps,
     style.textOutline,
     style.outlineWidth,
@@ -149,7 +150,11 @@ export function SlideCanvas({
           <div
             ref={textLayout}
             className="slide-text-layout"
-            style={{ lineHeight: style.lineHeight ?? 1.25 }}
+            style={{
+              lineHeight: style.lineHeight ?? 1.25,
+              whiteSpace: style.shrinkWithoutWrapping ? "pre" : undefined,
+              overflowWrap: style.shrinkWithoutWrapping ? "normal" : undefined,
+            }}
           >
             <span
               style={textAppearance(

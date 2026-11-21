@@ -13,7 +13,13 @@ import { WorkspaceSidebar, WorkspaceTabs } from "./WorkspaceNavigation";
 import { AppIcon } from "./AppIcon";
 import { ResourceList, type ResourceAction } from "./ResourceList";
 import "./songs.css";
-const emptySong: SongInput = { title: "", author: "", ccli: "", lyrics: "" };
+const emptySong: SongInput = {
+  title: "",
+  author: "",
+  ccli: "",
+  lyrics: "",
+  durationSeconds: null,
+};
 const emptyArrangement: ArrangementInput = {
   name: "",
   musicalKey: "G",
@@ -57,6 +63,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
       author: s.author,
       ccli: s.ccli,
       lyrics: s.lyrics,
+      durationSeconds: s.durationSeconds,
     });
     setCreating(false);
     const next =
@@ -279,6 +286,15 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                         value={draft.author}
                         onChange={(e) =>
                           setDraft({ ...draft, author: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Song length (minutes:seconds)
+                      <SongLengthInput
+                        value={draft.durationSeconds}
+                        change={(durationSeconds) =>
+                          setDraft({ ...draft, durationSeconds })
                         }
                       />
                     </label>
@@ -739,5 +755,39 @@ function ArrangementEditor({
         </div>
       )}
     </article>
+  );
+}
+
+function SongLengthInput({
+  value,
+  change,
+}: {
+  value: number | null;
+  change: (value: number | null) => void;
+}) {
+  const format = (seconds: number | null) =>
+    seconds == null
+      ? ""
+      : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  const [text, setText] = useState(format(value));
+  useEffect(() => setText(format(value)), [value]);
+  return (
+    <input
+      value={text}
+      placeholder="4:30"
+      pattern="[0-9]{1,3}:[0-5][0-9]"
+      onChange={(e) => {
+        const next = e.target.value;
+        setText(next);
+        e.target.setCustomValidity("");
+        if (!next) change(null);
+        else if (/^\d{1,3}:[0-5]\d$/.test(next)) {
+          const [minutes, seconds] = next.split(":").map(Number);
+          const duration = minutes * 60 + seconds;
+          if (duration <= 14400) change(duration);
+          else e.target.setCustomValidity("Maximum length is 240:00");
+        }
+      }}
+    />
   );
 }

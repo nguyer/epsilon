@@ -465,7 +465,7 @@ export function RehearsalPlayer({
           </div>
         )}
       </div>
-      {!ready && (
+      {!ready && (!dock || (!loading && !!error)) && (
         <div className="row player-load">
           <button
             type="button"
@@ -478,11 +478,13 @@ export function RehearsalPlayer({
                 : progress === stems.length
                   ? "Preparing audio…"
                   : `Loading ${progress}/${stems.length} stems…`
-              : audioMode === "practice"
-                ? "Load practice track"
-                : "Load stems"}
+              : dock
+                ? "Retry audio"
+                : audioMode === "practice"
+                  ? "Load practice track"
+                  : "Load stems"}
           </button>
-          {loading && (
+          {loading && !dock && (
             <button
               type="button"
               className="secondary"
@@ -498,10 +500,11 @@ export function RehearsalPlayer({
           {error}
         </p>
       )}
-      {ready && (
+      {(ready || dock) && (
         <div
           className={dock ? "charts-playback-bar" : "transport"}
-          aria-busy={buffering}
+          data-ready={ready && !loading}
+          aria-busy={loading || buffering}
         >
           <button
             type="button"
@@ -510,7 +513,7 @@ export function RehearsalPlayer({
               buffering ? "Buffering audio" : playing ? "Pause" : "Play"
             }
             title={buffering ? "Buffering audio" : playing ? "Pause" : "Play"}
-            disabled={working}
+            disabled={!ready || loading || working}
             onClick={() => void act((p) => (playing ? p.pause() : p.play()))}
           >
             {dock ? (
@@ -530,6 +533,7 @@ export function RehearsalPlayer({
             className="secondary"
             aria-label="Stop"
             title="Stop"
+            disabled={!ready || loading || working}
             onClick={stopPlayback}
           >
             {dock ? <AppIcon name="stop" /> : "Stop"}
@@ -543,7 +547,7 @@ export function RehearsalPlayer({
               max={duration}
               step={0.1}
               value={position}
-              disabled={working}
+              disabled={!ready || loading || working}
               onChange={(e) => {
                 const seconds = Number(e.target.value);
                 setPosition(seconds);
@@ -582,6 +586,7 @@ export function RehearsalPlayer({
               className="dock-toggle secondary"
               aria-label={expanded ? "Collapse mixer" : "Expand mixer"}
               title={expanded ? "Collapse mixer" : "Expand mixer"}
+              disabled={!ready || loading}
               aria-expanded={expanded}
               onClick={() => setExpanded(!expanded)}
             >

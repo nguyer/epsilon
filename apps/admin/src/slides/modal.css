@@ -23,6 +23,10 @@
 }
 .modal-heading > button {
   width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  display: grid;
+  place-items: center;
   padding: 0;
   font-size: 24px;
 }

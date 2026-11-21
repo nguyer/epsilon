@@ -1,4 +1,5 @@
 import "./modal.css";
+import { AppIcon } from "../AppIcon";
 import { useEffect, useRef, type ReactNode } from "react";
 export function Modal({
   title,
@@ -43,7 +44,7 @@ export function Modal({
           disabled={busy}
           onClick={close}
         >
-          ×
+          <AppIcon name="close" />
         </button>
       </div>
       {children}

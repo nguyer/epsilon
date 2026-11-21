@@ -1,3 +1,4 @@
+import { LoadingShell } from "./LoadingShell";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Home } from "./Home";
 import { AuthGate } from "./auth";
@@ -38,7 +39,7 @@ function App() {
     /^\/slides\/services\/([0-9a-f-]{36})\/(audience|confidence)$/.exec(path);
   if (output)
     return (
-      <Suspense fallback={<p>Loading output…</p>}>
+      <Suspense fallback={<LoadingShell />}>
         {output[2] === "confidence" ? (
           <ConfidenceScreen serviceId={output[1]} />
         ) : (
@@ -48,13 +49,13 @@ function App() {
     );
   if (path.startsWith("/slides"))
     return (
-      <Suspense fallback={<p>Loading slides…</p>}>
+      <Suspense fallback={<LoadingShell />}>
         <SlidesApp exit={() => location.assign("/songs")} />
       </Suspense>
     );
   if (path.startsWith("/charts"))
     return (
-      <Suspense fallback={<p>Loading Charts…</p>}>
+      <Suspense fallback={<LoadingShell />}>
         <MusicianView exit={() => location.assign("/songs")} />
       </Suspense>
     );

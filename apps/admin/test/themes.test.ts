@@ -180,10 +180,35 @@ test("the item theme picker shows the effective named theme while preserving ser
   assert.equal(itemThemeId(explicit, catalog, "sunday"), "other");
   assert.equal(
     itemThemeId(
-      themeBindingInput.parse({ themeId: null, overrides: {} }),
+      themeBindingInput.parse({ themeId: churchDefaultThemeId, overrides: {} }),
       catalog,
     ),
     churchDefaultThemeId,
   );
   assert.equal(itemThemeId(undefined, catalog, "youth"), "custom");
+});
+
+test("no-wrap fitting survives theme serialization, inheritance and item overrides", () => {
+  assert.equal(defaultStyle.shrinkWithoutWrapping, false);
+  const appearance = themeAppearanceInput.parse(
+    JSON.parse(
+      JSON.stringify(
+        themeAppearance({ ...defaultStyle, shrinkWithoutWrapping: true }),
+      ),
+    ),
+  );
+  const linked = resolveThemeStyle(
+    defaultStyle,
+    { themeId: churchDefaultThemeId, overrides: {} },
+    appearance,
+  );
+  assert.equal(linked.shrinkWithoutWrapping, true);
+  const override = themeBindingInput.parse({
+    themeId: null,
+    overrides: { shrinkWithoutWrapping: false },
+  });
+  assert.equal(
+    resolveThemeStyle(defaultStyle, override, appearance).shrinkWithoutWrapping,
+    false,
+  );
 });

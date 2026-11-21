@@ -1,4 +1,6 @@
 const paths: Record<string, string> = {
+  close: "M6 6l12 12M18 6 6 18",
+  download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
   play: "m8 4 12 8-12 8Z",
   pause: "M8 5v14M16 5v14",
   stop: "M6 6h12v12H6Z",

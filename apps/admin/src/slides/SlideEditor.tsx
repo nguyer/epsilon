@@ -585,6 +585,19 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 style({ ...frame.document.style, lineHeight: value / 100 })
               }
             />
+            <label className="format-toggle">
+              <input
+                type="checkbox"
+                checked={frame.document.style.shrinkWithoutWrapping}
+                onChange={(e) =>
+                  style({
+                    ...frame.document.style,
+                    shrinkWithoutWrapping: e.target.checked,
+                  })
+                }
+              />
+              Shrink text without wrapping
+            </label>
             <label>
               Alignment
               <select

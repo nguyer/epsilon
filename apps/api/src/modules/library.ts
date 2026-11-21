@@ -1,3 +1,4 @@
+import { parseFile } from "music-metadata";
 import type { FastifyInstance } from "fastify";
 import type { Database } from "@church/database";
 import { songs, arrangements, resources } from "@church/database";
@@ -275,9 +276,20 @@ export async function library(
         });
       if (kind === "pdf" && prefix.toString() !== "%PDF-")
         throw Object.assign(new Error("Invalid PDF"), { statusCode: 400 });
+      const metadata =
+        kind === "pdf"
+          ? null
+          : await parseFile(path, { duration: true, skipCovers: true }).catch(
+              () => null,
+            );
+      const seconds = metadata?.format.duration;
+      const durationSeconds =
+        seconds && Number.isFinite(seconds) && seconds <= 14400
+          ? Math.ceil(seconds)
+          : null;
       const row = await db.transaction(async (tx) => {
         const [arr] = await tx
-          .select({ id: arrangements.id })
+          .select({ id: arrangements.id, songId: arrangements.songId })
           .from(arrangements)
           .where(
             and(
@@ -292,6 +304,13 @@ export async function library(
             new Error("Restore the arrangement before uploading resources."),
             { statusCode: 409 },
           );
+        if (durationSeconds != null)
+          await tx
+            .update(songs)
+            .set({ durationSeconds })
+            .where(
+              and(eq(songs.id, arr.songId), isNull(songs.durationSeconds)),
+            );
         const [row] = await tx
           .insert(resources)
           .values({

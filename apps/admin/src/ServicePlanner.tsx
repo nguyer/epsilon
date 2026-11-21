@@ -566,7 +566,7 @@ function MetadataForm({
   busy: boolean;
   save: (data: ServiceInput & { templateId?: string }) => Promise<boolean>;
 }) {
-  const [title, setTitle] = useState(value?.title ?? "Sunday worship"),
+  const [title, setTitle] = useState(value?.title ?? ""),
     [date, setDate] = useState(value?.serviceDate ?? ""),
     [time, setTime] = useState(value?.startTime ?? ""),
     [location, setLocation] = useState(value?.location ?? ""),
@@ -620,6 +620,10 @@ function MetadataForm({
               onChange={(e) => {
                 setServiceTypeId(e.target.value);
                 setTemplateId("");
+                if (!value && !template)
+                  setTitle(
+                    types.find((t) => t.id === e.target.value)?.name ?? "",
+                  );
               }}
             >
               <option value="">
@@ -640,6 +644,11 @@ function MetadataForm({
                 onChange={(e) => {
                   setTemplateId(e.target.value);
                   const source = templates.find((t) => t.id === e.target.value);
+                  setTitle(
+                    source?.title ??
+                      types.find((t) => t.id === serviceTypeId)?.name ??
+                      "",
+                  );
                   if (source) {
                     setTime(source.startTime ?? "");
                     setLocation(source.location);

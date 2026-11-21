@@ -23,6 +23,7 @@ export const songInput = z.object({
   author: z.string().trim().max(200).default(""),
   lyrics: z.string().max(100000).default(""),
   ccli: z.string().max(40).default(""),
+  durationSeconds: z.number().int().min(0).max(14400).nullable().default(null),
 });
 export const arrangementInput = z.object({
   name: z.string().trim().min(1).max(200),

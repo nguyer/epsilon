@@ -6,6 +6,7 @@ const fields: Record<string, keyof ThemeOverrides> = {
   "Font weight": "fontWeight",
   "Text size": "fontSize",
   "Line height": "lineHeight",
+  "Shrink text without wrapping": "shrinkWithoutWrapping",
   Alignment: "align",
   "Text color": "foreground",
   "Drop shadow": "dropShadow",

@@ -7,6 +7,7 @@ import {
 } from "react";
 import { trackInputModality } from "./input-modality";
 import { setAudioCacheUser } from "./audio/range-cache";
+import { LoadingShell } from "./LoadingShell";
 import { AppLauncher } from "./AppLauncher";
 import { canAccess, type CurrentUser } from "./access";
 export { canAccess } from "./access";
@@ -95,7 +96,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     })();
   }, [publicOutput]);
   if (publicOutput) return children;
-  if (!loaded) return <p className="content">Loading…</p>;
+  if (!loaded) return <LoadingShell />;
   if (!user)
     return (
       <main className="people-signin">
