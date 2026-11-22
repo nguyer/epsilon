@@ -4,7 +4,11 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const bootstrap = /<script>([\s\S]*?)<\/script>/.exec(html)![1];
-function boot(pathname: string, appearance: string | null = null, blocked = false) {
+function boot(
+  pathname: string,
+  appearance: string | null = null,
+  blocked = false,
+) {
   const document = {
     title: "",
     documentElement: { dataset: {} as Record<string, string> },
