@@ -66,7 +66,8 @@
   font-size: 13px;
 }
 .app-launcher-links a:hover:not(:where([data-input-modality="touch"] *)),
-.app-launcher-links a:focus-visible {
+.app-launcher-links
+  a:focus-visible:not(:where([data-input-modality="touch"] *)) {
   background: var(--cue-fill, #fff0c9);
   outline: 2px solid var(--cue, #996400);
   outline-offset: -2px;
@@ -187,7 +188,11 @@ header > .app-launcher {
   box-shadow: none;
   color: inherit;
 }
-.app-launcher .app-launcher-links a.system-settings-link:focus-visible {
+.app-launcher
+  .app-launcher-links
+  a.system-settings-link:focus-visible:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   background: transparent;
   outline: none;
   text-decoration: underline;

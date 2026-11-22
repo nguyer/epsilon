@@ -54,7 +54,9 @@
   border-color: var(--muted);
 }
 .platform-app[data-appearance]
-  :where(button, input, select, textarea):focus-visible {
+  :where(button, input, select, textarea):focus-visible:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   outline: 2px solid var(--cue);
   outline-offset: 3px;
 }
@@ -375,7 +377,9 @@
 .service-pane-icon-link:hover:not(:where([data-input-modality="touch"] *)) {
   border-color: var(--muted);
 }
-.service-pane-icon-link:focus-visible {
+.service-pane-icon-link:focus-visible:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   outline: 2px solid var(--cue);
   outline-offset: 3px;
 }
@@ -526,7 +530,7 @@
   color: #fff;
 }
 
-/* Safari may retain :focus-visible after tapping a control. Keyboard focus
+/* Safari may retain :focus-visible:not(:where([data-input-modality="touch"] *)) after tapping a control. Keyboard focus
    remains visible; touch/mouse focus must not leave a persistent ring. */
 :root[data-input-modality]:not([data-input-modality="keyboard"])
   .platform-app

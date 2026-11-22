@@ -55,11 +55,14 @@
 .slides-app[data-appearance] button:disabled {
   cursor: not-allowed;
 }
-.slides-app[data-appearance] button:not(:disabled):hover {
+.slides-app[data-appearance]
+  button:not(:disabled):hover:not(:where([data-input-modality="touch"] *)) {
   border-color: var(--muted);
 }
 .slides-app[data-appearance]
-  :is(button, input, select, textarea, [contenteditable]):focus-visible {
+  :is(button, input, select, textarea, [contenteditable]):focus-visible:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   outline: 2px solid var(--cue);
   outline-offset: 3px;
 }
@@ -106,7 +109,10 @@
   border-color: var(--live);
 }
 .slides-app[data-appearance] .slide-tile.is-live,
-.slides-app[data-appearance] .slide-tile.is-live:not(:disabled):hover {
+.slides-app[data-appearance]
+  .slide-tile.is-live:not(:disabled):hover:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   border-color: var(--live);
   box-shadow: none;
 }
@@ -362,7 +368,7 @@
   pointer-events: none;
   isolation: isolate;
 }
-.audience-popout:focus-visible {
+.audience-popout:focus-visible:not(:where([data-input-modality="touch"] *)) {
   outline: 2px solid var(--cue);
   outline-offset: 2px;
 }
@@ -394,7 +400,7 @@
 .slides-app[data-appearance]
   .slides-work
   > .slide-grid
-  > .slide-tile:focus-visible {
+  > .slide-tile:focus-visible:not(:where([data-input-modality="touch"] *)) {
   outline: 1px solid var(--muted);
   outline-offset: 2px;
 }
@@ -464,10 +470,12 @@
   border-radius: 3px;
   background: var(--muted);
 }
-.editor-split-handle:hover > span {
+.editor-split-handle:hover:not(:where([data-input-modality="touch"] *)) > span {
   background: var(--cue);
 }
-.editor-split-handle:focus-visible {
+.editor-split-handle:focus-visible:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   outline: 2px solid var(--cue);
   outline-offset: -2px;
 }
@@ -539,7 +547,7 @@
   background: var(--cue-fill);
   border-left-color: var(--cue);
 }
-.slides-service-selector button span,
+.slides-service-selector .sidebar-row-detail,
 .slides-service-selector p {
   font-size: 11px;
   color: var(--muted);
@@ -667,7 +675,9 @@
 }
 .slides-console[data-appearance]
   :is(.slides-order, .slides-service-selector, .theme-list)
-  .slides-sidebar-row:not(:disabled):hover {
+  .slides-sidebar-row:not(:disabled):hover:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   background: var(--control);
   border-left-color: var(--muted);
   border-bottom-color: var(--line);
@@ -677,7 +687,9 @@
   .slides-sidebar-row.selected,
 .slides-console[data-appearance]
   :is(.slides-order, .slides-service-selector, .theme-list)
-  .slides-sidebar-row.selected:not(:disabled):hover {
+  .slides-sidebar-row.selected:not(:disabled):hover:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   background: var(--cue-fill);
   border-left-color: var(--cue);
   border-bottom-color: var(--line);

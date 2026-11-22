@@ -27,6 +27,7 @@ import { openSlidesChannel, applyLive, applySnapshot } from "./channel";
 import "./slides.css";
 import "./appearance.css";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
+import { Sidebar, SidebarLevels, SidebarBack, useSidebar } from "../Sidebar";
 import { useKeepAwake } from "../useKeepAwake";
 import { SlidesSettings } from "./SlidesSettings";
 import { SlidesIcon } from "./SlidesIcon";
@@ -211,31 +212,16 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     location.pathname.endsWith("/settings"),
   );
   const [acknowledgingWarning, setAcknowledgingWarning] = useState(false);
-  const [showServices, setShowServices] = useState(() => {
-    try {
-      return localStorage.getItem("church.slides.serviceSidebar") !== "hidden";
-    } catch {
-      return true;
-    }
-  });
-  function toggleServices() {
-    setShowServices((value) => {
-      try {
-        localStorage.setItem(
-          "church.slides.serviceSidebar",
-          value ? "hidden" : "shown",
-        );
-      } catch {}
-      return !value;
-    });
-  }
-
+  const sidebar = useSidebar();
+  const [sidebarItems, setSidebarItems] = useState(() =>
+    Boolean(routeId("slides")),
+  );
   const keepAwake = useKeepAwake("slides");
   const [appearance, setAppearance] = useState<Appearance>(() => {
     try {
       return readAppearance(window.localStorage);
     } catch {
-      return "light";
+      return "dark";
     }
   });
   const [appearanceSaved, setAppearanceSaved] = useState(true);
@@ -336,6 +322,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   const chosen = slides[Math.min(preview, slides.length - 1)];
   useEffect(() => {
     selectedTile.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
       block: "nearest",
       inline: "nearest",
     });
@@ -396,8 +385,13 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     }
   }
   async function chooseService(id: string) {
-    if (id === serviceId) return;
+    if (id === serviceId) {
+      setSidebarItems(true);
+      setSettings(false);
+      return;
+    }
     if (!(await leaveDraft())) return;
+    setSidebarItems(true);
     armed.current = null;
     selectedService.current = id;
     preferLiveOnEntry.current = true;
@@ -886,18 +880,28 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           back={finishThemes}
         />
       ) : settings ? (
-        <SlidesSettings
-          themes={() => {
-            setSettings(false);
-            setThemes(true);
-            writeRoute("/slides/themes");
-          }}
-          keepAwake={keepAwake}
-          appearance={appearance}
-          change={changeAppearance}
-          saved={appearanceSaved}
-          back={() => setSettings(false)}
-        />
+        <div className="slides-settings-layout">
+          <Sidebar>
+            <ServiceSelector
+              services={services}
+              selected={serviceId}
+              choose={(id) => void chooseService(id)}
+              disabled={busy}
+            />
+          </Sidebar>
+          <SlidesSettings
+            themes={() => {
+              setSettings(false);
+              setThemes(true);
+              writeRoute("/slides/themes");
+            }}
+            keepAwake={keepAwake}
+            appearance={appearance}
+            change={changeAppearance}
+            saved={appearanceSaved}
+            back={() => setSettings(false)}
+          />
+        </div>
       ) : (
         <>
           {error && (
@@ -905,84 +909,72 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               {error}
             </p>
           )}
-          <div
-            className={`slides-layout ${showServices ? "with-services" : ""}`}
-          >
-            {showServices && (
-              <ServiceSelector
-                services={services}
-                selected={serviceId}
-                choose={(id) => void chooseService(id)}
-                disabled={busy}
+          <div className="slides-layout shared-slides-layout">
+            <Sidebar>
+              <SidebarLevels
+                showItems={sidebarItems}
+                services={
+                  <ServiceSelector
+                    services={services}
+                    selected={serviceId}
+                    choose={(id) => void chooseService(id)}
+                    disabled={busy}
+                  />
+                }
+                items={
+                  <ServiceOrder
+                    sidebarToggle={
+                      <SidebarBack onClick={() => setSidebarItems(false)} />
+                    }
+                    key={serviceId}
+                    room={room}
+                    selected={item?.id}
+                    canEdit={
+                      canPlan &&
+                      !!room &&
+                      connected &&
+                      !busy &&
+                      !room.service.archivedAt
+                    }
+                    choose={async (id) => {
+                      if (!(await leaveDraft())) return;
+                      armed.current = null;
+                      setItemId(id);
+                      setPreview(0);
+                      sidebar?.closeSmall();
+                    }}
+                    add={() => void openAdd()}
+                    reorder={(itemIds, revision) => {
+                      if (!room) return;
+                      const service = room.service.id;
+                      setRoom((current) =>
+                        current?.service.id === service
+                          ? {
+                              ...current,
+                              items: itemIds
+                                .map((id) =>
+                                  current.items.find((item) => item.id === id)!,
+                                )
+                                .filter(Boolean),
+                            }
+                          : current,
+                      );
+                      void changePlan(room.service.id, "plan-order", "PUT", {
+                        revision,
+                        itemIds,
+                      }).catch(async (e) => {
+                        setError(e.message);
+                        try {
+                          await reloadPlan(service);
+                        } catch {
+                          /* Keep the connection error visible. */
+                        }
+                      });
+                    }}
+                  />
+                }
               />
-            )}
-            <ServiceOrder
-              sidebarToggle={
-                <button
-                  className="secondary service-sidebar-toggle"
-                  aria-label={showServices ? "Hide services" : "Show services"}
-                  title={showServices ? "Hide services" : "Show services"}
-                  aria-expanded={showServices}
-                  aria-controls="slides-services-list"
-                  onClick={toggleServices}
-                >
-                  <svg
-                    className="slides-icon"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path d="M3 4h18v16H3ZM9 4v16" />
-                    <path
-                      d={showServices ? "m16 9-3 3 3 3" : "m13 9 3 3-3 3"}
-                    />
-                  </svg>
-                </button>
-              }
-              key={serviceId}
-              room={room}
-              selected={item?.id}
-              canEdit={
-                canPlan &&
-                !!room &&
-                connected &&
-                !busy &&
-                !room.service.archivedAt
-              }
-              choose={async (id) => {
-                if (!(await leaveDraft())) return;
-                armed.current = null;
-                setItemId(id);
-                setPreview(0);
-              }}
-              add={() => void openAdd()}
-              reorder={(itemIds, revision) => {
-                if (!room) return;
-                const service = room.service.id;
-                setRoom((current) =>
-                  current?.service.id === service
-                    ? {
-                        ...current,
-                        items: itemIds
-                          .map((id) =>
-                            current.items.find((item) => item.id === id)!,
-                          )
-                          .filter(Boolean),
-                      }
-                    : current,
-                );
-                void changePlan(room.service.id, "plan-order", "PUT", {
-                  revision,
-                  itemIds,
-                }).catch(async (e) => {
-                  setError(e.message);
-                  try {
-                    await reloadPlan(service);
-                  } catch {
-                    /* Keep the connection error visible. */
-                  }
-                });
-              }}
-            />
+            </Sidebar>
             <section className="slides-work">
               {editing && editingItem ? (
                 <SlideEditor

@@ -76,3 +76,31 @@ test("only the first chart page reserves compact metadata header space", () => {
     chart.split("\n"),
   );
 });
+
+test("lyrics only hides chord rows while retaining lyrics, headings and instructions", () => {
+  const chart =
+    "[Verse]\n[C]Amazing [G]grace\n{comment: Quietly}\n" +
+    Array(20).fill("[F]Sing [C]together").join("\n");
+  const normal = layoutChart(chart, 500, 500);
+  const lyrics = layoutChart(chart, 500, 500, 0, "C", true);
+  assert.ok(normal.pages.flat(2).some((row) => row.chords));
+  assert.ok(lyrics.pages.flat(2).every((row) => !row.chords));
+  assert.deepEqual(
+    lyrics.pages.flat(2).map((row) => row.text),
+    normal.pages.flat(2).map((row) => row.text),
+  );
+  assert.ok(lyrics.pages.length < normal.pages.length);
+  assert.notEqual(lyrics.signature, normal.signature);
+});
+
+test("compact column spacing fits three readable columns on a tablet landscape page", () => {
+  const layout = layoutChart(
+    Array(36).fill("[C]Sing together").join("\n"),
+    1100,
+    750,
+  );
+  assert.equal(layout.columns, 3);
+  assert.equal(layout.gap, 20);
+  assert.equal(layout.pages.length, 1);
+  assert.equal(layout.pages.flat(2).length, 36);
+});

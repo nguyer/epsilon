@@ -52,6 +52,17 @@ export function People() {
     if (current?.userType === "Admin")
       void load().catch((e) => setError(e.message));
   }, [current]);
+  useEffect(() => {
+    if (!data) return;
+    if (tab === "users" && !draft && data.users.length) choose(data.users[0]);
+    if (
+      tab === "groups" &&
+      !selectedGroup &&
+      !addingGroup &&
+      data.groups.length
+    )
+      setSelectedGroup(data.groups[0].id);
+  }, [data, tab, draft, selectedGroup, addingGroup]);
   async function run(work: () => Promise<void>) {
     setBusy(true);
     setError("");

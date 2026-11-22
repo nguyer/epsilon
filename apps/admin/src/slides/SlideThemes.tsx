@@ -1,3 +1,4 @@
+import { Sidebar, useSidebar } from "../Sidebar";
 import type { ThemeReturn } from "./theme-return";
 import {
   forwardRef,
@@ -36,6 +37,7 @@ export const SlideThemes = forwardRef<
   { catalog, update, token, connected, back, returnTo },
   ref,
 ) {
+  const appSidebar = useSidebar();
   const [selected, setSelected] = useState(
       () =>
         /^\/slides\/themes\/([0-9a-f-]{36})/.exec(location.pathname)?.[1] ?? "",
@@ -195,54 +197,57 @@ export const SlideThemes = forwardRef<
       : undefined;
   return (
     <section className="slide-themes">
-      <aside className="theme-list">
-        <div className="theme-list-heading">
-          <button
-            disabled={busy}
-            onClick={() =>
-              void leave().then((ok) => {
-                if (ok) back();
-              })
-            }
-          >
-            {returnTo ? "← Back to item editor" : "← Back to Slides"}
-          </button>
-          <h2>Slide themes</h2>
-        </div>
-        <div className="theme-list-rows">
-          {catalog?.themes.map((row) => (
-            <SidebarRow
-              key={row.id}
-              title={row.name}
-              detail={null}
-              selected={theme?.id === row.id}
+      <Sidebar>
+        <aside className="theme-list">
+          <div className="theme-list-heading">
+            <button
               disabled={busy}
               onClick={() =>
                 void leave().then((ok) => {
-                  if (ok) {
-                    setSelected(row.id);
-                    setError("");
-                  }
+                  if (ok) back();
                 })
               }
-            />
-          ))}
-          <div className="theme-list-actions">
-            <button
-              disabled={busy || !connected || !theme}
-              onClick={() => void openDialog("create")}
             >
-              <SlidesIcon name="add" />
-              Create theme
+              {returnTo ? "← Back to item editor" : "← Back to Slides"}
             </button>
+            <h2>Slide themes</h2>
           </div>
-        </div>
-        {error && !dialog && (
-          <p role="alert" className="theme-list-error">
-            {error}
-          </p>
-        )}
-      </aside>
+          <div className="theme-list-rows">
+            {catalog?.themes.map((row) => (
+              <SidebarRow
+                key={row.id}
+                title={row.name}
+                detail={null}
+                selected={theme?.id === row.id}
+                disabled={busy}
+                onClick={() =>
+                  void leave().then((ok) => {
+                    if (ok) {
+                      setSelected(row.id);
+                      appSidebar?.closeSmall();
+                      setError("");
+                    }
+                  })
+                }
+              />
+            ))}
+            <div className="theme-list-actions">
+              <button
+                disabled={busy || !connected || !theme}
+                onClick={() => void openDialog("create")}
+              >
+                <SlidesIcon name="add" />
+                Create theme
+              </button>
+            </div>
+          </div>
+          {error && !dialog && (
+            <p role="alert" className="theme-list-error">
+              {error}
+            </p>
+          )}
+        </aside>
+      </Sidebar>
       <div className="theme-editor">
         {item && theme && (
           <SlideEditor

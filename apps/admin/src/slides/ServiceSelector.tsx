@@ -9,11 +9,13 @@ export function ServiceSelector({
   selected,
   choose,
   disabled,
+  scope = "slides",
 }: {
   services: ServicePlan[];
   selected: string;
   choose: (id: string) => void;
   disabled: boolean;
+  scope?: string;
 }) {
   const [today, setToday] = useState(localDate);
   useEffect(() => {
@@ -27,7 +29,7 @@ export function ServiceSelector({
       document.removeEventListener("visibilitychange", update);
     };
   }, [today]);
-  const typeFilter = useServiceTypeFilter("slides");
+  const typeFilter = useServiceTypeFilter(scope);
   const visibleServices = services.filter((s) =>
     matchesServiceType(s, typeFilter.selection),
   );

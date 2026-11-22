@@ -139,6 +139,26 @@ export function ServicePlanner({
       accept(await api<ServiceDetail>(path, method, body)),
     );
   }
+  useEffect(() => {
+    if (busy || creating || manageTypes || plan || error) return;
+    const first = sortPlans(plans).find(
+      (p) =>
+        Boolean(p.archivedAt) === showArchived &&
+        !!p.isTemplate === viewTemplates &&
+        matchesServiceType(p, typeFilter.selection),
+    );
+    if (first) select(first.id);
+  }, [
+    plans,
+    busy,
+    creating,
+    manageTypes,
+    plan,
+    error,
+    showArchived,
+    viewTemplates,
+    typeFilter.selection,
+  ]);
   const root = plan ? "/services/" + plan.id : "";
   const total =
     plan?.items.reduce((sum, item) => sum + item.durationMinutes, 0) ?? 0;

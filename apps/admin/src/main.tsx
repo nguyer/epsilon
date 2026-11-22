@@ -1,3 +1,4 @@
+import { Sidebar, AppNavigation } from "./Sidebar";
 import { LoadingShell } from "./LoadingShell";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Home } from "./Home";
@@ -118,14 +119,19 @@ function Root() {
           <AppBrand app={location.pathname.slice(1)} />
           <AccountToolbar />
         </header>
-        <section className="content">
-          <h2>{placeholder.heading}</h2>
-          <p>{placeholder.text}</p>
-        </section>
+        <div className="generic-workspace">
+          <Sidebar>
+            <AppNavigation />
+          </Sidebar>
+          <section className="content">
+            <h2>{placeholder.heading}</h2>
+            <p>{placeholder.text}</p>
+          </section>
+        </div>
       </>
     );
   if (
-    !/^\/(?:songs(?:\/[0-9a-f-]{36})?|plans(?:\/services\/[0-9a-f-]{36})?|charts(?:\/services\/[0-9a-f-]{36})?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?)\/?$/.test(
+    !/^\/(?:songs(?:\/[0-9a-f-]{36})?|plans(?:\/services\/[0-9a-f-]{36})?|charts(?:\/services\/[0-9a-f-]{36})?(?:\/settings)?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?)\/?$/.test(
       location.pathname,
     )
   )

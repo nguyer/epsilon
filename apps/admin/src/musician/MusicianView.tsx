@@ -1,5 +1,15 @@
+import {
+  useBrowserBoolean,
+  chartsLightModeKey,
+  chartsTracksKey,
+} from "../browser-setting";
 import { CapoMenu } from "./CapoMenu";
 import { capoKey } from "./capo";
+import { Sidebar, SidebarLevels, SidebarBack, useSidebar } from "../Sidebar";
+import { ServiceSelector } from "../slides/ServiceSelector";
+import { SlidesIcon } from "../slides/SlidesIcon";
+import { SidebarRow } from "../slides/SidebarRow";
+import { AppIcon } from "../AppIcon";
 import { useKeepAwake } from "../useKeepAwake";
 import { useCurrentUser } from "../auth";
 import {
@@ -10,14 +20,16 @@ import {
   useChartAction,
 } from "./ChartControls";
 import { AudioPartRouting } from "../AudioPartRouting";
-import { ServiceTypeFilter, useServiceTypeFilter } from "../ServiceTypeFilter";
-import { matchesServiceType } from "../service-type-filter";
 import { AppBrand, AccountToolbar } from "../AppHeader";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ServiceDetail, ServicePlan } from "@church/planning-model";
 import type { Song } from "@church/music-model";
 import { api } from "../api";
-import { ServiceAudioCache, arrangementAudio } from "./ServiceAudioCache";
+import {
+  ServiceAudioCache,
+  AudioDownloadSettings,
+  arrangementAudio,
+} from "./ServiceAudioCache";
 import { prepareAudioBeginning } from "../audio/preparation";
 import { RehearsalPlayer } from "../RehearsalPlayer";
 import { ReaderMotion } from "./reader-motion";
@@ -38,7 +50,15 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   const keepAwake = useKeepAwake("charts");
   const capoSaves = useRef<Promise<unknown>>(Promise.resolve());
   const [capos, setCapos] = useState<Record<string, number>>({});
-  const [tracksEnabled, setTracksEnabled] = useState(true);
+  const [tracksEnabled, setTracksEnabled] = useBrowserBoolean(
+    chartsTracksKey,
+    true,
+  );
+  const [lightMode, setLightMode] = useBrowserBoolean(
+    chartsLightModeKey,
+    false,
+  );
+  const [lyricsOnly, setLyricsOnly] = useState(false);
   const transition = useMemo(() => new ReaderMotion(), []);
   useEffect(() => () => transition.cancel(), [transition]);
   const [services, setServices] = useState<ServicePlan[]>([]),
@@ -53,15 +73,20 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     }),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
-    [showList, setShowList] = useState(true);
+    [settings, setSettings] = useState(() =>
+      location.pathname.endsWith("/settings"),
+    ),
+    [sidebarItems, setSidebarItems] = useState(
+      () =>
+        !!routeId("charts") ||
+        !!new URLSearchParams(location.search).get("service"),
+    );
   const [documentChoices, setDocumentChoices] = useState<
       Record<string, string | null>
     >({}),
     [audioMode, setAudioMode] = useState<"stems" | "practice">("stems");
-  const typeFilter = useServiceTypeFilter("charts");
-  const filteredServices = services.filter((s) =>
-    matchesServiceType(s, typeFilter.selection),
-  );
+  const sidebar = useSidebar();
+  const currentPage = useRef<ReaderSelection>({ itemId: "", page: 0 });
   const queue = plan?.items.filter((i) => i.kind === "song") ?? [],
     item = queue[index];
   const [neighbors, setNeighbors] = useState<Record<string, Song>>({});
@@ -120,7 +145,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       .then((value) => {
         if (active) {
           setServices(value);
-          const id = routeId("charts");
+          const id =
+            routeId("charts") ||
+            new URLSearchParams(location.search).get("service");
           if (id) void selectService(id, true);
         }
       })
@@ -202,7 +229,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         page: restore ? Math.max(0, Number(params.get("page")) || 0) : 0,
       });
       if (!restore) writeRoute(`/charts/services/${id}`);
-      setShowList(false);
+      setSidebarItems(true);
+      if (!restore) setSettings(false);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -225,7 +253,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     setIndex(n);
     writeRoute(`/charts/services/${plan!.id}`, { item: queue[n].id });
     setReaderSelection({ itemId: target.id, page: last ? -1 : 0 });
-    setShowList(false);
+    setSidebarItems(true);
   }
   useChartAction("previous-song", () => navigate(index - 1));
   useChartAction("next-song", () => navigate(index + 1));
@@ -295,6 +323,30 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   })
     ? 86
     : 51;
+  const offlineResources = useMemo(() => {
+    if (!plan) return null;
+    const found = [];
+    for (const entry of plan.items.filter(
+      (entry) => entry.kind === "song" && entry.arrangementId,
+    )) {
+      const value =
+        neighbors[entry.id] ??
+        (song?.itemId === entry.id ? song.song : undefined);
+      const arr = value?.arrangements.find(
+        (arr) => arr.id === entry.arrangementId,
+      );
+      if (!arr) return null;
+      found.push(
+        ...arr.resources.filter(
+          (resource) =>
+            resource.kind === "stem" || resource.kind === "practice",
+        ),
+      );
+    }
+    return [
+      ...new Map(found.map((resource) => [resource.id, resource])).values(),
+    ];
+  }, [plan, neighbors, song]);
   const audioArrangement = arrangement
     ? {
         ...arrangement,
@@ -311,256 +363,354 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       <PedalCompatibilityInput />
       <header className="musician-top">
         <AppBrand app="charts" />
-        <button aria-expanded={showList} onClick={() => setShowList(!showList)}>
-          ☷ Set list
-        </button>
         <div>
           <small>{plan?.title ?? "CHARTS"}</small>
           <h2>{item?.title || item?.songTitle || "Choose a service"}</h2>
         </div>
-        <CapoMenu
-          musicalKey={arrangement?.musicalKey}
-          value={plan && item ? (capos[capoKey(plan.id, item.id)] ?? 0) : 0}
-          disabled={!arrangement?.chart.trim()}
-          change={(value) => {
-            if (!plan || !item || !arrangement?.chart.trim()) return;
-            transition.cancel();
-            setCapos((old) => ({ ...old, [capoKey(plan.id, item.id)]: value }));
-            const path = `/chart-preferences/services/${plan.id}/items/${item.id}`;
-            capoSaves.current = capoSaves.current
-              .then(() => api(path, "PATCH", { capo: value }))
-              .catch(() => {
-                setError(
-                  "Transpose could not be saved. Check your connection and select the value again.",
-                );
-              });
-            setDocumentChoices((old) => ({ ...old, [item.id]: null }));
-            setReaderSelection({ itemId: item.id, page: 0 });
-          }}
-        />
-        <PedalCompatibilityStatus />
-        <AccountToolbar />
-      </header>
-      {
-        <aside className="musician-list" hidden={!showList}>
-          <ServiceTypeFilter
-            filter={typeFilter}
-            disabled={loading}
-            heading={<h2>Your service</h2>}
-          />
-          <label>
-            Select service
-            <select
-              disabled={loading}
-              value={plan?.id ?? ""}
-              onChange={(e) => void selectService(e.target.value)}
-            >
-              <option value="" disabled>
-                Choose a service
-              </option>
-              {plan && !filteredServices.some((s) => s.id === plan.id) && (
-                <option value={plan.id} disabled>
-                  {plan.title} (outside filter)
-                </option>
-              )}
-              {filteredServices.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.serviceDate} · {s.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          {plan && (
-            <>
-              <p>
-                {plan.serviceDate} · {queue.length} songs
-              </p>
-              <ol>
-                {queue.map((entry, n) => (
-                  <li key={entry.id}>
-                    <button
-                      aria-current={index === n ? "step" : undefined}
-                      onClick={() => navigate(n)}
-                    >
-                      <strong>{entry.songTitle}</strong>
-                      <small>
-                        {entry.arrangementName} · Key {entry.musicalKey}
-                      </small>
-                    </button>
-                  </li>
-                ))}
-              </ol>
-              {!queue.length && (
-                <p>No songs have been added to this service yet.</p>
-              )}
-            </>
-          )}
-          <label className="charts-enable-tracks">
-            <input
-              type="checkbox"
-              checked={keepAwake.enabled}
-              onChange={(event) => keepAwake.change(event.target.checked)}
-            />
-            Keep screen awake
-          </label>
-          {keepAwake.message && (
-            <p className="muted" role="status">
-              {keepAwake.message}
-            </p>
-          )}
-          <label className="charts-enable-tracks">
-            <input
-              type="checkbox"
-              checked={tracksEnabled}
-              onChange={(event) => {
-                setTracksEnabled(event.target.checked);
-                setPreparedItem(null);
-                setNextStatus("");
+        <AccountToolbar
+          status={<PedalCompatibilityStatus />}
+          beforeApps={
+            <CapoMenu
+              musicalKey={arrangement?.musicalKey}
+              value={plan && item ? (capos[capoKey(plan.id, item.id)] ?? 0) : 0}
+              disabled={!arrangement?.chart.trim()}
+              change={(value) => {
+                if (!plan || !item || !arrangement?.chart.trim()) return;
+                transition.cancel();
+                setCapos((old) => ({
+                  ...old,
+                  [capoKey(plan.id, item.id)]: value,
+                }));
+                const path = `/chart-preferences/services/${plan.id}/items/${item.id}`;
+                capoSaves.current = capoSaves.current
+                  .then(() => api(path, "PATCH", { capo: value }))
+                  .catch(() => {
+                    setError(
+                      "Transpose could not be saved. Check your connection and select the value again.",
+                    );
+                  });
+                setDocumentChoices((old) => ({ ...old, [item.id]: null }));
+                setReaderSelection({ itemId: item.id, page: 0 });
               }}
             />
-            Enable tracks
-          </label>
-          {tracksEnabled && plan && (
-            <ServiceAudioCache
-              key={plan.id}
-              service={plan}
-              nextStatus={nextStatus}
-              visible={showList}
-            />
-          )}
-          <PedalControls visible={showList} />
-          {tracksEnabled && <AudioPartRouting />}
-        </aside>
-      }
-      <div className="musician-workspace">
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {loading && <p role="status">Loading service…</p>}
-        {plan && item && !arrangement && !error && (
-          <p role="status">Loading song…</p>
-        )}
-        {plan && item && (
-          <MusicPage
-            key={plan.id}
-            motion={transition}
-            selection={readerSelection}
-            songs={queue.map((entry) => {
-              const value =
-                neighbors[entry.id] ??
-                (song?.itemId === entry.id ? song.song : undefined);
-              const arr = value?.arrangements.find(
-                (a) => a.id === entry.arrangementId,
-              );
-              const capo = capos[capoKey(plan.id, entry.id)] ?? 0;
-              return {
-                capo,
-                musicalKey: arr?.musicalKey,
-                itemId: entry.id,
-                ready: !!arr,
-                resourceId:
-                  capo && arr?.chart.trim()
-                    ? null
-                    : Object.hasOwn(documentChoices, entry.id)
-                      ? documentChoices[entry.id]
-                      : (arr?.resources.find((r) => r.kind === "pdf")?.id ??
-                        null),
-                chart: arr?.chart ?? "",
-                title: value?.title ?? entry.songTitle ?? "Song",
-                identity: arr
-                  ? `${arr.id}:${chartIdentity(arr.chart)}`
-                  : entry.id,
-                arrangementInfo: arr
-                  ? `${arr.name} · Key ${arr.musicalKey}${capo ? ` · Capo ${capo}` : ""}${arr.bpm ? ` · ${arr.bpm} BPM` : ""} · ${arr.timeSignature}`
-                  : "",
-              };
-            })}
-            onSelect={(itemId, page, resourceId) => {
-              const selected = queue.findIndex((entry) => entry.id === itemId);
-              if (selected < 0) return;
-              setIndex(selected);
-              setDocumentChoices((old) =>
-                Object.hasOwn(old, itemId) && old[itemId] === resourceId
-                  ? old
-                  : { ...old, [itemId]: resourceId },
-              );
-              writeRoute(`/charts/services/${plan.id}`, {
-                item: itemId,
-                document: resourceId ?? "chart",
-                page,
-              });
+          }
+        >
+          <button
+            type="button"
+            className="secondary"
+            aria-label="Settings"
+            title="Settings"
+            aria-pressed={settings}
+            onClick={() => {
+              if (settings) {
+                setSettings(false);
+                writeRoute(plan ? `/charts/services/${plan.id}` : "/charts", {
+                  item: item?.id,
+                  page: currentPage.current.page,
+                });
+              } else {
+                setReaderSelection(
+                  currentPage.current.itemId
+                    ? currentPage.current
+                    : readerSelection,
+                );
+                setSettings(true);
+                writeRoute("/charts/settings", {
+                  service: plan?.id,
+                  item: item?.id,
+                  page: currentPage.current.page,
+                });
+              }
             }}
-            tool="turn"
-            text=""
-            color="#d94634"
-            penOnly
+          >
+            <AppIcon name="settings" />
+          </button>
+        </AccountToolbar>
+      </header>
+      <div className="charts-layout">
+        <Sidebar>
+          <SidebarLevels
+            showItems={sidebarItems}
+            services={
+              <ServiceSelector
+                services={services.filter((s) => !s.isTemplate)}
+                selected={plan?.id ?? ""}
+                disabled={loading}
+                scope="charts"
+                choose={(id) => {
+                  if (plan?.id === id) {
+                    setSidebarItems(true);
+                    setSettings(false);
+                    writeRoute(`/charts/services/${id}`, {
+                      item: item?.id,
+                      page: currentPage.current.page,
+                    });
+                  } else void selectService(id);
+                }}
+              />
+            }
+            items={
+              <div className="charts-items">
+                <SidebarBack onClick={() => setSidebarItems(false)} />
+                {tracksEnabled && plan && (
+                  <ServiceAudioCache
+                    key={plan.id}
+                    resources={offlineResources}
+                    enabled={tracksEnabled}
+                    visible={!!sidebar?.open && sidebarItems}
+                  />
+                )}
+                <h2>{plan?.title ?? "Order of Service"}</h2>
+                {plan?.items.map((entry) =>
+                  entry.kind === "song" ? (
+                    <SidebarRow
+                      key={entry.id}
+                      title={entry.songTitle ?? entry.title}
+                      icon={
+                        <span role="img" aria-label={entry.kind}>
+                          <SlidesIcon name={entry.kind} />
+                        </span>
+                      }
+                      detail={`${entry.arrangementName ?? ""}${entry.musicalKey ? ` · Key ${entry.musicalKey}` : ""}`}
+                      selected={item?.id === entry.id}
+                      onClick={() => {
+                        setSettings(false);
+                        navigate(
+                          queue.findIndex((song) => song.id === entry.id),
+                        );
+                        sidebar?.closeSmall();
+                      }}
+                    />
+                  ) : (
+                    <SidebarRow
+                      key={entry.id}
+                      title={entry.title}
+                      detail=""
+                      selected={false}
+                      disabled
+                      className="chart-service-divider"
+                      onClick={() => {}}
+                      icon={
+                        <span role="img" aria-label={entry.kind}>
+                          <SlidesIcon name={entry.kind} />
+                        </span>
+                      }
+                    />
+                  ),
+                )}
+                {!plan?.items.length && (
+                  <p className="workspace-list-empty">
+                    No items in this service.
+                  </p>
+                )}
+              </div>
+            }
           />
-        )}
-        {!plan && !loading && (
-          <div className="musician-welcome">
-            <h2>Music first. Everything else close at hand.</h2>
-            <p>
-              Choose a service from the set list. Swipe through music pages and
-              into the next song.
-            </p>
+        </Sidebar>
+        <div className="charts-main">
+          {settings && (
+            <section className="charts-settings">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setSettings(false);
+                  writeRoute(plan ? `/charts/services/${plan.id}` : "/charts", {
+                    item: item?.id,
+                    page: currentPage.current.page,
+                  });
+                }}
+              >
+                Back to Charts
+              </button>
+              <h1>Settings</h1>
+              <label className="charts-setting-check">
+                <input
+                  type="checkbox"
+                  checked={lightMode}
+                  onChange={(event) => setLightMode(event.target.checked)}
+                />
+                Light mode
+              </label>
+              <label className="charts-setting-check">
+                <input
+                  type="checkbox"
+                  checked={keepAwake.enabled}
+                  onChange={(event) => keepAwake.change(event.target.checked)}
+                />
+                Keep screen awake
+              </label>
+              {keepAwake.message && <p role="status">{keepAwake.message}</p>}
+              <label className="charts-setting-check">
+                <input
+                  type="checkbox"
+                  checked={tracksEnabled}
+                  onChange={(event) => {
+                    setTracksEnabled(event.target.checked);
+                    setPreparedItem(null);
+                    setNextStatus("");
+                  }}
+                />
+                Enable tracks
+              </label>
+              <label className="charts-setting-check">
+                <input
+                  type="checkbox"
+                  checked={lyricsOnly}
+                  onChange={(event) => setLyricsOnly(event.target.checked)}
+                />
+                Lyrics only
+              </label>
+              <AudioDownloadSettings />
+              {nextStatus && <p className="muted">{nextStatus}</p>}
+              <PedalControls />
+              {tracksEnabled && <AudioPartRouting />}
+            </section>
+          )}
+          <div
+            className="musician-workspace"
+            style={settings ? { display: "none" } : undefined}
+          >
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            {loading && <p role="status">Loading service…</p>}
+            {plan && item && !arrangement && !error && (
+              <p role="status">Loading song…</p>
+            )}
+            {plan && item && (
+              <MusicPage
+                key={plan.id}
+                motion={transition}
+                selection={readerSelection}
+                songs={queue.map((entry) => {
+                  const value =
+                    neighbors[entry.id] ??
+                    (song?.itemId === entry.id ? song.song : undefined);
+                  const arr = value?.arrangements.find(
+                    (a) => a.id === entry.arrangementId,
+                  );
+                  const capo = capos[capoKey(plan.id, entry.id)] ?? 0;
+                  return {
+                    capo,
+                    lyricsOnly,
+                    musicalKey: arr?.musicalKey,
+                    itemId: entry.id,
+                    ready: !!arr,
+                    resourceId:
+                      (capo || lyricsOnly) && arr?.chart.trim()
+                        ? null
+                        : Object.hasOwn(documentChoices, entry.id)
+                          ? documentChoices[entry.id]
+                          : (arr?.resources.find((r) => r.kind === "pdf")?.id ??
+                            null),
+                    chart: arr?.chart ?? "",
+                    title: value?.title ?? entry.songTitle ?? "Song",
+                    identity: arr
+                      ? `${arr.id}:${chartIdentity(arr.chart)}`
+                      : entry.id,
+                    arrangementInfo: arr
+                      ? `${arr.name} · Key ${arr.musicalKey}${capo ? ` · Capo ${capo}` : ""}${arr.bpm ? ` · ${arr.bpm} BPM` : ""} · ${arr.timeSignature}`
+                      : "",
+                  };
+                })}
+                onSelect={(itemId, page, resourceId) => {
+                  const selected = queue.findIndex(
+                    (entry) => entry.id === itemId,
+                  );
+                  if (selected < 0) return;
+                  currentPage.current = { itemId, page };
+                  setIndex(selected);
+                  setDocumentChoices((old) =>
+                    Object.hasOwn(old, itemId) && old[itemId] === resourceId
+                      ? old
+                      : { ...old, [itemId]: resourceId },
+                  );
+                  if (!settings)
+                    writeRoute(`/charts/services/${plan.id}`, {
+                      item: itemId,
+                      document: resourceId ?? "chart",
+                      page,
+                    });
+                }}
+                tool="turn"
+                text=""
+                color="#d94634"
+                penOnly
+              />
+            )}
+            {!plan && !loading && (
+              <div className="musician-welcome">
+                <h2>Music first. Everything else close at hand.</h2>
+                <p>
+                  Choose a service from the set list. Swipe through music pages
+                  and into the next song.
+                </p>
+              </div>
+            )}
           </div>
-        )}
+          {tracksEnabled &&
+            plan &&
+            queue.length > 0 &&
+            !(audioArrangement && (hasStems || selectedPractice)) && (
+              <footer
+                style={{ minHeight: audioHeight }}
+                className="musician-audio chart-empty-audio"
+                aria-hidden="true"
+              />
+            )}
+          {tracksEnabled &&
+            audioArrangement &&
+            (hasStems || selectedPractice) && (
+              <footer
+                style={{ minHeight: audioHeight }}
+                className="musician-audio"
+              >
+                {hasStems && practices.length > 0 && (
+                  <label className="audio-choice">
+                    Audio
+                    <select
+                      value={audioMode}
+                      onChange={(e) =>
+                        setAudioMode(e.target.value as "stems" | "practice")
+                      }
+                    >
+                      <option value="stems">Stems</option>
+                      <option value="practice">Practice track</option>
+                    </select>
+                  </label>
+                )}
+                {audioMode === "practice" && practices.length > 1 && (
+                  <label className="audio-choice">
+                    Practice track
+                    <select
+                      value={selectedPractice?.id}
+                      onChange={(e) => setPracticeId(e.target.value)}
+                    >
+                      {practices.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <RehearsalPlayer
+                  key={`${item.id}:${audioMode}:${audioMode === "practice" ? selectedPractice?.id : ""}`}
+                  arrangement={audioArrangement}
+                  onPrepared={() => setPreparedItem(item.id)}
+                  beforeLoad={transition.whenIdle}
+                  close={() => sidebar?.setOpen(true)}
+                  dock
+                  autoLoad
+                  audioMode={audioMode}
+                />
+              </footer>
+            )}
+        </div>
       </div>
-      {tracksEnabled &&
-        plan &&
-        queue.length > 0 &&
-        !(audioArrangement && (hasStems || selectedPractice)) && (
-          <footer
-            style={{ minHeight: audioHeight }}
-            className="musician-audio chart-empty-audio"
-            aria-hidden="true"
-          />
-        )}
-      {tracksEnabled && audioArrangement && (hasStems || selectedPractice) && (
-        <footer style={{ minHeight: audioHeight }} className="musician-audio">
-          {hasStems && practices.length > 0 && (
-            <label className="audio-choice">
-              Audio
-              <select
-                value={audioMode}
-                onChange={(e) =>
-                  setAudioMode(e.target.value as "stems" | "practice")
-                }
-              >
-                <option value="stems">Stems</option>
-                <option value="practice">Practice track</option>
-              </select>
-            </label>
-          )}
-          {audioMode === "practice" && practices.length > 1 && (
-            <label className="audio-choice">
-              Practice track
-              <select
-                value={selectedPractice?.id}
-                onChange={(e) => setPracticeId(e.target.value)}
-              >
-                {practices.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <RehearsalPlayer
-            key={`${item.id}:${audioMode}:${audioMode === "practice" ? selectedPractice?.id : ""}`}
-            arrangement={audioArrangement}
-            onPrepared={() => setPreparedItem(item.id)}
-            beforeLoad={transition.whenIdle}
-            close={() => setShowList(true)}
-            dock
-            autoLoad
-            audioMode={audioMode}
-          />
-        </footer>
-      )}
     </div>
   );
 }

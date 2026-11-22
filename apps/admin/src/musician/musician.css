@@ -1034,7 +1034,9 @@
 }
 .platform-app[data-appearance="dark"]
   .musician-app
-  :is(button, input):focus-visible {
+  :is(button, input):focus-visible:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
@@ -1146,7 +1148,11 @@
 .platform-app[data-appearance]
   .musician-audio
   .output-route
-  select:is(:focus, :focus-visible, :active) {
+  select:is(
+    :focus,
+    :focus-visible:not(:where([data-input-modality="touch"] *)),
+    :active
+  ) {
   outline: none;
   box-shadow: none;
 }

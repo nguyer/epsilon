@@ -105,3 +105,41 @@ test("new resource versions never reuse old cached bytes and playback aborts que
     name: "AbortError",
   });
 });
+
+test("clearing service audio removes only its resources and preserves other users and services", async () => {
+  const store = new DeviceAudioStore(new IDBFactory(), "service-clear-test");
+  const cache = new AudioRangeCache(store, async (_, start, end) =>
+    bytes(start, end),
+  );
+  const first = { ...resource, id: "service-a", bytes: 200 },
+    second = { ...resource, id: "service-b", bytes: 300 };
+  const signal = new AbortController().signal;
+  cache.setUser("alice");
+  await cache.save([first, second], signal, () => {});
+  cache.setUser("bob");
+  await cache.save([first], signal, () => {});
+  cache.setUser("alice");
+  await cache.clear([first]);
+  assert.deepEqual(
+    (await cache.status()).files.map((f) => f.id),
+    [second.id],
+  );
+  const offline = new AudioRangeCache(store, async () => {
+    throw new Error("Offline");
+  });
+  offline.setUser("alice");
+  assert.equal((await offline.range(second, 0, 10, signal)).byteLength, 11);
+  await assert.rejects(offline.range(first, 0, 10, signal), /Offline/);
+  offline.setUser("bob");
+  assert.equal((await offline.range(first, 0, 10, signal)).byteLength, 11);
+  const { serviceAudioSaved } = await import("../src/musician/offline-status");
+  assert.equal(
+    serviceAudioSaved([first], (await offline.status()).files),
+    true,
+  );
+  assert.equal(
+    serviceAudioSaved([second], (await offline.status()).files),
+    false,
+  );
+  assert.equal(serviceAudioSaved([], (await offline.status()).files), false);
+});

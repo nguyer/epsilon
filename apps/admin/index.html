@@ -34,10 +34,16 @@
             : "false";
         let dark =
           app === "charts" ||
+          app === "slides" ||
           /\/(audience|confidence)\/?$/.test(location.pathname);
         try {
-          if (app === "slides" && !dark)
-            dark = localStorage.getItem("church.slides.appearance") === "dark";
+          if (
+            app === "slides" &&
+            !/\/(audience|confidence)\/?$/.test(location.pathname)
+          )
+            dark = localStorage.getItem("church.slides.appearance") !== "light";
+          if (app === "charts")
+            dark = localStorage.getItem("church.charts.lightMode") !== "true";
         } catch {}
         document.documentElement.dataset.bootAppearance = dark
           ? "dark"

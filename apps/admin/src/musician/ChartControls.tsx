@@ -399,6 +399,7 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
   const c = useContext(Context)!;
   useEffect(() => {
     if (!visible) c.setLearning(null);
+    return () => c.setLearning(null);
   }, [visible]);
   const midiAvailable = !!navigator.requestMIDIAccess;
   return (

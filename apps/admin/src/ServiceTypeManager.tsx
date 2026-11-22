@@ -41,7 +41,7 @@ export function ServiceTypeManager({
         setCatalog(c);
         setTheme(c.themes[0]?.id ?? "");
         const id = new URLSearchParams(location.search).get("type"),
-          t = c.types.find((t) => t.id === id);
+          t = c.types.find((t) => t.id === id) ?? c.types[0];
         if (t) choose(t);
       })
       .catch((e) => {

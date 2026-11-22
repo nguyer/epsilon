@@ -1,3 +1,4 @@
+import { Sidebar, useSidebar } from "./Sidebar";
 import type { ReactNode } from "react";
 import "./people.css";
 export function WorkspaceTabs({
@@ -51,53 +52,66 @@ export function WorkspaceSidebar({
   filters?: ReactNode;
   tools?: ReactNode;
 }) {
+  const sidebar = useSidebar();
   return (
-    <aside className="people-sidebar" aria-label={label}>
-      {(add || filters || tools) && (
-        <div className="people-sidebar-actions">
-          <div className="workspace-sidebar-toolbar">
-            {add && (
-              <button type="button" disabled={disabled} onClick={add}>
-                <svg
-                  className="people-plus-icon"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  focusable="false"
+    <Sidebar>
+      <aside className="people-sidebar" aria-label={label}>
+        {(add || filters || tools) && (
+          <div className="people-sidebar-actions">
+            <div className="workspace-sidebar-toolbar">
+              {add && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => {
+                    add?.();
+                    sidebar?.closeSmall();
+                  }}
                 >
-                  <path
-                    d="M12 5v14M5 12h14"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                {addLabel}
-              </button>
-            )}
-            {tools}
+                  <svg
+                    className="people-plus-icon"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path
+                      d="M12 5v14M5 12h14"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  {addLabel}
+                </button>
+              )}
+              {tools}
+            </div>
+            {filters}
           </div>
-          {filters}
-        </div>
-      )}
-      <div className="people-list">
-        {items.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            disabled={disabled}
-            className={selected === item.id ? "" : "secondary"}
-            aria-current={selected === item.id ? "true" : undefined}
-            onClick={() => choose(item.id)}
-          >
-            {item.label}
-            {item.detail && <small>{item.detail}</small>}
-          </button>
-        ))}
-        {!items.length && (
-          <p className="workspace-list-empty">No {label.toLowerCase()}.</p>
         )}
-      </div>
-    </aside>
+        <div className="people-list">
+          {items.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={disabled}
+              className={selected === item.id ? "" : "secondary"}
+              aria-current={selected === item.id ? "true" : undefined}
+              onClick={() => {
+                choose(item.id);
+                sidebar?.closeSmall();
+              }}
+            >
+              {item.label}
+              {item.detail && <small>{item.detail}</small>}
+            </button>
+          ))}
+          {!items.length && (
+            <p className="workspace-list-empty">No {label.toLowerCase()}.</p>
+          )}
+        </div>
+      </aside>
+    </Sidebar>
   );
 }

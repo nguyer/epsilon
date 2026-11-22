@@ -226,3 +226,15 @@
   height: 18px;
   flex: 0 0 18px;
 }
+
+/* People editors use the full detail pane, with actions aligned to their inputs. */
+.people-shell .people-detail {
+  max-width: none;
+}
+.people-page .people-inline label {
+  margin: 0;
+}
+.people-group form.people-inline > button,
+.people-group form.people-inline input {
+  min-height: 44px;
+}

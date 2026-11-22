@@ -1,0 +1,200 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { flushSync } from "react-dom";
+import { SidebarResizePolicy } from "./sidebar-resize";
+import { AppIcon } from "./AppIcon";
+import { useCurrentUser, canAccess } from "./auth";
+import { apps, appHref } from "./routes";
+import "./sidebar.css";
+const Context = createContext<ReturnType<typeof useStateModel> | null>(null);
+function useStateModel() {
+  const [small, setSmall] = useState(
+    () => window.matchMedia("(max-width: 767px)").matches,
+  );
+  const [open, updateOpen] = useState(
+    () =>
+      location.pathname !== "/" &&
+      location.pathname.split("/")[1] !== "charts" &&
+      !window.matchMedia("(max-width: 767px)").matches,
+  );
+  const [animate, setAnimate] = useState(true);
+  const setOpen = (next: boolean) => {
+    setAnimate(true);
+    updateOpen(next);
+  };
+  const overlay = small || location.pathname.split("/")[1] === "charts";
+  const toggleRef = useRef<HTMLButtonElement>(null),
+    id = useId();
+  const closeSmall = () => {
+    if (overlay) {
+      setOpen(false);
+      toggleRef.current?.focus();
+    }
+  };
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 767px)");
+    const angle = () =>
+      window.screen.orientation?.angle ??
+      (window as Window & { orientation?: number }).orientation;
+    const policy = new SidebarResizePolicy(angle());
+    const rotated = () => {
+      policy.rotated(angle(), Date.now());
+    };
+    const changed = () => {
+      // Commit alongside the breakpoint change, before an overlay frame can paint.
+      flushSync(() => {
+        setAnimate(false);
+        setSmall(media.matches);
+        if (location.pathname.split("/")[1] === "charts") return;
+        const next = policy.resized(media.matches, angle(), Date.now());
+        if (next !== null) updateOpen(next);
+      });
+    };
+    media.addEventListener("change", changed);
+    window.screen.orientation?.addEventListener("change", rotated);
+    window.addEventListener("orientationchange", rotated);
+    return () => {
+      media.removeEventListener("change", changed);
+      window.screen.orientation?.removeEventListener("change", rotated);
+      window.removeEventListener("orientationchange", rotated);
+    };
+  }, []);
+  useEffect(() => {
+    if (!overlay || !open) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeSmall();
+    };
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (!target.closest(".app-sidebar,.hamburger-toggle")) setOpen(false);
+    };
+    document.addEventListener("keydown", escape);
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      document.removeEventListener("pointerdown", outside);
+    };
+  }, [overlay, open]);
+  return { small, overlay, open, animate, setOpen, closeSmall, toggleRef, id };
+}
+export function SidebarProvider({ children }: { children: ReactNode }) {
+  const value = useStateModel();
+  return (
+    <Context.Provider value={value}>
+      <div
+        className="responsive-shell"
+        data-sidebar-open={value.open}
+        data-sidebar-small={value.small}
+        data-sidebar-animate={value.animate}
+      >
+        {children}
+      </div>
+    </Context.Provider>
+  );
+}
+export const useSidebar = () => useContext(Context);
+export function SidebarToggle() {
+  const sidebar = useSidebar();
+  if (!sidebar) return null;
+  return (
+    <button
+      className="secondary hamburger-toggle"
+      type="button"
+      aria-label={sidebar.open ? "Hide sidebar" : "Show sidebar"}
+      title={sidebar.open ? "Hide sidebar" : "Show sidebar"}
+      aria-expanded={sidebar.open}
+      aria-controls={sidebar.id}
+      ref={sidebar.toggleRef}
+      onClick={() => sidebar.setOpen(!sidebar.open)}
+    >
+      <AppIcon name="hamburger" />
+    </button>
+  );
+}
+export function Sidebar({ children }: { children: ReactNode }) {
+  const sidebar = useSidebar();
+  return (
+    <>
+      {sidebar?.overlay && (
+        <button
+          type="button"
+          className="sidebar-scrim"
+          data-open={sidebar.open}
+          aria-label="Close sidebar"
+          inert={!sidebar.open}
+          tabIndex={-1}
+          onClick={sidebar.closeSmall}
+        />
+      )}
+      <div
+        className="app-sidebar"
+        id={sidebar?.id}
+        data-open={sidebar?.open ?? true}
+        inert={sidebar ? !sidebar.open : false}
+        aria-hidden={sidebar ? !sidebar.open : false}
+      >
+        <div className="app-sidebar-panel">{children}</div>
+      </div>
+    </>
+  );
+}
+export function SidebarLevels({
+  items,
+  services,
+  showItems,
+}: {
+  items: ReactNode;
+  services: ReactNode;
+  showItems: boolean;
+}) {
+  return (
+    <div className="sidebar-levels">
+      <div className={`sidebar-level-track ${showItems ? "show-items" : ""}`}>
+        <section
+          className="sidebar-level"
+          inert={showItems}
+          aria-hidden={showItems}
+        >
+          {services}
+        </section>
+        <section
+          className="sidebar-level"
+          inert={!showItems}
+          aria-hidden={!showItems}
+        >
+          {items}
+        </section>
+      </div>
+    </div>
+  );
+}
+export function SidebarBack({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="secondary sidebar-back" onClick={onClick}>
+      <AppIcon name="back" />
+      <span>Services</span>
+    </button>
+  );
+}
+export function AppNavigation() {
+  const user = useCurrentUser();
+  return (
+    <nav className="sidebar-app-navigation" aria-label="Apps">
+      {apps
+        .filter((app) => canAccess(user, app.path.slice(1)))
+        .map((app) => (
+          <a key={app.path} href={appHref(app.path)}>
+            <AppIcon name={app.icon} />
+            {app.name}
+          </a>
+        ))}
+    </nav>
+  );
+}

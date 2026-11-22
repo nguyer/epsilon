@@ -5,9 +5,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useBrowserBoolean, chartsLightModeKey } from "./browser-setting";
 import { trackInputModality } from "./input-modality";
 import { setAudioCacheUser } from "./audio/range-cache";
 import "./signin.css";
+import { SidebarProvider } from "./Sidebar";
 import { LoadingShell } from "./LoadingShell";
 import { AccountToolbar } from "./AppHeader";
 import { canAccess, type CurrentUser } from "./access";
@@ -54,6 +56,13 @@ export async function signOut() {
   }
 }
 export function AuthGate({ children }: { children: ReactNode }) {
+  const [chartsLightMode] = useBrowserBoolean(chartsLightModeKey, false);
+  useEffect(() => {
+    if (location.pathname.split("/")[1] === "charts")
+      document.documentElement.dataset.bootAppearance = chartsLightMode
+        ? "light"
+        : "dark";
+  }, [chartsLightMode]);
   useEffect(
     () =>
       trackInputModality(document, (value) => {
@@ -174,25 +183,29 @@ export function AuthGate({ children }: { children: ReactNode }) {
     (path === "settings" ? user.userType === "Admin" : canAccess(user, path));
   return (
     <Auth.Provider value={user}>
-      <div
-        className="platform-app"
-        data-appearance={path === "charts" ? "dark" : "light"}
-      >
-        {allowed ? (
-          children
-        ) : (
-          <>
-            <header>
-              <h1>Access unavailable</h1>
-              <AccountToolbar />
-            </header>
-            <p className="content">
-              Your account does not have access to this app. Choose an available
-              app, or ask an Admin for access.
-            </p>
-          </>
-        )}
-      </div>
+      <SidebarProvider>
+        <div
+          className="platform-app"
+          data-appearance={
+            path === "charts" && !chartsLightMode ? "dark" : "light"
+          }
+        >
+          {allowed ? (
+            children
+          ) : (
+            <>
+              <header>
+                <h1>Access unavailable</h1>
+                <AccountToolbar />
+              </header>
+              <p className="content">
+                Your account does not have access to this app. Choose an
+                available app, or ask an Admin for access.
+              </p>
+            </>
+          )}
+        </div>
+      </SidebarProvider>
     </Auth.Provider>
   );
 }

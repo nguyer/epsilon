@@ -507,3 +507,9 @@ See [Chrome install criteria](https://web.dev/articles/install-criteria) and
 Arrangements have an optional length, editable in their Songs tab as `minutes:seconds`. The first successful stem or practice-track upload with readable audio metadata fills that arrangement’s unset length. Existing lengths are preserved; PDF uploads do not affect them. Adding a song to a service selects its first arrangement. Selecting an arrangement rounds its length up to whole minutes for the estimated duration. The estimate remains editable.
 
 In Slides formatting and theme typography, **Shrink text without wrapping** preserves explicit line breaks and reduces each slide's text size independently when needed. Existing themes retain normal wrapping until enabled.
+
+### Responsive app navigation
+
+The top-left menu button opens or closes the app sidebar. It starts open at widths of 768px and above, occupying space beside the content. On smaller screens it starts closed and opens over the content; tapping outside or pressing Escape closes it. Sidebar and Services → Items transitions respect reduced-motion preferences.
+
+Charts settings are available at `/charts/settings` from the toolbar gear. A service's item menu includes **Download tracks offline**, which changes to **Clear downloaded tracks** once all its audio is saved. That clear action removes only the audio resources belonging to that service for the current user. Charts settings shows total device audio storage and **Clear all downloads**. Disabling tracks stops playback/loading and prevents offline downloads until re-enabled.

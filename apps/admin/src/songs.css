@@ -111,7 +111,9 @@
   color: #474747;
 }
 .platform-app[data-appearance]
-  button.library-trash-icon.secondary:not(:disabled):hover {
+  button.library-trash-icon.secondary:not(:disabled):hover:not(
+    :where([data-input-modality="touch"] *)
+  ) {
   background: #e5e5e1;
   border-color: #777;
   color: #171717;

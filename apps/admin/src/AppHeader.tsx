@@ -1,3 +1,4 @@
+import { SidebarToggle } from "./Sidebar";
 import type { ReactNode } from "react";
 import { AppIcon } from "./AppIcon";
 import { AppLauncher } from "./AppLauncher";
@@ -13,6 +14,7 @@ export function AppBrand({ app }: { app: string }) {
           : (entry?.name ?? "System settings");
   return (
     <div className="app-brand">
+      <SidebarToggle />
       <AppIcon
         name={
           app === "home"

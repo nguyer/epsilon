@@ -2,9 +2,9 @@ export type Appearance = "light" | "dark";
 export const appearanceKey = "church.slides.appearance";
 export function readAppearance(storage: Pick<Storage, "getItem">): Appearance {
   try {
-    return storage.getItem(appearanceKey) === "dark" ? "dark" : "light";
+    return storage.getItem(appearanceKey) === "light" ? "light" : "dark";
   } catch {
-    return "light";
+    return "dark";
   }
 }
 export function saveAppearance(

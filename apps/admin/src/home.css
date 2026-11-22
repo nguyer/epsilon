@@ -55,11 +55,12 @@
   font-size: 18px;
   font-weight: 500;
 }
-.platform-app[data-appearance] .home-app:hover {
+.platform-app[data-appearance]
+  .home-app:hover:not(:where([data-input-modality="touch"] *)) {
   background: var(--panel);
   border-color: var(--line);
 }
-.home-app:focus-visible {
+.home-app:focus-visible:not(:where([data-input-modality="touch"] *)) {
   outline: 2px solid var(--cue);
   outline-offset: 4px;
 }

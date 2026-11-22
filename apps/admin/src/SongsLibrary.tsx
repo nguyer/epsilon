@@ -94,7 +94,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
           setTrashedSong(list.find((s) => s.id === trashId) ?? null);
           return;
         }
-        const id = routeId("songs", "songs");
+        const id = routeId("songs", "songs") ?? list[0]?.id;
         if (id) {
           const s = await api<Song>(`/songs/${id}`);
           if (active)

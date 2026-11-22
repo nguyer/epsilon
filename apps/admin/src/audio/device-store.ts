@@ -13,7 +13,7 @@ export interface AudioStore {
   get(key: string): Promise<ArrayBuffer | null>;
   put(block: Block, file: SavedAudio): Promise<boolean>;
   files(user: string): Promise<SavedAudio[]>;
-  clear(user: string): Promise<void>;
+  clear(user: string, resourceIds?: readonly string[]): Promise<void>;
 }
 export class DeviceAudioStore implements AudioStore {
   private opening: Promise<IDBDatabase> | null = null;
@@ -129,7 +129,7 @@ export class DeviceAudioStore implements AudioStore {
       return [];
     }
   }
-  async clear(user: string) {
+  async clear(user: string, resourceIds?: readonly string[]) {
     const db = await this.open();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(["blocks", "files"], "readwrite"),
@@ -139,6 +139,13 @@ export class DeviceAudioStore implements AudioStore {
       cursor.onsuccess = () => {
         const row = cursor.result;
         if (!row) return;
+        if (
+          resourceIds &&
+          !resourceIds.includes((row.value as SavedAudio).id)
+        ) {
+          row.continue();
+          return;
+        }
         const chunks = blocks.index("file").openCursor(row.primaryKey);
         chunks.onsuccess = () => {
           const chunk = chunks.result;

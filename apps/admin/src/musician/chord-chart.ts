@@ -8,7 +8,12 @@ export type ChartRow = {
 };
 const sectionHeader =
   /^\[(intro|verse|verso|estrofa|chorus|coro|bridge|puente|outro|interlude|interludio|pre[- ]?(?:chorus|coro)|refrain|refrán|estribillo|instrumental|tag|ending|final|solo)(?:\s+(?:\d+|[ivx]+))?\]$/iu;
-export function parseChart(chart: string, capo = 0, key = ""): ChartRow[] {
+export function parseChart(
+  chart: string,
+  capo = 0,
+  key = "",
+  lyricsOnly = false,
+): ChartRow[] {
   const rows: ChartRow[] = [];
   let chorusStart = -1,
     chorus: ChartRow[] = [],
@@ -86,7 +91,11 @@ export function parseChart(chart: string, capo = 0, key = ""): ChartRow[] {
     const paired = tab
       ? { text: original, chords: "" }
       : confidenceRows(chordLine(capoLine(original, capo, key)));
-    rows.push({ kind: "line", ...paired });
+    rows.push({
+      kind: "line",
+      ...paired,
+      chords: lyricsOnly ? "" : paired.chords,
+    });
   }
   while (rows.at(-1)?.kind === "space") rows.pop();
   return rows.length
@@ -104,16 +113,17 @@ export function layoutChart(
   height: number,
   capo = 0,
   key = "",
+  lyricsOnly = false,
 ) {
   const font = 18,
     padding = 20,
-    gap = 32,
+    gap = 20,
     header = 54;
   const columns = Math.max(
     1,
     Math.min(
       3,
-      Math.floor((Math.max(1, width) - padding * 2 + gap) / (390 + gap)),
+      Math.floor((Math.max(1, width) - padding * 2 + gap) / (340 + gap)),
     ),
   );
   const columnWidth = Math.max(
@@ -131,7 +141,7 @@ export function layoutChart(
         : row.kind === "note"
           ? 28
           : ((row.text ? 1 : 0) + (row.chords ? 1 : 0) || 1) * font * 1.25 + 6;
-  const rows = parseChart(chart, capo, key).flatMap((row) => {
+  const rows = parseChart(chart, capo, key, lyricsOnly).flatMap((row) => {
     if (row.kind === "space" || row.kind === "page" || row.kind === "column")
       return [row];
     return wrapConfidenceRow(
@@ -168,6 +178,6 @@ export function layoutChart(
     padding,
     gap,
     header,
-    signature: `columns-v2:${Math.round(width / 8)}:${Math.round(height / 8)}:${columns}:${chars}:capo-${capo}`,
+    signature: `columns-v3:${Math.round(width / 8)}:${Math.round(height / 8)}:${columns}:${chars}:capo-${capo}:lyrics-${lyricsOnly}`,
   };
 }

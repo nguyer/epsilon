@@ -129,6 +129,7 @@ type Pending = {
   users: number;
 };
 export class AudioRangeCache {
+  readonly changes = new EventTarget();
   private user = "";
   private epoch = 0;
   private memory = new Map<string, ArrayBuffer>();
@@ -335,6 +336,7 @@ export class AudioRangeCache {
         progress(done, total, resource.name);
       }
     }
+    this.changes.dispatchEvent(new Event("change"));
   }
   async status() {
     const files = await this.store.files(this.user);
@@ -343,13 +345,17 @@ export class AudioRangeCache {
       files,
     };
   }
-  async clear() {
+  async clear(resources?: readonly Resource[]) {
     const user = this.user;
     this.epoch++;
     decodedAudio.clear();
     this.memory.clear();
     this.memoryBytes = 0;
-    await this.store.clear(user);
+    await this.store.clear(
+      user,
+      resources?.map((resource) => resource.id),
+    );
+    this.changes.dispatchEvent(new Event("change"));
     this.storageWarning = "";
   }
 }
