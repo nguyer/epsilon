@@ -513,3 +513,21 @@ In Slides formatting and theme typography, **Shrink text without wrapping** pres
 The top-left menu button opens or closes the app sidebar. It starts open at widths of 768px and above, occupying space beside the content. On smaller screens it starts closed and opens over the content; tapping outside or pressing Escape closes it. Sidebar and Services → Items transitions respect reduced-motion preferences.
 
 Charts settings are available at `/charts/settings` from the toolbar gear. A service's item menu includes **Download tracks offline**, which changes to **Clear downloaded tracks** once all its audio is saved. That clear action removes only the audio resources belonging to that service for the current user. Charts settings shows total device audio storage and **Clear all downloads**. Disabling tracks stops playback/loading and prevents offline downloads until re-enabled.
+
+## Health-check logging
+
+Successful `GET`/`HEAD /api/health` requests are quiet by default to reduce idle
+Docker log writes, especially on NAS disks. Failed health checks and ordinary
+requests remain logged. Health-check scheduling is unchanged.
+
+Set `LOG_HEALTH_CHECKS=true` in the backend environment to enable normal request
+and response logging for successful health checks. For either Compose deployment,
+set it in the environment file and recreate the app container; restarting an
+existing container does not update its environment. For the published-image setup:
+
+```sh
+docker compose --env-file .env.images -f compose.images.yaml up -d --force-recreate app
+```
+
+This option requires an image containing this change. It does not disable Docker's
+own health-status tracking or PostgreSQL background activity.

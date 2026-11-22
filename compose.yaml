@@ -24,6 +24,7 @@ services:
     build: .
     ports: ["127.0.0.1:3001:3001"]
     environment:
+      LOG_HEALTH_CHECKS: ${LOG_HEALTH_CHECKS:-false}
       DATABASE_URL: postgres://church:${POSTGRES_PASSWORD:-church}@db:5432/church
     volumes: ["media_data:/app/data/media"]
     depends_on:

@@ -3,6 +3,7 @@ import { audioPreferences } from "./modules/audio-preferences.js";
 import { serviceTypeRoutes } from "./modules/service-types.js";
 import { people, peopleAuth } from "./modules/people.js";
 import Fastify from "fastify";
+import { RequestLogging } from "./request-logging.js";
 import multipart from "@fastify/multipart";
 import type { Database } from "@church/database";
 import { ZodError } from "zod";
@@ -12,6 +13,7 @@ import { planning } from "./modules/planning.js";
 export async function buildApp(db: Database, mediaDir: string) {
   const app = Fastify({
     logger: process.env.NODE_ENV !== "test",
+    logController: new RequestLogging(),
     bodyLimit: 1024 * 1024,
   });
   await app.register(multipart, {
