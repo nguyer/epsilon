@@ -94,6 +94,11 @@ function Root() {
         heading: "User management and roles",
         text: "People management and permissions are coming soon.",
       },
+      "/account": {
+        title: "My Account",
+        heading: "My Account",
+        text: "Account settings are coming soon.",
+      },
       "/media": {
         title: "Media",
         heading: "Your shared media library",

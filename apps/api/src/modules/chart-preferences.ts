@@ -48,7 +48,7 @@ export async function chartPreferences(
         serviceId = id.parse(req.params.serviceId),
         itemId = id.parse(req.params.itemId),
         { capo } = z
-          .object({ capo: z.number().int().min(-12).max(12) })
+          .object({ capo: z.number().int().min(0).max(12) })
           .strict()
           .parse(req.body);
       const [item] = await db

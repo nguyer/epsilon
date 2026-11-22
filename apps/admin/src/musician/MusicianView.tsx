@@ -1,5 +1,6 @@
 import { CapoMenu } from "./CapoMenu";
 import { capoKey } from "./capo";
+import { useKeepAwake } from "../useKeepAwake";
 import { useCurrentUser } from "../auth";
 import {
   ChartControlsProvider,
@@ -34,6 +35,7 @@ export function MusicianView(props: { exit: () => void }) {
   );
 }
 function MusicianWorkspace({ exit }: { exit: () => void }) {
+  const keepAwake = useKeepAwake("charts");
   const capoSaves = useRef<Promise<unknown>>(Promise.resolve());
   const [capos, setCapos] = useState<Record<string, number>>({});
   const [tracksEnabled, setTracksEnabled] = useState(true);
@@ -317,6 +319,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           <h2>{item?.title || item?.songTitle || "Choose a service"}</h2>
         </div>
         <CapoMenu
+          musicalKey={arrangement?.musicalKey}
           value={plan && item ? (capos[capoKey(plan.id, item.id)] ?? 0) : 0}
           disabled={!arrangement?.chart.trim()}
           change={(value) => {
@@ -391,6 +394,19 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 <p>No songs have been added to this service yet.</p>
               )}
             </>
+          )}
+          <label className="charts-enable-tracks">
+            <input
+              type="checkbox"
+              checked={keepAwake.enabled}
+              onChange={(event) => keepAwake.change(event.target.checked)}
+            />
+            Keep screen awake
+          </label>
+          {keepAwake.message && (
+            <p className="muted" role="status">
+              {keepAwake.message}
+            </p>
           )}
           <label className="charts-enable-tracks">
             <input

@@ -338,6 +338,6 @@ export const chartItemPreferences = pgTable(
   },
   (t) => [
     uniqueIndex("chart_item_user_unique").on(t.userId, t.itemId),
-    check("chart_capo_range", sql`${t.capo} between -12 and 12`),
+    check("chart_capo_range", sql`${t.capo} between 0 and 12`),
   ],
 );

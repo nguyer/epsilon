@@ -60,3 +60,22 @@ export function capoLine(line: string, capo: number, key = "") {
 export function capoKey(serviceId: string, itemId: string) {
   return `${serviceId}:${itemId}`;
 }
+
+export const transposeKeys = sharps.map((key, pitch) => ({
+  value: key,
+  label: key === flats[pitch] ? key : `${key} / ${flats[pitch]}`,
+}));
+export function displayedKey(original: string, capo: number) {
+  return transposeChord(original, 24 - capo);
+}
+export function capoForKey(original: string, target: string, current = 0) {
+  return (
+    Array.from({ length: 13 }, (_, n) => n)
+      .filter((capo) => displayedKey(original, capo) === target)
+      .sort(
+        (a, b) =>
+          Math.abs(a - current) - Math.abs(b - current) ||
+          Math.abs(a) - Math.abs(b),
+      )[0] ?? current
+  );
+}

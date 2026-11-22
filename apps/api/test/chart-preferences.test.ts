@@ -99,6 +99,7 @@ test(
         });
       assert.equal((await patch(a, 3)).statusCode, 200);
       assert.equal((await patch(a, 13)).statusCode, 400);
+      assert.equal((await patch(a, -1)).statusCode, 400);
       assert.equal((await patch(a, 1.5)).statusCode, 400);
       assert.equal((await patch(a, 2, items[1].id)).statusCode, 404);
       assert.equal((await patch(blocked, 2)).statusCode, 403);
@@ -115,14 +116,14 @@ test(
         ).json(),
         {},
       );
-      await patch(b, -2);
+      await patch(b, 10);
       await app.close();
       app = await buildApp(c.db, dir);
       assert.deepEqual((await app.inject({ url: path, headers: a })).json(), {
         [items[0].id]: 3,
       });
       assert.deepEqual((await app.inject({ url: path, headers: b })).json(), {
-        [items[0].id]: -2,
+        [items[0].id]: 10,
       });
       await patch(a, 0);
       assert.deepEqual((await app.inject({ url: path, headers: a })).json(), {

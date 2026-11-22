@@ -1010,3 +1010,10 @@
   display: grid;
   place-items: center;
 }
+
+.keep-awake-toggle {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}

@@ -184,6 +184,7 @@ test("device preview forwards shared authentication and blocks all library write
       "/people",
       "/media",
       "/settings",
+      "/account",
       "/plans/services/00000000-0000-4000-8000-000000000001",
       "/charts/services/00000000-0000-4000-8000-000000000001?page=2",
       "/songs",

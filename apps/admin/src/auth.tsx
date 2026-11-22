@@ -9,7 +9,7 @@ import { trackInputModality } from "./input-modality";
 import { setAudioCacheUser } from "./audio/range-cache";
 import "./signin.css";
 import { LoadingShell } from "./LoadingShell";
-import { AppLauncher } from "./AppLauncher";
+import { AccountToolbar } from "./AppHeader";
 import { canAccess, type CurrentUser } from "./access";
 export { canAccess } from "./access";
 const Auth = createContext<CurrentUser | null>(null);
@@ -170,6 +170,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const path = location.pathname.split("/")[1] || "";
   const allowed =
     path === "" ||
+    path === "account" ||
     (path === "settings" ? user.userType === "Admin" : canAccess(user, path));
   return (
     <Auth.Provider value={user}>
@@ -183,7 +184,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           <>
             <header>
               <h1>Access unavailable</h1>
-              <AppLauncher />
+              <AccountToolbar />
             </header>
             <p className="content">
               Your account does not have access to this app. Choose an available

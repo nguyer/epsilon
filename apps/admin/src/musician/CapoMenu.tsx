@@ -1,10 +1,13 @@
 import { useEffect, useRef } from "react";
+import { capoForKey, displayedKey, transposeKeys } from "./capo";
 import { AppIcon } from "../AppIcon";
 export function CapoMenu({
+  musicalKey,
   value,
   disabled,
   change,
 }: {
+  musicalKey?: string;
   value: number;
   disabled: boolean;
   change: (value: number) => void;
@@ -39,6 +42,26 @@ export function CapoMenu({
       </summary>
       <div className="charts-capo-popup">
         <h3>Transpose</h3>
+        <label>
+          Key
+          <select
+            aria-label="Key"
+            value={musicalKey ? displayedKey(musicalKey, value) : ""}
+            disabled={disabled || !musicalKey}
+            onChange={(event) => {
+              if (musicalKey)
+                change(capoForKey(musicalKey, event.target.value, value));
+            }}
+          >
+            {!musicalKey && <option value="">—</option>}
+            {transposeKeys.map((key) => (
+              <option key={key.value} value={key.value}>
+                {key.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="charts-capo-label">Capo</div>
         <div className="charts-transpose-stepper">
           <button
             type="button"
@@ -51,7 +74,6 @@ export function CapoMenu({
             <AppIcon name="close" />
           </button>
           <output aria-label="Capo" aria-live="polite">
-            {value > 0 ? "+" : ""}
             {value}
           </output>
           <button
@@ -59,7 +81,7 @@ export function CapoMenu({
             className="secondary"
             aria-label="Decrease capo"
             title="Decrease capo"
-            disabled={disabled || value <= -12}
+            disabled={disabled || value <= 0}
             onClick={() => change(value - 1)}
           >
             <AppIcon name="minus" />

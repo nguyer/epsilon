@@ -1,11 +1,14 @@
+import type { KeepAwakeSetting } from "../useKeepAwake";
 import type { Appearance } from "./appearance";
 export function SlidesSettings({
+  keepAwake,
   themes,
   appearance,
   change,
   back,
   saved,
 }: {
+  keepAwake: KeepAwakeSetting;
   themes: () => void;
   appearance: Appearance;
   change: (value: Appearance) => void;
@@ -55,6 +58,18 @@ export function SlidesSettings({
             </label>
           ))}
         </div>
+      </fieldset>
+      <fieldset className="appearance-settings">
+        <legend>Screen</legend>
+        <label className="keep-awake-toggle">
+          <input
+            type="checkbox"
+            checked={keepAwake.enabled}
+            onChange={(event) => keepAwake.change(event.target.checked)}
+          />
+          Keep screen awake
+        </label>
+        {keepAwake.message && <p role="status">{keepAwake.message}</p>}
       </fieldset>
       <p role="status">
         {saved

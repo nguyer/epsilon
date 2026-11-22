@@ -1,3 +1,4 @@
+import { useKeepAwake } from "../useKeepAwake";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type ConfidenceState } from "@church/slides-model";
 import { confidenceLayout } from "./confidence-layout";
@@ -72,6 +73,7 @@ export function ConfidenceCanvas({
   );
 }
 export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
+  useKeepAwake("slides");
   const [output, setOutput] = useState(emptyConfidence),
     [connected, setConnected] = useState(false),
     [screenError, setScreenError] = useState("");

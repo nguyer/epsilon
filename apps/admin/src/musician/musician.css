@@ -350,7 +350,7 @@
 }
 .platform-app[data-appearance="dark"]
   .musician-app
-  :is(input, select, textarea) {
+  :is(input:not([type="checkbox"]), select, textarea) {
   background: var(--control);
   color: var(--ink);
   border-color: var(--line);
@@ -1448,4 +1448,10 @@
   align-items: center;
   gap: 10px;
   margin: 20px 0;
+}
+
+.charts-capo-label {
+  font-size: 12px;
+  font-weight: 600;
+  margin: 14px 0 7px;
 }

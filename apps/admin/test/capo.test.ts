@@ -40,3 +40,21 @@ test("capo selections are isolated by service and set-list entry", () => {
   assert.equal(selections[capoKey("service2", "item1")] ?? 0, 0);
   assert.equal(selections[capoKey("service1", "item2")] ?? 0, 0);
 });
+
+test("specific keys and capo numbers stay in sync, including flat source keys", async () => {
+  const { displayedKey, capoForKey } = await import("../src/musician/capo");
+  assert.equal(capoForKey("D", "C"), 2);
+  assert.equal(capoForKey("C", "D"), 10);
+  assert.equal(displayedKey("Db", 0), "C#");
+  assert.equal(capoForKey("Db", "B"), 2);
+  for (const original of ["C", "D", "Eb", "F#", "Bb"]) {
+    for (let capo = 0; capo <= 12; capo++) {
+      const key = displayedKey(original, capo);
+      assert.equal(
+        displayedKey(original, capoForKey(original, key, capo)),
+        key,
+      );
+      assert.equal(capoForKey(original, key, capo), capo);
+    }
+  }
+});

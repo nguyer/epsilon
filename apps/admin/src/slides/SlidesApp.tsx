@@ -27,6 +27,7 @@ import { openSlidesChannel, applyLive, applySnapshot } from "./channel";
 import "./slides.css";
 import "./appearance.css";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
+import { useKeepAwake } from "../useKeepAwake";
 import { SlidesSettings } from "./SlidesSettings";
 import { SlidesIcon } from "./SlidesIcon";
 import { routeId, writeRoute } from "../routes";
@@ -74,6 +75,7 @@ const emptyOutput: OutputState = {
   blank: true,
 };
 export function AudienceScreen({ serviceId }: { serviceId: string }) {
+  useKeepAwake("slides");
   const [output, setOutput] = useState(emptyOutput),
     [connected, setConnected] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -228,6 +230,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     });
   }
 
+  const keepAwake = useKeepAwake("slides");
   const [appearance, setAppearance] = useState<Appearance>(() => {
     try {
       return readAppearance(window.localStorage);
@@ -889,6 +892,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             setThemes(true);
             writeRoute("/slides/themes");
           }}
+          keepAwake={keepAwake}
           appearance={appearance}
           change={changeAppearance}
           saved={appearanceSaved}
