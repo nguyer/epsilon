@@ -10,9 +10,9 @@ services:
     volumes: ["postgres_data:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U church -d church"]
-      interval: 3s
+      interval: ${DB_HEALTHCHECK_INTERVAL:-60s}
       timeout: 3s
-      retries: 20
+      retries: 3
   migrate:
     build: .
     command: ["node", "--import", "tsx", "packages/database/src/migrate.ts"]
@@ -23,6 +23,11 @@ services:
   app:
     build: .
     ports: ["127.0.0.1:3001:3001"]
+    healthcheck:
+      interval: ${APP_HEALTHCHECK_INTERVAL:-60s}
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     environment:
       LOG_HEALTH_CHECKS: ${LOG_HEALTH_CHECKS:-false}
       DATABASE_URL: postgres://church:${POSTGRES_PASSWORD:-church}@db:5432/church

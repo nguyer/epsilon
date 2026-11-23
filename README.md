@@ -614,3 +614,44 @@ PASS/FAIL and numerical error; it does not send sound to the speakers. The fixtu
 is a development-only page and is not included in the production application.
 Physical iPad/interface listening tests remain necessary for hardware-specific
 glitches and real-time CPU starvation.
+
+## NAS health-check frequency
+
+The database and app Docker health checks default to **60 seconds**. Frequent probe
+execution caused substantial Docker-daemon writes on the tested Synology NAS even
+when successful app health-check logs were suppressed. These longer intervals
+reduce probe executions; PostgreSQL durability, maintenance and data mounts are
+unchanged. Both containers require three consecutive failed checks before becoming
+unhealthy. Docker health status alone does not restart an unhealthy container.
+
+Override `DB_HEALTHCHECK_INTERVAL` and `APP_HEALTHCHECK_INTERVAL` in `.env.images`
+when a different monitoring frequency is needed. Successful app probe logging is
+still controlled separately by `LOG_HEALTH_CHECKS`.
+
+Compose overrides the app image's health-check interval, so an existing deployed
+image can use the new interval without pulling/rebuilding it or running migrations.
+Preserve deployment-specific volume/bind mounts when updating Compose. Apply the
+configuration with the currently installed images:
+
+```sh
+sudo docker compose --env-file .env.images -f compose.images.yaml config --quiet
+sudo docker compose --env-file .env.images -f compose.images.yaml up -d --no-deps --pull never db app
+```
+
+This briefly recreates the database and app containers. Do not add the temporary
+`compose.quiet-test.yaml` or `compose.logging-test.yaml` used during diagnosis.
+A plain `docker compose restart` does not apply health-check configuration changes.
+Longer check intervals also mean slower readiness reporting: a normal startup may
+wait up to roughly one minute for the database check and another minute for the
+app check. No `start_interval` setting is required, preserving Docker 24 compatibility.
+
+Check the effective intervals without printing database credentials:
+
+```sh
+sudo docker inspect epsilon-preview-db-1 epsilon-preview-app-1 \
+  --format '{{.Name}} {{json .Config.Healthcheck}}'
+```
+
+The interval should be `60000000000` (60 seconds in nanoseconds) and `Test` should
+not be `["NONE"]`. After startup settles, compare idle disk activity with browser
+clients closed; reduced probe activity cannot eliminate unrelated NAS writes.
