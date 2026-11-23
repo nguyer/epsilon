@@ -857,5 +857,11 @@
   "Show archived templates": "Show archived templates",
   "Show archived services": "Show archived services",
   "Archived template. Restore it to make changes.": "Archived template. Restore it to make changes.",
-  "Archived service. Restore it to make changes.": "Archived service. Restore it to make changes."
+  "Archived service. Restore it to make changes.": "Archived service. Restore it to make changes.",
+  "Add song": "Add song",
+  "Unsaved changes": "Unsaved changes",
+  "Save your changes before leaving?": "Save your changes before leaving?",
+  "Leave without saving": "Leave without saving",
+  "Save changes": "Save changes",
+  "Some changes are still unsaved. Review them before leaving.": "Some changes are still unsaved. Review them before leaving."
 }

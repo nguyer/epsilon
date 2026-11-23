@@ -8,7 +8,7 @@ import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Home } from "./Home";
 import { AuthGate, useOfflineSession } from "./auth";
 import { People } from "./People";
-import React, { lazy, Suspense, useEffect, useState } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./platform.css";
@@ -31,8 +31,9 @@ const AudienceScreen = lazy(() =>
   import("./slides/SlidesApp").then((m) => ({ default: m.AudienceScreen })),
 );
 import { ServicePlanner } from "./ServicePlanner";
-import { SongsLibrary } from "./SongsLibrary";
+import { SongsLibrary, type SongsLibraryHandle } from "./SongsLibrary";
 function App() {
+  const songEditor = useRef<SongsLibraryHandle>(null);
   const offline = useOfflineSession();
   const [readOnly, setReadOnly] = useState(false);
   useEffect(() => {
@@ -71,7 +72,13 @@ function App() {
     <>
       <header>
         <AppBrand app={plans ? "plans" : "songs"} />
-        <AccountToolbar />
+        <AccountToolbar
+          beforeLeave={
+            plans
+              ? undefined
+              : () => songEditor.current?.beforeLeave() ?? Promise.resolve(true)
+          }
+        />
       </header>
       {plans ? (
         <ServicePlanner
@@ -83,7 +90,7 @@ function App() {
           }
         />
       ) : (
-        <SongsLibrary readOnly={readOnly} />
+        <SongsLibrary ref={songEditor} readOnly={readOnly} />
       )}
     </>
   );

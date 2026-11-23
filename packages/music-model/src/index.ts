@@ -167,7 +167,7 @@ const stemRules: [StemPart, RegExp][] = [
   ["piano", /\b(piano|pno)\b/],
   [
     "keys",
-    /\b(keys?|keyboards?|organ|organo|teclados?|synth(?:s|esizer)?|pads?|hammond|rhodes)\b/,
+    /\b(keys?|keyboards?|organ|organo|teclados?|synth(?:s|esizer)?|pads?|arps?|hammond|rhodes)\b/,
   ],
   ["strings", /\b(strings?|cuerdas|violins?|violas?|cellos?)\b/],
   ["brass", /\b(brass|horns?|trumpets?|trombones?|tuba|metales)\b/],
@@ -177,7 +177,7 @@ const stemRules: [StemPart, RegExp][] = [
   ],
   [
     "background-vocals",
-    /\b(background vocals?|backing vocals?|bgv|bvs?|choirs?|chorus|coros?)\b/,
+    /\b(background vocals?|backing vocals?|bgvs?|bvs?|choirs?|chorus|coros?)\b/,
   ],
   ["tenor", /\b(tenor)\b/],
   ["alto", /\b(alto)\b/],

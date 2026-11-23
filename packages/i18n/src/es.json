@@ -857,5 +857,11 @@
   "Show archived templates": "Mostrar plantillas archivadas",
   "Show archived services": "Mostrar servicios archivados",
   "Archived template. Restore it to make changes.": "Plantilla archivada. Restáurala para hacer cambios.",
-  "Archived service. Restore it to make changes.": "Servicio archivado. Restáuralo para hacer cambios."
+  "Archived service. Restore it to make changes.": "Servicio archivado. Restáuralo para hacer cambios.",
+  "Add song": "Añadir canción",
+  "Unsaved changes": "Cambios sin guardar",
+  "Save your changes before leaving?": "¿Guardar los cambios antes de salir?",
+  "Leave without saving": "Salir sin guardar",
+  "Save changes": "Guardar cambios",
+  "Some changes are still unsaved. Review them before leaving.": "Aún hay cambios sin guardar. Revísalos antes de salir."
 }

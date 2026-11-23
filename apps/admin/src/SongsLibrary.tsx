@@ -1,7 +1,17 @@
 import { t as tr } from "./i18n";
-import { useEffect, useState } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import { useEditorDraft } from "./useEditorDraft";
+import { Modal } from "./slides/Modal";
 import {
   keys,
+  songInput,
+  arrangementInput,
   type Song,
   type Arrangement,
   type SongInput,
@@ -29,10 +39,50 @@ const emptyArrangement: ArrangementInput = {
   playbackGainDb: 0,
   durationSeconds: null,
 };
-export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
+export type SongsLibraryHandle = { beforeLeave: () => Promise<boolean> };
+type ArrangementEditorHandle = {
+  changed: () => boolean;
+  save: () => Promise<boolean>;
+  discard: () => void;
+};
+const songFields = (song: Song): SongInput => ({
+  title: song.title,
+  author: song.author,
+  ccli: song.ccli,
+  lyrics: song.lyrics,
+});
+const formatDuration = (seconds: number | null) =>
+  seconds == null
+    ? ""
+    : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+type ArrangementDraft = Omit<ArrangementInput, "durationSeconds"> & {
+  durationText: string;
+};
+const arrangementFields = (arr: ArrangementInput): ArrangementDraft => ({
+  name: arr.name,
+  musicalKey: arr.musicalKey,
+  bpm: arr.bpm,
+  timeSignature: arr.timeSignature,
+  chart: arr.chart,
+  playbackGainDb: arr.playbackGainDb,
+  durationText: formatDuration(arr.durationSeconds),
+});
+const arrangementPayload = ({
+  durationText,
+  ...draft
+}: ArrangementDraft): ArrangementInput => {
+  const [minutes, seconds] = durationText.split(":").map(Number);
+  return {
+    ...draft,
+    durationSeconds: durationText ? minutes * 60 + seconds : null,
+  };
+};
+export const SongsLibrary = forwardRef<
+  SongsLibraryHandle,
+  { readOnly: boolean }
+>(function SongsLibrary({ readOnly }, ref) {
   const [songs, setSongs] = useState<Song[]>([]),
     [song, setSong] = useState<Song | null>(null),
-    [draft, setDraft] = useState(emptySong),
     [query, setQuery] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -41,13 +91,155 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
     [trashedSong, setTrashedSong] = useState<Song | null>(null),
     [selected, setSelected] = useState<string | null>(null),
     [adding, setAdding] = useState(false);
+  const songEdit = useEditorDraft(
+    song?.id ?? (creating ? "new" : "none"),
+    song ? songFields(song) : emptySong,
+  );
+  const { draft, setDraft } = songEdit;
+  const songForm = useRef<HTMLFormElement>(null),
+    arrangementEditor = useRef<ArrangementEditorHandle>(null);
+  const [leaving, setLeaving] = useState(false),
+    [savingBeforeLeave, setSavingBeforeLeave] = useState(false),
+    [leaveError, setLeaveError] = useState("");
+  const pendingLeave = useRef<{
+    promise: Promise<boolean>;
+    resolve: (value: boolean) => void;
+  } | null>(null);
+  const hasChanges = () =>
+    !readOnly && (songEdit.changed() || !!arrangementEditor.current?.changed());
+  function finishLeave(allowed: boolean) {
+    const pending = pendingLeave.current;
+    pendingLeave.current = null;
+    setLeaving(false);
+    setLeaveError("");
+    pending?.resolve(allowed);
+  }
+  async function beforeLeave() {
+    if (busy || savingBeforeLeave) return false;
+    if (!hasChanges()) return true;
+    if (pendingLeave.current) return pendingLeave.current.promise;
+    let resolve!: (value: boolean) => void;
+    const promise = new Promise<boolean>((done) => {
+      resolve = done;
+    });
+    pendingLeave.current = { promise, resolve };
+    setLeaveError("");
+    setLeaving(true);
+    return promise;
+  }
+  useImperativeHandle(ref, () => ({ beforeLeave }));
+  const navigating = useRef(false);
+  async function navigate(action: () => void | Promise<void>) {
+    if (navigating.current) return;
+    navigating.current = true;
+    try {
+      if (await beforeLeave()) await action();
+    } finally {
+      navigating.current = false;
+    }
+  }
+  const navigation = useRef({ hasChanges, beforeLeave });
+  navigation.current = { hasChanges, beforeLeave };
+  useEffect(() => {
+    const unload = (event: BeforeUnloadEvent) => {
+      if (navigation.current.hasChanges()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    const link = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.altKey ||
+        !navigation.current.hasChanges()
+      )
+        return;
+      const anchor = (event.target as Element)?.closest?.("a[href]");
+      if (
+        !(anchor instanceof HTMLAnchorElement) ||
+        anchor.hasAttribute("download") ||
+        (anchor.target && anchor.target !== "_self")
+      )
+        return;
+      const url = new URL(anchor.href, location.href);
+      if (
+        !["http:", "https:"].includes(url.protocol) ||
+        url.href === location.href ||
+        (url.origin === location.origin &&
+          url.pathname === location.pathname &&
+          url.search === location.search &&
+          url.hash)
+      )
+        return;
+      event.preventDefault();
+      void navigation.current.beforeLeave().then((ok) => {
+        if (ok) location.assign(url.href);
+      });
+    };
+    window.addEventListener("beforeunload", unload);
+    document.addEventListener("click", link);
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      document.removeEventListener("click", link);
+      pendingLeave.current?.resolve(false);
+      pendingLeave.current = null;
+    };
+  }, []);
+  async function saveSong() {
+    if (
+      !songForm.current?.reportValidity() ||
+      !songInput.safeParse(draft).success
+    )
+      return false;
+    const snapshot = { ...draft };
+    return run(async () => {
+      const saved = await api<Song>(
+        song ? `/songs/${song.id}` : "/songs",
+        song ? "PUT" : "POST",
+        snapshot,
+      );
+      songEdit.saved(snapshot);
+      await refresh();
+      accept(await api<Song>(`/songs/${saved.id}`), adding ? "new" : selected);
+    });
+  }
+  async function saveAndLeave() {
+    setSavingBeforeLeave(true);
+    setLeaveError("");
+    try {
+      if (songEdit.changed() && !(await saveSong()))
+        throw new Error(tr("Could not save changes."));
+      if (
+        arrangementEditor.current?.changed() &&
+        !(await arrangementEditor.current.save())
+      )
+        throw new Error(tr("Could not save changes."));
+      if (hasChanges()) {
+        setLeaveError(
+          tr("Some changes are still unsaved. Review them before leaving."),
+        );
+        return;
+      }
+      finishLeave(true);
+    } catch (e) {
+      setLeaveError((e as Error).message);
+    } finally {
+      setSavingBeforeLeave(false);
+    }
+  }
   async function run(fn: () => Promise<void>) {
     setBusy(true);
     setError("");
     try {
       await fn();
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -59,12 +251,6 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
     setSong(s);
     setTrashedSong(null);
     setShowTrash(false);
-    setDraft({
-      title: s.title,
-      author: s.author,
-      ccli: s.ccli,
-      lyrics: s.lyrics,
-    });
     setCreating(false);
     const next =
       s.arrangements.find((a) => a.id === preferred)?.id ??
@@ -76,7 +262,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
       arrangement: preferred === "new" ? "new" : next,
     });
   }
-  async function reload(preferred: string | null = selected) {
+  async function reload(preferred: string | null = adding ? "new" : selected) {
     if (song) accept(await api<Song>(`/songs/${song.id}`), preferred);
   }
   useEffect(() => {
@@ -135,26 +321,30 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
             }))}
           selected={song?.id ?? trashedSong?.id}
           choose={(id) => {
-            if (showTrash) {
-              setTrashedSong(songs.find((s) => s.id === id) ?? null);
-              writeRoute("/songs", { trash: id });
-            } else
-              void run(async () => accept(await api<Song>(`/songs/${id}`)));
+            if (!showTrash && song?.id === id) return;
+            void navigate(async () => {
+              if (showTrash) {
+                setTrashedSong(songs.find((s) => s.id === id) ?? null);
+                writeRoute("/songs", { trash: id });
+              } else
+                await run(async () => accept(await api<Song>(`/songs/${id}`)));
+            });
           }}
           disabled={busy}
-          addLabel="Add song"
+          addLabel={tr("Add song")}
           add={
             readOnly || showTrash
               ? undefined
-              : () => {
-                  setCreating(true);
-                  setSong(null);
-                  setDraft(emptySong);
-                  setSelected(null);
-                  setAdding(false);
-                  setError("");
-                  writeRoute("/songs");
-                }
+              : () =>
+                  void navigate(() => {
+                    setCreating(true);
+                    setSong(null);
+                    setDraft(emptySong);
+                    setSelected(null);
+                    setAdding(false);
+                    setError("");
+                    writeRoute("/songs");
+                  })
           }
           filters={
             <>
@@ -174,16 +364,18 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                   checked={showTrash}
                   onChange={(e) => {
                     const next = e.target.checked;
-                    void run(async () => {
-                      await refresh(next);
-                      setShowTrash(next);
-                      setSong(null);
-                      setTrashedSong(null);
-                      setCreating(false);
-                      setAdding(false);
-                      setSelected(null);
-                      writeRoute("/songs", { trash: next ? "1" : undefined });
-                    });
+                    void navigate(() =>
+                      run(async () => {
+                        await refresh(next);
+                        setShowTrash(next);
+                        setSong(null);
+                        setTrashedSong(null);
+                        setCreating(false);
+                        setAdding(false);
+                        setSelected(null);
+                        writeRoute("/songs", { trash: next ? "1" : undefined });
+                      }).then(() => {}),
+                    );
                   }}
                 />
                 {tr("Show trashed songs")}
@@ -221,18 +413,11 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
           ) : creating || song ? (
             <>
               <form
+                ref={songForm}
                 className="song-details-form"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void run(async () => {
-                    const saved = await api<Song>(
-                      song ? `/songs/${song.id}` : "/songs",
-                      song ? "PUT" : "POST",
-                      draft,
-                    );
-                    await refresh();
-                    accept(await api<Song>(`/songs/${saved.id}`), selected);
-                  });
+                  void saveSong();
                 }}
               >
                 <div className="song-details-heading">
@@ -244,26 +429,28 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                       aria-label={tr("Move song to trash")}
                       title={tr("Move song to trash")}
                       disabled={busy}
-                      onClick={() => {
-                        if (
-                          !confirm(
-                            tr(
-                              "Move “{v0}” and all its arrangements and resources to trash?",
-                              { v0: song.title },
-                            ),
+                      onClick={() =>
+                        void navigate(() => {
+                          if (
+                            !confirm(
+                              tr(
+                                "Move “{v0}” and all its arrangements and resources to trash?",
+                                { v0: song.title },
+                              ),
+                            )
                           )
-                        )
-                          return;
-                        void run(async () => {
-                          await api(`/songs/${song.id}`, "DELETE");
-                          await refresh(false);
-                          setSong(null);
-                          setSelected(null);
-                          setAdding(false);
-                          setShowTrash(false);
-                          writeRoute("/songs");
-                        });
-                      }}
+                            return;
+                          void run(async () => {
+                            await api(`/songs/${song.id}`, "DELETE");
+                            await refresh(false);
+                            setSong(null);
+                            setSelected(null);
+                            setAdding(false);
+                            setShowTrash(false);
+                            writeRoute("/songs");
+                          });
+                        })
+                      }
                     >
                       <AppIcon name="trash" />
                     </button>
@@ -324,9 +511,12 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                       ]}
                       disabled={busy}
                       choose={(id) => {
-                        setAdding(id === "new");
-                        if (id !== "new") setSelected(id);
-                        writeRoute(`/songs/${song.id}`, { arrangement: id });
+                        if (id === (adding ? "new" : selected)) return;
+                        void navigate(() => {
+                          setAdding(id === "new");
+                          if (id !== "new") setSelected(id);
+                          writeRoute(`/songs/${song.id}`, { arrangement: id });
+                        });
                       }}
                     />
                     {!readOnly && (
@@ -336,12 +526,14 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                         title={tr("Add arrangement")}
                         aria-label={tr("Add arrangement")}
                         disabled={busy || adding}
-                        onClick={() => {
-                          setAdding(true);
-                          writeRoute(`/songs/${song.id}`, {
-                            arrangement: "new",
-                          });
-                        }}
+                        onClick={() =>
+                          void navigate(() => {
+                            setAdding(true);
+                            writeRoute(`/songs/${song.id}`, {
+                              arrangement: "new",
+                            });
+                          })
+                        }
                       >
                         <AppIcon name="add" />
                       </button>
@@ -349,6 +541,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                   </div>
                   {adding ? (
                     <ArrangementEditor
+                      ref={arrangementEditor}
                       key={"new-" + song.id}
                       busy={busy}
                       readOnly={readOnly}
@@ -365,18 +558,21 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                     />
                   ) : arrangement ? (
                     <ArrangementEditor
+                      ref={arrangementEditor}
                       key={arrangement.id}
                       value={arrangement}
                       busy={busy}
                       readOnly={readOnly}
                       trash={() =>
-                        run(async () => {
-                          await api(
-                            `/arrangements/${arrangement.id}`,
-                            "DELETE",
-                          );
-                          await reload(null);
-                        })
+                        navigate(() =>
+                          run(async () => {
+                            await api(
+                              `/arrangements/${arrangement.id}`,
+                              "DELETE",
+                            );
+                            await reload(null);
+                          }).then(() => {}),
+                        )
                       }
                       save={(data) =>
                         run(async () => {
@@ -404,7 +600,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                                 : undefined,
                           );
                           await reload();
-                        })
+                        }).then(() => {})
                       }
                       upload={async (files, kind, source, progress) => {
                         setBusy(true);
@@ -457,13 +653,15 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                               className="secondary"
                               disabled={busy}
                               onClick={() =>
-                                void run(async () => {
-                                  await api(
-                                    `/arrangements/${a.id}/restore`,
-                                    "POST",
-                                  );
-                                  await reload(a.id);
-                                })
+                                void navigate(() =>
+                                  run(async () => {
+                                    await api(
+                                      `/arrangements/${a.id}/restore`,
+                                      "POST",
+                                    );
+                                    await reload(a.id);
+                                  }).then(() => {}),
+                                )
                               }
                             >
                               {tr("Restore arrangement")}
@@ -485,172 +683,235 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
           )}
         </section>
       </div>
+      {leaving && (
+        <Modal
+          title={tr("Unsaved changes")}
+          busy={savingBeforeLeave}
+          close={() => finishLeave(false)}
+        >
+          <p>{tr("Save your changes before leaving?")}</p>
+          {leaveError && (
+            <p className="error" role="alert">
+              {leaveError}
+            </p>
+          )}
+          <div className="modal-actions">
+            <button
+              className="secondary"
+              disabled={savingBeforeLeave}
+              onClick={() => finishLeave(false)}
+            >
+              {tr("Cancel")}
+            </button>
+            <button
+              className="secondary"
+              disabled={savingBeforeLeave}
+              onClick={() => {
+                songEdit.discard();
+                arrangementEditor.current?.discard();
+                finishLeave(true);
+              }}
+            >
+              {tr("Leave without saving")}
+            </button>
+            <button
+              disabled={savingBeforeLeave}
+              onClick={() => void saveAndLeave()}
+            >
+              {savingBeforeLeave ? tr("Saving…") : tr("Save changes")}
+            </button>
+          </div>
+        </Modal>
+      )}
     </main>
   );
-}
-function ArrangementEditor({
-  value,
-  busy,
-  save,
-  upload,
-  resourceAction,
-  trash,
-  readOnly = false,
-}: {
-  value?: Arrangement;
-  busy: boolean;
-  save: (data: ArrangementInput) => Promise<void>;
-  upload?: (
-    files: File[],
-    kind: string,
-    source: string,
-    progress: (value: UploadProgress) => void,
-  ) => Promise<File[]>;
-  resourceAction?: ResourceAction;
-  trash?: () => Promise<void>;
-  readOnly?: boolean;
-}) {
-  const [draft, setDraft] = useState<ArrangementInput>(
-      value ?? emptyArrangement,
-    ),
-    [kind, setKind] = useState("pdf"),
+});
+const ArrangementEditor = forwardRef<
+  ArrangementEditorHandle,
+  {
+    value?: Arrangement;
+    busy: boolean;
+    save: (data: ArrangementInput) => Promise<boolean>;
+    upload?: (
+      files: File[],
+      kind: string,
+      source: string,
+      progress: (value: UploadProgress) => void,
+    ) => Promise<File[]>;
+    resourceAction?: ResourceAction;
+    trash?: () => Promise<void>;
+    readOnly?: boolean;
+  }
+>(function ArrangementEditor(
+  { value, busy, save, upload, resourceAction, trash, readOnly = false },
+  ref,
+) {
+  const edit = useEditorDraft(
+    value?.id ?? "new",
+    arrangementFields(value ?? emptyArrangement),
+  );
+  const { draft, setDraft } = edit;
+  const form = useRef<HTMLFormElement>(null);
+  async function saveCurrent() {
+    if (!form.current?.reportValidity()) return false;
+    if (draft.durationText && !/^\d{1,3}:[0-5]\d$/.test(draft.durationText))
+      return false;
+    const snapshot = { ...draft };
+    if (!arrangementInput.safeParse(arrangementPayload(snapshot)).success)
+      return false;
+    if (!(await save(arrangementPayload(snapshot)))) return false;
+    edit.saved(snapshot);
+    return true;
+  }
+  useImperativeHandle(ref, () => ({
+    changed: edit.changed,
+    save: saveCurrent,
+    discard: edit.discard,
+  }));
+  const [kind, setKind] = useState("pdf"),
     [source, setSource] = useState("existing"),
     [files, setFiles] = useState<File[]>([]),
     [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null),
     [fileInputVersion, setFileInputVersion] = useState(0);
-  useEffect(() => setDraft(value ?? emptyArrangement), [value]);
   return (
     <article>
       <form
+        ref={form}
         onSubmit={(e) => {
           e.preventDefault();
-          void save(draft);
+          void saveCurrent();
         }}
       >
-        <div className="arrangement-heading">
-          <h3>{value ? value.name : tr("New arrangement")}</h3>
-          {value && trash && !readOnly && (
-            <button
-              type="button"
-              className="secondary arrangement-trash library-trash-icon"
-              aria-label={tr("Move arrangement to trash")}
-              title={tr("Move arrangement to trash")}
-              disabled={busy}
-              onClick={() => {
-                if (
-                  confirm(
-                    tr("Move “{v0}” and its resources to trash?", {
-                      v0: value.name,
-                    }),
+        <fieldset disabled={busy || readOnly}>
+          <div className="arrangement-heading">
+            <h3>{value ? value.name : tr("New arrangement")}</h3>
+            {value && trash && !readOnly && (
+              <button
+                type="button"
+                className="secondary arrangement-trash library-trash-icon"
+                aria-label={tr("Move arrangement to trash")}
+                title={tr("Move arrangement to trash")}
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    confirm(
+                      tr("Move “{v0}” and its resources to trash?", {
+                        v0: value.name,
+                      }),
+                    )
                   )
-                )
-                  void trash();
-              }}
-            >
-              <AppIcon name="trash" />
-            </button>
-          )}
-        </div>
-        <div className="grid">
+                    void trash();
+                }}
+              >
+                <AppIcon name="trash" />
+              </button>
+            )}
+          </div>
+          <div className="grid">
+            <label>
+              {tr("Name")}
+              <input
+                required
+                maxLength={200}
+                value={draft.name}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+              />
+            </label>
+            <label>
+              {tr("Key")}
+              <select
+                value={draft.musicalKey}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    musicalKey: e.target
+                      .value as ArrangementInput["musicalKey"],
+                  })
+                }
+              >
+                {keys.map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {tr("Duration")}
+              <ArrangementLengthInput
+                value={draft.durationText}
+                change={(durationText) => setDraft({ ...draft, durationText })}
+              />
+            </label>
+            <label>
+              {tr("Tempo (BPM)")}
+              <input
+                type="number"
+                min={20}
+                max={300}
+                value={draft.bpm ?? ""}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    bpm: e.target.value ? Number(e.target.value) : null,
+                  })
+                }
+              />
+            </label>
+            <label>
+              {tr("Meter")}
+              <select
+                value={draft.timeSignature}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    timeSignature: e.target
+                      .value as ArrangementInput["timeSignature"],
+                  })
+                }
+              >
+                {["2/4", "3/4", "4/4", "6/8", "9/8", "12/8"].map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+          </div>
           <label>
-            {tr("Name")}
-            <input
-              required
-              maxLength={200}
-              value={draft.name}
-              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-            />
-          </label>
-          <label>
-            {tr("Key")}
-            <select
-              value={draft.musicalKey}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  musicalKey: e.target.value as ArrangementInput["musicalKey"],
-                })
-              }
-            >
-              {keys.map((k) => (
-                <option key={k}>{k}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {tr("Duration")}
-            <ArrangementLengthInput
-              value={draft.durationSeconds}
-              change={(durationSeconds) =>
-                setDraft({ ...draft, durationSeconds })
-              }
-            />
-          </label>
-          <label>
-            {tr("Tempo (BPM)")}
+            {tr("Playback level adjustment (dB)")}
             <input
               type="number"
-              min={20}
-              max={300}
-              value={draft.bpm ?? ""}
-              onChange={(e) =>
+              min={-24}
+              max={12}
+              step={0.5}
+              value={draft.playbackGainDb ?? 0}
+              disabled={busy || readOnly}
+              onChange={(event) =>
                 setDraft({
                   ...draft,
-                  bpm: e.target.value ? Number(e.target.value) : null,
+                  playbackGainDb: Number(event.target.value),
                 })
               }
             />
+            <small>
+              {tr(
+                "Shared by everyone. 0 dB leaves this arrangement unchanged.",
+              )}
+            </small>
           </label>
           <label>
-            {tr("Meter")}
-            <select
-              value={draft.timeSignature}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  timeSignature: e.target
-                    .value as ArrangementInput["timeSignature"],
-                })
+            {tr("ChordPro chart")}
+            <textarea
+              className="chart"
+              rows={18}
+              placeholder={
+                "[Verse 1]\n[G]Amazing grace, how [C]sweet the [G]sound"
               }
-            >
-              {["2/4", "3/4", "4/4", "6/8", "9/8", "12/8"].map((t) => (
-                <option key={t}>{t}</option>
-              ))}
-            </select>
+              value={draft.chart}
+              onChange={(e) => setDraft({ ...draft, chart: e.target.value })}
+            />
           </label>
-        </div>
-        <label>
-          {tr("Playback level adjustment (dB)")}
-          <input
-            type="number"
-            min={-24}
-            max={12}
-            step={0.5}
-            value={draft.playbackGainDb ?? 0}
-            disabled={busy || readOnly}
-            onChange={(event) =>
-              setDraft({ ...draft, playbackGainDb: Number(event.target.value) })
-            }
-          />
-          <small>
-            {tr("Shared by everyone. 0 dB leaves this arrangement unchanged.")}
-          </small>
-        </label>
-        <label>
-          {tr("ChordPro chart")}
-          <textarea
-            className="chart"
-            rows={18}
-            placeholder={
-              "[Verse 1]\n[G]Amazing grace, how [C]sweet the [G]sound"
-            }
-            value={draft.chart}
-            onChange={(e) => setDraft({ ...draft, chart: e.target.value })}
-          />
-        </label>
-        <button disabled={busy || readOnly}>
-          {value ? tr("Save arrangement") : tr("Add arrangement")}
-        </button>
+          <button disabled={busy || readOnly}>
+            {value ? tr("Save arrangement") : tr("Add arrangement")}
+          </button>
+        </fieldset>
       </form>
       {value && (
         <div className="resources">
@@ -775,36 +1036,28 @@ function ArrangementEditor({
       )}
     </article>
   );
-}
+});
 
 function ArrangementLengthInput({
   value,
   change,
 }: {
-  value: number | null;
-  change: (value: number | null) => void;
+  value: string;
+  change: (value: string) => void;
 }) {
-  const format = (seconds: number | null) =>
-    seconds == null
-      ? ""
-      : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  const [text, setText] = useState(format(value));
-  useEffect(() => setText(format(value)), [value]);
   return (
     <input
-      value={text}
+      value={value}
       placeholder="4:30"
       pattern="[0-9]{1,3}:[0-5][0-9]"
-      onChange={(e) => {
-        const next = e.target.value;
-        setText(next);
-        e.target.setCustomValidity("");
-        if (!next) change(null);
-        else if (/^\d{1,3}:[0-5]\d$/.test(next)) {
+      onChange={(event) => {
+        const next = event.target.value;
+        change(next);
+        event.target.setCustomValidity("");
+        if (/^\d{1,3}:[0-5]\d$/.test(next)) {
           const [minutes, seconds] = next.split(":").map(Number);
-          const duration = minutes * 60 + seconds;
-          if (duration <= 14400) change(duration);
-          else e.target.setCustomValidity(tr("Maximum length is 240:00"));
+          if (minutes * 60 + seconds > 14400)
+            event.target.setCustomValidity(tr("Maximum length is 240:00"));
         }
       }}
     />
