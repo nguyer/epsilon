@@ -1,3 +1,5 @@
+import { churchDefaultThemeId } from "@church/slides-model";
+import { t as tr } from "./i18n";
 import { useEffect, useState } from "react";
 import type { ServiceType } from "@church/planning-model";
 import { api } from "./api";
@@ -58,7 +60,7 @@ export function ServiceTypeManager({
   return (
     <div className="people-layout">
       <WorkspaceSidebar
-        label="Service Types"
+        label={tr("Service Types")}
         items={catalog?.types.map((t) => ({ id: t.id, label: t.name })) ?? []}
         selected={selected?.id}
         disabled={busy || !catalog}
@@ -84,10 +86,10 @@ export function ServiceTypeManager({
           </p>
         )}
         {!catalog ? (
-          <p>Loading service types…</p>
+          <p>{tr("Loading service types…")}</p>
         ) : selected || creating ? (
           <>
-            <h2>{selected?.name ?? "New service type"}</h2>
+            <h2>{selected?.name ?? tr("New service type")}</h2>
             <form
               className="planner-form"
               onSubmit={(e) => {
@@ -120,7 +122,7 @@ export function ServiceTypeManager({
             >
               <fieldset disabled={busy || readOnly}>
                 <label>
-                  Service type name
+                  {tr("Service type name")}
                   <input
                     required
                     maxLength={100}
@@ -129,7 +131,7 @@ export function ServiceTypeManager({
                   />
                 </label>
                 <label>
-                  Default slide theme
+                  {tr("Default slide theme")}
                   <select
                     required
                     value={theme}
@@ -137,18 +139,21 @@ export function ServiceTypeManager({
                   >
                     {catalog.themes.map((t) => (
                       <option key={t.id} value={t.id}>
-                        {t.name}
+                        {t.id === churchDefaultThemeId ? tr("Default") : t.name}
                       </option>
                     ))}
                   </select>
                 </label>
                 <p className="muted">
-                  Manage theme styles in Slides. Items using the service type
-                  default follow this selection.
+                  {tr(
+                    "Manage theme styles in Slides. Items using the service type default follow this selection.",
+                  )}
                 </p>
                 {!readOnly && (
                   <button>
-                    {selected ? "Save service type" : "Create service type"}
+                    {selected
+                      ? tr("Save service type")
+                      : tr("Create service type")}
                   </button>
                 )}
               </fieldset>
@@ -156,7 +161,7 @@ export function ServiceTypeManager({
           </>
         ) : (
           <p className="planner-empty">
-            Select a service type or add a new service type.
+            {tr("Select a service type or add a new service type.")}
           </p>
         )}
       </section>

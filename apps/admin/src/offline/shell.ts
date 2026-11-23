@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 let registration: Promise<ServiceWorkerRegistration> | undefined;
 export function registerOfflineShell() {
   if (
@@ -18,11 +19,15 @@ export function registerOfflineShell() {
 export async function verifyOfflineShell() {
   if (!window.isSecureContext)
     throw new Error(
-      "Offline launch requires HTTPS. Open εpsilon using its secure address.",
+      tr(
+        "Offline launch requires HTTPS. Open εpsilon using its secure address.",
+      ),
     );
   if (!("serviceWorker" in navigator) || import.meta.env.DEV)
     throw new Error(
-      "Offline launch is available in the built app, not the development server.",
+      tr(
+        "Offline launch is available in the built app, not the development server.",
+      ),
     );
   let active = await navigator.serviceWorker.getRegistration("/");
   if (!active?.active) {
@@ -36,7 +41,9 @@ export async function verifyOfflineShell() {
             () =>
               reject(
                 new Error(
-                  "The app is still preparing for offline use. Try again shortly.",
+                  tr(
+                    "The app is still preparing for offline use. Try again shortly.",
+                  ),
                 ),
               ),
             30000,
@@ -47,14 +54,14 @@ export async function verifyOfflineShell() {
       clearTimeout(timer);
     }
   }
-  if (!active.active) throw new Error("The offline app is not ready yet.");
+  if (!active.active) throw new Error(tr("The offline app is not ready yet."));
   const ready = await new Promise<boolean>((resolve, reject) => {
     const channel = new MessageChannel();
     const timer = setTimeout(() => {
       channel.port1.close();
       reject(
         new Error(
-          "Could not verify the offline app. Reconnect and reopen εpsilon.",
+          tr("Could not verify the offline app. Reconnect and reopen εpsilon."),
         ),
       );
     }, 10000);
@@ -69,7 +76,9 @@ export async function verifyOfflineShell() {
   });
   if (!ready)
     throw new Error(
-      "Some app files are missing. Reconnect and reopen εpsilon before downloading.",
+      tr(
+        "Some app files are missing. Reconnect and reopen εpsilon before downloading.",
+      ),
     );
   return { updateReady: !!active.waiting };
 }

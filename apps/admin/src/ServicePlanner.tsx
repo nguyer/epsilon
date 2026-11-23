@@ -1,3 +1,4 @@
+import { t as tr, getLanguage } from "./i18n";
 import { ServiceTypeFilter, useServiceTypeFilter } from "./ServiceTypeFilter";
 import { matchesServiceType } from "./service-type-filter";
 import { SlidesIcon } from "./slides/SlidesIcon";
@@ -27,8 +28,8 @@ import { ItemForm } from "./ServiceItemForm";
 
 const prettyDate = (date: string | null) =>
   !date
-    ? "Template"
-    : new Date(date + "T12:00:00").toLocaleDateString(undefined, {
+    ? tr("Template")
+    : new Date(date + "T12:00:00").toLocaleDateString(getLanguage(), {
         weekday: "short",
         year: "numeric",
         month: "short",
@@ -45,7 +46,8 @@ function timeAt(start: string, elapsed: number) {
     total = h * 60 + m + elapsed;
   return `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}${total >= 1440 ? " +" + Math.floor(total / 1440) + "d" : ""}`;
 }
-const itemName = (item: ServiceItem) => item.title || item.songTitle || "Song";
+const itemName = (item: ServiceItem) =>
+  item.title || item.songTitle || tr("Song");
 export function ServicePlanner({
   readOnly,
   openSong,
@@ -188,11 +190,11 @@ export function ServicePlanner({
   return (
     <main className="planner-shell people-page planner-workspace">
       <WorkspaceTabs
-        label="Plans sections"
+        label={tr("Plans sections")}
         items={[
-          { id: "services", label: "Services" },
-          { id: "templates", label: "Templates" },
-          { id: "types", label: "Service Types" },
+          { id: "services", label: tr("Services") },
+          { id: "templates", label: tr("Templates") },
+          { id: "types", label: tr("Service Types") },
         ]}
         value={manageTypes ? "types" : viewTemplates ? "templates" : "services"}
         disabled={busy || typeBusy}
@@ -208,8 +210,9 @@ export function ServicePlanner({
       />
       {readOnly && (
         <p className="device-banner">
-          Service plans · View only on this connection. Use the desktop
-          connection to edit.
+          {tr(
+            "Service plans · View only on this connection. Use the desktop connection to edit.",
+          )}
         </p>
       )}
       {manageTypes ? (
@@ -222,7 +225,7 @@ export function ServicePlanner({
         <div className="people-layout">
           <WorkspaceSidebar
             tools={<ServiceTypeFilter filter={typeFilter} disabled={busy} />}
-            label={viewTemplates ? "Templates" : "Services"}
+            label={viewTemplates ? tr("Templates") : tr("Services")}
             items={plans
               .filter(
                 (p) =>
@@ -236,14 +239,14 @@ export function ServicePlanner({
                 detail:
                   (service.isTemplate
                     ? (types.find((t) => t.id === service.serviceTypeId)
-                        ?.name ?? "Template")
+                        ?.name ?? tr("Template"))
                     : prettyDate(service.serviceDate)) +
                   (service.startTime ? " · " + service.startTime : ""),
               }))}
             selected={plan?.id}
             choose={select}
             disabled={busy}
-            addLabel={viewTemplates ? "Add template" : "Add service"}
+            addLabel={viewTemplates ? tr("Add template") : tr("Add service")}
             add={
               readOnly
                 ? undefined
@@ -264,7 +267,9 @@ export function ServicePlanner({
                   checked={showArchived}
                   onChange={(e) => setShowArchived(e.target.checked)}
                 />
-                Show archived {viewTemplates ? "templates" : "services"}
+                {viewTemplates
+                  ? tr("Show archived templates")
+                  : tr("Show archived services")}
               </label>
             }
           />
@@ -274,12 +279,14 @@ export function ServicePlanner({
                 {error}
               </p>
             )}
-            {busy && <p role="status">Saving or loading service…</p>}
+            {busy && <p role="status">{tr("Saving or loading service…")}</p>}
             {creating ? (
               <>
-                <small>NEW SERVICE</small>
+                <small>{tr("NEW SERVICE")}</small>
                 <h2>
-                  {viewTemplates ? "Build a template" : "Build a service"}
+                  {viewTemplates
+                    ? tr("Build a template")
+                    : tr("Build a service")}
                 </h2>
                 <MetadataForm
                   template={viewTemplates}
@@ -301,7 +308,9 @@ export function ServicePlanner({
               <>
                 <div className="service-pane-heading">
                   <div>
-                    <small>{plan.isTemplate ? "TEMPLATE" : "SERVICE"}</small>
+                    <small>
+                      {plan.isTemplate ? tr("TEMPLATE") : tr("SERVICE")}
+                    </small>
                     <h2>{plan.title}</h2>
                     <p>
                       {prettyDate(plan.serviceDate)}
@@ -325,15 +334,16 @@ export function ServicePlanner({
                 </div>
                 {plan.archivedAt && (
                   <p className="device-banner">
-                    Archived {plan.isTemplate ? "template" : "service"}. Restore
-                    it to make changes.
+                    {plan.isTemplate
+                      ? tr("Archived template. Restore it to make changes.")
+                      : tr("Archived service. Restore it to make changes.")}
                   </p>
                 )}
                 {readOnly || plan.archivedAt ? (
                   plan.notes && <p className="plan-notes">{plan.notes}</p>
                 ) : (
                   <details className="plan-settings">
-                    <summary>Service details</summary>
+                    <summary>{tr("Service details")}</summary>
                     <MetadataForm
                       template={!!plan.isTemplate}
                       types={types}
@@ -351,15 +361,19 @@ export function ServicePlanner({
                   </details>
                 )}
                 <p className="plan-summary">
-                  {plan.items.length} items · {total} estimated minutes
-                  {unspecified ? ` · ${unspecified} without an estimate` : ""}
+                  {plan.items.length} {tr("items ·")} {total}{" "}
+                  {tr("estimated minutes")}
+                  {unspecified
+                    ? tr(" · {v0} without an estimate", { v0: unspecified })
+                    : ""}
                 </p>
                 {!plan.items.length && (
                   <div className="plan-empty">
-                    <h3>Order of Service</h3>
+                    <h3>{tr("Order of Service")}</h3>
                     <p>
-                      The are currently no items in this service. Add an item
-                      below to get started building your service.
+                      {tr(
+                        "The are currently no items in this service. Add an item below to get started building your service.",
+                      )}
                     </p>
                   </div>
                 )}
@@ -390,23 +404,33 @@ export function ServicePlanner({
                           <span
                             className="service-item-kind"
                             role="img"
-                            aria-label={item.kind}
-                            title={item.kind}
+                            aria-label={tr(
+                              item.kind.charAt(0).toUpperCase() +
+                                item.kind.slice(1),
+                            )}
+                            title={tr(
+                              item.kind.charAt(0).toUpperCase() +
+                                item.kind.slice(1),
+                            )}
                           >
                             <SlidesIcon name={item.kind} />
                           </span>
                           <div className="service-item-description">
                             <h3>{itemName(item)}</h3>
                             <small>
-                              {item.kind.toUpperCase()}
+                              {tr(
+                                item.kind.charAt(0).toUpperCase() +
+                                  item.kind.slice(1),
+                              ).toLocaleUpperCase()}
                               {plan.startTime
-                                ? " · est. " + timeAt(plan.startTime, elapsed)
+                                ? tr(" · est. ") +
+                                  timeAt(plan.startTime, elapsed)
                                 : ""}
                             </small>
                             {item.kind === "song" && item.arrangementId && (
                               <p className="muted">
-                                {item.songTitle} · {item.arrangementName} · Key{" "}
-                                {item.musicalKey}
+                                {item.songTitle} · {item.arrangementName}{" "}
+                                {tr("· Key")} {item.musicalKey}
                               </p>
                             )}
                             {item.notes && (
@@ -414,22 +438,24 @@ export function ServicePlanner({
                             )}
                             <p className="item-duration">
                               {item.durationMinutes
-                                ? item.durationMinutes + " min"
-                                : "No estimate"}
+                                ? item.durationMinutes + tr(" min")
+                                : tr("No estimate")}
                             </p>
                           </div>
                           <div
                             className="service-item-actions"
                             role="group"
-                            aria-label={`Actions for ${itemName(item)}`}
+                            aria-label={tr("Actions for {v0}", {
+                              v0: itemName(item),
+                            })}
                           >
                             {item.songId && (
                               <button
                                 type="button"
                                 className="secondary"
                                 disabled={busy}
-                                aria-label="Open arrangement"
-                                title="Open arrangement"
+                                aria-label={tr("Open arrangement")}
+                                title={tr("Open arrangement")}
                                 onClick={() =>
                                   openSong(item.songId!, item.arrangementId)
                                 }
@@ -445,13 +471,13 @@ export function ServicePlanner({
                                   disabled={busy}
                                   aria-label={
                                     editing === item.id
-                                      ? "Cancel edit"
-                                      : "Edit item"
+                                      ? tr("Cancel edit")
+                                      : tr("Edit item")
                                   }
                                   title={
                                     editing === item.id
-                                      ? "Cancel edit"
-                                      : "Edit item"
+                                      ? tr("Cancel edit")
+                                      : tr("Edit item")
                                   }
                                   aria-pressed={editing === item.id}
                                   onClick={() =>
@@ -466,12 +492,14 @@ export function ServicePlanner({
                                   type="button"
                                   className="secondary"
                                   disabled={busy}
-                                  aria-label="Remove item"
-                                  title="Remove item"
+                                  aria-label={tr("Remove item")}
+                                  title={tr("Remove item")}
                                   onClick={() => {
                                     if (
                                       confirm(
-                                        `Remove “${itemName(item)}” from this service?`,
+                                        tr("Remove “{v0}” from this service?", {
+                                          v0: itemName(item),
+                                        }),
                                       )
                                     )
                                       void change(
@@ -524,14 +552,15 @@ export function ServicePlanner({
                     }
                   >
                     <AppIcon name="add" />
-                    Add item
+                    {tr("Add item")}
                   </button>
                 )}
               </>
             ) : (
               <p className="planner-empty">
-                Select a {viewTemplates ? "template" : "service"} or add a new{" "}
-                {viewTemplates ? "template" : "service"}.
+                {viewTemplates
+                  ? tr("Select a template or add a new template.")
+                  : tr("Select a service or add a new service.")}
               </p>
             )}
           </section>
@@ -633,7 +662,7 @@ function MetadataForm({
       <fieldset disabled={busy}>
         <div className="grid">
           <label>
-            Service type
+            {tr("Service type")}
             <select
               required={template}
               value={serviceTypeId}
@@ -647,7 +676,7 @@ function MetadataForm({
               }}
             >
               <option value="">
-                {template ? "Choose a service type" : "No service type"}
+                {template ? tr("Choose a service type") : tr("No service type")}
               </option>
               {types.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -658,7 +687,7 @@ function MetadataForm({
           </label>
           {!value && !template && serviceTypeId && (
             <label>
-              Create from template
+              {tr("Create from template")}
               <select
                 value={templateId}
                 onChange={(e) => {
@@ -676,7 +705,7 @@ function MetadataForm({
                   }
                 }}
               >
-                <option value="">Start empty</option>
+                <option value="">{tr("Start empty")}</option>
                 {templates
                   .filter((t) => t.serviceTypeId === serviceTypeId)
                   .map((t) => (
@@ -688,7 +717,7 @@ function MetadataForm({
             </label>
           )}
           <label>
-            {template ? "Template title" : "Service title"}
+            {template ? tr("Template title") : tr("Service title")}
             <input
               required
               maxLength={200}
@@ -699,7 +728,7 @@ function MetadataForm({
           {!template && (
             <>
               <label>
-                Service date
+                {tr("Service date")}
                 <input
                   required
                   type="date"
@@ -710,7 +739,7 @@ function MetadataForm({
             </>
           )}
           <label>
-            Start time (optional)
+            {tr("Start time (optional)")}
             <input
               type="time"
               value={time}
@@ -718,7 +747,7 @@ function MetadataForm({
             />
           </label>
           <label>
-            Location
+            {tr("Location")}
             <input
               maxLength={200}
               value={location}
@@ -727,7 +756,7 @@ function MetadataForm({
           </label>
         </div>
         <label>
-          Service notes
+          {tr("Service notes")}
           <textarea
             rows={3}
             maxLength={20000}
@@ -737,10 +766,10 @@ function MetadataForm({
         </label>
         <button>
           {value
-            ? "Save details"
+            ? tr("Save details")
             : template
-              ? "Create template"
-              : "Create service"}
+              ? tr("Create template")
+              : tr("Create service")}
         </button>
       </fieldset>
     </form>

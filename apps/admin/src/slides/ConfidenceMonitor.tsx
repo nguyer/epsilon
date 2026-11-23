@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useKeepAwake } from "../useKeepAwake";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type ConfidenceState } from "@church/slides-model";
@@ -42,7 +43,7 @@ export function ConfidenceCanvas({
       ref={host}
       className="confidence-canvas"
       role="img"
-      aria-label="Confidence monitor"
+      aria-label={tr("Confidence monitor")}
     >
       <div className="confidence-content" style={{ fontSize: font }}>
         <div className="confidence-current">
@@ -59,12 +60,15 @@ export function ConfidenceCanvas({
         )}
       </div>
       <div className="confidence-times" style={{ fontSize: 48 * scale }}>
-        <time aria-label="Current time" dateTime={new Date(now).toISOString()}>
+        <time
+          aria-label={tr("Current time")}
+          dateTime={new Date(now).toISOString()}
+        >
           {formatClock(now)}
         </time>
         <span
           className="confidence-elapsed"
-          aria-label="Time on current service item"
+          aria-label={tr("Time on current service item")}
         >
           {elapsedTime(output.itemStartedAt, now)}
         </span>
@@ -95,22 +99,26 @@ export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
       <div className="screen-actions">
         <button
           className="audience-fullscreen"
-          aria-label="Full screen"
-          title="Full screen"
+          aria-label={tr("Full screen")}
+          title={tr("Full screen")}
           onClick={async () => {
             try {
               if (!host.current?.requestFullscreen) throw new Error();
               await host.current.requestFullscreen();
               setScreenError("");
             } catch {
-              setScreenError("Full screen isn't available in this browser.");
+              setScreenError(
+                tr("Full screen isn't available in this browser."),
+              );
             }
           }}
         >
           <SlidesIcon name="fullscreen" />
         </button>
         {screenError && <span role="status">{screenError}</span>}
-        {!connected && <span>Connection lost · holding last slide</span>}
+        {!connected && (
+          <span>{tr("Connection lost · holding last slide")}</span>
+        )}
       </div>
     </div>
   );

@@ -655,3 +655,22 @@ sudo docker inspect epsilon-preview-db-1 epsilon-preview-app-1 \
 The interval should be `60000000000` (60 seconds in nanoseconds) and `Test` should
 not be `["NONE"]`. After startup settles, compare idle disk activity with browser
 clients closed; reduced probe activity cannot eliminate unrelated NAS writes.
+
+### Languages
+
+English and Español are available throughout the interface. Admins can choose
+the server's default in **System settings → Default language**. Each user can
+choose **My Account → Language**, or leave **Use server default** selected.
+Existing accounts follow the server default; the initial server default is English.
+Changes apply on the user's next account refresh/reconnect. The last resolved
+language and account preference are retained for offline Charts on that device.
+Song lyrics, chart content, names and other user-authored content are not translated.
+
+Interface messages live in `packages/i18n/src/en.json` and `es.json`, using the
+same keys and named interpolation tokens in both catalogs. Technical names such
+as ChordPro, MIDI and font families remain unchanged. Keep enum values, routes and
+stored data separate from translated display labels. `apps/admin/test/i18n.test.ts`
+checks catalog parity, interpolation, literal translation calls and visible JSX.
+API errors use the requesting app's `Accept-Language` header. Apply database
+migrations as usual when updating an existing installation; no existing account
+or service data is rewritten by the language migration.

@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { SidebarToggle } from "./Sidebar";
 import type { ReactNode } from "react";
 import { AppIcon } from "./AppIcon";
@@ -10,8 +11,8 @@ export function AppBrand({ app }: { app: string }) {
       app === "home"
         ? "εpsilon"
         : app === "account"
-          ? "My Account"
-          : (entry?.name ?? "System settings");
+          ? tr("My Account")
+          : (entry?.name ?? tr("System settings"));
   return (
     <div className="app-brand">
       <SidebarToggle />

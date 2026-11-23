@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { ServiceDetail, ServiceType } from "@church/planning-model";
 import type { Song } from "@church/music-model";
 import {
@@ -18,7 +19,9 @@ export async function downloadService(
     const response = await request("/api" + path, { signal });
     if (!response.ok)
       throw new Error(
-        "Could not download this service. Check your connection and access.",
+        tr(
+          "Could not download this service. Check your connection and access.",
+        ),
       );
     return response.json();
   };
@@ -55,14 +58,18 @@ export async function downloadService(
           signal,
         });
         if (!response.ok)
-          throw new Error(`Could not download ${resource.name}.`);
+          throw new Error(
+            tr("Could not download {v0}.", { v0: resource.name }),
+          );
         const blob = await response.blob();
         if (
           !blob.size ||
           blob.size !== resource.bytes ||
           (await blob.slice(0, 5).text()) !== "%PDF-"
         )
-          throw new Error(`The PDF ${resource.name} is incomplete or invalid.`);
+          throw new Error(
+            tr("The PDF {v0} is incomplete or invalid.", { v0: resource.name }),
+          );
         pdfs[resource.id] = blob;
       }
     progress(index + 1, ids.length + 1);
@@ -70,7 +77,9 @@ export async function downloadService(
   // Avoid marking a mixed revision complete if someone changed the service mid-download.
   const latest = await json<ServiceDetail>(`/services/${id}`);
   if (latest.revision !== service.revision)
-    throw new Error("The service changed during download. Please try again.");
+    throw new Error(
+      tr("The service changed during download. Please try again."),
+    );
   signal.throwIfAborted();
   const record: SavedService = {
     key: savedServiceKey(user, id),

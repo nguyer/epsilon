@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { connectWavChunk } from "./chunk-playback";
 import {
   rehearsalMixInput,
@@ -125,13 +126,15 @@ export class RehearsalEngine {
     progress: (count: number) => void,
   ) {
     if (resources.length > 32)
-      throw new Error("Playback supports up to 32 stems per arrangement.");
+      throw new Error(tr("Playback supports up to 32 stems per arrangement."));
     if (
       resources.filter((r) => !isWav(r)).reduce((sum, r) => sum + r.bytes, 0) >
       250 * 1024 * 1024
     )
       throw new Error(
-        "Compressed audio exceeds the 250 MB loading limit. Use PCM WAV stems for large arrangements.",
+        tr(
+          "Compressed audio exceeds the 250 MB loading limit. Use PCM WAV stems for large arrangements.",
+        ),
       );
     const decodedBudget = resources.some(isWav) ? 128 : 512;
     const wavs = resources.filter(isWav),
@@ -159,18 +162,23 @@ export class RehearsalEngine {
         } catch (error) {
           signal.throwIfAborted();
           throw new Error(
-            `Cannot decode ${resource.name}. Try a PCM WAV export.`,
+            tr("Cannot decode {v0}. Try a PCM WAV export.", {
+              v0: resource.name,
+            }),
             { cause: error },
           );
         }
         memory += buffer.length * buffer.numberOfChannels * 4;
         if (memory > decodedBudget * 1024 * 1024)
           throw new Error(
-            `Decoded compressed audio exceeds the ${decodedBudget} MB loading budget. Use PCM WAV stems for large arrangements.`,
+            tr(
+              "Decoded compressed audio exceeds the {v0} MB loading budget. Use PCM WAV stems for large arrangements.",
+              { v0: decodedBudget },
+            ),
           );
       }
       signal.throwIfAborted();
-      if (this.disposed) throw new Error("Player closed");
+      if (this.disposed) throw new Error(tr("Player closed"));
       const duration = wav?.duration ?? buffer!.duration;
       const gain = this.context.createGain();
       gain.channelCount = 2;
@@ -201,7 +209,7 @@ export class RehearsalEngine {
       this.duration = Math.max(this.duration, duration);
       progress(this.tracks.size);
     }
-    if (!this.duration) throw new Error("No playable audio found");
+    if (!this.duration) throw new Error(tr("No playable audio found"));
     const bytesPerSecond = [...this.tracks.values()].reduce(
       (sum, track) =>
         sum + (track.wav ? track.wav.sampleRate * track.wav.channels * 4 : 0),
@@ -229,7 +237,7 @@ export class RehearsalEngine {
     if (this.streaming) {
       const chunks = await this.prepareWindow(0, signal);
       signal.throwIfAborted();
-      if (this.disposed) throw new Error("Player closed");
+      if (this.disposed) throw new Error(tr("Player closed"));
       this.prepared = { offset: 0, chunks };
     }
   }
@@ -251,7 +259,9 @@ export class RehearsalEngine {
     await this.context.resume();
     if (command !== this.command || this.disposed) return;
     if (this.context.state !== "running")
-      throw new Error("Audio is suspended. Tap Play again to enable audio.");
+      throw new Error(
+        tr("Audio is suspended. Tap Play again to enable audio."),
+      );
     this.refreshOutputChannels();
     if (this.offset >= this.duration) this.offset = 0;
     if (this.streaming) {
@@ -353,7 +363,9 @@ export class RehearsalEngine {
       if (!track.wav || start >= track.duration) continue;
       const chunk = buffers.get(id);
       if (!chunk)
-        throw new Error(`Audio is missing for ${track.resource.name}.`);
+        throw new Error(
+          tr("Audio is missing for {v0}.", { v0: track.resource.name }),
+        );
       const scheduled = connectWavChunk(
         this.context,
         chunk,
@@ -449,8 +461,9 @@ export class RehearsalEngine {
       const resumeAt = Math.min(this.position, this.queuedUntil);
       this.pause();
       this.offset = resumeAt;
-      this.runtimeError =
-        "Playback stopped because the audio buffer ran out. Check the connection and press Play to buffer and resume all stems together.";
+      this.runtimeError = tr(
+        "Playback stopped because the audio buffer ran out. Check the connection and press Play to buffer and resume all stems together.",
+      );
       return;
     }
     if (
@@ -467,13 +480,18 @@ export class RehearsalEngine {
         if (command !== this.command || !this.playing) return;
         const when = this.startedAt + (start - this.offset);
         if (when < this.context.currentTime + 0.05)
-          throw new Error("Audio arrived too late for synchronized playback.");
+          throw new Error(
+            tr("Audio arrived too late for synchronized playback."),
+          );
         this.scheduleChunk(buffers, start, end, when, command);
       })
       .catch((error) => {
         if (command !== this.command || this.disposed) return;
         this.pause();
-        this.runtimeError = `Playback stopped: ${(error as Error).message} Press Play to buffer and resume all stems together.`;
+        this.runtimeError = tr(
+          "Playback stopped: {v0} Press Play to buffer and resume all stems together.",
+          { v0: (error as Error).message },
+        );
       })
       .finally(() => {
         if (command === this.command) this.streamPending = false;
@@ -495,15 +513,15 @@ export class RehearsalEngine {
   }
   setRoute(id: string, route: OutputRoute) {
     if (this.playing || this.buffering)
-      throw new Error("Pause playback before changing output routing.");
+      throw new Error(tr("Pause playback before changing output routing."));
     const first = route.kind === "mono" ? route.channel : route.firstChannel;
     const last = first + (route.kind === "stereo" ? 1 : 0);
     if (!Number.isInteger(first) || first < 0 || last >= this.outputChannels)
       throw new Error(
-        "That output is not exposed by this browser and interface.",
+        tr("That output is not exposed by this browser and interface."),
       );
     const track = this.tracks.get(id);
-    if (!track) throw new Error("Stem not loaded");
+    if (!track) throw new Error(tr("Stem not loaded"));
     this.preferredRoutes.set(id, route);
     track.splitter.disconnect();
     track.mono.disconnect();
@@ -522,7 +540,7 @@ export class RehearsalEngine {
    * Called again after resume because Safari may report stereo until audio unlocks. */
   refreshOutputChannels() {
     if (this.playing || this.buffering)
-      throw new Error("Pause playback before changing output routing.");
+      throw new Error(tr("Pause playback before changing output routing."));
     if (this.disposed || this.context.state === "closed") return false;
     const destination = this.context.destination;
     const available = Math.max(
@@ -569,7 +587,9 @@ export class RehearsalEngine {
       ids.some((id) => !this.tracks.has(id))
     )
       throw new Error(
-        "The saved mix stem list has changed. Review its routing before applying.",
+        tr(
+          "The saved mix stem list has changed. Review its routing before applying.",
+        ),
       );
     for (const track of Object.values(mix.tracks)) {
       const first =
@@ -581,7 +601,9 @@ export class RehearsalEngine {
         this.outputChannels
       )
         throw new Error(
-          "The saved mix uses an unavailable output. Adjust its routing before applying.",
+          tr(
+            "The saved mix uses an unavailable output. Adjust its routing before applying.",
+          ),
         );
     }
     for (const [id, track] of Object.entries(mix.tracks)) {
@@ -592,7 +614,7 @@ export class RehearsalEngine {
   }
   setArrangementLevel(db: number) {
     if (!Number.isFinite(db) || db < -24 || db > 12)
-      throw new Error("Arrangement level must be between -24 and +12 dB.");
+      throw new Error(tr("Arrangement level must be between -24 and +12 dB."));
     this.arrangementLevelDb = db;
     this.setMaster(this.masterVolume);
   }
@@ -651,7 +673,7 @@ export class RehearsalEngine {
       typeof navigator === "undefined"
         ? undefined
         : (navigator as unknown as PlaybackNavigator).audioSession;
-    return `${this.context.state} · ${this.context.sampleRate} Hz · session ${session?.type ?? "browser default"}`;
+    return `${this.context.state} · ${this.context.sampleRate} Hz · session ${session?.type ?? tr("browser default")}`;
   }
   private stopTones() {
     for (const tone of this.tones) {
@@ -663,19 +685,19 @@ export class RehearsalEngine {
   }
   async testOutput(channel: number) {
     if (this.disposed || this.playing || this.buffering)
-      throw new Error("Stop playback before testing outputs.");
+      throw new Error(tr("Stop playback before testing outputs."));
     if (
       !Number.isInteger(channel) ||
       channel < 0 ||
       channel >= this.outputChannels
     )
-      throw new Error("Output unavailable");
+      throw new Error(tr("Output unavailable"));
     const command = ++this.command;
     requestPlaybackSession();
     await this.context.resume();
     if (command !== this.command || this.disposed) return;
     if (this.context.state !== "running")
-      throw new Error("Audio is suspended. Tap the test button again.");
+      throw new Error(tr("Audio is suspended. Tap the test button again."));
     this.stopTones();
     const source = this.context.createOscillator(),
       gain = this.context.createGain();

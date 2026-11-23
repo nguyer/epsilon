@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 export const pedalActions = [
   "previous-page",
   "next-page",
@@ -10,14 +11,30 @@ export const pedalActions = [
 ] as const;
 export type PedalAction = (typeof pedalActions)[number];
 export const pedalActionLabels: Record<PedalAction, string> = {
-  "previous-page": "Previous page",
-  "next-page": "Next page",
-  "previous-song": "Previous song",
-  "next-song": "Next song",
-  "play-pause": "Play / pause",
-  play: "Play",
-  pause: "Pause",
-  stop: "Stop",
+  get "previous-page"() {
+    return tr("Previous page");
+  },
+  get "next-page"() {
+    return tr("Next page");
+  },
+  get "previous-song"() {
+    return tr("Previous song");
+  },
+  get "next-song"() {
+    return tr("Next song");
+  },
+  get "play-pause"() {
+    return tr("Play / pause");
+  },
+  get play() {
+    return tr("Play");
+  },
+  get pause() {
+    return tr("Pause");
+  },
+  get stop() {
+    return tr("Stop");
+  },
 };
 export type PedalTrigger =
   | {
@@ -138,13 +155,23 @@ export function bindPedal(
 }
 export function triggerLabel(trigger: PedalTrigger) {
   if (trigger.type === "midi")
-    return `${trigger.inputName} · Ch ${trigger.channel} · ${trigger.kind === "cc" ? "CC" : trigger.kind === "note" ? "Note" : "Program"} ${trigger.number}`;
+    return tr("{v0} · Ch {v1} · {v2} {v3}", {
+      v0: trigger.inputName,
+      v1: trigger.channel,
+      v2:
+        trigger.kind === "cc"
+          ? "CC"
+          : trigger.kind === "note"
+            ? tr("Note")
+            : tr("Program"),
+      v3: trigger.number,
+    });
   return [
     trigger.ctrl && "Ctrl",
     trigger.alt && "Alt",
     trigger.shift && "Shift",
     trigger.meta && "Meta",
-    trigger.key === " " ? "Space" : trigger.key.replace("Arrow", ""),
+    trigger.key === " " ? tr("Space") : trigger.key.replace("Arrow", ""),
   ]
     .filter(Boolean)
     .join(" + ");
@@ -187,12 +214,12 @@ export function parsePedalSettings(raw: string | null): PedalBinding[] {
     !Array.isArray(value.bindings) ||
     value.bindings.length > 128
   )
-    throw new Error("Saved pedal settings could not be read.");
+    throw new Error(tr("Saved pedal settings could not be read."));
   const result: PedalBinding[] = [];
   for (const binding of value.bindings) {
     const t = binding?.trigger;
     if (!pedalActions.includes(binding?.action) || !t)
-      throw new Error("Invalid pedal mapping.");
+      throw new Error(tr("Invalid pedal mapping."));
     if (t.type === "key") {
       if (
         typeof t.key !== "string" ||
@@ -200,7 +227,7 @@ export function parsePedalSettings(raw: string | null): PedalBinding[] {
         t.key.length > 60 ||
         ![t.ctrl, t.alt, t.shift, t.meta].every((v) => typeof v === "boolean")
       )
-        throw new Error("Invalid keyboard mapping.");
+        throw new Error(tr("Invalid keyboard mapping."));
     } else if (t.type === "midi") {
       if (
         typeof t.input !== "string" ||
@@ -213,10 +240,10 @@ export function parsePedalSettings(raw: string | null): PedalBinding[] {
         t.number < 0 ||
         t.number > 127
       )
-        throw new Error("Invalid MIDI mapping.");
-    } else throw new Error("Invalid pedal input.");
+        throw new Error(tr("Invalid MIDI mapping."));
+    } else throw new Error(tr("Invalid pedal input."));
     if (result.some((old) => triggerId(old.trigger) === triggerId(t)))
-      throw new Error("Duplicate pedal mapping.");
+      throw new Error(tr("Duplicate pedal mapping."));
     result.push({ action: binding.action, trigger: t });
   }
   return result;

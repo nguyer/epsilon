@@ -1,3 +1,4 @@
+import { t as tr, getLanguage } from "../i18n";
 import { useEffect, useState } from "react";
 export function useClockNow() {
   const [now, setNow] = useState(Date.now);
@@ -13,7 +14,7 @@ export function useClockNow() {
   return now;
 }
 export function formatClock(now: number) {
-  return new Date(now).toLocaleTimeString(undefined, {
+  return new Date(now).toLocaleTimeString(getLanguage(), {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
@@ -35,7 +36,7 @@ export function WallClock() {
   return (
     <time
       className="controller-clock"
-      aria-label="Current time"
+      aria-label={tr("Current time")}
       dateTime={new Date(now).toISOString()}
     >
       {formatClock(now)}

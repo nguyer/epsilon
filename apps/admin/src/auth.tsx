@@ -1,3 +1,5 @@
+import { t as tr, localizeMessage } from "./i18n";
+import { getLanguage, setLanguage, useLanguage } from "./i18n";
 import { appHref } from "./routes";
 import {
   pendingLogoutKey,
@@ -47,12 +49,13 @@ window.fetch = (input, init) => {
         sessionStorage.getItem("church.slides.session") || "null",
       )?.token;
     } catch {}
-    if (token) {
+    {
       const headers = new Headers(
         input instanceof Request ? input.headers : undefined,
       );
       new Headers(init?.headers).forEach((v, k) => headers.set(k, v));
-      if (!headers.has("Authorization"))
+      headers.set("Accept-Language", getLanguage());
+      if (token && !headers.has("Authorization"))
         headers.set("Authorization", `Bearer ${token}`);
       init = { ...init, headers };
     }
@@ -85,6 +88,7 @@ export async function signOut() {
   location.assign(loggedOut ? location.pathname : "/charts");
 }
 export function AuthGate({ children }: { children: ReactNode }) {
+  useLanguage();
   const [chartsLightMode] = useBrowserBoolean(chartsLightModeKey, false);
   useEffect(() => {
     if (location.pathname.split("/")[1] === "charts")
@@ -110,7 +114,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
       location.pathname,
     );
   useEffect(() => {
-    if (publicOutput) return;
+    if (publicOutput) {
+      const controller = new AbortController();
+      fetch("/api/auth/status", { signal: controller.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data) setLanguage(null, data.defaultLanguage);
+        })
+        .catch(() => {});
+      return () => controller.abort();
+    }
     let active = true,
       checking = false;
     const check = async () => {
@@ -128,7 +141,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             method: "POST",
             signal: AbortSignal.timeout(5000),
           });
-          if (!response.ok) throw new Error("Connect to sign in again.");
+          if (!response.ok) throw new Error(tr("Connect to sign in again."));
           try {
             localStorage.removeItem(pendingLogoutKey);
           } catch {}
@@ -141,6 +154,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         if (res.ok) {
           const u = await res.json();
           if (!active) return;
+          setLanguage(u.language, u.defaultLanguage);
           setAudioCacheUser(u.id);
           setUser(u);
           setOffline(false);
@@ -165,12 +179,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
           const status = await fetch("/api/auth/status", {
             signal: AbortSignal.timeout(5000),
           });
-          if (!status.ok) throw new Error("Could not connect to the server.");
+          if (!status.ok)
+            throw new Error(tr("Could not connect to the server."));
           const data = await status.json();
-          if (active) setSetup(data.setup);
+          if (active) {
+            setSetup(data.setup);
+            setLanguage(null, data.defaultLanguage);
+          }
         } else if (res.status >= 500)
-          throw new TypeError("The server is unavailable.");
-        else throw new Error("Could not load your account.");
+          throw new TypeError(tr("The server is unavailable."));
+        else throw new Error(tr("Could not load your account."));
       } catch (error) {
         if (!active) return;
         let saved: CurrentUser | null = null;
@@ -180,13 +198,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
           } catch {}
         }
         if (saved) {
+          setLanguage(saved.language, saved.defaultLanguage);
           setAudioCacheUser(saved.id);
           setUser(saved);
           setOffline(true);
           setError("");
         } else
           setError(
-            "Connect to the server and sign in before using downloaded services.",
+            tr(
+              "Connect to the server and sign in before using downloaded services.",
+            ),
           );
       } finally {
         checking = false;
@@ -228,7 +249,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <div className="signin-page">
         <main className="people-signin">
-          <h1>{setup ? "Create your Admin account" : "Sign in"}</h1>
+          <h1>{setup ? tr("Create your Admin account") : tr("Sign in")}</h1>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -248,7 +269,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                   },
                 );
                 const data = await res.json();
-                if (!res.ok) throw new Error(data.message);
+                if (!res.ok) throw new Error(localizeMessage(data.message));
                 try {
                   localStorage.removeItem(pendingLogoutKey);
                 } catch {}
@@ -265,7 +286,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             }}
           >
             <label>
-              Username
+              {tr("Username")}
               <input
                 name="name"
                 required
@@ -275,7 +296,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
               />
             </label>
             <label>
-              Password
+              {tr("Password")}
               <input
                 name="password"
                 required
@@ -290,7 +311,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
               </p>
             )}
             <button disabled={busy}>
-              {setup ? "Create Admin account" : "Sign in"}
+              {setup ? tr("Create Admin account") : tr("Sign in")}
             </button>
           </form>
         </main>
@@ -314,24 +335,26 @@ export function AuthGate({ children }: { children: ReactNode }) {
           >
             {offline && path !== "charts" ? (
               <main className="content">
-                <h1>εpsilon is offline</h1>
+                <h1>{tr("εpsilon is offline")}</h1>
                 <p>
-                  Downloaded services are available in Charts. Connect to use
-                  the other apps.
+                  {tr(
+                    "Downloaded services are available in Charts. Connect to use the other apps.",
+                  )}
                 </p>
-                <a href={appHref("/charts")}>Open Charts</a>
+                <a href={appHref("/charts")}>{tr("Open Charts")}</a>
               </main>
             ) : allowed ? (
               children
             ) : (
               <>
                 <header>
-                  <h1>Access unavailable</h1>
+                  <h1>{tr("Access unavailable")}</h1>
                   <AccountToolbar />
                 </header>
                 <p className="content">
-                  Your account does not have access to this app. Choose an
-                  available app, or ask an Admin for access.
+                  {tr(
+                    "Your account does not have access to this app. Choose an available app, or ask an Admin for access.",
+                  )}
                 </p>
               </>
             )}

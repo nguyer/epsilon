@@ -1,3 +1,4 @@
+import { t as tr, localizeMessage } from "../i18n";
 import type {
   Room,
   RecordState,
@@ -91,7 +92,7 @@ export function openSlidesChannel(
     ready = false,
     attempt = 0,
     retry: ReturnType<typeof setTimeout> | undefined;
-  let latestPresence = { target: "Choosing service", draft: "" },
+  let latestPresence = { target: tr("Choosing service"), draft: "" },
     latestLive: RecordState | null = null,
     outputRevision = -1;
   function sendPresence() {
@@ -118,7 +119,7 @@ export function openSlidesChannel(
       try {
         const data = JSON.parse(String(message.data));
         if (data.type === "error") {
-          options.error(data.message);
+          options.error(localizeMessage(data.message));
           return;
         }
         if (data.type === "live") {
@@ -168,7 +169,9 @@ export function openSlidesChannel(
           if (!wasReady) sendPresence();
         }
       } catch {
-        options.error("Could not read slides update. Refresh the controller.");
+        options.error(
+          tr("Could not read slides update. Refresh the controller."),
+        );
         current.close(4400, "Invalid server update");
       }
     };
@@ -182,7 +185,8 @@ export function openSlidesChannel(
       if ([4400, 4401, 4404].includes(event.code)) {
         stopped = true;
         options.error(
-          event.reason || "Slides connection ended. Sign in again.",
+          (event.reason ? localizeMessage(event.reason) : "") ||
+            tr("Slides connection ended. Sign in again."),
         );
         return;
       }

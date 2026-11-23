@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { Sidebar, AppNavigation } from "./Sidebar";
 import { AccountToolbar, AppBrand } from "./AppHeader";
 import { AppIcon } from "./AppIcon";
@@ -18,7 +19,7 @@ export function Home() {
           <AppNavigation />
         </Sidebar>
         <main className="epsilon-home">
-          <nav className="home-apps" aria-label="Apps">
+          <nav className="home-apps" aria-label={tr("Apps")}>
             {apps
               .filter((app) => canAccess(user, app.path.slice(1)))
               .map((app) => (

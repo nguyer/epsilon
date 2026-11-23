@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { useEffect, useState } from "react";
 import {
   routingPartIds,
@@ -11,12 +12,12 @@ export function RouteOptions({ channels = 32 }: { channels?: number }) {
     <>
       {Array.from({ length: Math.floor(channels / 2) }, (_, pair) => (
         <option key={`s${pair}`} value={`stereo:${pair * 2}`}>
-          Stereo {pair * 2 + 1}–{pair * 2 + 2}
+          {tr("Stereo")} {pair * 2 + 1}–{pair * 2 + 2}
         </option>
       ))}
       {Array.from({ length: channels }, (_, channel) => (
         <option key={`m${channel}`} value={`mono:${channel}`}>
-          Mono {channel + 1}
+          {tr("Mono")} {channel + 1}
         </option>
       ))}
     </>
@@ -46,17 +47,25 @@ export function AudioPartRouting() {
   }, []);
   return (
     <details className="audio-part-routing">
-      <summary>Default audio outputs</summary>
+      <summary>{tr("Default audio outputs")}</summary>
       <p>
-        Saved to your account. Song overrides take priority. Unavailable outputs
-        use Stereo 1–2.
+        {tr(
+          "Saved to your account. Song overrides take priority. Unavailable outputs use Stereo 1–2.",
+        )}
       </p>
       <div className="part-routing-list">
         {routingPartIds.map((part) => (
           <label key={part}>
-            {part === "unassigned" ? "Unassigned" : stemPartLabels[part]}
+            {part === "unassigned"
+              ? tr("Unassigned")
+              : tr(stemPartLabels[part])}
             <select
-              aria-label={`Default output for ${part === "unassigned" ? "Unassigned" : stemPartLabels[part]}`}
+              aria-label={tr("Default output for {v0}", {
+                v0:
+                  part === "unassigned"
+                    ? tr("Unassigned")
+                    : tr(stemPartLabels[part]),
+              })}
               disabled={!loaded || busy}
               value={routeValue(
                 routes[part] ?? { kind: "stereo", firstChannel: 0 },
@@ -84,7 +93,7 @@ export function AudioPartRouting() {
           {error}
         </p>
       )}
-      {saved && <p role="status">Default outputs saved.</p>}
+      {saved && <p role="status">{tr("Default outputs saved.")}</p>}
     </details>
   );
 }

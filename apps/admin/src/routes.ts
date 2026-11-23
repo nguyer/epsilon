@@ -1,10 +1,47 @@
+import { t as tr } from "./i18n";
 export const apps = [
-  { name: "Plans", path: "/plans", icon: "calendar" },
-  { name: "Slides", path: "/slides", icon: "slides" },
-  { name: "Media", path: "/media", icon: "media" },
-  { name: "Songs", path: "/songs", icon: "music" },
-  { name: "Charts", path: "/charts", icon: "book" },
-  { name: "People", path: "/people", icon: "user" },
+  {
+    get name() {
+      return tr("Plans");
+    },
+    path: "/plans",
+    icon: "calendar",
+  },
+  {
+    get name() {
+      return tr("Slides");
+    },
+    path: "/slides",
+    icon: "slides",
+  },
+  {
+    get name() {
+      return tr("Media");
+    },
+    path: "/media",
+    icon: "media",
+  },
+  {
+    get name() {
+      return tr("Songs");
+    },
+    path: "/songs",
+    icon: "music",
+  },
+  {
+    get name() {
+      return tr("Charts");
+    },
+    path: "/charts",
+    icon: "book",
+  },
+  {
+    get name() {
+      return tr("People");
+    },
+    path: "/people",
+    icon: "user",
+  },
 ] as const;
 export function routeId(
   section: string,

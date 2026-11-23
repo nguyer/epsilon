@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import {
   createContext,
   useContext,
@@ -107,8 +108,8 @@ export function SidebarToggle() {
     <button
       className="secondary hamburger-toggle"
       type="button"
-      aria-label={sidebar.open ? "Hide sidebar" : "Show sidebar"}
-      title={sidebar.open ? "Hide sidebar" : "Show sidebar"}
+      aria-label={sidebar.open ? tr("Hide sidebar") : tr("Show sidebar")}
+      title={sidebar.open ? tr("Hide sidebar") : tr("Show sidebar")}
       aria-expanded={sidebar.open}
       aria-controls={sidebar.id}
       ref={sidebar.toggleRef}
@@ -127,7 +128,7 @@ export function Sidebar({ children }: { children: ReactNode }) {
           type="button"
           className="sidebar-scrim"
           data-open={sidebar.open}
-          aria-label="Close sidebar"
+          aria-label={tr("Close sidebar")}
           inert={!sidebar.open}
           tabIndex={-1}
           onClick={sidebar.closeSmall}
@@ -179,14 +180,14 @@ export function SidebarBack({ onClick }: { onClick: () => void }) {
   return (
     <button type="button" className="secondary sidebar-back" onClick={onClick}>
       <AppIcon name="back" />
-      <span>Services</span>
+      <span>{tr("Services")}</span>
     </button>
   );
 }
 export function AppNavigation() {
   const user = useCurrentUser();
   return (
-    <nav className="sidebar-app-navigation" aria-label="Apps">
+    <nav className="sidebar-app-navigation" aria-label={tr("Apps")}>
       {apps
         .filter((app) => canAccess(user, app.path.slice(1)))
         .map((app) => (

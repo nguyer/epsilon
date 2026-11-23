@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { ServiceTypeFilter, useServiceTypeFilter } from "../ServiceTypeFilter";
 import { matchesServiceType } from "../service-type-filter";
 import { SidebarRow } from "./SidebarRow";
@@ -37,18 +38,18 @@ export function ServiceSelector({
   );
   const groups = groupServices(visibleServices, today);
   return (
-    <aside className="slides-service-selector" aria-label="Services">
+    <aside className="slides-service-selector" aria-label={tr("Services")}>
       <ServiceTypeFilter
         filter={typeFilter}
         disabled={disabled}
-        heading={<h2>Services</h2>}
+        heading={<h2>{tr("Services")}</h2>}
       />
       <div id="slides-services-list">
         {(
           [
-            { name: "Today's Services", key: "today", open: true },
-            { name: "Upcoming Services", key: "upcoming", open: true },
-            { name: "Previous Services", key: "previous", open: false },
+            { name: tr("Today's Services"), key: "today", open: true },
+            { name: tr("Upcoming Services"), key: "upcoming", open: true },
+            { name: tr("Previous Services"), key: "previous", open: false },
           ] as const
         )
           .filter((g) => g.key !== "today" || groups.today.length > 0)
@@ -65,16 +66,22 @@ export function ServiceSelector({
                     selected={selected === service.id}
                     disabled={disabled}
                     onClick={() => choose(service.id)}
-                    detail={`${service.serviceDate}${service.startTime ? ` · ${service.startTime}` : " · Time not set"}${service.archivedAt ? " · Archived" : ""}`}
+                    detail={tr("{v0}{v1}{v2}", {
+                      v0: service.serviceDate,
+                      v1: service.startTime
+                        ? ` · ${service.startTime}`
+                        : tr(" · Time not set"),
+                      v2: service.archivedAt ? tr(" · Archived") : "",
+                    })}
                   />
                 ))}
-                {!groups[group.key].length && <p>No services.</p>}
+                {!groups[group.key].length && <p>{tr("No services.")}</p>}
               </div>
             </details>
           ))}
         <details>
           <summary>
-            Templates{" "}
+            {tr("Templates")}{" "}
             <span>{visibleServices.filter((s) => s.isTemplate).length}</span>
           </summary>
           <div>
@@ -88,10 +95,12 @@ export function ServiceSelector({
                   selected={selected === service.id}
                   disabled={disabled}
                   onClick={() => choose(service.id)}
-                  detail={service.startTime ?? "Template"}
+                  detail={service.startTime ?? tr("Template")}
                 />
               ))}
-            {!visibleServices.some((s) => s.isTemplate) && <p>No templates.</p>}
+            {!visibleServices.some((s) => s.isTemplate) && (
+              <p>{tr("No templates.")}</p>
+            )}
           </div>
         </details>
       </div>

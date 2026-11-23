@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { pcmSample, type PcmFormat } from "./pcm";
 type Pending = {
   resolve: (channels: Float32Array[]) => void;
@@ -35,7 +36,7 @@ function getWorker() {
         worker = null;
         for (const job of pending.values()) {
           job.cleanup();
-          job.reject(new Error("Audio conversion worker is unavailable."));
+          job.reject(new Error(tr("Audio conversion worker is unavailable.")));
         }
         pending.clear();
       };

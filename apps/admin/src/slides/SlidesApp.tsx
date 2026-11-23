@@ -1,3 +1,4 @@
+import { t as tr, localizeMessage } from "../i18n";
 import { initialFrame, payload } from "./editor-state";
 import { chartChangedWarning } from "@church/slides-model";
 import { AppBrand, AccountToolbar } from "../AppHeader";
@@ -62,7 +63,9 @@ async function request<T>(
   if (!res.ok)
     throw Object.assign(
       new Error(
-        data.issues?.[0]?.message ?? data.message ?? "Slides request failed",
+        data.issues?.[0]?.message ??
+          data.message ??
+          tr("Slides request failed"),
       ),
       { status: res.status },
     );
@@ -93,17 +96,19 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
   }, [serviceId]);
   return (
     <div className="audience-screen" ref={host}>
-      <SlideCanvas {...output} label="Audience output" playMedia />
+      <SlideCanvas {...output} label={tr("Audience output")} playMedia />
       <div className="screen-actions">
         <button
           className="audience-fullscreen"
-          aria-label="Full screen"
-          title="Full screen"
+          aria-label={tr("Full screen")}
+          title={tr("Full screen")}
           onClick={() => void host.current?.requestFullscreen?.()}
         >
           <SlidesIcon name="fullscreen" />
         </button>
-        {!connected && <span>Connection lost · holding last slide</span>}
+        {!connected && (
+          <span>{tr("Connection lost · holding last slide")}</span>
+        )}
       </div>
     </div>
   );
@@ -140,7 +145,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           ? await editor.current?.flush()
           : true;
       if (saved === false)
-        throw new Error("Save the current changes before exporting.");
+        throw new Error(tr("Save the current changes before exporting."));
       controller.signal.throwIfAborted();
       const snapshot = await request<Room>(
         `/services/${room.service.id}`,
@@ -376,7 +381,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           setEditorPresence("");
         } else
           setError(
-            "The previous service item is no longer available for editing.",
+            tr("The previous service item is no longer available for editing."),
           );
       }
     } finally {
@@ -408,10 +413,10 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   target.current = {
     target:
       editing && editingItem
-        ? `Editing ${editingItem.title}`
+        ? tr("Editing {v0}", { v0: editingItem.title })
         : item
-          ? `Viewing ${item.title}`
-          : "Choosing service",
+          ? tr("Viewing {v0}", { v0: item.title })
+          : tr("Choosing service"),
     draft: editing ? editorPresence : "",
   };
   useEffect(() => {
@@ -446,12 +451,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     before?: () => Promise<boolean>,
   ) {
     if (!connected)
-      throw new Error("Connection lost. Try again when connected.");
+      throw new Error(tr("Connection lost. Try again when connected."));
     setBusy(true);
     setError("");
     try {
       if (before && !(await before()))
-        throw new Error("Finish saving slide edits before removing this item.");
+        throw new Error(
+          tr("Finish saving slide edits before removing this item."),
+        );
       const next = await request<Room>(
         `/services/${id}/${path}`,
         session,
@@ -701,14 +708,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   if (!session)
     return (
       <div className="slides-app" data-appearance={appearance}>
-        <p className="content">Please sign in again to continue.</p>
+        <p className="content">{tr("Please sign in again to continue.")}</p>
         <button
           onClick={() => {
             sessionStorage.removeItem("church.slides.session");
             location.reload();
           }}
         >
-          Sign in
+          {tr("Sign in")}
         </button>
       </div>
     );
@@ -719,15 +726,15 @@ export function SlidesApp({ exit }: { exit: () => void }) {
 
         <span className="toolbar-service-title">
           {services.find((s) => s.id === serviceId)?.title ??
-            "Choose a service"}
+            tr("Choose a service")}
         </span>
         <AccountToolbar
           beforeLeave={leaveDraft}
           beforeApps={
             <button
               className="secondary service-powerpoint-export"
-              aria-label="Export service to PowerPoint"
-              title="Export service to PowerPoint"
+              aria-label={tr("Export service to PowerPoint")}
+              title={tr("Export service to PowerPoint")}
               disabled={!room || !connected || busy || !!exportProgress}
               onClick={() => void exportService()}
             >
@@ -741,16 +748,16 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               aria-label={
                 serviceId
                   ? connected
-                    ? "Connected"
-                    : "Reconnecting; live controls paused"
-                  : "Choose a service"
+                    ? tr("Connected")
+                    : tr("Reconnecting; live controls paused")
+                  : tr("Choose a service")
               }
               title={
                 serviceId
                   ? connected
-                    ? "Connected"
-                    : "Reconnecting; live controls paused"
-                  : "Choose a service"
+                    ? tr("Connected")
+                    : tr("Reconnecting; live controls paused")
+                  : tr("Choose a service")
               }
             >
               ●
@@ -759,8 +766,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         >
           <button
             className="secondary"
-            aria-label="Settings"
-            title="Settings"
+            aria-label={tr("Settings")}
+            title={tr("Settings")}
             aria-pressed={settings}
             onClick={async () => {
               if (themes) {
@@ -784,7 +791,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       {exportProgress && (
         <Modal
           title={
-            exportProgress.error ? "PowerPoint export" : "Exporting PowerPoint"
+            exportProgress.error
+              ? tr("PowerPoint export")
+              : tr("Exporting PowerPoint")
           }
           close={closeExport}
         >
@@ -796,21 +805,25 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             <>
               <p role="status">
                 {exportProgress.total
-                  ? `${exportProgress.done} of ${exportProgress.total} slides · ${exportProgress.title}`
-                  : "Preparing service slides…"}
+                  ? tr("{v0} of {v1} slides · {v2}", {
+                      v0: exportProgress.done,
+                      v1: exportProgress.total,
+                      v2: exportProgress.title,
+                    })
+                  : tr("Preparing service slides…")}
               </p>
               {exportProgress.total > 0 && (
                 <progress
                   max={exportProgress.total}
                   value={exportProgress.done}
-                  aria-label="Export progress"
+                  aria-label={tr("Export progress")}
                 />
               )}
             </>
           )}
           <div className="modal-actions">
             <button className="secondary" onClick={closeExport}>
-              {exportProgress.error ? "Close" : "Cancel"}
+              {exportProgress.error ? tr("Close") : tr("Cancel")}
             </button>
           </div>
         </Modal>
@@ -832,7 +845,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       )}
       {deleting && (
         <Modal
-          title="Remove service item?"
+          title={tr("Remove service item?")}
           alert
           busy={busy}
           close={() => {
@@ -842,7 +855,11 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             }
           }}
         >
-          <p>Remove “{deleting.title}” from this service?</p>
+          <p>
+            {tr("Remove “")}
+            {deleting.title}
+            {tr("” from this service?")}
+          </p>
           {deleteError && (
             <p role="alert" className="error">
               {deleteError}
@@ -857,14 +874,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                 setPlanDialog(false);
               }}
             >
-              Cancel
+              {tr("Cancel")}
             </button>
             <button
               className="delete-service-item"
               disabled={busy}
               onClick={() => void deleteItem()}
             >
-              Remove item
+              {tr("Remove item")}
             </button>
           </div>
         </Modal>
@@ -1034,7 +1051,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                   save={async (data, revision, sourceHash) => {
                     if (!connected)
                       throw new Error(
-                        "Connection lost. Your edits will retry when the connection returns.",
+                        tr(
+                          "Connection lost. Your edits will retry when the connection returns.",
+                        ),
                       );
                     return request<RecordState>(
                       `/services/${serviceId}/items/${editingItem.id}`,
@@ -1047,7 +1066,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               ) : (
                 <>
                   <div className="editor-toolbar">
-                    <h2>{item?.title ?? "Slides"}</h2>
+                    <h2>{item?.title ?? tr("Slides")}</h2>
                     <button
                       disabled={!item || busy || !!room?.service.archivedAt}
                       className="secondary slide-edit-button"
@@ -1060,18 +1079,18 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                       >
                         <path d="m16 3 5 5L8 21H3v-5ZM14 5l5 5" />
                       </svg>
-                      Edit
+                      {tr("Edit")}
                     </button>
                   </div>
                   {item?.warnings.map((w) => (
                     <p className="slide-warning" key={w}>
-                      <span>{w}</span>
+                      <span>{localizeMessage(w)}</span>
                       {w === chartChangedWarning && (
                         <button
                           type="button"
                           className="secondary warning-dismiss"
-                          aria-label="Acknowledge chart changes"
-                          title="Acknowledge and dismiss"
+                          aria-label={tr("Acknowledge chart changes")}
+                          title={tr("Acknowledge and dismiss")}
                           disabled={
                             busy ||
                             acknowledgingWarning ||
@@ -1114,7 +1133,10 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                           media={slide.media}
                           text={slide.text}
                           style={selectedStyle}
-                          label={`Slide ${n + 1}${slide.section ? `: ${slide.section}` : ""}`}
+                          label={tr("Slide {v0}{v1}", {
+                            v0: n + 1,
+                            v1: slide.section ? `: ${slide.section}` : "",
+                          })}
                         />
                         <span>
                           {n + 1}
@@ -1122,7 +1144,10 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                           {live.itemId === item?.id &&
                           live.slideId === slide.id &&
                           !live.blank ? (
-                            <span className="slide-live-label"> · LIVE</span>
+                            <span className="slide-live-label">
+                              {" "}
+                              {tr("· LIVE")}
+                            </span>
                           ) : (
                             ""
                           )}
@@ -1132,10 +1157,12 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                   </div>
                   {item && !slides.length && !editing && (
                     <p>
-                      No slides here yet.{" "}
+                      {tr("No slides here yet.")}{" "}
                       {item.kind === "song"
-                        ? "Add lyrics to this arrangement's ChordPro chart in the library."
-                        : "Keep this as a divider, or add a text slide."}
+                        ? tr(
+                            "Add lyrics to this arrangement's ChordPro chart in the library.",
+                          )
+                        : tr("Keep this as a divider, or add a text slide.")}
                     </p>
                   )}
                 </>
@@ -1144,18 +1171,18 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             <aside
               className="slides-live"
               aria-label={
-                editing ? "Formatting controls" : "Live output controls"
+                editing ? tr("Formatting controls") : tr("Live output controls")
               }
             >
               {editing ? (
                 <div ref={setFormatSidebar} />
               ) : (
                 <>
-                  <h2 className="live-label">Live view</h2>
+                  <h2 className="live-label">{tr("Live view")}</h2>
                   <div className="live-preview">
                     <SlideCanvas
                       {...live}
-                      label="Current audience slide"
+                      label={tr("Current audience slide")}
                       playMedia
                       mutedMedia
                     />
@@ -1165,15 +1192,15 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                         href={`/slides/services/${serviceId}/audience`}
                         target="_blank"
                         rel="noreferrer"
-                        aria-label="Open live view"
-                        title="Open live view"
+                        aria-label={tr("Open live view")}
+                        title={tr("Open live view")}
                       >
                         <SlidesIcon name="popout" />
                       </a>
                     )}
                   </div>
                   <h2 className="confidence-preview-label">
-                    Confidence Monitor
+                    {tr("Confidence Monitor")}
                   </h2>
                   <div className="confidence-preview live-preview">
                     <ConfidenceCanvas output={confidenceOutput(live)} />
@@ -1183,8 +1210,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                         href={`/slides/services/${serviceId}/confidence`}
                         target="_blank"
                         rel="noreferrer"
-                        aria-label="Open confidence monitor"
-                        title="Open confidence monitor"
+                        aria-label={tr("Open confidence monitor")}
+                        title={tr("Open confidence monitor")}
                       >
                         <SlidesIcon name="popout" />
                       </a>
@@ -1199,15 +1226,17 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     className="secondary"
                     onClick={() => void take(!live.blank)}
                   >
-                    {live.blank ? "Restore previous slide" : "Black screen"}
+                    {live.blank
+                      ? tr("Restore previous slide")
+                      : tr("Black screen")}
                   </button>
                   <div
                     className="slide-navigation"
-                    aria-label="Slide navigation"
+                    aria-label={tr("Slide navigation")}
                   >
                     <button
-                      aria-label="Previous slide"
-                      title="Previous slide"
+                      aria-label={tr("Previous slide")}
+                      title={tr("Previous slide")}
                       disabled={
                         !item ||
                         busy ||
@@ -1225,8 +1254,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                       </svg>
                     </button>
                     <button
-                      aria-label="Next slide"
-                      title="Next slide"
+                      aria-label={tr("Next slide")}
+                      title={tr("Next slide")}
                       disabled={
                         !item ||
                         busy ||

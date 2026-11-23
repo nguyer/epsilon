@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { useEffect, useState } from "react";
 import { AppIcon } from "./AppIcon";
 import {
@@ -25,10 +26,10 @@ function ResourceRow({
     <div className="resource-row">
       <div className="resource-summary">
         {resource.kind === "pdf"
-          ? "PDF"
+          ? tr("PDF")
           : resource.kind === "practice"
-            ? "PRACTICE"
-            : "STEM"}{" "}
+            ? tr("PRACTICE")
+            : tr("STEM")}{" "}
         · {resource.name}
         <small>
           {" "}
@@ -44,28 +45,28 @@ function ResourceRow({
       >
         {resource.kind === "stem" && (
           <label>
-            Part
+            {tr("Part")}
             <select
-              aria-label={`Part for ${resource.name}`}
+              aria-label={tr("Part for {v0}", { v0: resource.name })}
               value={resource.part ?? ""}
               disabled={busy}
               onChange={(event) =>
                 void action(resource, "part", event.target.value)
               }
             >
-              <option value="">Unassigned</option>
+              <option value="">{tr("Unassigned")}</option>
               {stemPartIds.map((part) => (
                 <option key={part} value={part}>
-                  {stemPartLabels[part]}
+                  {tr(stemPartLabels[part])}
                 </option>
               ))}
             </select>
           </label>
         )}
         <label>
-          Resource name
+          {tr("Resource name")}
           <input
-            aria-label={`Rename ${resource.name}`}
+            aria-label={tr("Rename {v0}", { v0: resource.name })}
             required
             maxLength={255}
             value={name}
@@ -75,8 +76,8 @@ function ResourceRow({
         <div className="resource-actions">
           <button
             className="secondary resource-icon-button"
-            aria-label={`Rename ${resource.name}`}
-            title="Rename"
+            aria-label={tr("Rename {v0}", { v0: resource.name })}
+            title={tr("Rename")}
             disabled={busy || !name.trim() || name.trim() === resource.name}
           >
             <AppIcon name="edit" />
@@ -85,16 +86,16 @@ function ResourceRow({
             className="resource-icon-button"
             href={"/api/resources/" + resource.id}
             download={resource.name}
-            aria-label={`Download ${resource.name}`}
-            title="Download"
+            aria-label={tr("Download {v0}", { v0: resource.name })}
+            title={tr("Download")}
           >
             <AppIcon name="download" />
           </a>
           <button
             type="button"
             className="secondary resource-icon-button"
-            aria-label={`Move ${resource.name} to trash`}
-            title="Move to trash"
+            aria-label={tr("Move {v0} to trash", { v0: resource.name })}
+            title={tr("Move to trash")}
             disabled={busy}
             onClick={() => void action(resource, "remove")}
           >
@@ -128,10 +129,14 @@ export function ResourceList({
       ))}
       {!!trashed.length && (
         <details className="trash">
-          <summary>Trash ({trashed.length})</summary>
+          <summary>
+            {tr("Trash (")}
+            {trashed.length})
+          </summary>
           <p className="muted">
-            Removed files stay on disk and can be restored. They are excluded
-            from rehearsal.
+            {tr(
+              "Removed files stay on disk and can be restored. They are excluded from rehearsal.",
+            )}
           </p>
           {trashed.map((resource) => (
             <div className="row" key={resource.id}>
@@ -141,7 +146,7 @@ export function ResourceList({
                 disabled={busy}
                 onClick={() => void action(resource, "restore")}
               >
-                Restore
+                {tr("Restore")}
               </button>
             </div>
           ))}

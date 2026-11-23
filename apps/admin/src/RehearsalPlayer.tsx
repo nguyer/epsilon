@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Arrangement, type PartRouting } from "@church/music-model";
 import { RehearsalEngine, type OutputRoute } from "./audio/engine";
@@ -89,7 +90,7 @@ export function RehearsalPlayer({
   const reconnectLatest = useRef<() => void>(() => {});
   const [audioNotice, setAudioNotice] = useState("");
   useEffect(() => {
-    if (!audioNotice.startsWith("Audio reconnected")) return;
+    if (!audioNotice.startsWith(tr("Audio reconnected"))) return;
     const timer = window.setTimeout(() => setAudioNotice(""), 6000);
     return () => window.clearTimeout(timer);
   }, [audioNotice]);
@@ -117,7 +118,7 @@ export function RehearsalPlayer({
       },
     };
     recovery.current = snapshot;
-    setAudioNotice("Reconnecting audio…");
+    setAudioNotice(tr("Reconnecting audio…"));
     void load(snapshot);
   };
   useEffect(() => {
@@ -178,7 +179,8 @@ export function RehearsalPlayer({
     try {
       await beforeLoad?.(controller.signal);
       controller.signal.throwIfAborted();
-      if (!user) throw new Error("Sign in before loading audio preferences.");
+      if (!user)
+        throw new Error(tr("Sign in before loading audio preferences."));
       const refreshed = restore ? await reconnectPreferences(restore) : null;
       controller.signal.throwIfAborted();
       const reuse = previous?.refreshOutputChannels() ?? false;
@@ -240,7 +242,9 @@ export function RehearsalPlayer({
         setPosition(player.position);
         setAudioNotice(
           restore
-            ? `Audio reconnected · ${player.outputChannels} outputs. Press Play to resume.`
+            ? tr("Audio reconnected · {v0} outputs. Press Play to resume.", {
+                v0: player.outputChannels,
+              })
             : "",
         );
         setReady(true);
@@ -253,7 +257,9 @@ export function RehearsalPlayer({
         if (!controller.signal.aborted) {
           setError((e as Error).message);
           if (restore)
-            setAudioNotice("Audio reconnection failed. Load audio to retry.");
+            setAudioNotice(
+              tr("Audio reconnection failed. Load audio to retry."),
+            );
         }
         controller.abort();
       }
@@ -343,23 +349,23 @@ export function RehearsalPlayer({
   return (
     <section
       className={`player ${dock ? "musician-player" : ""} ${expanded ? "expanded" : ""}`}
-      aria-label="Rehearsal player"
+      aria-label={tr("Rehearsal player")}
     >
       <div className="player-mixer-panel" hidden={dock && !expanded}>
         <div className="row">
           <div>
-            <small>REHEARSAL</small>
+            <small>{tr("REHEARSAL")}</small>
             <h2>
               {arrangement.name} · {arrangement.musicalKey}
             </h2>
           </div>
           <button type="button" className="secondary" onClick={close}>
-            Close player
+            {tr("Close player")}
           </button>
         </div>
         {ready && (
           <div className="mixer-console">
-            <div className="mixer" aria-label="Stem channels">
+            <div className="mixer" aria-label={tr("Stem channels")}>
               {orderedMixerChannels(stems).map(
                 ({ stem, name: channelName }) => {
                   const track = mix[stem.id] ?? { volume: 1, muted: false };
@@ -388,23 +394,23 @@ export function RehearsalPlayer({
                       />
                       <label
                         className="output-route"
-                        title={`${routeLabel(playbackRoute(preferred, outputChannels))}${available ? "" : " (saved output unavailable)"}`}
+                        title={`${routeLabel(playbackRoute(preferred, outputChannels))}${available ? "" : tr(" (saved output unavailable)")}`}
                       >
                         <span aria-hidden="true">
                           {outputNumber} <AppIcon name="chevronDown" />
                         </span>
                         <select
-                          aria-label={`${stem.name} output`}
+                          aria-label={tr("{v0} output", { v0: stem.name })}
                           disabled={playing || working}
                           value={selectedRoute}
                           onChange={(e) => routeStem(stem.id, e.target.value)}
                         >
                           <option value="default">
-                            Default · {routeLabel(defaultRoute(stem))}
+                            {tr("Default ·")} {routeLabel(defaultRoute(stem))}
                           </option>
                           {selectedRoute !== "default" && !available && (
                             <option value={selectedRoute} disabled>
-                              {routeLabel(preferred)} (unavailable)
+                              {routeLabel(preferred)} {tr("(unavailable)")}
                             </option>
                           )}
                           <RouteOptions channels={outputChannels} />
@@ -413,13 +419,13 @@ export function RehearsalPlayer({
                       <button
                         type="button"
                         className="mixer-mute"
-                        aria-label={`Mute ${stem.name}`}
+                        aria-label={tr("Mute {v0}", { v0: stem.name })}
                         aria-pressed={track.muted}
                         onClick={() =>
                           changeTrack(stem.id, track.volume, !track.muted)
                         }
                       >
-                        MUTE
+                        {tr("MUTE")}
                       </button>
                     </div>
                   );
@@ -442,8 +448,8 @@ export function RehearsalPlayer({
               <button
                 className="mixer-master-output mixer-reconnect secondary"
                 type="button"
-                aria-label="Reconnect audio"
-                title={audioNotice || "Reconnect audio"}
+                aria-label={tr("Reconnect audio")}
+                title={audioNotice || tr("Reconnect audio")}
                 onClick={() => reconnectLatest.current()}
               >
                 <AppIcon name="reload" />
@@ -451,7 +457,7 @@ export function RehearsalPlayer({
               <button
                 type="button"
                 className="mixer-mute"
-                aria-label="Mute master"
+                aria-label={tr("Mute master")}
                 aria-pressed={masterMuted}
                 onClick={() => {
                   setMasterMuted(!masterMuted);
@@ -459,7 +465,7 @@ export function RehearsalPlayer({
                   writer.enqueue({ masterMuted: !masterMuted });
                 }}
               >
-                MUTE
+                {tr("MUTE")}
               </button>
             </div>
           </div>
@@ -474,15 +480,18 @@ export function RehearsalPlayer({
           >
             {loading
               ? recovery.current
-                ? "Reconnecting audio…"
+                ? tr("Reconnecting audio…")
                 : progress === stems.length
-                  ? "Preparing audio…"
-                  : `Loading ${progress}/${stems.length} stems…`
+                  ? tr("Preparing audio…")
+                  : tr("Loading {v0}/{v1} stems…", {
+                      v0: progress,
+                      v1: stems.length,
+                    })
               : dock
-                ? "Retry audio"
+                ? tr("Retry audio")
                 : audioMode === "practice"
-                  ? "Load practice track"
-                  : "Load stems"}
+                  ? tr("Load practice track")
+                  : tr("Load stems")}
           </button>
           {loading && !dock && (
             <button
@@ -490,7 +499,7 @@ export function RehearsalPlayer({
               className="secondary"
               onClick={() => abort.current?.abort()}
             >
-              Cancel loading
+              {tr("Cancel loading")}
             </button>
           )}
         </div>
@@ -510,9 +519,19 @@ export function RehearsalPlayer({
             type="button"
             className={buffering ? "is-buffering" : ""}
             aria-label={
-              buffering ? "Buffering audio" : playing ? "Pause" : "Play"
+              buffering
+                ? tr("Buffering audio")
+                : playing
+                  ? tr("Pause")
+                  : tr("Play")
             }
-            title={buffering ? "Buffering audio" : playing ? "Pause" : "Play"}
+            title={
+              buffering
+                ? tr("Buffering audio")
+                : playing
+                  ? tr("Pause")
+                  : tr("Play")
+            }
             disabled={!ready || loading || working}
             onClick={() => void act((p) => (playing ? p.pause() : p.play()))}
           >
@@ -521,27 +540,27 @@ export function RehearsalPlayer({
                 name={buffering ? "reload" : playing ? "pause" : "play"}
               />
             ) : buffering ? (
-              "Buffering…"
+              tr("Buffering…")
             ) : playing ? (
-              "Pause"
+              tr("Pause")
             ) : (
-              "Play"
+              tr("Play")
             )}
           </button>
           <button
             type="button"
             className="secondary"
-            aria-label="Stop"
-            title="Stop"
+            aria-label={tr("Stop")}
+            title={tr("Stop")}
             disabled={!ready || loading || working}
             onClick={stopPlayback}
           >
-            {dock ? <AppIcon name="stop" /> : "Stop"}
+            {dock ? <AppIcon name="stop" /> : tr("Stop")}
           </button>
           <label className="player-seek">
-            {!dock && <span>Playback position</span>}
+            {!dock && <span>{tr("Playback position")}</span>}
             <input
-              aria-label="Playback position"
+              aria-label={tr("Playback position")}
               type="range"
               min={0}
               max={duration}
@@ -555,7 +574,7 @@ export function RehearsalPlayer({
               }}
             />
           </label>
-          <output aria-label="Playback time" aria-live="off">
+          <output aria-label={tr("Playback time")} aria-live="off">
             {clock(position)} / {clock(duration)}
             <span
               className="mix-save-indicator"
@@ -563,17 +582,17 @@ export function RehearsalPlayer({
               role="status"
               aria-label={
                 preferenceStatus === "error"
-                  ? "Mix not saved. Retrying automatically."
+                  ? tr("Mix not saved. Retrying automatically.")
                   : preferenceStatus === "saving"
-                    ? "Saving mix"
-                    : "Mix saved"
+                    ? tr("Saving mix")
+                    : tr("Mix saved")
               }
               title={
                 preferenceStatus === "error"
-                  ? "Mix not saved. Retrying automatically."
+                  ? tr("Mix not saved. Retrying automatically.")
                   : preferenceStatus === "saving"
-                    ? "Saving mix"
-                    : "Mix saved"
+                    ? tr("Saving mix")
+                    : tr("Mix saved")
               }
             />
           </output>
@@ -584,8 +603,8 @@ export function RehearsalPlayer({
             <button
               type="button"
               className="dock-toggle secondary"
-              aria-label={expanded ? "Collapse mixer" : "Expand mixer"}
-              title={expanded ? "Collapse mixer" : "Expand mixer"}
+              aria-label={expanded ? tr("Collapse mixer") : tr("Expand mixer")}
+              title={expanded ? tr("Collapse mixer") : tr("Expand mixer")}
               disabled={!ready || loading}
               aria-expanded={expanded}
               onClick={() => setExpanded(!expanded)}

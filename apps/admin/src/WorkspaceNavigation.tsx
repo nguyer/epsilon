@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { Sidebar, useSidebar } from "./Sidebar";
 import type { ReactNode } from "react";
 import "./people.css";
@@ -108,7 +109,9 @@ export function WorkspaceSidebar({
             </button>
           ))}
           {!items.length && (
-            <p className="workspace-list-empty">No {label.toLowerCase()}.</p>
+            <p className="workspace-list-empty">
+              {tr("No {v0}.", { v0: label.toLocaleLowerCase() })}
+            </p>
           )}
         </div>
       </aside>

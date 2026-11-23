@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import "./modal.css";
 import { AppIcon } from "../AppIcon";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -39,8 +40,8 @@ export function Modal({
         <h2>{title}</h2>
         <button
           className="secondary"
-          aria-label="Close dialog"
-          title="Close dialog"
+          aria-label={tr("Close dialog")}
+          title={tr("Close dialog")}
           disabled={busy}
           onClick={close}
         >

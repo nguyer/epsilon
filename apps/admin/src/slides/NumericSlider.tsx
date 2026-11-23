@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useEffect, useId, useState } from "react";
 import { numericDraft, commitNumericDraft } from "./numeric-value";
 export function NumericSlider({
@@ -35,13 +36,13 @@ export function NumericSlider({
         <label htmlFor={id}>{label}</label>
         {reset && (
           <span className="theme-field-status">
-            Override{" "}
+            {tr("Override")}{" "}
             <button
               type="button"
               onClick={reset}
-              aria-label={`Reset ${label} to theme`}
+              aria-label={tr("Reset {v0} to theme", { v0: label })}
             >
-              Reset
+              {tr("Reset")}
             </button>
           </span>
         )}
@@ -57,7 +58,7 @@ export function NumericSlider({
           onChange={(e) => change(Number(e.target.value))}
         />
         <input
-          aria-label={`${label} value`}
+          aria-label={tr("{v0} value", { v0: label })}
           type="number"
           min={min}
           max={max}

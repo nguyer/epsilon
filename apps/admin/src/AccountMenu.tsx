@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { AppIcon } from "./AppIcon";
 import { signOut, useCurrentUser } from "./auth";
@@ -38,7 +39,7 @@ export function AccountMenu({
     try {
       if (!beforeLeave || (await beforeLeave())) await action();
     } catch {
-      setError("Could not leave this page. Please try again.");
+      setError(tr("Could not leave this page. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -49,8 +50,8 @@ export function AccountMenu({
         type="button"
         className="secondary account-menu-toggle"
         ref={toggle}
-        aria-label="User menu"
-        title={`Signed in as ${user?.name ?? "user"}`}
+        aria-label={tr("User menu")}
+        title={tr("Signed in as {v0}", { v0: user?.name ?? "user" })}
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
@@ -58,8 +59,9 @@ export function AccountMenu({
         <AppIcon name="user" />
       </button>
       {open && (
-        <nav className="account-menu-panel" aria-label="Account" id={id}>
+        <nav className="account-menu-panel" aria-label={tr("Account")} id={id}>
           <a
+            className="account-menu-item"
             href="/account"
             aria-disabled={busy}
             onClick={(event) => {
@@ -80,16 +82,16 @@ export function AccountMenu({
             }}
           >
             <AppIcon name="user" />
-            <span>My Account</span>
+            <span>{tr("My Account")}</span>
           </a>
           <button
             type="button"
-            className="secondary"
+            className="account-menu-item"
             disabled={busy}
             onClick={() => void leave(signOut)}
           >
             <AppIcon name="exit" />
-            <span>Sign out</span>
+            <span>{tr("Sign out")}</span>
           </button>
           {error && <p role="alert">{error}</p>}
         </nav>

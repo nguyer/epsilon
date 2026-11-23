@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { chunkGuardFrames } from "./chunk-playback";
 import { decodedAudio } from "./decoded-cache";
 import { decodePcm } from "./pcm-decoder";
@@ -36,7 +37,8 @@ export async function openWav(
   signal: AbortSignal,
   priority: AudioPriority = "playback",
 ): Promise<WavInfo> {
-  if (resource.bytes < 44) throw new Error(`Invalid WAV: ${resource.name}.`);
+  if (resource.bytes < 44)
+    throw new Error(tr("Invalid WAV: {v0}.", { v0: resource.name }));
   const header = await audioRange(
     resource,
     0,
@@ -56,7 +58,9 @@ export async function openWav(
       : audioRange(resource, start, end, signal, priority);
   if (!["RIFF", "RF64"].includes(tag(header, 0)) || tag(header, 8) !== "WAVE")
     throw new Error(
-      `Unsupported WAV container: ${resource.name}. Export PCM or floating-point WAV.`,
+      tr("Unsupported WAV container: {v0}. Export PCM or floating-point WAV.", {
+        v0: resource.name,
+      }),
     );
   let offset = 12,
     format = 0,
@@ -71,7 +75,7 @@ export async function openWav(
       size = chunk.getUint32(4, true);
     if (name === "fmt ") {
       if (size < 16 || size > 65536 || offset + 8 + size > resource.bytes)
-        throw new Error(`Invalid WAV format: ${resource.name}.`);
+        throw new Error(tr("Invalid WAV format: {v0}.", { v0: resource.name }));
       const fmt = await read(offset + 8, offset + 8 + Math.min(size, 40) - 1);
       format = fmt.getUint16(0, true);
       channels = fmt.getUint16(2, true);
@@ -80,20 +84,20 @@ export async function openWav(
       bits = fmt.getUint16(14, true);
       if (format === 65534) {
         if (size < 40 || fmt.getUint16(16, true) < 22)
-          throw new Error("Incomplete extensible WAV format.");
+          throw new Error(tr("Incomplete extensible WAV format."));
         const guid = Array.from({ length: 12 }, (_, i) =>
           fmt.getUint8(28 + i),
         ).join(",");
         if (guid !== "0,0,16,0,128,0,0,170,0,56,155,113")
-          throw new Error("Unsupported extensible WAV codec.");
+          throw new Error(tr("Unsupported extensible WAV codec."));
         format = fmt.getUint32(24, true);
       }
     } else if (name === "ds64") {
-      if (size < 28) throw new Error("Invalid RF64 metadata.");
+      if (size < 28) throw new Error(tr("Invalid RF64 metadata."));
       const ds = await read(offset + 8, offset + 35);
       rf64Bytes = Number(ds.getBigUint64(8, true));
       if (!Number.isSafeInteger(rf64Bytes))
-        throw new Error("RF64 file is too large.");
+        throw new Error(tr("RF64 file is too large."));
     } else if (name === "data") {
       const dataBytes = size === 0xffffffff ? rf64Bytes : size;
       if (
@@ -106,14 +110,17 @@ export async function openWav(
         blockAlign !== (channels * bits) / 8
       )
         throw new Error(
-          `Cannot stream ${resource.name}. Use mono or stereo PCM (8/16/24/32-bit) or float WAV.`,
+          tr(
+            "Cannot stream {v0}. Use mono or stereo PCM (8/16/24/32-bit) or float WAV.",
+            { v0: resource.name },
+          ),
         );
       if (
         !dataBytes ||
         offset + 8 + dataBytes > resource.bytes ||
         dataBytes % blockAlign
       )
-        throw new Error(`Truncated WAV data: ${resource.name}.`);
+        throw new Error(tr("Truncated WAV data: {v0}.", { v0: resource.name }));
       const frames = dataBytes / blockAlign;
       return {
         format,
@@ -129,7 +136,9 @@ export async function openWav(
     }
     offset += 8 + size + (size % 2);
   }
-  throw new Error(`No supported audio data found in ${resource.name}.`);
+  throw new Error(
+    tr("No supported audio data found in {v0}.", { v0: resource.name }),
+  );
 }
 export async function wavBuffer(
   context: Pick<AudioContext, "createBuffer">,

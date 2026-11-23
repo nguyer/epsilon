@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 export type SavedAudio = {
   key: string;
   user: string;
@@ -25,13 +26,13 @@ export class DeviceAudioStore implements AudioStore {
     if (!this.opening)
       this.opening = new Promise<IDBDatabase>((resolve, reject) => {
         if (!this.factory) {
-          reject(new Error("Device audio storage is unavailable."));
+          reject(new Error(tr("Device audio storage is unavailable.")));
           return;
         }
         let expired = false;
         const timer = setTimeout(() => {
           expired = true;
-          reject(new Error("Device audio storage is unavailable."));
+          reject(new Error(tr("Device audio storage is unavailable.")));
         }, 2000);
         const request = this.factory.open(this.name, 1);
         request.onupgradeneeded = () => {

@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { useEffect, useState } from "react";
 import {
   holdScreenAwake,
@@ -71,11 +72,11 @@ export function useKeepAwake(app: "charts" | "slides") {
     message: !enabled
       ? ""
       : state === "insecure"
-        ? "Requires HTTPS to keep the screen awake."
+        ? tr("Requires HTTPS to keep the screen awake.")
         : state === "unsupported"
-          ? "Keeping the screen awake is not supported by this browser."
+          ? tr("Keeping the screen awake is not supported by this browser.")
           : state === "denied"
-            ? "Your device declined the request to keep the screen awake."
+            ? tr("Your device declined the request to keep the screen awake.")
             : "",
   };
 }

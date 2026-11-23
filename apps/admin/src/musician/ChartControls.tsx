@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import {
   createContext,
   useContext,
@@ -54,7 +55,7 @@ function useController() {
     try {
       localStorage.setItem(`${storageKey}:compatibility`, value ? "1" : "0");
     } catch {
-      setError("Compatibility mode could not be saved on this device.");
+      setError(tr("Compatibility mode could not be saved on this device."));
     }
   }
   useEffect(() => {
@@ -74,8 +75,9 @@ function useController() {
     } catch {
       return {
         bindings: defaultPedalBindings,
-        error:
+        error: tr(
           "Saved pedal settings could not be read. Defaults are active until you save a change.",
+        ),
       };
     }
   });
@@ -83,7 +85,7 @@ function useController() {
     [error, setError] = useState(initial.error),
     [learning, setLearning] = useState<PedalAction | null>(null),
     [last, setLast] = useState("");
-  const [midiStatus, setMidiStatus] = useState("MIDI not connected"),
+  const [midiStatus, setMidiStatus] = useState(tr("MIDI not connected")),
     [ports, setPorts] = useState<{ id: string; name: string }[]>([]),
     [selectedPort, setSelectedPort] = useState("all"),
     [connected, setConnected] = useState(false),
@@ -104,7 +106,7 @@ function useController() {
       setError("");
     } catch {
       setError(
-        "Pedal changes work now, but could not be saved on this device.",
+        tr("Pedal changes work now, but could not be saved on this device."),
       );
     }
   }
@@ -150,7 +152,10 @@ function useController() {
         setLastReceived(
           trigger
             ? triggerLabel(trigger)
-            : `${event.key || "Unknown key"} (${event.code || "no code"})`,
+            : tr("{v0} ({v1})", {
+                v0: event.key || tr("Unknown key"),
+                v1: event.code || tr("no code"),
+              }),
         );
       }
       if (!trigger) return;
@@ -222,7 +227,7 @@ function useController() {
   async function enableMidi() {
     if (!navigator.requestMIDIAccess || connecting) return;
     setConnecting(true);
-    setMidiStatus("Connecting MIDI…");
+    setMidiStatus(tr("Connecting MIDI…"));
     try {
       const access = await navigator.requestMIDIAccess({ sysex: false });
       if (!alive.current) return;
@@ -255,7 +260,7 @@ function useController() {
                 return;
               const trigger = decoder.current.receive(
                 input.id,
-                input.name || "MIDI pedal",
+                input.name || tr("MIDI pedal"),
                 event.data ?? [],
               );
               if (trigger) receive.current(trigger);
@@ -266,13 +271,13 @@ function useController() {
         setPorts(
           inputs.map((input) => ({
             id: input.id,
-            name: input.name || "MIDI input",
+            name: input.name || tr("MIDI input"),
           })),
         );
         setMidiStatus(
           inputs.length
-            ? `${inputs.length} MIDI input${inputs.length === 1 ? "" : "s"} connected`
-            : "Waiting for a MIDI input…",
+            ? tr("{v0} MIDI input{v1} connected", { v0: inputs.length, v1: "" })
+            : tr("Waiting for a MIDI input…"),
         );
       };
       midiCleanup.current?.();
@@ -291,7 +296,9 @@ function useController() {
     } catch {
       if (alive.current)
         setMidiStatus(
-          "MIDI access was denied or could not be opened. You can try again.",
+          tr(
+            "MIDI access was denied or could not be opened. You can try again.",
+          ),
         );
     } finally {
       if (alive.current) setConnecting(false);
@@ -302,7 +309,7 @@ function useController() {
     midiCleanup.current = null;
     setConnected(false);
     setPorts([]);
-    setMidiStatus("MIDI not connected");
+    setMidiStatus(tr("MIDI not connected"));
   }
   return {
     bus,
@@ -366,7 +373,7 @@ export function PedalCompatibilityInput() {
       autoCapitalize="none"
       autoCorrect="off"
       spellCheck={false}
-      aria-label="Pedal compatibility input"
+      aria-label={tr("Pedal compatibility input")}
       value=""
       onChange={() => {}}
       onBeforeInput={(e) => e.preventDefault()}
@@ -384,14 +391,16 @@ export function PedalCompatibilityStatus() {
       type="button"
       className="pedal-status secondary"
       data-active={c.captureFocused}
-      aria-label="Activate pedal input"
+      aria-label={tr("Activate pedal input")}
       title={
-        c.captureFocused ? "Pedal input active" : "Tap to activate pedal input"
+        c.captureFocused
+          ? tr("Pedal input active")
+          : tr("Tap to activate pedal input")
       }
       onClick={c.focusCapture}
     >
       <span className="pedal-status-dot" aria-hidden="true" />
-      Pedals
+      {tr("Pedals")}
     </button>
   );
 }
@@ -404,10 +413,11 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
   const midiAvailable = !!navigator.requestMIDIAccess;
   return (
     <details className="pedal-settings">
-      <summary>Foot pedals</summary>
+      <summary>{tr("Foot pedals")}</summary>
       <p className="pedal-help">
-        Pair AirTurn in keyboard mode (Mode 2 on iPad). Up/Down, Left/Right and
-        Page Up/Down turn pages. Use Learn to assign any pedal to an action.
+        {tr(
+          "Pair AirTurn in keyboard mode (Mode 2 on iPad). Up/Down, Left/Right and Page Up/Down turn pages. Use Learn to assign any pedal to an action.",
+        )}
       </p>
       <label className="pedal-compatibility-toggle">
         <input
@@ -415,18 +425,17 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
           checked={c.compatibility}
           onChange={(e) => c.setCompatibility(e.target.checked)}
         />
-        Compatibility mode for iPad pedals
+        {tr("Compatibility mode for iPad pedals")}
       </label>
       {c.compatibility && (
         <p className="pedal-help">
-          For pedals that work in Notes but not Safari. Enabling this activates
-          pedal input. If its focus is lost, tap Pedals in the top bar. Learn
-          activates input automatically. Normal text fields and dropdowns still
-          work.
+          {tr(
+            "For pedals that work in Notes but not Safari. Enabling this activates pedal input. If its focus is lost, tap Pedals in the top bar. Learn activates input automatically. Normal text fields and dropdowns still work.",
+          )}
         </p>
       )}
       <p className="pedal-last" role="status">
-        Last key received: {c.lastReceived || "None yet"}
+        {tr("Last key received:")} {c.lastReceived || tr("None yet")}
       </p>
       <div className="pedal-midi">
         {midiAvailable ? (
@@ -439,30 +448,36 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
             }
           >
             {c.connected
-              ? "Disconnect MIDI"
+              ? tr("Disconnect MIDI")
               : c.connecting
-                ? "Connecting…"
-                : "Enable MIDI"}
+                ? tr("Connecting…")
+                : tr("Enable MIDI")}
           </button>
         ) : (
           <p>
             {!window.isSecureContext
-              ? "MIDI needs HTTPS and a browser with Web MIDI support. Keyboard pedals work on this connection."
-              : "MIDI is not available in this browser. On iPad, use your pedal’s keyboard mode."}
+              ? tr(
+                  "MIDI needs HTTPS and a browser with Web MIDI support. Keyboard pedals work on this connection.",
+                )
+              : tr(
+                  "MIDI is not available in this browser. On iPad, use your pedal’s keyboard mode.",
+                )}
           </p>
         )}
         {midiAvailable && <small role="status">{c.midiStatus}</small>}
         {c.connected && (
           <label>
-            MIDI input
+            {tr("MIDI input")}
             <select
               value={c.selectedPort}
               onChange={(e) => c.selectPort(e.target.value)}
             >
-              <option value="all">All inputs</option>
+              <option value="all">{tr("All inputs")}</option>
               {c.selectedPort !== "all" &&
                 !c.ports.some((port) => port.id === c.selectedPort) && (
-                  <option value={c.selectedPort}>Disconnected input</option>
+                  <option value={c.selectedPort}>
+                    {tr("Disconnected input")}
+                  </option>
                 )}
               {c.ports.map((port) => (
                 <option value={port.id} key={port.id}>
@@ -474,17 +489,19 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
         )}
         {c.connected && (
           <p className="pedal-help">
-            Tap Play once to enable browser audio before using MIDI playback
-            controls.
+            {tr(
+              "Tap Play once to enable browser audio before using MIDI playback controls.",
+            )}
           </p>
         )}
       </div>
       {c.learning && (
         <div className="pedal-learning" role="status">
-          Press the pedal for {pedalActionLabels[c.learning].toLowerCase()}…
-          (Esc cancels){" "}
+          {tr("Press the pedal for")}{" "}
+          {pedalActionLabels[c.learning].toLowerCase()}
+          {tr("… (Esc cancels)")}{" "}
           <button className="secondary" onClick={() => c.setLearning(null)}>
-            Cancel
+            {tr("Cancel")}
           </button>
         </div>
       )}
@@ -497,27 +514,27 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
                 {c.bindings
                   .filter((b) => b.action === action)
                   .map((b) => triggerLabel(b.trigger))
-                  .join(" · ") || "Not assigned"}
+                  .join(" · ") || tr("Not assigned")}
               </span>
             </div>
             <button
               className="secondary"
               type="button"
-              aria-label={`Learn ${pedalActionLabels[action]}`}
+              aria-label={tr("Learn {v0}", { v0: pedalActionLabels[action] })}
               aria-pressed={c.learning === action}
               onClick={() => c.learn(action)}
             >
-              Learn
+              {tr("Learn")}
             </button>
             <button
               className="secondary"
               type="button"
-              aria-label={`Clear ${pedalActionLabels[action]}`}
+              aria-label={tr("Clear {v0}", { v0: pedalActionLabels[action] })}
               onClick={() =>
                 c.save(c.bindings.filter((b) => b.action !== action))
               }
             >
-              Clear
+              {tr("Clear")}
             </button>
           </div>
         ))}
@@ -536,12 +553,12 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
           c.setLearning(null);
         }}
       >
-        Restore default mappings
+        {tr("Restore default mappings")}
       </button>
       <p className="pedal-help">
-        Mappings are saved for your account on this browser. MIDI learns Note,
-        CC (value 64 or above), and Program Change messages. Presses act once;
-        releases are ignored.
+        {tr(
+          "Mappings are saved for your account on this browser. MIDI learns Note, CC (value 64 or above), and Program Change messages. Presses act once; releases are ignored.",
+        )}
       </p>
     </details>
   );

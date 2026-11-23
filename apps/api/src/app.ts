@@ -1,3 +1,4 @@
+import { translateMessage, type Language } from "@church/i18n";
 import { chartPreferences } from "./modules/chart-preferences.js";
 import { audioPreferences } from "./modules/audio-preferences.js";
 import { serviceTypeRoutes } from "./modules/service-types.js";
@@ -19,11 +20,45 @@ export async function buildApp(db: Database, mediaDir: string) {
   await app.register(multipart, {
     limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 0 },
   });
+  // Some modules send validation/conflict responses directly instead of throwing.
+  // Localize both paths without touching successful responses or user-authored data.
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (
+      reply.statusCode < 400 ||
+      !req.url.startsWith("/api/") ||
+      typeof payload !== "string"
+    )
+      return payload;
+    const language: Language = /^es(?:[-,;]|$)/i.test(
+      req.headers["accept-language"] ?? "",
+    )
+      ? "es"
+      : "en";
+    if (language === "en") return payload;
+    try {
+      const data = JSON.parse(payload);
+      if (typeof data?.message === "string")
+        data.message = translateMessage(language, data.message);
+      return JSON.stringify(data);
+    } catch {
+      return payload;
+    }
+  });
   app.setErrorHandler((err, req, reply) => {
+    const language: Language = /^es(?:[-,;]|$)/i.test(
+      req.headers["accept-language"] ?? "",
+    )
+      ? "es"
+      : "en";
+    const message = (value: string) => translateMessage(language, value);
     if (err instanceof ZodError)
-      return reply
-        .code(400)
-        .send({ message: "Invalid input", issues: err.issues });
+      return reply.code(400).send({
+        message: message("Invalid input"),
+        issues: err.issues.map((issue) => ({
+          ...issue,
+          message: message("Invalid input"),
+        })),
+      });
     const e = err as {
       statusCode?: number;
       cause?: { code?: string };
@@ -31,20 +66,23 @@ export async function buildApp(db: Database, mediaDir: string) {
     };
     const code = e.cause?.code ?? e.code;
     if (code === "23505")
-      return reply.code(409).send({ message: "That name is already in use." });
+      return reply
+        .code(409)
+        .send({ message: message("That name is already in use.") });
     if (code === "23503")
       return reply.code(400).send({
-        message:
+        message: message(
           "One of the selected users, groups, or roles no longer exists.",
+        ),
       });
     if (e.statusCode && e.statusCode < 500)
       return reply.code(e.statusCode).send({
-        message: err instanceof Error ? err.message : "Request failed",
+        message: message(err instanceof Error ? err.message : "Request failed"),
       });
     req.log.error(err);
     return reply
       .code(500)
-      .send({ message: "The request could not be completed" });
+      .send({ message: message("The request could not be completed") });
   });
   app.get("/api/health", async () => ({ status: "ok" }));
   app.get("/api/runtime", async () => ({ readOnly: false }));

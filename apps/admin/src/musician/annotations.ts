@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { z } from "zod";
 const point = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]);
 const mark = z.discriminatedUnion("kind", [
@@ -48,7 +49,9 @@ export function chartIdentity(text: string) {
 export const chartPages = (text: string) => {
   const lines = (
     text ||
-    "No music uploaded for this arrangement. Add a PDF or an editable chart in the music library."
+    tr(
+      "No music uploaded for this arrangement. Add a PDF or an editable chart in the music library.",
+    )
   ).split(/\r?\n/);
   const pages: string[] = [];
   for (let i = 0; i < lines.length; i += 34)

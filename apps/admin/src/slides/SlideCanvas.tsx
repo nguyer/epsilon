@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import "@fontsource/barlow/latin-100.css";
 import "@fontsource/barlow/latin-100-italic.css";
 import "@fontsource/barlow/latin-200.css";
@@ -164,7 +165,7 @@ export function SlideCanvas({
               contentEditable={editable ? "plaintext-only" : undefined}
               suppressContentEditableWarning
               role={editable ? "textbox" : undefined}
-              aria-label={editable ? "Slide text" : undefined}
+              aria-label={editable ? tr("Slide text") : undefined}
               aria-multiline={editable ? true : undefined}
               tabIndex={editable ? 0 : undefined}
               onInput={editable ? changed : undefined}

@@ -6,6 +6,7 @@ RUN npm install --global pnpm@10.15.1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/admin/package.json ./apps/admin/package.json
+COPY packages/i18n/package.json ./packages/i18n/package.json
 COPY packages/database/package.json ./packages/database/package.json
 COPY packages/music-model/package.json ./packages/music-model/package.json
 COPY packages/planning-model/package.json ./packages/planning-model/package.json

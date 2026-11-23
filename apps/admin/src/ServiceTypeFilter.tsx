@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { ServiceType } from "@church/planning-model";
 import { api } from "./api";
@@ -36,7 +37,7 @@ export function useServiceTypeFilter(scope: string, provided?: ServiceType[]) {
         if (active) setTypes(c.types);
       })
       .catch(() => {
-        if (active) setError("Could not load service types.");
+        if (active) setError(tr("Could not load service types."));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -79,9 +80,11 @@ export function ServiceTypeFilter({
         <button
           type="button"
           className={`secondary service-type-filter-toggle ${active ? "filter-active" : ""}`}
-          aria-label="Filter by service types"
+          aria-label={tr("Filter by service types")}
           title={
-            active ? "Service type filter active" : "Filter by service types"
+            active
+              ? tr("Service type filter active")
+              : tr("Filter by service types")
           }
           aria-expanded={open}
           aria-controls={id}
@@ -99,22 +102,22 @@ export function ServiceTypeFilter({
           className="service-type-filter-panel"
           disabled={disabled}
         >
-          <legend>Service types</legend>
+          <legend>{tr("Service types")}</legend>
           <label>
             <input
               type="checkbox"
               checked={!active}
               onChange={() => filter.choose(null)}
             />
-            All service types
+            {tr("All service types")}
           </label>
           {filter.loading ? (
-            <p>Loading…</p>
+            <p>{tr("Loading…")}</p>
           ) : filter.error ? (
             <p role="alert">
               {filter.error}{" "}
               <button type="button" onClick={filter.retry}>
-                Retry
+                {tr("Retry")}
               </button>
             </p>
           ) : (
@@ -141,7 +144,7 @@ export function ServiceTypeFilter({
                 )
               }
             />
-            No service type
+            {tr("No service type")}
           </label>
         </fieldset>
       )}

@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { canAccess, type CurrentUser } from "../access";
 export const offlineAccountKey = "epsilon.offline.account.v1";
 export function rememberAccount(
@@ -8,6 +9,8 @@ export function rememberAccount(
   storage.setItem(
     offlineAccountKey,
     JSON.stringify({
+      language: user.language,
+      defaultLanguage: user.defaultLanguage,
       id: user.id,
       name: user.name,
       userType: user.userType,
@@ -31,6 +34,8 @@ export function readOfflineAccount(
     )
       return null;
     return {
+      language: u.language === "en" || u.language === "es" ? u.language : null,
+      defaultLanguage: u.defaultLanguage === "es" ? "es" : "en",
       id: u.id,
       name: u.name,
       userType: u.userType,
@@ -68,6 +73,8 @@ export function verifyOfflineAccount(
 ) {
   if (readOfflineAccount(storage)?.id !== user)
     throw new Error(
-      "Offline account access is not saved. Allow website storage and sign in again before downloading.",
+      tr(
+        "Offline account access is not saved. Allow website storage and sign in again before downloading.",
+      ),
     );
 }

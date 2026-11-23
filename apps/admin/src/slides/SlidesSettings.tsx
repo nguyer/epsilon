@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { KeepAwakeSetting } from "../useKeepAwake";
 import type { Appearance } from "./appearance";
 export function SlidesSettings({
@@ -18,14 +19,14 @@ export function SlidesSettings({
   return (
     <section className="slides-settings" aria-labelledby="settings-title">
       <button className="secondary" onClick={back}>
-        ← Back to controller
+        {tr("← Back to controller")}
       </button>
-      <p className="settings-eyebrow">SLIDES / SETTINGS</p>
-      <h1 id="settings-title">Settings</h1>
-      <button onClick={themes}>Slide themes</button>
+      <p className="settings-eyebrow">{tr("SLIDES / SETTINGS")}</p>
+      <h1 id="settings-title">{tr("Settings")}</h1>
+      <button onClick={themes}>{tr("Slide themes")}</button>
       <fieldset className="appearance-settings">
-        <legend>Appearance</legend>
-        <p>Choose the control surface that works best in your room.</p>
+        <legend>{tr("Appearance")}</legend>
+        <p>{tr("Choose the control surface that works best in your room.")}</p>
         <div className="appearance-options">
           {(["light", "dark"] as const).map((value) => (
             <label
@@ -48,37 +49,42 @@ export function SlidesSettings({
                   checked={appearance === value}
                   onChange={() => change(value)}
                 />
-                {value === "light" ? "Light" : "Dark"}
+                {value === "light" ? tr("Light") : tr("Dark")}
               </span>
               <span>
                 {value === "light"
-                  ? "Neutral panels for bright rooms."
-                  : "Pure black for a dark production booth."}
+                  ? tr("Neutral panels for bright rooms.")
+                  : tr("Pure black for a dark production booth.")}
               </span>
             </label>
           ))}
         </div>
       </fieldset>
       <fieldset className="appearance-settings">
-        <legend>Screen</legend>
+        <legend>{tr("Screen")}</legend>
         <label className="keep-awake-toggle">
           <input
             type="checkbox"
             checked={keepAwake.enabled}
             onChange={(event) => keepAwake.change(event.target.checked)}
           />
-          Keep screen awake
+          {tr("Keep screen awake")}
         </label>
         {keepAwake.message && <p role="status">{keepAwake.message}</p>}
       </fieldset>
       <p role="status">
         {saved
-          ? "Saved on this browser. Your choice is remembered on this device."
-          : "Applied for this session. This browser could not save your preference."}
+          ? tr(
+              "Saved on this browser. Your choice is remembered on this device.",
+            )
+          : tr(
+              "Applied for this session. This browser could not save your preference.",
+            )}
       </p>
       <p>
-        Appearance changes only the slides controller. Your audience output and
-        slide formatting stay the same.
+        {tr(
+          "Appearance changes only the slides controller. Your audience output and slide formatting stay the same.",
+        )}
       </p>
     </section>
   );

@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { decodedAudio } from "./decoded-cache";
 import type { Resource } from "@church/music-model";
 import {
@@ -51,12 +52,17 @@ async function download(
   ) {
     await response.body?.cancel();
     throw new Error(
-      `Cannot stream ${resource.name}: the server did not return the requested audio range.`,
+      tr(
+        "Cannot stream {v0}: the server did not return the requested audio range.",
+        { v0: resource.name },
+      ),
     );
   }
   const data = await response.arrayBuffer();
   if (data.byteLength !== end - start + 1)
-    throw new Error(`Incomplete audio range for ${resource.name}.`);
+    throw new Error(
+      tr("Incomplete audio range for {v0}.", { v0: resource.name }),
+    );
   return data;
 }
 type Job = { priority: AudioPriority; run: () => void; signal: AbortSignal };
@@ -199,7 +205,7 @@ export class AudioRangeCache {
         !(await this.store.put({ key, file: file.key, data: memory }, file))
       )
         throw new Error(
-          "Device storage is full or unavailable. Audio can still stream.",
+          tr("Device storage is full or unavailable. Audio can still stream."),
         );
       return memory;
     }
@@ -227,8 +233,9 @@ export class AudioRangeCache {
             !stored &&
             !(await this.store.put({ key, file: file.key, data }, file))
           )
-            this.storageWarning =
-              "Device storage is full or unavailable. Audio can still stream.";
+            this.storageWarning = tr(
+              "Device storage is full or unavailable. Audio can still stream.",
+            );
         }
         return data;
       })();
@@ -266,10 +273,11 @@ export class AudioRangeCache {
     });
     signal.throwIfAborted();
     if (persistRequired) {
-      if (!user) throw new Error("Sign in before saving audio on this device.");
+      if (!user)
+        throw new Error(tr("Sign in before saving audio on this device."));
       if (!(await this.store.put({ key, file: file.key, data }, file)))
         throw new Error(
-          "Device storage is full or unavailable. Audio can still stream.",
+          tr("Device storage is full or unavailable. Audio can still stream."),
         );
     }
     return data;
@@ -288,7 +296,7 @@ export class AudioRangeCache {
       end < start ||
       end >= resource.bytes
     )
-      throw new Error("Invalid audio byte range.");
+      throw new Error(tr("Invalid audio byte range."));
     const output = new Uint8Array(end - start + 1);
     for (
       let index = audioBlockIndex(start);
@@ -312,7 +320,7 @@ export class AudioRangeCache {
     progress: (done: number, total: number, name: string) => void,
   ) {
     if (!this.user)
-      throw new Error("Sign in before saving audio on this device.");
+      throw new Error(tr("Sign in before saving audio on this device."));
     const unique = [...new Map(resources.map((r) => [r.id, r])).values()],
       total = unique.reduce((sum, r) => sum + r.bytes, 0);
     let done = 0;

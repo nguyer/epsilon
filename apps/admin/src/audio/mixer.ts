@@ -1,3 +1,4 @@
+import { t as tr, getLanguage } from "../i18n";
 import {
   decibelsToGain,
   maxMixerGain,
@@ -43,13 +44,13 @@ export function orderedMixerChannels(stems: Resource[]) {
           ? 3
           : 2;
   const label = (stem: Resource) =>
-    stem.part ? stemPartLabels[stem.part] : stem.name;
+    stem.part ? tr(stemPartLabels[stem.part]) : stem.name;
   return [...stems]
     .sort(
       (a, b) =>
         rank(a) - rank(b) ||
-        label(a).localeCompare(label(b), undefined, { numeric: true }) ||
-        a.name.localeCompare(b.name, undefined, { numeric: true }) ||
+        label(a).localeCompare(label(b), getLanguage(), { numeric: true }) ||
+        a.name.localeCompare(b.name, getLanguage(), { numeric: true }) ||
         a.id.localeCompare(b.id),
     )
     .map((stem, _, sorted) => {

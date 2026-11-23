@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { decibelsToGain } from "@church/music-model";
 import {
@@ -80,7 +81,7 @@ export function VolumeFader({
             min={minFaderDb}
             max={maxFaderDb}
             step={0.1}
-            aria-label={`${name} level in dB`}
+            aria-label={tr("{v0} level in dB", { v0: name })}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onFocus={(e) => e.target.select()}
@@ -99,7 +100,10 @@ export function VolumeFader({
         <button
           type="button"
           className="mixer-db-value"
-          aria-label={`${name} level: ${gainLabel(gain)}. Edit decibels`}
+          aria-label={tr("{v0} level: {v1}. Edit decibels", {
+            v0: name,
+            v1: gainLabel(gain),
+          })}
           onClick={() => {
             cancelled.current = false;
             setDraft(gain > 0 ? gainToDb(gain).toFixed(1) : String(minFaderDb));
@@ -114,13 +118,13 @@ export function VolumeFader({
           className="mixer-level-meter"
           ref={meter}
           role="img"
-          aria-label={`${name} live output level`}
+          aria-label={tr("{v0} live output level", { v0: name })}
         >
           <div className="mixer-level-fill" />
         </div>
         <label className="mixer-fader">
           <input
-            aria-label={`${name} volume`}
+            aria-label={tr("{v0} volume", { v0: name })}
             aria-orientation="vertical"
             aria-valuetext={gainLabel(gain)}
             type="range"

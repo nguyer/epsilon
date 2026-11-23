@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
+  systemSettings,
   slideOperators as users,
   slideSessions as sessions,
   peopleGroups as groups,
@@ -61,6 +62,7 @@ export function peopleAuth(db: Database) {
     if (!token) return fail(401, "Please sign in.");
     const [row] = await db
       .select({
+        language: users.language,
         id: users.id,
         name: users.name,
         userType: users.userType,
@@ -113,7 +115,15 @@ export async function people(
       fail(403, "Only Admins can manage people and system settings.");
     return u;
   };
+  const defaultLanguage = async () =>
+    (
+      await db
+        .select()
+        .from(systemSettings)
+        .where(eq(systemSettings.id, "church"))
+    )[0]?.defaultLanguage ?? "en";
   app.get("/api/auth/status", async () => ({
+    defaultLanguage: await defaultLanguage(),
     setup: !(await db.select({ id: users.id }).from(users).limit(1)).length,
   }));
   app.get("/api/auth/me", async (req, reply) => {
@@ -123,7 +133,37 @@ export async function people(
       "Set-Cookie",
       `church_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`,
     );
-    return { ...u, token };
+    return { ...u, token, defaultLanguage: await defaultLanguage() };
+  });
+  const languageChoice = z.enum(["en", "es"]);
+  app.get("/api/auth/language", async (req) => {
+    const u = await auth.operator(req);
+    return { language: u.language, defaultLanguage: await defaultLanguage() };
+  });
+  app.put("/api/auth/language", async (req) => {
+    const u = await auth.operator(req);
+    const { language } = z
+      .object({ language: languageChoice.nullable() })
+      .strict()
+      .parse(req.body);
+    await db.update(users).set({ language }).where(eq(users.id, u.id));
+    return { language, defaultLanguage: await defaultLanguage() };
+  });
+  app.get("/api/settings/language", async (req) => {
+    await admin(req);
+    return { defaultLanguage: await defaultLanguage() };
+  });
+  app.put("/api/settings/language", async (req) => {
+    await admin(req);
+    const data = z
+      .object({ defaultLanguage: languageChoice })
+      .strict()
+      .parse(req.body);
+    await db
+      .insert(systemSettings)
+      .values({ id: "church", ...data })
+      .onConflictDoUpdate({ target: systemSettings.id, set: data });
+    return data;
   });
   const attempts = new Map<string, { count: number; until: number }>();
   for (const action of ["login", "register"]) {

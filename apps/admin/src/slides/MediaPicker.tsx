@@ -1,3 +1,4 @@
+import { t as tr, localizeMessage } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { mediaUrl, type MediaReference } from "@church/slides-model";
 import { SlidesIcon } from "./SlidesIcon";
@@ -45,7 +46,7 @@ export function MediaPicker({
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
-      throw new Error(body.message ?? "Media could not be loaded.");
+      throw new Error(body.message ?? tr("Media could not be loaded."));
     }
     return response.json();
   }
@@ -100,12 +101,14 @@ export function MediaPicker({
     try {
       for (const file of Array.from(files)) {
         if (file.size > 100 * 1024 * 1024)
-          throw new Error(`${file.name} is larger than 100 MB.`);
+          throw new Error(tr("{v0} is larger than 100 MB.", { v0: file.name }));
         if (
           (file.type === "image/svg+xml" || /\.svg$/i.test(file.name)) &&
           file.size > 5 * 1024 * 1024
         )
-          throw new Error(`${file.name} is larger than the 5 MB SVG limit.`);
+          throw new Error(
+            tr("{v0} is larger than the 5 MB SVG limit.", { v0: file.name }),
+          );
         const data = new FormData();
         data.append("file", file);
         await request(`/assets${folder ? `?folderId=${folder}` : ""}`, {
@@ -122,11 +125,11 @@ export function MediaPicker({
     }
   }
   return (
-    <Modal title="Choose image or video" close={close} busy={busy}>
+    <Modal title={tr("Choose image or video")} close={close} busy={busy}>
       <div className="media-toolbar">
-        <nav aria-label="Media folders">
+        <nav aria-label={tr("Media folders")}>
           <button disabled={busy} onClick={() => setFolder(null)}>
-            Media
+            {tr("Media")}
           </button>
           {listing.breadcrumbs.map((f) => (
             <button key={f.id} disabled={busy} onClick={() => setFolder(f.id)}>
@@ -139,13 +142,13 @@ export function MediaPicker({
           disabled={busy || loading}
           onClick={() => setNewFolder((v) => !v)}
         >
-          New folder
+          {tr("New folder")}
         </button>
         <button
           disabled={busy || loading}
           onClick={() => upload.current?.click()}
         >
-          {busy ? "Working…" : "Upload"}
+          {busy ? tr("Working…") : tr("Upload")}
         </button>
         <input
           ref={upload}
@@ -165,7 +168,7 @@ export function MediaPicker({
       {newFolder && (
         <form className="media-new-folder" onSubmit={createFolder}>
           <label>
-            Folder name
+            {tr("Folder name")}
             <input
               autoFocus
               maxLength={100}
@@ -174,20 +177,20 @@ export function MediaPicker({
               disabled={busy}
             />
           </label>
-          <button disabled={busy || !name.trim()}>Create folder</button>
+          <button disabled={busy || !name.trim()}>{tr("Create folder")}</button>
         </form>
       )}
       {error && (
         <p role="alert">
           {error}{" "}
           <button disabled={busy} onClick={() => void load()}>
-            Try again
+            {tr("Try again")}
           </button>
         </p>
       )}
       <div className="media-browser" aria-busy={loading || busy}>
         {loading ? (
-          <p>Loading media…</p>
+          <p>{tr("Loading media…")}</p>
         ) : (
           <>
             {listing.folders.map((f) => (
@@ -224,26 +227,29 @@ export function MediaPicker({
                 )}
                 <strong>{asset.name}</strong>
                 <small>
-                  {asset.kind === "video" ? "Video" : "Image"} ·{" "}
-                  {(asset.bytes / 1024 / 1024).toFixed(1)} MB
+                  {asset.kind === "video" ? tr("Video") : tr("Image")} ·{" "}
+                  {(asset.bytes / 1024 / 1024).toFixed(1)} {tr("MB")}
                 </small>
               </button>
             ))}
             {!listing.folders.length && !listing.assets.length && (
               <p>
-                This folder is empty. Upload an image or video to get started.
+                {tr(
+                  "This folder is empty. Upload an image or video to get started.",
+                )}
               </p>
             )}
           </>
         )}
       </div>
       <p className="media-help">
-        PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB; other files up
-        to 100 MB
+        {tr(
+          "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB; other files up to 100 MB",
+        )}
       </p>
       <div className="media-actions">
         <button onClick={close} disabled={busy}>
-          Cancel
+          {tr("Cancel")}
         </button>
         <button
           disabled={!selected || busy || loading}
@@ -251,7 +257,7 @@ export function MediaPicker({
             selected && choose({ id: selected.id, kind: selected.kind })
           }
         >
-          Use selected media
+          {tr("Use selected media")}
         </button>
       </div>
     </Modal>

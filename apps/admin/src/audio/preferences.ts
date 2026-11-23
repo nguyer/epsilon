@@ -1,3 +1,4 @@
+import { t as tr, localizeMessage } from "../i18n";
 import {
   arrangementAudioInput,
   partRoutingInput,
@@ -115,7 +116,9 @@ async function request<T>(
   });
   const data = await response.json();
   if (!response.ok)
-    throw new Error(data.message ?? "Audio preferences could not be saved.");
+    throw new Error(
+      data.message ?? tr("Audio preferences could not be saved."),
+    );
   return data;
 }
 const writers = new Map<string, PreferenceWriter>();
@@ -138,7 +141,9 @@ export async function loadAudioPreferences(
 ) {
   if (!(await preferenceWriter(userId, arrangementId).flush()))
     throw new Error(
-      "Your latest audio preferences could not be saved. Check the connection and try loading again.",
+      tr(
+        "Your latest audio preferences could not be saved. Check the connection and try loading again.",
+      ),
     );
   const [defaults, arrangement] = await Promise.all([
     request<{ routes: PartRouting }>("", "GET", undefined, undefined, signal),

@@ -1,3 +1,6 @@
+import { t as tr } from "./i18n";
+import { LanguageBoundary } from "./i18n";
+import { LanguageSettings } from "./LanguageSettings";
 import { registerOfflineShell } from "./offline/shell";
 import { Sidebar, AppNavigation } from "./Sidebar";
 import { LoadingShell } from "./LoadingShell";
@@ -91,27 +94,16 @@ if (canonical !== location.pathname + location.search)
 function Root() {
   if (location.pathname === "/") return <Home />;
   if (location.pathname === "/people") return <People />;
+  if (location.pathname === "/settings" || location.pathname === "/account")
+    return <LanguageSettings system={location.pathname === "/settings"} />;
   const placeholder = (
     {
-      "/people": {
-        title: "People",
-        heading: "User management and roles",
-        text: "People management and permissions are coming soon.",
-      },
-      "/account": {
-        title: "My Account",
-        heading: "My Account",
-        text: "Account settings are coming soon.",
-      },
       "/media": {
-        title: "Media",
-        heading: "Your shared media library",
-        text: "A dedicated Media workspace is coming soon. For now, upload and organize images and videos using the media picker in Slides.",
-      },
-      "/settings": {
-        title: "System settings",
-        heading: "System settings",
-        text: "Shared system settings are coming soon. Slide appearance and themes are available in Slides settings.",
+        title: tr("Media"),
+        heading: tr("Your shared media library"),
+        text: tr(
+          "A dedicated Media workspace is coming soon. For now, upload and organize images and videos using the media picker in Slides.",
+        ),
       },
     } as Record<string, { title: string; heading: string; text: string }>
   )[location.pathname];
@@ -141,10 +133,10 @@ function Root() {
     return (
       <>
         <header>
-          <h1>Page not found</h1>
+          <h1>{tr("Page not found")}</h1>
           <AccountToolbar />
         </header>
-        <p className="content">Choose an app to continue.</p>
+        <p className="content">{tr("Choose an app to continue.")}</p>
       </>
     );
   return <App />;
@@ -152,7 +144,7 @@ function Root() {
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <AuthGate>
-      <Root />
+      <LanguageBoundary>{() => <Root />}</LanguageBoundary>
     </AuthGate>
   </React.StrictMode>,
 );

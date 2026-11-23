@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import {
   DownloadService,
   OfflineServiceSettings,
@@ -156,7 +157,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       return song
         ? Promise.resolve(song)
         : Promise.reject(
-            new Error("This song is not in the downloaded service."),
+            new Error(tr("This song is not in the downloaded service.")),
           );
     }
     let pending = songCache.current.get(id);
@@ -236,7 +237,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         void selectService(id, true);
       if (offline && !list.length)
         setError(
-          "No services have been downloaded for this account. Connect and download a service first.",
+          tr(
+            "No services have been downloaded for this account. Connect and download a service first.",
+          ),
         );
     })().catch((error) => {
       if (active) setError(error.message);
@@ -255,7 +258,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             const arr = value.arrangements.find(
               (a) => a.id === item.arrangementId,
             );
-            if (!arr) throw new Error("Planned arrangement is unavailable.");
+            if (!arr)
+              throw new Error(tr("Planned arrangement is unavailable."));
             setAudioMode(
               arr.resources.some((r) => r.kind === "stem")
                 ? "stems"
@@ -292,7 +296,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       let next: ServiceDetail, preferences: Record<string, number>;
       let saved: SavedService | null = null;
       try {
-        if (offline) throw new TypeError("Offline");
+        if (offline) throw new TypeError(tr("Offline"));
         [next, preferences] = await Promise.all([
           readChart<ServiceDetail>(`/services/${id}`),
           readChart<Record<string, number>>(
@@ -304,7 +308,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         saved = await offlineServices.get(user.id, id);
         if (!saved)
           throw new Error(
-            "This service is not downloaded on this device. Connect to open it.",
+            tr(
+              "This service is not downloaded on this device. Connect to open it.",
+            ),
           );
         next = saved.service;
         preferences = saved.preferences;
@@ -392,7 +398,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       nextItem?.songId &&
       nextItem.arrangementId
     ) {
-      setNextStatus("Preparing the next song’s audio…");
+      setNextStatus(tr("Preparing the next song’s audio…"));
       void api<Song>(`/songs/${nextItem.songId}`)
         .then(async (song) => {
           controller.signal.throwIfAborted();
@@ -407,7 +413,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           if (active)
             setNextStatus(
               next && arrangementAudio(next).length
-                ? "The next song’s starting audio is prepared."
+                ? tr("The next song’s starting audio is prepared.")
                 : "",
             );
         })
@@ -491,14 +497,14 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         <AppBrand app="charts" />
         <div>
           <small>{plan?.title ?? "CHARTS"}</small>
-          <h2>{item?.title || item?.songTitle || "Choose a service"}</h2>
+          <h2>{item?.title || item?.songTitle || tr("Choose a service")}</h2>
         </div>
         <AccountToolbar
           status={
             <>
               {(offline || snapshot) && (
                 <span className="charts-offline-badge" role="status">
-                  {snapshot ? "Downloaded copy" : "Offline"}
+                  {snapshot ? tr("Downloaded copy") : tr("Offline")}
                 </span>
               )}
               <PedalCompatibilityStatus />
@@ -533,7 +539,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   })
                   .catch(() => {
                     setError(
-                      "Transpose could not be saved. Check your connection and select the value again.",
+                      tr(
+                        "Transpose could not be saved. Check your connection and select the value again.",
+                      ),
                     );
                   });
                 setDocumentChoices((old) => ({ ...old, [item.id]: null }));
@@ -545,8 +553,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           <button
             type="button"
             className="secondary"
-            aria-label="Settings"
-            title="Settings"
+            aria-label={tr("Settings")}
+            title={tr("Settings")}
             aria-pressed={settings}
             onClick={() => {
               if (settings) {
@@ -609,7 +617,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                     visible={!!sidebar?.open && sidebarItems}
                   />
                 )}
-                <h2>{plan?.title ?? "Order of Service"}</h2>
+                <h2>{plan?.title ?? tr("Order of Service")}</h2>
                 {plan?.items.map((entry) =>
                   entry.kind === "song" ? (
                     <SidebarRow
@@ -622,8 +630,13 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                       }
                       detail={
                         entry.arrangementId
-                          ? `${entry.arrangementName ?? ""}${entry.musicalKey ? ` · Key ${entry.musicalKey}` : ""}`
-                          : "Song not assigned"
+                          ? tr("{v0}{v1}", {
+                              v0: entry.arrangementName ?? "",
+                              v1: entry.musicalKey
+                                ? tr(" · Key {v0}", { v0: entry.musicalKey })
+                                : "",
+                            })
+                          : tr("Song not assigned")
                       }
                       disabled={!entry.songId || !entry.arrangementId}
                       selected={item?.id === entry.id}
@@ -654,7 +667,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 )}
                 {!plan?.items.length && (
                   <p className="workspace-list-empty">
-                    No items in this service.
+                    {tr("No items in this service.")}
                   </p>
                 )}
               </div>
@@ -675,16 +688,16 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   });
                 }}
               >
-                Back to Charts
+                {tr("Back to Charts")}
               </button>
-              <h1>Settings</h1>
+              <h1>{tr("Settings")}</h1>
               <label className="charts-setting-check">
                 <input
                   type="checkbox"
                   checked={lightMode}
                   onChange={(event) => setLightMode(event.target.checked)}
                 />
-                Light mode
+                {tr("Light mode")}
               </label>
               <label className="charts-setting-check">
                 <input
@@ -692,7 +705,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   checked={keepAwake.enabled}
                   onChange={(event) => keepAwake.change(event.target.checked)}
                 />
-                Keep screen awake
+                {tr("Keep screen awake")}
               </label>
               {keepAwake.message && <p role="status">{keepAwake.message}</p>}
               <label className="charts-setting-check">
@@ -705,7 +718,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                     setNextStatus("");
                   }}
                 />
-                Enable tracks
+                {tr("Enable tracks")}
               </label>
               <label className="charts-setting-check">
                 <input
@@ -713,7 +726,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   checked={lyricsOnly}
                   onChange={(event) => setLyricsOnly(event.target.checked)}
                 />
-                Lyrics only
+                {tr("Lyrics only")}
               </label>
               {offline && (
                 <button
@@ -721,7 +734,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   className="secondary"
                   onClick={requestReconnect}
                 >
-                  Reconnect
+                  {tr("Reconnect")}
                 </button>
               )}
               <OfflineServiceSettings />
@@ -742,8 +755,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             )}
             {(offline || snapshot) && plan && (
               <p className="charts-offline-notice" role="status">
-                Using downloaded charts and PDFs. Offline audio playback is not
-                included yet.{" "}
+                {tr(
+                  "Using downloaded charts and PDFs. Offline audio playback is not included yet.",
+                )}{" "}
                 <button
                   type="button"
                   className="secondary"
@@ -753,16 +767,16 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                       : () => void selectService(plan.id, true)
                   }
                 >
-                  {offline ? "Reconnect" : "Use live service"}
+                  {offline ? tr("Reconnect") : tr("Use live service")}
                 </button>
               </p>
             )}
-            {loading && <p role="status">Loading service…</p>}
+            {loading && <p role="status">{tr("Loading service…")}</p>}
             {plan && item && !arrangement && !error && (
-              <p role="status">Loading song…</p>
+              <p role="status">{tr("Loading song…")}</p>
             )}
             {plan && !queue.length && !loading && (
-              <p>No assigned songs in this service.</p>
+              <p>{tr("No assigned songs in this service.")}</p>
             )}
             {plan && item && (
               <MusicPage
@@ -792,12 +806,18 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                           : (arr?.resources.find((r) => r.kind === "pdf")?.id ??
                             null),
                     chart: arr?.chart ?? "",
-                    title: value?.title ?? entry.songTitle ?? "Song",
+                    title: value?.title ?? entry.songTitle ?? tr("Song"),
                     identity: arr
                       ? `${arr.id}:${chartIdentity(arr.chart)}`
                       : entry.id,
                     arrangementInfo: arr
-                      ? `${arr.name} · Key ${arr.musicalKey}${capo ? ` · Capo ${capo}` : ""}${arr.bpm ? ` · ${arr.bpm} BPM` : ""} · ${arr.timeSignature}`
+                      ? tr("{v0} · Key {v1}{v2}{v3} · {v4}", {
+                          v0: arr.name,
+                          v1: arr.musicalKey,
+                          v2: capo ? tr(" · Capo {v0}", { v0: capo }) : "",
+                          v3: arr.bpm ? ` · ${arr.bpm} BPM` : "",
+                          v4: arr.timeSignature,
+                        })
                       : "",
                   };
                 })}
@@ -828,17 +848,18 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             )}
             {!plan && !loading && (
               <div className="musician-welcome">
-                <h2>Music first. Everything else close at hand.</h2>
+                <h2>{tr("Music first. Everything else close at hand.")}</h2>
                 <p>
-                  Choose a service from the sidebar. Swipe through music pages
-                  and into the next song.
+                  {tr(
+                    "Choose a service from the sidebar. Swipe through music pages and into the next song.",
+                  )}
                 </p>
                 <button
                   type="button"
                   className="secondary"
                   onClick={() => sidebar?.setOpen(true)}
                 >
-                  Choose service
+                  {tr("Choose service")}
                 </button>
                 {offline && (
                   <button
@@ -846,7 +867,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                     className="secondary"
                     onClick={requestReconnect}
                   >
-                    Reconnect
+                    {tr("Reconnect")}
                   </button>
                 )}
               </div>
@@ -875,21 +896,21 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               >
                 {hasStems && practices.length > 0 && (
                   <label className="audio-choice">
-                    Audio
+                    {tr("Audio")}
                     <select
                       value={audioMode}
                       onChange={(e) =>
                         setAudioMode(e.target.value as "stems" | "practice")
                       }
                     >
-                      <option value="stems">Stems</option>
-                      <option value="practice">Practice track</option>
+                      <option value="stems">{tr("Stems")}</option>
+                      <option value="practice">{tr("Practice track")}</option>
                     </select>
                   </label>
                 )}
                 {audioMode === "practice" && practices.length > 1 && (
                   <label className="audio-choice">
-                    Practice track
+                    {tr("Practice track")}
                     <select
                       value={selectedPractice?.id}
                       onChange={(e) => setPracticeId(e.target.value)}

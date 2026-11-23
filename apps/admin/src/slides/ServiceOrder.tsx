@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { ReactNode } from "react";
 import { useRef } from "react";
 import {
@@ -54,14 +55,20 @@ function OrderRow({
       selected={selected}
       title={item.title}
       icon={
-        <span role="img" aria-label={item.kind} title={item.kind}>
+        <span
+          role="img"
+          aria-label={tr(
+            item.kind.charAt(0).toUpperCase() + item.kind.slice(1),
+          )}
+          title={tr(item.kind.charAt(0).toUpperCase() + item.kind.slice(1))}
+        >
           <SlidesIcon name={item.kind} />
         </span>
       }
       detail={
         item.slides.length
-          ? `${item.slides.length} slides`
-          : "Divider · no slides"
+          ? tr("{v0} slides", { v0: item.slides.length })
+          : tr("Divider · no slides")
       }
       onClick={choose}
     />
@@ -107,7 +114,7 @@ export function ServiceOrder({
     <aside className="slides-order">
       <div className="order-heading">
         {sidebarToggle}
-        <h2>Order of Service</h2>
+        <h2>{tr("Order of Service")}</h2>
       </div>
       <DndContext
         sensors={sensors}
@@ -139,7 +146,7 @@ export function ServiceOrder({
           ))}
         </SortableContext>
       </DndContext>
-      {!room && <p>Select a service to view its slides.</p>}
+      {!room && <p>{tr("Select a service to view its slides.")}</p>}
       {room && (
         <button
           className="secondary order-add-item"
@@ -147,7 +154,7 @@ export function ServiceOrder({
           onClick={add}
         >
           <SlidesIcon name="add" />
-          Add item
+          {tr("Add item")}
         </button>
       )}
     </aside>

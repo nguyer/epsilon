@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useEffect, useState } from "react";
 import type { Song } from "@church/music-model";
 import type { ServiceItemInput } from "@church/planning-model";
@@ -41,8 +42,8 @@ export function AddServiceItem({
     };
   }, []);
   return (
-    <Modal title="Add service item" close={close} busy={busy}>
-      {loading && <p role="status">Loading songs…</p>}
+    <Modal title={tr("Add service item")} close={close} busy={busy}>
+      {loading && <p role="status">{tr("Loading songs…")}</p>}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -62,7 +63,7 @@ export function AddServiceItem({
             }
           }}
         >
-          Reload service
+          {tr("Reload service")}
         </button>
       )}
       {!loading && (

@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
 import type { ThemeOverrides } from "@church/slides-model";
 import { NumericSlider } from "./NumericSlider";
@@ -24,6 +25,8 @@ const fields: Record<string, keyof ThemeOverrides> = {
   Italic: "italic",
   "All caps": "allCaps",
 };
+export const themeFieldLabel = (key: string) =>
+  tr(Object.keys(fields).find((label) => fields[label] === key) ?? key);
 export function markThemeControls(
   node: ReactNode,
   overrides: ThemeOverrides | undefined,
@@ -42,7 +45,8 @@ export function markThemeControls(
                 .join("")
                 .trim()
             : props["aria-label"];
-    const key = fields[label],
+    const key =
+        fields[Object.keys(fields).find((key) => tr(key) === label) ?? label],
       overridden = key && Object.prototype.hasOwnProperty.call(overrides, key);
     if (child.type === NumericSlider && overridden)
       return cloneElement(child, { reset: () => reset(key) });
@@ -56,7 +60,7 @@ export function markThemeControls(
           <>
             {children}
             <span className="theme-field-status">
-              Item override{" "}
+              {tr("Item override")}{" "}
               <button
                 type="button"
                 onClick={(event) => {
@@ -64,9 +68,9 @@ export function markThemeControls(
                   event.stopPropagation();
                   reset(key);
                 }}
-                aria-label={`Reset ${label} to theme`}
+                aria-label={tr("Reset {v0} to theme", { v0: label })}
               >
-                Reset
+                {tr("Reset")}
               </button>
             </span>
           </>

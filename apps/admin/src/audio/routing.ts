@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import {
   outputRouteInput,
   type OutputRoute,
@@ -45,5 +46,8 @@ export function playbackRoute(preferred: OutputRoute, channels: number) {
 }
 export const routeLabel = (route: OutputRoute) =>
   route.kind === "mono"
-    ? `Mono ${route.channel + 1}`
-    : `Stereo ${route.firstChannel + 1}–${route.firstChannel + 2}`;
+    ? tr("Mono {v0}", { v0: route.channel + 1 })
+    : tr("Stereo {v0}–{v1}", {
+        v0: route.firstChannel + 1,
+        v1: route.firstChannel + 2,
+      });

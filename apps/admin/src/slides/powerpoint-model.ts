@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { Room, SlideStyle, MediaReference } from "@church/slides-model";
 export type PowerPointSlide = {
   title: string;
@@ -34,6 +35,6 @@ export function powerPointFilename(title: string) {
       .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-")
       .trim()
       .replace(/[. ]+$/, "")
-      .slice(0, 120) || "Service";
+      .slice(0, 120) || tr("Service");
   return `${name}.pptx`;
 }

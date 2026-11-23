@@ -1,3 +1,4 @@
+import { t as tr, localizeMessage } from "./i18n";
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -27,12 +28,12 @@ export async function api<T>(
           : JSON.stringify(body),
   });
   if (!response.ok) {
-    let message = "Request failed";
+    let message = tr("Request failed");
     try {
       const data = await response.json();
       message = data.issues?.[0]?.message ?? data.message ?? message;
     } catch {}
-    throw new ApiError(message, response.status);
+    throw new ApiError(localizeMessage(message), response.status);
   }
   return response.json();
 }

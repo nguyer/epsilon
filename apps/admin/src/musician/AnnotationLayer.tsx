@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useRef, useState, type PointerEvent } from "react";
 import { notesKey, readNotes, writeNotes, type Mark } from "./annotations";
 export type Tool = "turn" | "text" | "pen" | "highlight";
@@ -22,8 +23,9 @@ export function AnnotationLayer({
     } catch {
       return {
         marks: [] as Mark[],
-        error:
+        error: tr(
           "Saved annotations could not be read. They have been preserved. Export browser data before clearing storage.",
+        ),
       };
     }
   });
@@ -54,7 +56,9 @@ export function AnnotationLayer({
     try {
       if (localStorage.getItem(notesKey(pageKey)) !== saved.current)
         throw new Error(
-          "Another tab changed this page. Export your notes and reopen the page before editing.",
+          tr(
+            "Another tab changed this page. Export your notes and reopen the page before editing.",
+          ),
         );
       writeNotes(localStorage, pageKey, next);
       saved.current = localStorage.getItem(notesKey(pageKey));
@@ -63,7 +67,9 @@ export function AnnotationLayer({
     } catch (e) {
       setError(
         (e as Error).message +
-          " Annotations were not saved. Storage may be full or unavailable. Export your notes before leaving this page.",
+          tr(
+            " Annotations were not saved. Storage may be full or unavailable. Export your notes before leaving this page.",
+          ),
       );
     }
   }
@@ -121,7 +127,7 @@ export function AnnotationLayer({
         className={`annotation-layer ${tool === "turn" ? "turn" : "editing"}`}
         viewBox="0 0 1000 1000"
         preserveAspectRatio="none"
-        aria-label="Music annotations"
+        aria-label={tr("Music annotations")}
         onPointerDown={begin}
         onPointerMove={move}
         onPointerUp={end}
@@ -164,7 +170,7 @@ export function AnnotationLayer({
             disabled={!marks.length || !!initial.error}
             onClick={() => save(marks.slice(0, -1))}
           >
-            Undo last mark
+            {tr("Undo last mark")}
           </button>
           <button
             onClick={() => {
@@ -186,7 +192,7 @@ export function AnnotationLayer({
               setTimeout(() => URL.revokeObjectURL(url), 1000);
             }}
           >
-            Export page notes
+            {tr("Export page notes")}
           </button>
           {error && <span role="alert">{error}</span>}
         </div>

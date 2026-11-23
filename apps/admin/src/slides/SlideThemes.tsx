@@ -1,3 +1,4 @@
+import { t as tr, localizeMessage } from "../i18n";
 import { Sidebar, useSidebar } from "../Sidebar";
 import type { ThemeReturn } from "./theme-return";
 import {
@@ -72,7 +73,7 @@ export const SlideThemes = forwardRef<
     });
     const value = await response.json();
     if (!response.ok)
-      throw new Error(value.message ?? "Theme could not be saved.");
+      throw new Error(value.message ?? tr("Theme could not be saved."));
     return value;
   }
   async function refreshed() {
@@ -97,7 +98,7 @@ export const SlideThemes = forwardRef<
       const latest = await refreshed();
       const original = latest.themes.find((row) => row.id === target?.id);
       if (copy && !original)
-        throw new Error("The theme being copied is no longer available.");
+        throw new Error(tr("The theme being copied is no longer available."));
       const added = await request("/themes", "POST", {
         name,
         style: (copy && original
@@ -123,7 +124,7 @@ export const SlideThemes = forwardRef<
     try {
       const latest = await refreshed();
       const current = latest.themes.find((row) => row.id === theme?.id);
-      if (!current) throw new Error("This theme is no longer available.");
+      if (!current) throw new Error(tr("This theme is no longer available."));
       setTarget(current);
       setName(kind === "rename" ? current.name : "");
       setCopy(false);
@@ -168,7 +169,7 @@ export const SlideThemes = forwardRef<
           slides: [
             {
               id: "00000000-0000-4000-8000-000000000011",
-              text: "Welcome\nWe are glad you are here",
+              text: tr("Welcome\nWe are glad you are here"),
             },
           ],
         },
@@ -178,7 +179,8 @@ export const SlideThemes = forwardRef<
     theme && record
       ? {
           id: theme.id,
-          title: theme.name,
+          title:
+            theme.id === catalog?.defaultThemeId ? tr("Default") : theme.name,
           kind: "other",
           arrangementId: null,
           sourceHash: theme.id,
@@ -189,7 +191,7 @@ export const SlideThemes = forwardRef<
           slides: [
             {
               id: "00000000-0000-4000-8000-000000000011",
-              text: "Welcome\nWe are glad you are here",
+              text: tr("Welcome\nWe are glad you are here"),
               section: "",
             },
           ],
@@ -208,15 +210,17 @@ export const SlideThemes = forwardRef<
                 })
               }
             >
-              {returnTo ? "← Back to item editor" : "← Back to Slides"}
+              {returnTo ? tr("← Back to item editor") : tr("← Back to Slides")}
             </button>
-            <h2>Slide themes</h2>
+            <h2>{tr("Slide themes")}</h2>
           </div>
           <div className="theme-list-rows">
             {catalog?.themes.map((row) => (
               <SidebarRow
                 key={row.id}
-                title={row.name}
+                title={
+                  row.id === catalog.defaultThemeId ? tr("Default") : row.name
+                }
                 detail={null}
                 selected={theme?.id === row.id}
                 disabled={busy}
@@ -237,7 +241,7 @@ export const SlideThemes = forwardRef<
                 onClick={() => void openDialog("create")}
               >
                 <SlidesIcon name="add" />
-                Create theme
+                {tr("Create theme")}
               </button>
             </div>
           </div>
@@ -259,8 +263,8 @@ export const SlideThemes = forwardRef<
                 <>
                   <button
                     className="secondary editor-icon-button"
-                    aria-label="Rename theme"
-                    title="Rename theme"
+                    aria-label={tr("Rename theme")}
+                    title={tr("Rename theme")}
                     disabled={busy || !connected}
                     onClick={() => void openDialog("rename")}
                   >
@@ -268,8 +272,8 @@ export const SlideThemes = forwardRef<
                   </button>
                   <button
                     className="secondary editor-icon-button"
-                    aria-label="Delete theme"
-                    title="Delete theme"
+                    aria-label={tr("Delete theme")}
+                    title={tr("Delete theme")}
                     disabled={busy || !connected}
                     onClick={() => void openDialog("delete")}
                   >
@@ -325,10 +329,10 @@ export const SlideThemes = forwardRef<
         <Modal
           title={
             dialog === "create"
-              ? "Create theme"
+              ? tr("Create theme")
               : dialog === "rename"
-                ? "Rename theme"
-                : "Delete theme"
+                ? tr("Rename theme")
+                : tr("Delete theme")
           }
           close={() => {
             setDialog(null);
@@ -342,10 +346,13 @@ export const SlideThemes = forwardRef<
             onSubmit={dialog === "create" ? create : manage}
           >
             {dialog === "delete" ? (
-              <p>Delete “{target?.name}”?</p>
+              <p>
+                {tr("Delete “")}
+                {target?.name}”?
+              </p>
             ) : (
               <label>
-                Theme name
+                {tr("Theme name")}
                 <input
                   autoFocus
                   required
@@ -364,7 +371,7 @@ export const SlideThemes = forwardRef<
                   disabled={busy}
                   onChange={(e) => setCopy(e.target.checked)}
                 />
-                Copy the current theme
+                {tr("Copy the current theme")}
               </label>
             )}
             {error && <p role="alert">{error}</p>}
@@ -377,7 +384,7 @@ export const SlideThemes = forwardRef<
                   setError("");
                 }}
               >
-                Cancel
+                {tr("Cancel")}
               </button>
               <button
                 disabled={
@@ -385,10 +392,10 @@ export const SlideThemes = forwardRef<
                 }
               >
                 {dialog === "create"
-                  ? "Create theme"
+                  ? tr("Create theme")
                   : dialog === "rename"
-                    ? "Save name"
-                    : "Delete theme"}
+                    ? tr("Save name")
+                    : tr("Delete theme")}
               </button>
             </div>
           </form>

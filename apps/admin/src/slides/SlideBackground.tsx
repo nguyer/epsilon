@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import {
   requestBackground,
   revealBackground,
@@ -102,7 +103,7 @@ export function MediaLayer({
       )}
       {error && (
         <span className="media-error" role="status">
-          Media could not be played. Check this file's browser format.
+          {tr("Media could not be played. Check this file's browser format.")}
         </span>
       )}
       {blocked && playing && !error && (
@@ -115,7 +116,7 @@ export function MediaLayer({
               .catch(() => setBlocked(true))
           }
         >
-          Play video
+          {tr("Play video")}
         </button>
       )}
     </>

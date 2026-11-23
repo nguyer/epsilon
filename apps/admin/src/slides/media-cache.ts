@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { mediaUrl, type MediaReference } from "@church/slides-model";
 // One decode per asset, shared by every thumbnail. Bounded, with two decoders at a time.
 export function createPosterCache(
@@ -51,7 +52,9 @@ function videoPoster(media: MediaReference): Promise<string> {
       video.pause();
       video.removeAttribute("src");
       video.load();
-      value ? resolve(value) : reject(new Error("Video preview unavailable"));
+      value
+        ? resolve(value)
+        : reject(new Error(tr("Video preview unavailable")));
     };
     const timeout = setTimeout(() => finish(), 12000);
     video.muted = true;

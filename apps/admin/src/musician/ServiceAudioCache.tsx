@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Resource, Arrangement } from "@church/music-model";
 import { audioCache } from "../audio/range-cache";
@@ -80,11 +81,13 @@ export function ServiceAudioCache({
       >
         {busy
           ? saved
-            ? "Clearing…"
-            : `Downloading… ${Math.round((progress ?? 0) * 100)}%`
+            ? tr("Clearing…")
+            : tr("Downloading… {v0}%", {
+                v0: Math.round((progress ?? 0) * 100),
+              })
           : saved
-            ? "Clear downloaded tracks"
-            : "Download tracks offline"}
+            ? tr("Clear downloaded tracks")
+            : tr("Download tracks offline")}
       </button>
       {busy && (
         <button
@@ -92,7 +95,7 @@ export function ServiceAudioCache({
           className="secondary"
           onClick={() => controller.current?.abort()}
         >
-          Cancel download
+          {tr("Cancel download")}
         </button>
       )}
       {error && <p role="alert">{error}</p>}
@@ -119,14 +122,17 @@ export function AudioDownloadSettings() {
   }, []);
   return (
     <section className="audio-download-settings">
-      <h2>Offline tracks</h2>
-      <p>{storageSize(bytes)} used on this device</p>
+      <h2>{tr("Offline tracks")}</h2>
+      <p>
+        {storageSize(bytes)} {tr("used on this device")}
+      </p>
       <button
         type="button"
         className="secondary"
         disabled={busy || !bytes}
         onClick={() => {
-          if (!confirm("Clear all downloaded tracks from this device?")) return;
+          if (!confirm(tr("Clear all downloaded tracks from this device?")))
+            return;
           setBusy(true);
           setError("");
           void audioCache
@@ -135,7 +141,7 @@ export function AudioDownloadSettings() {
             .finally(() => setBusy(false));
         }}
       >
-        Clear all downloads
+        {tr("Clear all downloads")}
       </button>
       {error && <p role="alert">{error}</p>}
     </section>

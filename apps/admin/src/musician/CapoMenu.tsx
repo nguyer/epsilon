@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useEffect, useRef } from "react";
 import { capoForKey, displayedKey, transposeKeys } from "./capo";
 import { AppIcon } from "../AppIcon";
@@ -35,17 +36,17 @@ export function CapoMenu({
     <details className="charts-capo" ref={menu}>
       <summary
         data-active={value !== 0}
-        aria-label="Transpose"
-        title="Transpose"
+        aria-label={tr("Transpose")}
+        title={tr("Transpose")}
       >
         <AppIcon name="transpose" />
       </summary>
       <div className="charts-capo-popup">
-        <h3>Transpose</h3>
+        <h3>{tr("Transpose")}</h3>
         <label>
-          Key
+          {tr("Key")}
           <select
-            aria-label="Key"
+            aria-label={tr("Key")}
             value={musicalKey ? displayedKey(musicalKey, value) : ""}
             disabled={disabled || !musicalKey}
             onChange={(event) => {
@@ -61,26 +62,26 @@ export function CapoMenu({
             ))}
           </select>
         </label>
-        <div className="charts-capo-label">Capo</div>
+        <div className="charts-capo-label">{tr("Capo")}</div>
         <div className="charts-transpose-stepper">
           <button
             type="button"
             className="secondary"
-            aria-label="Reset capo"
-            title="Reset capo"
+            aria-label={tr("Reset capo")}
+            title={tr("Reset capo")}
             disabled={disabled || value === 0}
             onClick={() => change(0)}
           >
             <AppIcon name="close" />
           </button>
-          <output aria-label="Capo" aria-live="polite">
+          <output aria-label={tr("Capo")} aria-live="polite">
             {value}
           </output>
           <button
             type="button"
             className="secondary"
-            aria-label="Decrease capo"
-            title="Decrease capo"
+            aria-label={tr("Decrease capo")}
+            title={tr("Decrease capo")}
             disabled={disabled || value <= 0}
             onClick={() => change(value - 1)}
           >
@@ -89,8 +90,8 @@ export function CapoMenu({
           <button
             type="button"
             className="secondary"
-            aria-label="Increase capo"
-            title="Increase capo"
+            aria-label={tr("Increase capo")}
+            title={tr("Increase capo")}
             disabled={disabled || value >= 12}
             onClick={() => change(value + 1)}
           >

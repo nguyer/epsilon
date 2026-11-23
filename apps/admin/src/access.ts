@@ -1,4 +1,6 @@
 export type CurrentUser = {
+  language?: "en" | "es" | null;
+  defaultLanguage?: "en" | "es";
   id: string;
   name: string;
   userType: "User" | "Admin";

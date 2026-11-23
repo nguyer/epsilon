@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { mediaUrl, type Room, type MediaReference } from "@church/slides-model";
@@ -19,7 +20,11 @@ function wait<T>(
     const abort = () => finish(signal.reason);
     const timer = setTimeout(
       () =>
-        finish(new Error(`${label} timed out. Please try exporting again.`)),
+        finish(
+          new Error(
+            tr("{v0} timed out. Please try exporting again.", { v0: label }),
+          ),
+        ),
       30000,
     );
     let settled = false;
@@ -48,19 +53,19 @@ async function imageAsset(
   });
   if (!response.ok)
     throw new Error(
-      "An image could not be downloaded for the PowerPoint export.",
+      tr("An image could not be downloaded for the PowerPoint export."),
     );
   const blob = await response.blob(),
     url = URL.createObjectURL(blob),
     image = new Image();
   image.src = url;
   try {
-    await wait(image.decode(), signal, "Image loading");
+    await wait(image.decode(), signal, tr("Image loading"));
     signal.throwIfAborted();
     const width = image.naturalWidth,
       height = image.naturalHeight;
     if (!width || !height)
-      throw new Error("An export image has no usable dimensions.");
+      throw new Error(tr("An export image has no usable dimensions."));
     let data: string;
     if (blob.type === "image/png" || blob.type === "image/jpeg") {
       data = await wait(
@@ -71,7 +76,7 @@ async function imageAsset(
           reader.readAsDataURL(blob);
         }),
         signal,
-        "Image preparation",
+        tr("Image preparation"),
       );
     } else {
       // PowerPoint compatibility: SVG/GIF/WebP are embedded as standalone PNGs,
@@ -98,7 +103,8 @@ export async function exportPowerPoint(
   progress: (done: number, total: number, title: string) => void,
 ) {
   const slides = powerPointSlides(room);
-  if (!slides.length) throw new Error("This service has no slides to export.");
+  if (!slides.length)
+    throw new Error(tr("This service has no slides to export."));
   const host = document.createElement("div");
   host.setAttribute("aria-hidden", "true");
   Object.assign(host.style, {
@@ -132,14 +138,14 @@ export async function exportPowerPoint(
             key={index}
             text={slide.text}
             style={{ ...slide.style, backgroundMedia: undefined }}
-            label="PowerPoint slide"
+            label={tr("PowerPoint slide")}
           />,
         ),
       );
-      await wait(document.fonts.ready, signal, "Font loading");
+      await wait(document.fonts.ready, signal, tr("Font loading"));
       const node = host.querySelector<HTMLElement>(".slide-canvas")!;
       node.style.borderRadius = "0";
-      await wait(frame().then(frame), signal, "Slide layout");
+      await wait(frame().then(frame), signal, tr("Slide layout"));
       const textLayout = node.querySelector<HTMLElement>(".slide-text-layout"),
         span = textLayout?.querySelector("span");
       let metrics: PowerPointTextLayout | undefined;
@@ -168,7 +174,7 @@ export async function exportPowerPoint(
       deck.add(slide, { background, content }, metrics);
       progress(index + 1, slides.length, slide.title);
     }
-    const blob = await wait(deck.blob(), signal, "PowerPoint creation");
+    const blob = await wait(deck.blob(), signal, tr("PowerPoint creation"));
     signal.throwIfAborted();
     const url = URL.createObjectURL(blob),
       link = document.createElement("a");

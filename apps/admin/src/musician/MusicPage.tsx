@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   getDocument,
@@ -88,7 +89,10 @@ function Sheet({
       }
     >
       {sheet.song.resourceId ? (
-        <canvas ref={canvas} aria-label={`Music PDF page ${sheet.page + 1}`} />
+        <canvas
+          ref={canvas}
+          aria-label={tr("Music PDF page {v0}", { v0: sheet.page + 1 })}
+        />
       ) : (
         sheet.layout && (
           <ChartContent
@@ -112,12 +116,12 @@ function Sheet({
       )}
       {(!sheet.ready || (sheet.song.resourceId && !ready)) && !error && (
         <span className="page-loading" role="status">
-          Loading music…
+          {tr("Loading music…")}
         </span>
       )}
       {error && (
         <p className="error" role="alert">
-          Cannot render this page: {error}
+          {tr("Cannot render this page:")} {error}
         </p>
       )}
     </div>
@@ -343,12 +347,12 @@ export function MusicPage({
   useChartAction("next-page", () => turnPage(1));
   useChartAction("previous-page", () => turnPage(-1));
   return (
-    <section className="music-reader" aria-label="Music pages">
+    <section className="music-reader" aria-label={tr("Music pages")}>
       <div
         ref={viewport}
         className="chart-scrollport"
         tabIndex={0}
-        aria-label="Swipe through service music"
+        aria-label={tr("Swipe through service music")}
         onTouchStart={() => {
           touch.current = true;
           pendingSelection.current = null;
@@ -459,7 +463,8 @@ export function MusicPage({
                 (sheet.song.resourceId &&
                 pdfErrors.has(sheet.song.resourceId) ? (
                   <p className="error" role="alert">
-                    Cannot open this PDF: {pdfErrors.get(sheet.song.resourceId)}
+                    {tr("Cannot open this PDF:")}{" "}
+                    {pdfErrors.get(sheet.song.resourceId)}
                   </p>
                 ) : (
                   <Sheet

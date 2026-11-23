@@ -1,5 +1,6 @@
+import { t as tr, localizeMessage } from "../i18n";
 import { itemThemeId, itemThemeBinding } from "./theme-catalog";
-import { markThemeControls } from "./theme-controls";
+import { markThemeControls, themeFieldLabel } from "./theme-controls";
 import {
   themeChanges,
   resolveThemeStyle,
@@ -190,11 +191,15 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         item.record.key !== base.record.key
       )
         writer.block(
-          "The library, service item or shared theme changed. Your local edits are kept. Reload the saved version before continuing.",
+          tr(
+            "The library, service item or shared theme changed. Your local edits are kept. Reload the saved version before continuing.",
+          ),
         );
       else if (item.record.revision > writer.revision && !writer.writing)
         writer.block(
-          "Another operator saved changes to this item. Your local edits are kept.",
+          tr(
+            "Another operator saved changes to this item. Your local edits are kept.",
+          ),
         );
     }, [
       item.record.revision,
@@ -220,7 +225,9 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         next.binding === seenTheme.current.binding
       )
         writer.block(
-          "The shared theme changed. Your draft is kept. Reload the saved version to review the new theme.",
+          tr(
+            "The shared theme changed. Your draft is kept. Reload the saved version to review the new theme.",
+          ),
         );
       seenTheme.current = next;
     }, [item.themeStamp, item.theme, writer]);
@@ -414,17 +421,17 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       return () => window.removeEventListener("keydown", keydown);
     }, [dragging, mutable, selected, slides, writer, mediaPicker, addMenu]);
     const format = (
-      <section className="editor-format" aria-label="Slide formatting">
-        <h2>Formatting</h2>
+      <section className="editor-format" aria-label={tr("Slide formatting")}>
+        <h2>{tr("Formatting")}</h2>
         <p className="muted">
           {themeMode
-            ? "Used by items linked to this theme"
-            : "Applies to this item's slides"}
+            ? tr("Used by items linked to this theme")
+            : tr("Applies to this item's slides")}
         </p>
         {!themeMode && themeCatalog && (
           <div className="theme-selection">
             <label>
-              Theme
+              {tr("Theme")}
               <select
                 value={itemThemeId(
                   frame.document.theme,
@@ -433,56 +440,58 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 )}
                 onChange={(e) => applyTheme(e.target.value)}
               >
-                <option value="custom">Custom formatting</option>
+                <option value="custom">{tr("Custom formatting")}</option>
                 {themeCatalog.themes.map((theme) => (
                   <option key={theme.id} value={theme.id}>
-                    {theme.name}
+                    {theme.id === themeCatalog.defaultThemeId
+                      ? tr("Default")
+                      : theme.name}
                   </option>
                 ))}
               </select>
             </label>
             {manageThemes && (
-              <button onClick={manageThemes}>Manage themes</button>
+              <button onClick={manageThemes}>{tr("Manage themes")}</button>
             )}
             {frame.document.theme && (
               <p className="muted">
-                Inheriting theme settings
+                {tr("Inheriting theme settings")}
                 {Object.keys(frame.document.theme.overrides).length
-                  ? ` · ${Object.keys(frame.document.theme.overrides).length} overrides`
+                  ? tr(" · {v0} overrides", {
+                      v0: Object.keys(frame.document.theme.overrides).length,
+                    })
                   : ""}
               </p>
             )}
             {frame.document.theme &&
               Object.keys(frame.document.theme.overrides).length > 0 && (
                 <details className="theme-overrides">
-                  <summary>Item overrides</summary>
+                  <summary>{tr("Item overrides")}</summary>
                   {Object.keys(frame.document.theme.overrides).map((key) => (
                     <div className="theme-override" key={key}>
-                      <span>
-                        {key
-                          .replace(/([A-Z])/g, " $1")
-                          .replace(/^./, (letter) => letter.toUpperCase())}
-                      </span>
+                      <span>{themeFieldLabel(key)}</span>
                       <button
                         onClick={() => resetThemeOverride(key)}
-                        aria-label={`Reset ${key} to theme`}
+                        aria-label={tr("Reset {v0} to theme", {
+                          v0: themeFieldLabel(key),
+                        })}
                       >
-                        Reset to theme
+                        {tr("Reset to theme")}
                       </button>
                     </div>
                   ))}
                   <button onClick={() => resetThemeOverride()}>
-                    Reset all overrides
+                    {tr("Reset all overrides")}
                   </button>
                 </details>
               )}
           </div>
         )}
         <details className="format-section" open>
-          <summary>Typography</summary>
+          <summary>{tr("Typography")}</summary>
           <div className="format-section-body">
             <label>
-              Font
+              {tr("Font")}
               <select
                 value={frame.document.style.font}
                 onChange={(e) =>
@@ -503,7 +512,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             </label>
             {frame.document.style.font === "barlow" && (
               <label>
-                Font weight
+                {tr("Font weight")}
                 <select
                   value={resolvedFontWeight(frame.document.style)}
                   onChange={(e) =>
@@ -516,7 +525,11 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 >
                   {fontWeights.map((weight) => (
                     <option key={weight.value} value={weight.value}>
-                      {weight.label}
+                      {tr(
+                        weight.label === "Light"
+                          ? "fontWeight.light"
+                          : weight.label,
+                      )}
                     </option>
                   ))}
                 </select>
@@ -525,13 +538,13 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             <div
               className="text-style-toggles"
               role="group"
-              aria-label="Text style"
+              aria-label={tr("Text style")}
             >
               {(
                 [
-                  { key: "bold", label: "Bold", icon: "bold" },
-                  { key: "italic", label: "Italic", icon: "italic" },
-                  { key: "allCaps", label: "All caps", icon: "capitalA" },
+                  { key: "bold", label: tr("Bold"), icon: "bold" },
+                  { key: "italic", label: tr("Italic"), icon: "italic" },
+                  { key: "allCaps", label: tr("All caps"), icon: "capitalA" },
                 ] as const
               ).map((toggle) => (
                 <button
@@ -567,7 +580,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               ))}
             </div>
             <NumericSlider
-              label="Text size"
+              label={tr("Text size")}
               value={frame.document.style.fontSize}
               min={24}
               max={100}
@@ -576,7 +589,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               }
             />
             <NumericSlider
-              label="Line height"
+              label={tr("Line height")}
               unit="%"
               value={Math.round(frame.document.style.lineHeight * 100)}
               min={80}
@@ -596,10 +609,10 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   })
                 }
               />
-              Shrink text without wrapping
+              {tr("Shrink text without wrapping")}
             </label>
             <label>
-              Alignment
+              {tr("Alignment")}
               <select
                 value={frame.document.style.align}
                 onChange={(e) =>
@@ -609,17 +622,17 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   })
                 }
               >
-                <option value="center">Center</option>
-                <option value="left">Left</option>
+                <option value="center">{tr("Center")}</option>
+                <option value="left">{tr("Left")}</option>
               </select>
             </label>
           </div>
         </details>
         <details className="format-section">
-          <summary>Text effects</summary>
+          <summary>{tr("Text effects")}</summary>
           <div className="format-section-body">
             <label>
-              Text color
+              {tr("Text color")}
               <input
                 type="color"
                 value={frame.document.style.foreground}
@@ -639,12 +652,12 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   })
                 }
               />
-              Drop shadow
+              {tr("Drop shadow")}
             </label>
             {frame.document.style.dropShadow && (
               <div className="shadow-options">
                 <NumericSlider
-                  label="Shadow angle"
+                  label={tr("Shadow angle")}
                   unit="°"
                   value={frame.document.style.shadowAngle}
                   min={0}
@@ -656,7 +669,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   }
                 />
                 <NumericSlider
-                  label="Shadow offset"
+                  label={tr("Shadow offset")}
                   unit=""
                   value={frame.document.style.shadowOffset}
                   min={0}
@@ -668,7 +681,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   }
                 />
                 <NumericSlider
-                  label="Shadow blur"
+                  label={tr("Shadow blur")}
                   unit=""
                   value={frame.document.style.shadowBlur}
                   min={0}
@@ -692,12 +705,12 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   })
                 }
               />
-              Text outline
+              {tr("Text outline")}
             </label>
             {frame.document.style.textOutline && (
               <div className="outline-options">
                 <label>
-                  Outline color
+                  {tr("Outline color")}
                   <input
                     type="color"
                     value={frame.document.style.outlineColor}
@@ -710,7 +723,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   />
                 </label>
                 <NumericSlider
-                  label="Outline width"
+                  label={tr("Outline width")}
                   unit=""
                   value={frame.document.style.outlineWidth}
                   min={1}
@@ -724,7 +737,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               </div>
             )}
             <label>
-              Text background color
+              {tr("Text background color")}
               <input
                 type="color"
                 value={frame.document.style.textBackground}
@@ -737,7 +750,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               />
             </label>
             <NumericSlider
-              label="Text background opacity"
+              label={tr("Text background opacity")}
               unit="%"
               value={Math.round(
                 frame.document.style.textBackgroundOpacity * 100,
@@ -754,10 +767,10 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           </div>
         </details>
         <details className="format-section">
-          <summary>Slide background</summary>
+          <summary>{tr("Slide background")}</summary>
           <div className="format-section-body">
             <label>
-              Background
+              {tr("Background")}
               <select
                 value={frame.document.style.backgroundMedia ? "media" : "color"}
                 onChange={(e) => {
@@ -768,17 +781,17 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   }
                 }}
               >
-                <option value="color">Solid color</option>
-                <option value="media">Image/video</option>
+                <option value="color">{tr("Solid color")}</option>
+                <option value="media">{tr("Image/video")}</option>
               </select>
             </label>
             {frame.document.style.backgroundMedia ? (
               <button onClick={() => setMediaPicker("background")}>
-                Change background media
+                {tr("Change background media")}
               </button>
             ) : (
               <label>
-                Background color
+                {tr("Background color")}
                 <input
                   type="color"
                   value={frame.document.style.background}
@@ -795,11 +808,11 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         </details>
         {!themeMode && base.kind === "song" && (
           <details className="format-section">
-            <summary>Slide breaks</summary>
+            <summary>{tr("Slide breaks")}</summary>
             <div className="format-section-body">
               {base.kind === "song" && (
                 <label>
-                  Lines per slide
+                  {tr("Lines per slide")}
                   <select
                     value={frame.document.style.linesPerSlide}
                     onChange={(e) =>
@@ -815,7 +828,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   </select>
                 </label>
               )}
-              <p>Lyrics and order come from ChordPro.</p>
+              <p>{tr("Lyrics and order come from ChordPro.")}</p>
               <div className="lyric-breaks">
                 {base.lines.map((line) => (
                   <label key={line.index}>
@@ -851,7 +864,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       </section>
     );
     return (
-      <section className="visual-slide-editor" aria-label="Slide editor">
+      <section className="visual-slide-editor" aria-label={tr("Slide editor")}>
         {addMenu && (
           <div
             className="slide-add-options"
@@ -883,10 +896,10 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               }
             }}
             role="menu"
-            aria-label="New slide type"
+            aria-label={tr("New slide type")}
           >
             <button role="menuitem" autoFocus onClick={() => add()}>
-              Text slide
+              {tr("Text slide")}
             </button>
             <button
               role="menuitem"
@@ -895,7 +908,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 setMediaPicker("slide");
               }}
             >
-              Image/video slide
+              {tr("Image/video slide")}
             </button>
           </div>
         )}
@@ -919,21 +932,21 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           <h2>{base.title}</h2>
           <span role="status" className={`autosave-status ${status.state}`}>
             {status.state === "saved"
-              ? "Saved"
+              ? tr("Saved")
               : status.state === "pending"
-                ? "Changes pending"
+                ? tr("Changes pending")
                 : status.state === "saving"
-                  ? "Saving…"
+                  ? tr("Saving…")
                   : status.state === "conflict"
-                    ? "Save conflict"
-                    : "Not saved"}
+                    ? tr("Save conflict")
+                    : tr("Not saved")}
           </span>
           {toolbarActions}
           {removeItem && (
             <button
               className="secondary editor-icon-button"
-              aria-label="Delete item"
-              title="Delete item"
+              aria-label={tr("Delete item")}
+              title={tr("Delete item")}
               disabled={removeDisabled}
               onClick={removeItem}
             >
@@ -942,32 +955,34 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           )}
           <button
             className="secondary editor-icon-button"
-            aria-label="Undo"
-            title="Undo"
+            aria-label={tr("Undo")}
+            title={tr("Undo")}
             disabled={!history.past.length}
             onClick={undo}
           >
             <SlidesIcon name="undo" />
           </button>
-          <button onClick={done}>Done editing</button>
+          <button onClick={done}>{tr("Done editing")}</button>
         </div>
         {(status.state === "error" || status.state === "conflict") && (
           <div className="editor-save-error" role="alert">
-            <p>{status.message} Your local draft is still in this editor.</p>
+            <p>
+              {status.message} {tr("Your local draft is still in this editor.")}
+            </p>
             <div className="slides-controls">
               {status.state === "error" && (
                 <button
                   disabled={!connected}
                   onClick={() => void writer.retry()}
                 >
-                  Retry saving
+                  {tr("Retry saving")}
                 </button>
               )}
               <button
                 disabled={writer.writing || removed}
                 onClick={() => setConfirm("reload")}
               >
-                Reload saved version
+                {tr("Reload saved version")}
               </button>
               <button
                 onClick={() => {
@@ -983,26 +998,32 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   setTimeout(() => URL.revokeObjectURL(url), 1000);
                 }}
               >
-                Export local draft
+                {tr("Export local draft")}
               </button>
               <button onClick={() => setConfirm("discard")}>
-                Discard unsaved edits
+                {tr("Discard unsaved edits")}
               </button>
             </div>
             {confirm && (
               <div>
                 <p>
                   {confirm === "reload"
-                    ? "Replace your local draft with the latest saved version?"
-                    : "Leave edit mode and discard only the edits that have not saved?"}
+                    ? tr(
+                        "Replace your local draft with the latest saved version?",
+                      )
+                    : tr(
+                        "Leave edit mode and discard only the edits that have not saved?",
+                      )}
                 </p>
                 <button
                   onClick={() => (confirm === "reload" ? reset() : discard())}
                 >
-                  Confirm {confirm}
+                  {confirm === "reload"
+                    ? tr("Reload saved version")
+                    : tr("Discard unsaved edits")}
                 </button>
                 <button className="secondary" onClick={() => setConfirm(null)}>
-                  Keep editing
+                  {tr("Keep editing")}
                 </button>
               </div>
             )}
@@ -1018,9 +1039,11 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           <div className="editor-preview">
             <h3>
               {selected
-                ? `Slide ${slides.findIndex((s) => s.id === selected.id) + 1}`
-                : "No slide selected"}
-              {!mutable && !themeMode && " · ChordPro lyrics"}
+                ? tr("Slide {v0}", {
+                    v0: slides.findIndex((s) => s.id === selected.id) + 1,
+                  })
+                : tr("No slide selected")}
+              {!mutable && !themeMode && tr(" · ChordPro lyrics")}
             </h3>
             {selected ? (
               <SlideCanvas
@@ -1029,7 +1052,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 style={frame.document.style}
                 playMedia
                 mutedMedia
-                label="Editing slide preview"
+                label={tr("Editing slide preview")}
                 editable={mutable && !selected.media}
                 onChange={(text) => {
                   const current = historyRef.current.current;
@@ -1047,15 +1070,15 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             ) : (
               <div className="empty-slide-preview">
                 {mutable
-                  ? "Use + below to add a slide."
-                  : "No lyrics found in this ChordPro chart."}
+                  ? tr("Use + below to add a slide.")
+                  : tr("No lyrics found in this ChordPro chart.")}
               </div>
             )}
           </div>
           <div
             className="editor-split-handle"
             role="separator"
-            aria-label="Resize preview and slides"
+            aria-label={tr("Resize preview and slides")}
             aria-orientation="horizontal"
             aria-valuemin={20}
             aria-valuemax={80}
@@ -1096,7 +1119,11 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           >
             <span />
           </div>
-          <div className="editor-slide-list" role="region" aria-label="Slides">
+          <div
+            className="editor-slide-list"
+            role="region"
+            aria-label={tr("Slides")}
+          >
             {sidebar &&
               createPortal(
                 markThemeControls(
@@ -1158,8 +1185,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                         aria-haspopup="menu"
                         aria-expanded={addMenu}
                         className="add-slide-circle"
-                        aria-label="Add slide"
-                        title="Add slide"
+                        aria-label={tr("Add slide")}
+                        title={tr("Add slide")}
                         disabled={slides.length >= 50}
                         onClick={(e) => {
                           const rect = e.currentTarget.getBoundingClientRect();
@@ -1209,7 +1236,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                       media={slide.media}
                       text={slide.text}
                       style={frame.document.style}
-                      label={`Song slide ${n + 1}`}
+                      label={tr("Song slide {v0}", { v0: n + 1 })}
                     />
                     <span>
                       {n + 1} · {slide.section}
@@ -1258,9 +1285,9 @@ function SortableSlide({
       <button
         ref={selected ? selectedRef : undefined}
         className={selected ? "slide-tile selected" : "slide-tile"}
-        aria-label={`Select slide ${number}`}
+        aria-label={tr("Select slide {v0}", { v0: number })}
         onClick={select}
-        title="Drag to reorder; Space and arrow keys also work"
+        title={tr("Drag to reorder; Space and arrow keys also work")}
         {...attributes}
         {...listeners}
         aria-pressed={selected}
@@ -1269,17 +1296,17 @@ function SortableSlide({
           media={slide.media}
           text={slide.text}
           style={style}
-          label={`Slide ${number}`}
+          label={tr("Slide {v0}", { v0: number })}
         />
         <span>
           {number}
-          {slide.section ? ` · ${slide.section}` : ""}
+          {slide.section ? tr(" · {v0}", { v0: slide.section }) : ""}
         </span>
       </button>
       <button
         className="remove-slide-x"
-        aria-label={`Remove slide ${number}`}
-        title="Remove slide"
+        aria-label={tr("Remove slide {v0}", { v0: number })}
+        title={tr("Remove slide")}
         onClick={remove}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

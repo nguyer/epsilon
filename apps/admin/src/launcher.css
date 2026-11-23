@@ -227,7 +227,10 @@ header > .app-launcher {
   border-radius: 5px;
   box-shadow: 0 10px 30px #0004;
 }
-.account-menu .account-menu-panel > :is(a, button.secondary) {
+.platform-app[data-appearance]
+  .account-menu
+  .account-menu-panel
+  > .account-menu-item {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -241,12 +244,15 @@ header > .app-launcher {
   text-align: left;
   font-size: 14px;
   font-weight: 400;
+  font-family: inherit;
+  line-height: 1.4;
   background: transparent;
   color: inherit;
 }
-.account-menu
+.platform-app[data-appearance]
+  .account-menu
   .account-menu-panel
-  > :is(a, button.secondary):hover:not(:disabled):not(
+  > .account-menu-item:hover:not(:disabled):not(
     :where([data-input-modality="touch"] *)
   ) {
   background: var(--control, #eee);

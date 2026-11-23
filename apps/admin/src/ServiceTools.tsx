@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { localDate } from "./slides/service-groups";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -33,35 +34,39 @@ export function ServiceTools({
       return d.toISOString().slice(0, 10);
     });
   const current = useCurrentUser(),
-    kind = plan.isTemplate ? "template" : "service";
+    kind = plan.isTemplate ? tr("template") : tr("service");
   return (
     <div
       className="service-pane-actions"
       role="group"
-      aria-label="Service actions"
+      aria-label={tr("Service actions")}
     >
       {!readOnly && plan.isTemplate && (
         <button
           type="button"
           className="template-create-action"
           title={
-            plan.isTemplate ? "New service from template" : "Duplicate service"
+            plan.isTemplate
+              ? tr("New service from template")
+              : tr("Duplicate service")
           }
           aria-label={
-            plan.isTemplate ? "New service from template" : "Duplicate service"
+            plan.isTemplate
+              ? tr("New service from template")
+              : tr("Duplicate service")
           }
           disabled={busy || !!(plan.isTemplate && plan.archivedAt)}
           onClick={() => setDuplicating(true)}
         >
           <AppIcon name="copy" />
-          {plan.isTemplate && <span>New service from template</span>}
+          {plan.isTemplate && <span>{tr("New service from template")}</span>}
         </button>
       )}
       <button
         type="button"
         className="secondary"
-        title="Print order of service"
-        aria-label="Print order of service"
+        title={tr("Print order of service")}
+        aria-label={tr("Print order of service")}
         disabled={busy}
         onClick={() => setPrinting(true)}
       >
@@ -71,8 +76,8 @@ export function ServiceTools({
         <button
           type="button"
           className="secondary"
-          title="Duplicate service"
-          aria-label="Duplicate service"
+          title={tr("Duplicate service")}
+          aria-label={tr("Duplicate service")}
           disabled={busy}
           onClick={() => setDuplicating(true)}
         >
@@ -83,8 +88,16 @@ export function ServiceTools({
         <button
           type="button"
           className="secondary"
-          title={plan.archivedAt ? `Restore ${kind}` : `Archive ${kind}`}
-          aria-label={plan.archivedAt ? `Restore ${kind}` : `Archive ${kind}`}
+          title={
+            plan.archivedAt
+              ? tr("Restore {v0}", { v0: kind })
+              : tr("Archive {v0}", { v0: kind })
+          }
+          aria-label={
+            plan.archivedAt
+              ? tr("Restore {v0}", { v0: kind })
+              : tr("Archive {v0}", { v0: kind })
+          }
           disabled={busy}
           onClick={() =>
             void act(async () =>
@@ -105,8 +118,8 @@ export function ServiceTools({
         <a
           className="service-pane-icon-link"
           href={`/slides/services/${plan.id}`}
-          title="Open in Slides"
-          aria-label="Open in Slides"
+          title={tr("Open in Slides")}
+          aria-label={tr("Open in Slides")}
         >
           <AppIcon name="popout" />
         </a>
@@ -114,7 +127,9 @@ export function ServiceTools({
       {duplicating && (
         <Modal
           title={
-            plan.isTemplate ? "New service from template" : "Duplicate service"
+            plan.isTemplate
+              ? tr("New service from template")
+              : tr("Duplicate service")
           }
           busy={busy}
           close={() => setDuplicating(false)}
@@ -153,7 +168,7 @@ export function ServiceTools({
           >
             <fieldset disabled={busy}>
               <label>
-                Service title
+                {tr("Service title")}
                 <input
                   required
                   maxLength={200}
@@ -162,7 +177,7 @@ export function ServiceTools({
                 />
               </label>
               <label>
-                Service date
+                {tr("Service date")}
                 <input
                   required
                   type="date"
@@ -171,7 +186,9 @@ export function ServiceTools({
                 />
               </label>
               <button>
-                {plan.isTemplate ? "Create service" : "Create duplicate"}
+                {plan.isTemplate
+                  ? tr("Create service")
+                  : tr("Create duplicate")}
               </button>
             </fieldset>
           </form>
@@ -180,11 +197,13 @@ export function ServiceTools({
       {printing && (
         <>
           <Modal
-            title="Print order of service"
+            title={tr("Print order of service")}
             close={() => setPrinting(false)}
           >
             <div className="print-controls">
-              <button onClick={() => window.print()}>Print / Save PDF</button>
+              <button onClick={() => window.print()}>
+                {tr("Print / Save PDF")}
+              </button>
             </div>
             <PrintableOrder plan={plan} />
           </Modal>
@@ -209,11 +228,11 @@ export function PrintableOrder({ plan }: { plan: ServiceDetail }) {
       </p>
       {plan.notes && <p className="plan-notes">{plan.notes}</p>}
       <p>
-        Estimated duration:{" "}
-        {plan.items.reduce((n, i) => n + i.durationMinutes, 0)} min.{" "}
+        {tr("Estimated duration:")}{" "}
+        {plan.items.reduce((n, i) => n + i.durationMinutes, 0)} {tr("min.")}{" "}
         {plan.items.some((i) => !i.durationMinutes)
-          ? "Some items have no estimate; times are approximate."
-          : "Times are approximate."}
+          ? tr("Some items have no estimate; times are approximate.")
+          : tr("Times are approximate.")}
       </p>
       <ol>
         {plan.items.map((item) => {
@@ -230,15 +249,16 @@ export function PrintableOrder({ plan }: { plan: ServiceDetail }) {
           return (
             <li key={item.id}>
               <small>
-                {time} · {item.kind} ·{" "}
+                {time} ·{" "}
+                {tr(item.kind.charAt(0).toUpperCase() + item.kind.slice(1))} ·{" "}
                 {item.durationMinutes
-                  ? `${item.durationMinutes} min`
-                  : "No estimate"}
+                  ? tr("{v0} min", { v0: item.durationMinutes })
+                  : tr("No estimate")}
               </small>
               <h2>{item.title || item.songTitle}</h2>
               {item.kind === "song" && (
                 <p>
-                  {item.songTitle} · {item.arrangementName} · Key{" "}
+                  {item.songTitle} · {item.arrangementName} {tr("· Key")}{" "}
                   {item.musicalKey}
                 </p>
               )}

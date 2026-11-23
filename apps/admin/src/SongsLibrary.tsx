@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { useEffect, useState } from "react";
 import {
   keys,
@@ -115,12 +116,12 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
     <main className="people-page songs-workspace">
       {readOnly && (
         <p className="device-banner">
-          Library editing is disabled on this connection.
+          {tr("Library editing is disabled on this connection.")}
         </p>
       )}
       <div className="people-layout">
         <WorkspaceSidebar
-          label="Songs"
+          label={tr("Songs")}
           items={songs
             .filter((s) =>
               (s.title + " " + s.author)
@@ -158,12 +159,12 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
           filters={
             <>
               <label>
-                Find a song
+                {tr("Find a song")}
                 <input
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Title or author"
+                  placeholder={tr("Title or author")}
                 />
               </label>
               <label>
@@ -185,7 +186,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                     });
                   }}
                 />
-                Show trashed songs
+                {tr("Show trashed songs")}
               </label>
             </>
           }
@@ -196,11 +197,11 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
               {error}
             </p>
           )}
-          {busy && <p role="status">Saving or loading…</p>}
+          {busy && <p role="status">{tr("Saving or loading…")}</p>}
           {trashedSong ? (
             <div className="song-trash-detail">
               <h2>{trashedSong.title}</h2>
-              <p>This song is in the trash.</p>
+              <p>{tr("This song is in the trash.")}</p>
               {!readOnly && (
                 <button
                   type="button"
@@ -213,7 +214,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                     })
                   }
                 >
-                  Restore song
+                  {tr("Restore song")}
                 </button>
               )}
             </div>
@@ -235,18 +236,21 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                 }}
               >
                 <div className="song-details-heading">
-                  <h2>{creating ? "Add a song" : song?.title}</h2>
+                  <h2>{creating ? tr("Add a song") : song?.title}</h2>
                   {song && !readOnly && (
                     <button
                       type="button"
                       className="secondary library-trash-icon"
-                      aria-label="Move song to trash"
-                      title="Move song to trash"
+                      aria-label={tr("Move song to trash")}
+                      title={tr("Move song to trash")}
                       disabled={busy}
                       onClick={() => {
                         if (
                           !confirm(
-                            `Move “${song.title}” and all its arrangements and resources to trash?`,
+                            tr(
+                              "Move “{v0}” and all its arrangements and resources to trash?",
+                              { v0: song.title },
+                            ),
                           )
                         )
                           return;
@@ -268,7 +272,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                 <fieldset disabled={busy || readOnly}>
                   <div className="grid">
                     <label>
-                      Title
+                      {tr("Title")}
                       <input
                         required
                         maxLength={200}
@@ -279,7 +283,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                       />
                     </label>
                     <label>
-                      Author
+                      {tr("Author")}
                       <input
                         maxLength={200}
                         value={draft.author}
@@ -289,7 +293,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                       />
                     </label>
                     <label>
-                      CCLI number
+                      {tr("CCLI number")}
                       <input
                         maxLength={40}
                         value={draft.ccli}
@@ -299,15 +303,15 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                       />
                     </label>
                   </div>
-                  <button>Save song</button>
+                  <button>{tr("Save song")}</button>
                 </fieldset>
               </form>
               {song && (
                 <>
-                  <h2 className="arrangements-heading">Arrangements</h2>
+                  <h2 className="arrangements-heading">{tr("Arrangements")}</h2>
                   <div className="arrangement-tabs">
                     <WorkspaceTabs
-                      label="Arrangements"
+                      label={tr("Arrangements")}
                       value={adding ? "new" : (selected ?? "")}
                       items={[
                         ...song.arrangements.map((a) => ({
@@ -315,7 +319,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                           label: a.name,
                         })),
                         ...(adding
-                          ? [{ id: "new", label: "New arrangement" }]
+                          ? [{ id: "new", label: tr("New arrangement") }]
                           : []),
                       ]}
                       disabled={busy}
@@ -329,8 +333,8 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                       <button
                         type="button"
                         className="secondary arrangement-add"
-                        title="Add arrangement"
-                        aria-label="Add arrangement"
+                        title={tr("Add arrangement")}
+                        aria-label={tr("Add arrangement")}
                         disabled={busy || adding}
                         onClick={() => {
                           setAdding(true);
@@ -422,7 +426,9 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                           await reload();
                         } catch (e) {
                           result.errors.push(
-                            `Could not refresh resources: ${(e as Error).message}`,
+                            tr("Could not refresh resources: {v0}", {
+                              v0: (e as Error).message,
+                            }),
                           );
                         } finally {
                           setBusy(false);
@@ -433,13 +439,14 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                     />
                   ) : (
                     <p className="arrangement-empty">
-                      Add an arrangement to begin.
+                      {tr("Add an arrangement to begin.")}
                     </p>
                   )}
                   {!!song.trashedArrangements?.length && (
                     <details className="arrangement-trash-list">
                       <summary>
-                        Trashed arrangements ({song.trashedArrangements.length})
+                        {tr("Trashed arrangements (")}
+                        {song.trashedArrangements.length})
                       </summary>
                       {song.trashedArrangements.map((a) => (
                         <div className="row" key={a.id}>
@@ -459,7 +466,7 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
                                 })
                               }
                             >
-                              Restore arrangement
+                              {tr("Restore arrangement")}
                             </button>
                           )}
                         </div>
@@ -472,8 +479,8 @@ export function SongsLibrary({ readOnly }: { readOnly: boolean }) {
           ) : (
             <p>
               {showTrash
-                ? "Select a trashed song to restore it."
-                : "Select a song or add a new song."}
+                ? tr("Select a trashed song to restore it.")
+                : tr("Select a song or add a new song.")}
             </p>
           )}
         </section>
@@ -521,16 +528,22 @@ function ArrangementEditor({
         }}
       >
         <div className="arrangement-heading">
-          <h3>{value ? value.name : "New arrangement"}</h3>
+          <h3>{value ? value.name : tr("New arrangement")}</h3>
           {value && trash && !readOnly && (
             <button
               type="button"
               className="secondary arrangement-trash library-trash-icon"
-              aria-label="Move arrangement to trash"
-              title="Move arrangement to trash"
+              aria-label={tr("Move arrangement to trash")}
+              title={tr("Move arrangement to trash")}
               disabled={busy}
               onClick={() => {
-                if (confirm(`Move “${value.name}” and its resources to trash?`))
+                if (
+                  confirm(
+                    tr("Move “{v0}” and its resources to trash?", {
+                      v0: value.name,
+                    }),
+                  )
+                )
                   void trash();
               }}
             >
@@ -540,7 +553,7 @@ function ArrangementEditor({
         </div>
         <div className="grid">
           <label>
-            Name
+            {tr("Name")}
             <input
               required
               maxLength={200}
@@ -549,7 +562,7 @@ function ArrangementEditor({
             />
           </label>
           <label>
-            Key
+            {tr("Key")}
             <select
               value={draft.musicalKey}
               onChange={(e) =>
@@ -565,7 +578,7 @@ function ArrangementEditor({
             </select>
           </label>
           <label>
-            Duration
+            {tr("Duration")}
             <ArrangementLengthInput
               value={draft.durationSeconds}
               change={(durationSeconds) =>
@@ -574,7 +587,7 @@ function ArrangementEditor({
             />
           </label>
           <label>
-            Tempo (BPM)
+            {tr("Tempo (BPM)")}
             <input
               type="number"
               min={20}
@@ -589,7 +602,7 @@ function ArrangementEditor({
             />
           </label>
           <label>
-            Meter
+            {tr("Meter")}
             <select
               value={draft.timeSignature}
               onChange={(e) =>
@@ -607,7 +620,7 @@ function ArrangementEditor({
           </label>
         </div>
         <label>
-          Playback level adjustment (dB)
+          {tr("Playback level adjustment (dB)")}
           <input
             type="number"
             min={-24}
@@ -620,11 +633,11 @@ function ArrangementEditor({
             }
           />
           <small>
-            Shared by everyone. 0 dB leaves this arrangement unchanged.
+            {tr("Shared by everyone. 0 dB leaves this arrangement unchanged.")}
           </small>
         </label>
         <label>
-          ChordPro chart
+          {tr("ChordPro chart")}
           <textarea
             className="chart"
             rows={18}
@@ -636,12 +649,12 @@ function ArrangementEditor({
           />
         </label>
         <button disabled={busy || readOnly}>
-          {value ? "Save arrangement" : "Add arrangement"}
+          {value ? tr("Save arrangement") : tr("Add arrangement")}
         </button>
       </form>
       {value && (
         <div className="resources">
-          <h4>Resources</h4>
+          <h4>{tr("Resources")}</h4>
           {resourceAction && !readOnly && (
             <ResourceList
               resources={value.resources}
@@ -681,7 +694,7 @@ function ArrangementEditor({
           >
             <div className="grid">
               <label>
-                Resource type
+                {tr("Resource type")}
                 <select
                   value={kind}
                   disabled={busy || readOnly}
@@ -690,30 +703,34 @@ function ArrangementEditor({
                     setFiles([]);
                   }}
                 >
-                  <option value="pdf">PDF chart / sheet music</option>
-                  <option value="stem">Audio stem</option>
-                  <option value="practice">Practice track (full mix)</option>
+                  <option value="pdf">{tr("PDF chart / sheet music")}</option>
+                  <option value="stem">{tr("Audio stem")}</option>
+                  <option value="practice">
+                    {tr("Practice track (full mix)")}
+                  </option>
                 </select>
               </label>
               {kind === "stem" && (
                 <label>
-                  Stem source
+                  {tr("Stem source")}
                   <select
                     value={source}
                     disabled={busy || readOnly}
                     onChange={(e) => setSource(e.target.value)}
                   >
-                    <option value="existing">Existing / licensed</option>
-                    <option value="self-recorded">Self-recorded</option>
+                    <option value="existing">
+                      {tr("Existing / licensed")}
+                    </option>
+                    <option value="self-recorded">{tr("Self-recorded")}</option>
                   </select>
                 </label>
               )}
               <label>
                 {kind === "stem"
-                  ? "Files (up to 1 GB each)"
+                  ? tr("Files (up to 1 GB each)")
                   : kind === "pdf"
-                    ? "File (up to 100 MB)"
-                    : "File (up to 1 GB)"}
+                    ? tr("File (up to 100 MB)")
+                    : tr("File (up to 1 GB)")}
                 <input
                   key={`${kind}:${fileInputVersion}`}
                   type="file"
@@ -729,7 +746,10 @@ function ArrangementEditor({
               </label>
             </div>
             {files.length > 0 && (
-              <ul className="upload-file-list" aria-label="Files to upload">
+              <ul
+                className="upload-file-list"
+                aria-label={tr("Files to upload")}
+              >
                 {files.map((file, index) => (
                   <li key={`${file.name}:${index}`}>{file.name}</li>
                 ))}
@@ -737,18 +757,18 @@ function ArrangementEditor({
             )}
             {uploadProgress && (
               <p role="status">
-                Uploading {uploadProgress.index} of {uploadProgress.total}:{" "}
-                {uploadProgress.name}
+                {tr("Uploading")} {uploadProgress.index} {tr("of")}{" "}
+                {uploadProgress.total}: {uploadProgress.name}
               </p>
             )}
             <button
               disabled={busy || !files.length || readOnly || !!uploadProgress}
             >
               {uploadProgress
-                ? "Uploading…"
+                ? tr("Uploading…")
                 : kind === "stem" && files.length > 1
-                  ? `Upload ${files.length} stems`
-                  : "Upload resource"}
+                  ? tr("Upload {v0} stems", { v0: files.length })
+                  : tr("Upload resource")}
             </button>
           </form>
         </div>
@@ -784,7 +804,7 @@ function ArrangementLengthInput({
           const [minutes, seconds] = next.split(":").map(Number);
           const duration = minutes * 60 + seconds;
           if (duration <= 14400) change(duration);
-          else e.target.setCustomValidity("Maximum length is 240:00");
+          else e.target.setCustomValidity(tr("Maximum length is 240:00"));
         }
       }}
     />

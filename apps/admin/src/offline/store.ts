@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { ServiceDetail, ServiceType } from "@church/planning-model";
 import type { Song } from "@church/music-model";
 export type SavedService = {
@@ -18,7 +19,7 @@ export function verifyService(record: SavedService) {
     record.version !== 1 ||
     record.key !== savedServiceKey(record.user, record.service.id)
   )
-    throw new Error("This download needs to be saved again.");
+    throw new Error(tr("This download needs to be saved again."));
   for (const item of record.service.items) {
     if (item.kind !== "song" || !item.arrangementId) continue;
     const arrangement = record.songs[item.songId ?? ""]?.arrangements.find(
@@ -26,13 +27,13 @@ export function verifyService(record: SavedService) {
     );
     if (!arrangement)
       throw new Error(
-        "A saved arrangement is missing. Download this service again.",
+        tr("A saved arrangement is missing. Download this service again."),
       );
     for (const pdf of arrangement.resources.filter((r) => r.kind === "pdf")) {
       const blob = record.pdfs[pdf.id];
       if (!blob || !blob.size || blob.size !== pdf.bytes)
         throw new Error(
-          "A saved PDF is incomplete. Download this service again.",
+          tr("A saved PDF is incomplete. Download this service again."),
         );
     }
   }
@@ -49,14 +50,14 @@ export class OfflineServiceStore {
       this.opening = new Promise<IDBDatabase>((resolve, reject) => {
         if (!this.factory)
           return reject(
-            new Error("Offline storage is unavailable on this device."),
+            new Error(tr("Offline storage is unavailable on this device.")),
           );
         const request = this.factory.open(this.name, 1);
         let expired = false;
         const timer = setTimeout(() => {
           expired = true;
           this.opening = null;
-          reject(new Error("Offline storage could not be opened."));
+          reject(new Error(tr("Offline storage could not be opened.")));
         }, 5000);
         request.onupgradeneeded = () =>
           request.result
@@ -115,7 +116,9 @@ export class OfflineServiceStore {
       tx.objectStore("services").put(record);
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () =>
-        reject(tx.error ?? new Error("Not enough space to save this service."));
+        reject(
+          tx.error ?? new Error(tr("Not enough space to save this service.")),
+        );
     });
   }
   async remove(user: string, id?: string) {

@@ -1,3 +1,4 @@
+import { t as tr, getLanguage } from "../i18n";
 import { verifyOfflineAccount } from "./account";
 import { useEffect, useRef, useState } from "react";
 import { useCurrentUser, useOfflineSession } from "../auth";
@@ -30,7 +31,9 @@ function useDownloads() {
         .catch(() => {
           if (active) {
             setRecords([]);
-            setError("Downloaded services could not be read on this device.");
+            setError(
+              tr("Downloaded services could not be read on this device."),
+            );
           }
         });
     };
@@ -80,9 +83,11 @@ export function DownloadService({ id }: { id: string }) {
   useEffect(() => () => controller.current?.abort(), []);
   return (
     <div className="charts-offline-action offline-service-action">
-      {ready && <p role="status">Ready offline · Charts and PDFs</p>}
+      {ready && <p role="status">{tr("Ready offline · Charts and PDFs")}</p>}
       {record && (
-        <small>Saved {new Date(record.savedAt).toLocaleString()}</small>
+        <small>
+          {tr("Saved")} {new Date(record.savedAt).toLocaleString(getLanguage())}
+        </small>
       )}
       <button
         type="button"
@@ -93,7 +98,7 @@ export function DownloadService({ id }: { id: string }) {
           controller.current = abort;
           setBusy(true);
           setError("");
-          setProgress("Preparing…");
+          setProgress(tr("Preparing…"));
           void (async () => {
             verifyOfflineAccount(localStorage, user.id);
             await verifyOfflineShell();
@@ -114,10 +119,10 @@ export function DownloadService({ id }: { id: string }) {
         }}
       >
         {busy
-          ? `Downloading service… ${progress}`
+          ? tr("Downloading service… {v0}", { v0: progress })
           : record
-            ? "Update downloaded service"
-            : "Download service offline"}
+            ? tr("Update downloaded service")
+            : tr("Download service offline")}
       </button>
       {busy && (
         <button
@@ -125,7 +130,7 @@ export function DownloadService({ id }: { id: string }) {
           className="secondary"
           onClick={() => controller.current?.abort()}
         >
-          Cancel download
+          {tr("Cancel download")}
         </button>
       )}
       {record && !busy && (
@@ -133,7 +138,9 @@ export function DownloadService({ id }: { id: string }) {
           type="button"
           className="secondary"
           onClick={() => {
-            if (!confirm("Remove this service’s downloaded charts and PDFs?"))
+            if (
+              !confirm(tr("Remove this service’s downloaded charts and PDFs?"))
+            )
               return;
             void offlineServices
               .remove(user.id, id)
@@ -141,7 +148,7 @@ export function DownloadService({ id }: { id: string }) {
               .catch((error) => setError(error.message));
           }}
         >
-          Remove downloaded service
+          {tr("Remove downloaded service")}
         </button>
       )}
       {(error || storageError) && <p role="alert">{error || storageError}</p>}
@@ -151,7 +158,7 @@ export function DownloadService({ id }: { id: string }) {
 export function OfflineServiceSettings() {
   const user = useCurrentUser()!,
     { records, error } = useDownloads();
-  const [shell, setShell] = useState("Checking offline launch…"),
+  const [shell, setShell] = useState(tr("Checking offline launch…")),
     [failure, setFailure] = useState("");
   useEffect(() => {
     let active = true;
@@ -160,8 +167,10 @@ export function OfflineServiceSettings() {
         if (active)
           setShell(
             status.updateReady
-              ? "App is ready offline. An update is available; close all εpsilon tabs and windows, then reopen to install it."
-              : "App is ready to launch offline.",
+              ? tr(
+                  "App is ready offline. An update is available; close all εpsilon tabs and windows, then reopen to install it.",
+                )
+              : tr("App is ready to launch offline."),
           );
       })
       .catch((error) => {
@@ -180,17 +189,18 @@ export function OfflineServiceSettings() {
   );
   return (
     <section className="offline-service-settings">
-      <h2>Offline services</h2>
+      <h2>{tr("Offline services")}</h2>
       <p role="status">{shell}</p>
       <p>
-        On iPad, use Safari’s Share menu → Add to Home Screen. Download services
-        while connected before going offline.
+        {tr(
+          "On iPad, use Safari’s Share menu → Add to Home Screen. Download services while connected before going offline.",
+        )}
       </p>
       <p>
-        {storageSize(bytes)} used by saved charts and PDFs. Audio downloads are
-        separate.
+        {storageSize(bytes)}{" "}
+        {tr("used by saved charts and PDFs. Audio downloads are separate.")}
       </p>
-      {!records.length && <p>No services downloaded yet.</p>}
+      {!records.length && <p>{tr("No services downloaded yet.")}</p>}
       <ul>
         {records.map((record) => {
           let complete = true;
@@ -205,8 +215,10 @@ export function OfflineServiceSettings() {
                 {record.service.title}
               </a>
               <small>
-                {complete ? "Charts and PDFs saved" : "Download incomplete"} ·{" "}
-                {new Date(record.savedAt).toLocaleString()}
+                {complete
+                  ? tr("Charts and PDFs saved")
+                  : tr("Download incomplete")}{" "}
+                · {new Date(record.savedAt).toLocaleString(getLanguage())}
               </small>
               <button
                 type="button"
@@ -214,7 +226,9 @@ export function OfflineServiceSettings() {
                 onClick={() => {
                   if (
                     confirm(
-                      `Remove the downloaded charts and PDFs for ${record.service.title}?`,
+                      tr("Remove the downloaded charts and PDFs for {v0}?", {
+                        v0: record.service.title,
+                      }),
                     )
                   )
                     void offlineServices
@@ -223,7 +237,7 @@ export function OfflineServiceSettings() {
                       .catch((error) => setFailure(error.message));
                 }}
               >
-                Remove
+                {tr("Remove")}
               </button>
             </li>
           );
@@ -236,7 +250,9 @@ export function OfflineServiceSettings() {
           onClick={() => {
             if (
               confirm(
-                "Remove all downloaded service charts and PDFs for your account on this device?",
+                tr(
+                  "Remove all downloaded service charts and PDFs for your account on this device?",
+                ),
               )
             )
               void offlineServices
@@ -245,7 +261,7 @@ export function OfflineServiceSettings() {
                 .catch((error) => setFailure(error.message));
           }}
         >
-          Clear all downloaded services
+          {tr("Clear all downloaded services")}
         </button>
       )}
       {(error || failure) && <p role="alert">{error || failure}</p>}

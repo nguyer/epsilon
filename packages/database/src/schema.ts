@@ -171,16 +171,26 @@ export const serviceItems = pgTable(
 );
 
 // Projection settings are separate from the library's authoritative lyrics.
-export const slideOperators = pgTable("slide_operators", {
-  id: uuid().primaryKey().defaultRandom(),
-  name: text().notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
-  firstName: text("first_name").notNull().default(""),
-  lastName: text("last_name").notNull().default(""),
-  userType: text("user_type").notNull().default("User"),
-  appAccess: jsonb("app_access").$type<string[]>().notNull().default([]),
-  enabled: boolean().notNull().default(true),
-});
+export const slideOperators = pgTable(
+  "slide_operators",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    name: text().notNull().unique(),
+    passwordHash: text("password_hash").notNull(),
+    language: text("language").$type<"en" | "es">(),
+    firstName: text("first_name").notNull().default(""),
+    lastName: text("last_name").notNull().default(""),
+    userType: text("user_type").notNull().default("User"),
+    appAccess: jsonb("app_access").$type<string[]>().notNull().default([]),
+    enabled: boolean().notNull().default(true),
+  },
+  (t) => [
+    check(
+      "user_language_supported",
+      sql`${t.language} is null or ${t.language} in ('en','es')`,
+    ),
+  ],
+);
 export const slideSessions = pgTable("slide_sessions", {
   tokenHash: text("token_hash").primaryKey(),
   operatorId: uuid("operator_id")
@@ -339,5 +349,23 @@ export const chartItemPreferences = pgTable(
   (t) => [
     uniqueIndex("chart_item_user_unique").on(t.userId, t.itemId),
     check("chart_capo_range", sql`${t.capo} between 0 and 12`),
+  ],
+);
+
+export const systemSettings = pgTable(
+  "system_settings",
+  {
+    id: text().primaryKey().default("church"),
+    defaultLanguage: text("default_language")
+      .$type<"en" | "es">()
+      .notNull()
+      .default("en"),
+  },
+  (t) => [
+    check("system_settings_singleton", sql`${t.id} = 'church'`),
+    check(
+      "system_language_supported",
+      sql`${t.defaultLanguage} in ('en','es')`,
+    ),
   ],
 );

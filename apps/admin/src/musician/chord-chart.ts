@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { capoLine } from "./capo";
 import { chordLine, confidenceRows } from "@church/slides-model";
 import { wrapConfidenceRow } from "../slides/confidence-layout";
@@ -55,7 +56,7 @@ export function parseChart(
         tab = name === "start_of_tab" || name === "start_of_grid";
         rows.push({
           kind: "section",
-          text: value || section[0].toUpperCase() + section.slice(1),
+          text: value || tr(section[0].toUpperCase() + section.slice(1)),
         });
       } else if (name.startsWith("end_of_")) {
         if (name === "end_of_chorus" && chorusStart >= 0) {
@@ -66,7 +67,7 @@ export function parseChart(
       } else if (name === "chorus") {
         if (chorusStart >= 0) chorus = rows.slice(chorusStart);
         if (chorus.length) rows.push(...chorus.map((row) => ({ ...row })));
-        else rows.push({ kind: "note", text: value || "Chorus" });
+        else rows.push({ kind: "note", text: value || tr("Chorus") });
       } else if (name === "comment")
         rows.push({ kind: "note", text: value || "" });
       else if (
@@ -103,7 +104,7 @@ export function parseChart(
     : [
         {
           kind: "note",
-          text: "No ChordPro chart has been added to this arrangement.",
+          text: tr("No ChordPro chart has been added to this arrangement."),
         },
       ];
 }

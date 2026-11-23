@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import PptxGenJS from "pptxgenjs";
 import { resolvedFontWeight, slideFonts } from "@church/slides-model";
 import type { PowerPointSlide } from "./powerpoint-model";
@@ -127,7 +128,7 @@ export function powerPointDeck(title: string) {
                   },
                 }
               : {}),
-            objectName: "Slide text",
+            objectName: tr("Slide text"),
           },
         );
       }

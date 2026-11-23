@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { WorkspaceTabs, WorkspaceSidebar } from "./WorkspaceNavigation";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { useEffect, useState } from "react";
@@ -29,7 +30,7 @@ async function request(path: string, method = "GET", body?: unknown) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const d = await res.json();
-  if (!res.ok) throw new Error(d.message ?? "Could not save changes.");
+  if (!res.ok) throw new Error(d.message ?? tr("Could not save changes."));
   return d;
 }
 export function People() {
@@ -93,14 +94,14 @@ export function People() {
       </header>
       <main className="people-page">
         {current?.userType !== "Admin" ? (
-          <p>Ask an Admin to manage accounts and group assignments.</p>
+          <p>{tr("Ask an Admin to manage accounts and group assignments.")}</p>
         ) : (
           <>
             <WorkspaceTabs
-              label="People sections"
+              label={tr("People sections")}
               items={[
-                { id: "users", label: "Users" },
-                { id: "groups", label: "Groups" },
+                { id: "users", label: tr("Users") },
+                { id: "groups", label: tr("Groups") },
               ]}
               value={tab}
               choose={setTab}
@@ -112,17 +113,17 @@ export function People() {
               </p>
             )}
             {!data ? (
-              <p>Loading…</p>
+              <p>{tr("Loading…")}</p>
             ) : tab === "users" ? (
               <div className="people-layout">
                 <WorkspaceSidebar
-                  label="Users"
+                  label={tr("Users")}
                   items={data.users.map((u) => ({
                     id: u.id,
                     label:
                       [u.firstName, u.lastName].filter(Boolean).join(" ") ||
                       u.name,
-                    detail: u.userType + (!u.enabled ? " · Disabled" : ""),
+                    detail: u.userType + (!u.enabled ? tr(" · Disabled") : ""),
                   }))}
                   selected={selected}
                   disabled={busy}
@@ -178,7 +179,7 @@ export function People() {
                           ? [draft.firstName, draft.lastName]
                               .filter(Boolean)
                               .join(" ") || draft.name
-                          : "New user"}
+                          : tr("New user")}
                       </h2>{" "}
                       <label className="people-enabled">
                         <input
@@ -189,13 +190,13 @@ export function People() {
                             setDraft({ ...draft, enabled: e.target.checked })
                           }
                         />{" "}
-                        Enabled
+                        {tr("Enabled")}
                       </label>
                     </div>
                     <fieldset disabled={busy}>
                       <div className="people-name-fields">
                         <label>
-                          First name
+                          {tr("First name")}
                           <input
                             autoComplete="given-name"
                             maxLength={100}
@@ -206,7 +207,7 @@ export function People() {
                           />
                         </label>
                         <label>
-                          Last name
+                          {tr("Last name")}
                           <input
                             autoComplete="family-name"
                             maxLength={100}
@@ -218,7 +219,7 @@ export function People() {
                         </label>
                       </div>
                       <label>
-                        Username
+                        {tr("Username")}
                         <input
                           required
                           pattern="[a-z0-9_-]{3,40}"
@@ -229,7 +230,7 @@ export function People() {
                         />
                       </label>
                       <label>
-                        User Type
+                        {tr("User Type")}
                         <select
                           value={draft.userType}
                           onChange={(e) =>
@@ -239,14 +240,14 @@ export function People() {
                             })
                           }
                         >
-                          <option>User</option>
-                          <option>Admin</option>
+                          <option value="User">{tr("User")}</option>
+                          <option value="Admin">{tr("Admin")}</option>
                         </select>
                       </label>
                       <label>
                         {draft.id
-                          ? "New password (leave blank to keep)"
-                          : "Password"}
+                          ? tr("New password (leave blank to keep)")
+                          : tr("Password")}
                         <input
                           type="password"
                           autoComplete="new-password"
@@ -256,10 +257,12 @@ export function People() {
                           onChange={(e) => setPw(e.target.value)}
                         />
                       </label>
-                      <h3>App access</h3>
+                      <h3>{tr("App access")}</h3>
                       {draft.userType === "Admin" ? (
                         <p>
-                          Admins have access to every app and System settings.
+                          {tr(
+                            "Admins have access to every app and System settings.",
+                          )}
                         </p>
                       ) : (
                         <div className="people-checks">
@@ -287,15 +290,17 @@ export function People() {
                           })}
                         </div>
                       )}
-                      <h3>Groups and roles</h3>
+                      <h3>{tr("Groups and roles")}</h3>
                       {!data.groups.length && (
                         <p>
-                          Create a group in the Groups tab to assign people.
+                          {tr(
+                            "Create a group in the Groups tab to assign people.",
+                          )}
                         </p>
                       )}
                       <div
                         className="people-memberships"
-                        aria-label="Group assignments"
+                        aria-label={tr("Group assignments")}
                       >
                         {data.groups.map((g) => {
                           const m = members.find((m) => m.groupId === g.id);
@@ -359,19 +364,19 @@ export function People() {
                           );
                         })}
                       </div>
-                      <button>Save user</button>
+                      <button>{tr("Save user")}</button>
                     </fieldset>
                   </form>
                 ) : (
                   <p className="people-empty">
-                    Select a user or add a new account.
+                    {tr("Select a user or add a new account.")}
                   </p>
                 )}
               </div>
             ) : (
               <div className="people-layout">
                 <WorkspaceSidebar
-                  label="Groups"
+                  label={tr("Groups")}
                   items={data.groups.map((g) => ({ id: g.id, label: g.name }))}
                   selected={selectedGroup}
                   disabled={busy}
@@ -403,9 +408,9 @@ export function People() {
                       });
                     }}
                   >
-                    <h2>New group</h2>
+                    <h2>{tr("New group")}</h2>
                     <label>
-                      Group name
+                      {tr("Group name")}
                       <input
                         required
                         maxLength={100}
@@ -413,7 +418,7 @@ export function People() {
                         onChange={(e) => setGroupName(e.target.value)}
                       />
                     </label>
-                    <button disabled={busy}>Create group</button>
+                    <button disabled={busy}>{tr("Create group")}</button>
                   </form>
                 ) : data.groups.some((g) => g.id === selectedGroup) ? (
                   <GroupEditor
@@ -432,7 +437,7 @@ export function People() {
                   />
                 ) : (
                   <p className="people-empty">
-                    Select a group or add a new group.
+                    {tr("Select a group or add a new group.")}
                   </p>
                 )}
               </div>
@@ -469,25 +474,31 @@ function GroupEditor({
         }}
       >
         <label>
-          Group name
+          {tr("Group name")}
           <input
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
         </label>
-        <button disabled={busy}>Rename</button>
+        <button disabled={busy}>{tr("Rename")}</button>
       </form>
-      <h3>Roles</h3>
+      <h3>{tr("Roles")}</h3>
       {roles.map((r) => (
         <div className="people-inline" key={r.id}>
           <span>{r.name}</span>
           <button
             className="secondary"
             disabled={busy}
-            aria-label={`Remove ${r.name}`}
+            aria-label={tr("Remove {v0}", { v0: r.name })}
             onClick={() => {
-              if (confirm(`Remove ${r.name} from this group and its members?`))
+              if (
+                confirm(
+                  tr("Remove {v0} from this group and its members?", {
+                    v0: r.name,
+                  }),
+                )
+              )
                 save(async () => {
                   await request(`/roles/${r.id}`, "DELETE");
                 });
@@ -508,7 +519,7 @@ function GroupEditor({
         }}
       >
         <label>
-          New role
+          {tr("New role")}
           <input
             required
             maxLength={100}
@@ -516,19 +527,23 @@ function GroupEditor({
             onChange={(e) => setRole(e.target.value)}
           />
         </label>
-        <button disabled={busy}>Add role</button>
+        <button disabled={busy}>{tr("Add role")}</button>
       </form>
       <button
         className="secondary"
         disabled={busy}
         onClick={() => {
-          if (confirm(`Delete ${group.name} and its group assignments?`))
+          if (
+            confirm(
+              tr("Delete {v0} and its group assignments?", { v0: group.name }),
+            )
+          )
             save(async () => {
               await request(`/groups/${group.id}`, "DELETE");
             });
         }}
       >
-        Delete group
+        {tr("Delete group")}
       </button>
     </section>
   );

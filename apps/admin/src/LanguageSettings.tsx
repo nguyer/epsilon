@@ -1,0 +1,114 @@
+import { useEffect, useState } from "react";
+import { api } from "./api";
+import { AppBrand, AccountToolbar } from "./AppHeader";
+import { Sidebar, AppNavigation } from "./Sidebar";
+import {
+  t,
+  setLanguage,
+  languages,
+  languageNames,
+  type Language,
+} from "./i18n";
+import { requestReconnect } from "./offline/account";
+export function LanguageSettings({ system }: { system: boolean }) {
+  const [value, setValue] = useState<string>(""),
+    [server, setServer] = useState<Language>("en"),
+    [loaded, setLoaded] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [saved, setSaved] = useState(false);
+  const path = system ? "/settings/language" : "/auth/language";
+  useEffect(() => {
+    let active = true;
+    api<{ language: Language | null; defaultLanguage: Language }>(path)
+      .then((data) => {
+        if (active) {
+          setServer(data.defaultLanguage);
+          setValue(system ? data.defaultLanguage : (data.language ?? ""));
+          setLoaded(true);
+        }
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [path, system]);
+  return (
+    <>
+      <header>
+        <AppBrand app={system ? "settings" : "account"} />
+        <AccountToolbar />
+      </header>
+      <div className="generic-workspace">
+        <Sidebar>
+          <AppNavigation />
+        </Sidebar>
+        <section className="content">
+          <h2>{system ? t("System settings") : t("My Account")}</h2>
+          <form
+            style={{ maxWidth: 480 }}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              setError("");
+              setSaved(false);
+              try {
+                const data = await api<{
+                  language: Language | null;
+                  defaultLanguage: Language;
+                }>(
+                  path,
+                  "PUT",
+                  system
+                    ? { defaultLanguage: value }
+                    : { language: value || null },
+                );
+                if (!system) setLanguage(data.language, data.defaultLanguage);
+                requestReconnect();
+                setSaved(true);
+              } catch (e) {
+                setError((e as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <label>
+              {system ? t("Default language") : t("Language")}
+              <select
+                disabled={!loaded || busy}
+                value={value}
+                onChange={(e) => {
+                  setValue(e.target.value);
+                  setSaved(false);
+                }}
+              >
+                {!system && (
+                  <option value="">
+                    {t("Use server default")} ({languageNames[server]})
+                  </option>
+                )}
+                {languages.map((code) => (
+                  <option key={code} value={code} lang={code}>
+                    {languageNames[code]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button disabled={!loaded || busy}>
+              {busy ? t("Saving…") : t("Save")}
+            </button>
+            {saved && <p role="status">{t("Saved")}</p>}
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+          </form>
+        </section>
+      </div>
+    </>
+  );
+}

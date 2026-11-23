@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { AppIcon } from "./AppIcon";
 import { useCurrentUser, canAccess } from "./auth";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
@@ -59,8 +60,8 @@ export function AppLauncher({
         ref={button}
         type="button"
         className="app-launcher-toggle secondary"
-        aria-label="Apps"
-        title="Apps"
+        aria-label={tr("Apps")}
+        title={tr("Apps")}
         aria-expanded={open}
         aria-controls="app-launcher-links"
         onClick={() => setOpen(!open)}
@@ -84,9 +85,9 @@ export function AppLauncher({
         <nav
           id="app-launcher-links"
           className="app-launcher-links"
-          aria-label="Apps"
+          aria-label={tr("Apps")}
         >
-          <span className="launcher-heading">APPS</span>
+          <span className="launcher-heading">{tr("APPS")}</span>
           <div>
             {apps
               .filter((app) => canAccess(user, app.path.slice(1)))
@@ -116,7 +117,7 @@ export function AppLauncher({
               onClick={(e) => void openPath(e, "/settings")}
             >
               <AppIcon name="settings" />
-              <span>System settings</span>
+              <span>{tr("System settings")}</span>
             </a>
           )}
         </nav>

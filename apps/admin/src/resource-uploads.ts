@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 export type UploadProgress = { index: number; total: number; name: string };
 export async function uploadResources<T extends { name: string }>(
   files: readonly T[],
@@ -13,7 +14,10 @@ export async function uploadResources<T extends { name: string }>(
     } catch (error) {
       failed.push(file);
       errors.push(
-        `${file.name}: ${error instanceof Error ? error.message : "Upload failed."}`,
+        tr("{v0}: {v1}", {
+          v0: file.name,
+          v1: error instanceof Error ? error.message : "Upload failed.",
+        }),
       );
     }
   }

@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import type { ServiceItem, ServiceItemInput } from "@church/planning-model";
 import { itemKinds } from "@church/planning-model";
@@ -75,7 +76,7 @@ export function ItemForm({
   return (
     <form
       className="planner-form"
-      aria-label={value ? "Edit service item" : "Add service item"}
+      aria-label={value ? tr("Edit service item") : tr("Add service item")}
       onSubmit={(e) => {
         e.preventDefault();
         void (async () => {
@@ -101,7 +102,7 @@ export function ItemForm({
       <fieldset disabled={busy}>
         <div className="grid">
           <label>
-            Item type
+            {tr("Item type")}
             <select
               value={kind}
               onChange={(e) =>
@@ -110,25 +111,25 @@ export function ItemForm({
             >
               {itemKinds.map((k) => (
                 <option key={k} value={k}>
-                  {k.charAt(0).toUpperCase() + k.slice(1)}
+                  {tr(k.charAt(0).toUpperCase() + k.slice(1))}
                 </option>
               ))}
             </select>
           </label>
           <label>
-            {kind === "song" ? "Item label (optional)" : "Item title"}
+            {kind === "song" ? tr("Item label (optional)") : tr("Item title")}
             <input
               required={kind !== "song"}
               maxLength={200}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={
-                kind === "song" ? "Uses the song title if blank" : ""
+                kind === "song" ? tr("Uses the song title if blank") : ""
               }
             />
           </label>
           <label>
-            Estimated minutes
+            {tr("Estimated minutes")}
             <input
               type="number"
               min={0}
@@ -145,7 +146,7 @@ export function ItemForm({
         {kind === "song" && !template && (
           <div className="grid">
             <label>
-              Song
+              {tr("Song")}
               <select
                 required
                 value={songId}
@@ -157,7 +158,7 @@ export function ItemForm({
                   setDuration(0);
                 }}
               >
-                <option value="">Choose a song</option>
+                <option value="">{tr("Choose a song")}</option>
                 {songs.map((song) => (
                   <option key={song.id} value={song.id}>
                     {song.title}
@@ -166,7 +167,7 @@ export function ItemForm({
               </select>
             </label>
             <label>
-              Arrangement
+              {tr("Arrangement")}
               <select
                 required
                 disabled={loading || !songId}
@@ -185,11 +186,13 @@ export function ItemForm({
                 }}
               >
                 <option value="">
-                  {loading ? "Loading arrangements…" : "Choose an arrangement"}
+                  {loading
+                    ? tr("Loading arrangements…")
+                    : tr("Choose an arrangement")}
                 </option>
                 {arrangements.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name} · Key {a.musicalKey}
+                    {a.name} {tr("· Key")} {a.musicalKey}
                   </option>
                 ))}
               </select>
@@ -202,7 +205,9 @@ export function ItemForm({
           !arrangements.length &&
           !error && (
             <p className="muted">
-              This song has no arrangements. Add one in the music library first.
+              {tr(
+                "This song has no arrangements. Add one in the music library first.",
+              )}
             </p>
           )}
         {error && (
@@ -211,13 +216,15 @@ export function ItemForm({
           </p>
         )}
         <label>
-          Item notes
+          {tr("Item notes")}
           <textarea
             rows={3}
             maxLength={20000}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Reading reference, transition, speaker or other instructions"
+            placeholder={tr(
+              "Reading reference, transition, speaker or other instructions",
+            )}
           />
         </label>
         <button
@@ -227,7 +234,7 @@ export function ItemForm({
             (kind === "song" && !template && !arrangementId)
           }
         >
-          {value ? "Save item" : "Add item"}
+          {value ? tr("Save item") : tr("Add item")}
         </button>
       </fieldset>
     </form>
