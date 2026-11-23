@@ -265,6 +265,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                     body: JSON.stringify({
                       name: f.get("name"),
                       password: f.get("password"),
+                      rememberMe: f.get("rememberMe") === "on",
                     }),
                   },
                 );
@@ -304,6 +305,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
                 minLength={setup ? 10 : 1}
                 autoComplete={setup ? "new-password" : "current-password"}
               />
+            </label>
+            <label className="signin-remember">
+              <input type="checkbox" name="rememberMe" disabled={busy} />
+              {tr("Remember me")}
             </label>
             {error && (
               <p role="alert" className="error">

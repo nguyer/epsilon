@@ -192,6 +192,7 @@ export const slideOperators = pgTable(
   ],
 );
 export const slideSessions = pgTable("slide_sessions", {
+  rememberMe: boolean("remember_me").notNull().default(false),
   tokenHash: text("token_hash").primaryKey(),
   operatorId: uuid("operator_id")
     .notNull()

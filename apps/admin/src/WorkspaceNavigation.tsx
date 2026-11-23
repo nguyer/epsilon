@@ -32,6 +32,7 @@ export function WorkspaceTabs({
     </nav>
   );
 }
+type SidebarItem = { id: string; label: string; detail?: string };
 export function WorkspaceSidebar({
   label,
   items,
@@ -42,9 +43,11 @@ export function WorkspaceSidebar({
   disabled = false,
   filters,
   tools,
+  sections = [],
 }: {
   label: string;
-  items: { id: string; label: string; detail?: string }[];
+  items: SidebarItem[];
+  sections?: { id: string; label: string; items: SidebarItem[] }[];
   selected?: string | null;
   choose: (id: string) => void;
   addLabel?: string;
@@ -54,6 +57,23 @@ export function WorkspaceSidebar({
   tools?: ReactNode;
 }) {
   const sidebar = useSidebar();
+  const renderItems = (list: SidebarItem[]) =>
+    list.map((item) => (
+      <button
+        key={item.id}
+        type="button"
+        disabled={disabled}
+        className={selected === item.id ? "" : "secondary"}
+        aria-current={selected === item.id ? "true" : undefined}
+        onClick={() => {
+          choose(item.id);
+          sidebar?.closeSmall();
+        }}
+      >
+        {item.label}
+        {item.detail && <small>{item.detail}</small>}
+      </button>
+    ));
   return (
     <Sidebar>
       <aside className="people-sidebar" aria-label={label}>
@@ -92,27 +112,21 @@ export function WorkspaceSidebar({
           </div>
         )}
         <div className="people-list">
-          {items.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              disabled={disabled}
-              className={selected === item.id ? "" : "secondary"}
-              aria-current={selected === item.id ? "true" : undefined}
-              onClick={() => {
-                choose(item.id);
-                sidebar?.closeSmall();
-              }}
-            >
-              {item.label}
-              {item.detail && <small>{item.detail}</small>}
-            </button>
-          ))}
-          {!items.length && (
-            <p className="workspace-list-empty">
-              {tr("No {v0}.", { v0: label.toLocaleLowerCase() })}
-            </p>
-          )}
+          {renderItems(items)}
+          {sections
+            .filter((section) => section.items.length > 0)
+            .map((section) => (
+              <details key={section.id} className="workspace-list-section">
+                <summary>{section.label}</summary>
+                {renderItems(section.items)}
+              </details>
+            ))}
+          {!items.length &&
+            !sections.some((section) => section.items.length) && (
+              <p className="workspace-list-empty">
+                {tr("No {v0}.", { v0: label.toLocaleLowerCase() })}
+              </p>
+            )}
         </div>
       </aside>
     </Sidebar>

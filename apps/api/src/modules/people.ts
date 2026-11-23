@@ -13,6 +13,11 @@ import { z } from "zod";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 const derive = promisify(scrypt);
+const ordinarySessionMs = 8 * 3600000;
+const rememberedSessionMs = 30 * 24 * 3600000;
+const renewWithinMs = 7 * 24 * 3600000;
+const sessionCookie = (token: string, expiresAt: Date) =>
+  `church_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000))}`;
 export const appNames = [
   "plans",
   "slides",
@@ -69,6 +74,7 @@ export function peopleAuth(db: Database) {
         appAccess: users.appAccess,
         enabled: users.enabled,
         expiresAt: sessions.expiresAt,
+        rememberMe: sessions.rememberMe,
       })
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.operatorId))
@@ -80,6 +86,18 @@ export function peopleAuth(db: Database) {
       );
     if (!row?.enabled)
       return fail(401, "Your session has expired. Please sign in again.");
+    // Renew only near expiry, rather than writing to the database on every request.
+    if (
+      row.rememberMe &&
+      row.expiresAt.getTime() - Date.now() < renewWithinMs
+    ) {
+      const expiresAt = new Date(Date.now() + rememberedSessionMs);
+      await db
+        .update(sessions)
+        .set({ expiresAt })
+        .where(eq(sessions.tokenHash, hash(token)));
+      row.expiresAt = expiresAt;
+    }
     return row;
   }
   const token = (req: FastifyRequest) =>
@@ -128,11 +146,8 @@ export async function people(
   }));
   app.get("/api/auth/me", async (req, reply) => {
     const u = await auth.operator(req);
-    const token = auth.token(req);
-    reply.header(
-      "Set-Cookie",
-      `church_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`,
-    );
+    const token = auth.token(req)!;
+    reply.header("Set-Cookie", sessionCookie(token, u.expiresAt));
     return { ...u, token, defaultLanguage: await defaultLanguage() };
   });
   const languageChoice = z.enum(["en", "es"]);
@@ -174,7 +189,10 @@ export async function people(
       attempts.set(req.ip, a);
       if (++a.count > 15)
         fail(429, "Please wait a minute before trying again.");
-      const data = z.object({ name, password }).strict().parse(req.body);
+      const data = z
+        .object({ name, password, rememberMe: z.boolean().default(false) })
+        .strict()
+        .parse(req.body);
       let [u] = await db.select().from(users).where(eq(users.name, data.name));
       if (action === "register") {
         u = await db.transaction(async (tx) => {
@@ -201,15 +219,16 @@ export async function people(
           fail(401, "Username or password is incorrect.");
       }
       const token = randomBytes(32).toString("hex");
+      const expiresAt = new Date(
+        now + (data.rememberMe ? rememberedSessionMs : ordinarySessionMs),
+      );
       await db.insert(sessions).values({
         tokenHash: hash(token),
         operatorId: u.id,
-        expiresAt: new Date(now + 8 * 3600000),
+        rememberMe: data.rememberMe,
+        expiresAt,
       });
-      reply.header(
-        "Set-Cookie",
-        `church_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`,
-      );
+      reply.header("Set-Cookie", sessionCookie(token, expiresAt));
       return { token, name: u.name };
     };
     app.post(`/api/auth/${action}`, handler);

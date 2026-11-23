@@ -1,3 +1,4 @@
+import { plannerServiceGroups } from "./planner-service-groups";
 import { t as tr, getLanguage } from "./i18n";
 import { ServiceTypeFilter, useServiceTypeFilter } from "./ServiceTypeFilter";
 import { matchesServiceType } from "./service-type-filter";
@@ -35,12 +36,6 @@ const prettyDate = (date: string | null) =>
         month: "short",
         day: "numeric",
       });
-const sortPlans = (plans: ServicePlan[]) =>
-  [...plans].sort(
-    (a, b) =>
-      (b.serviceDate ?? "").localeCompare(a.serviceDate ?? "") ||
-      a.title.localeCompare(b.title),
-  );
 function timeAt(start: string, elapsed: number) {
   const [h, m] = start.split(":").map(Number),
     total = h * 60 + m + elapsed;
@@ -120,9 +115,7 @@ export function ServicePlanner({
     writeRoute(`/plans/services/${next.id}`, {
       tab: next.isTemplate ? "templates" : undefined,
     });
-    setPlans((current) =>
-      sortPlans([...current.filter((p) => p.id !== next.id), next]),
-    );
+    setPlans((current) => [...current.filter((p) => p.id !== next.id), next]);
   }
   function select(id: string) {
     void run(async () => {
@@ -141,14 +134,31 @@ export function ServicePlanner({
       accept(await api<ServiceDetail>(path, method, body)),
     );
   }
+  const visiblePlans = plans.filter(
+    (p) =>
+      Boolean(p.archivedAt) === showArchived &&
+      !!p.isTemplate === viewTemplates &&
+      matchesServiceType(p, typeFilter.selection),
+  );
+  const serviceGroups = plannerServiceGroups(visiblePlans);
+  const listedPlans = viewTemplates
+    ? [...visiblePlans].sort((a, b) =>
+        a.title.localeCompare(b.title, getLanguage()),
+      )
+    : serviceGroups.upcoming;
+  const sidebarItem = (service: ServicePlan) => ({
+    id: service.id,
+    label: service.title,
+    detail:
+      (service.isTemplate
+        ? (types.find((t) => t.id === service.serviceTypeId)?.name ??
+          tr("Template"))
+        : prettyDate(service.serviceDate)) +
+      (service.startTime ? " · " + service.startTime : ""),
+  });
   useEffect(() => {
     if (busy || creating || manageTypes || plan || error) return;
-    const first = sortPlans(plans).find(
-      (p) =>
-        Boolean(p.archivedAt) === showArchived &&
-        !!p.isTemplate === viewTemplates &&
-        matchesServiceType(p, typeFilter.selection),
-    );
+    const first = listedPlans[0] ?? serviceGroups.past[0];
     if (first) select(first.id);
   }, [
     plans,
@@ -226,23 +236,18 @@ export function ServicePlanner({
           <WorkspaceSidebar
             tools={<ServiceTypeFilter filter={typeFilter} disabled={busy} />}
             label={viewTemplates ? tr("Templates") : tr("Services")}
-            items={plans
-              .filter(
-                (p) =>
-                  Boolean(p.archivedAt) === showArchived &&
-                  !!p.isTemplate === viewTemplates &&
-                  matchesServiceType(p, typeFilter.selection),
-              )
-              .map((service) => ({
-                id: service.id,
-                label: service.title,
-                detail:
-                  (service.isTemplate
-                    ? (types.find((t) => t.id === service.serviceTypeId)
-                        ?.name ?? tr("Template"))
-                    : prettyDate(service.serviceDate)) +
-                  (service.startTime ? " · " + service.startTime : ""),
-              }))}
+            items={listedPlans.map(sidebarItem)}
+            sections={
+              viewTemplates
+                ? []
+                : [
+                    {
+                      id: "past",
+                      label: tr("Past services"),
+                      items: serviceGroups.past.map(sidebarItem),
+                    },
+                  ]
+            }
             selected={plan?.id}
             choose={select}
             disabled={busy}

@@ -238,3 +238,13 @@
 .people-group form.people-inline input {
   min-height: 44px;
 }
+
+.workspace-list-section {
+  flex-shrink: 0;
+}
+.workspace-list-section > summary {
+  padding: 14px 16px;
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 600;
+}

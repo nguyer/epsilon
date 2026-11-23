@@ -674,3 +674,9 @@ checks catalog parity, interpolation, literal translation calls and visible JSX.
 API errors use the requesting app's `Accept-Language` header. Apply database
 migrations as usual when updating an existing installation; no existing account
 or service data is rewritten by the language migration.
+
+On the sign-in page, **Remember me** keeps the server session in an HttpOnly
+cookie for 30 days. Active remembered sessions renew when fewer than seven days
+remain; normal sessions retain their eight-hour lifetime. Sign-out, disabling an
+account, and password resets still revoke access. No persistent browser-storage
+login token is added. Apply database migrations when updating an installation.

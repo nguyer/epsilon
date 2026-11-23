@@ -131,6 +131,7 @@ test(
         await ok("POST", "/api/auth/login", {
           name: "volunteer",
           password: "volunteer-password",
+          rememberMe: true,
         })
       ).token;
       assert.equal(
