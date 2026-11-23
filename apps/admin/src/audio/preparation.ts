@@ -1,3 +1,4 @@
+import { chunkGuardFrames } from "./chunk-playback";
 import type { Resource } from "@church/music-model";
 import { audioCache, audioBlock, audioBlockCount } from "./range-cache";
 import { audioRange, openWav, wavBuffer } from "./wav";
@@ -63,7 +64,8 @@ export async function prepareAudioBeginning(
   for (const { resource, info } of infos) {
     const last = Math.min(
       info.frames,
-      Math.round(timing.window * info.sampleRate) + 32,
+      Math.round(timing.window * info.sampleRate) +
+        chunkGuardFrames(info.sampleRate),
     );
     if (last)
       await audioRange(

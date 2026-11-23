@@ -1,4 +1,19 @@
 import {
+  DownloadService,
+  OfflineServiceSettings,
+} from "../offline/OfflineServices";
+import {
+  offlineServices,
+  offlineChanges,
+  verifyService,
+  type SavedService,
+} from "../offline/store";
+import {
+  isConnectionError,
+  reportOffline,
+  requestReconnect,
+} from "../offline/account";
+import {
   useBrowserBoolean,
   chartsLightModeKey,
   chartsTracksKey,
@@ -11,7 +26,7 @@ import { SlidesIcon } from "../slides/SlidesIcon";
 import { SidebarRow } from "../slides/SidebarRow";
 import { AppIcon } from "../AppIcon";
 import { useKeepAwake } from "../useKeepAwake";
-import { useCurrentUser } from "../auth";
+import { useCurrentUser, useOfflineSession } from "../auth";
 import {
   ChartControlsProvider,
   PedalControls,
@@ -24,7 +39,7 @@ import { AppBrand, AccountToolbar } from "../AppHeader";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ServiceDetail, ServicePlan } from "@church/planning-model";
 import type { Song } from "@church/music-model";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import {
   ServiceAudioCache,
   AudioDownloadSettings,
@@ -47,6 +62,42 @@ export function MusicianView(props: { exit: () => void }) {
   );
 }
 function MusicianWorkspace({ exit }: { exit: () => void }) {
+  const user = useCurrentUser()!,
+    offline = useOfflineSession();
+  const [snapshot, setSnapshot] = useState<SavedService | null>(null);
+  const snapshotRef = useRef<SavedService | null>(null);
+  const [downloads, setDownloads] = useState<SavedService[]>([]);
+  const requestEpoch = useRef(0);
+  const unavailable = (error: unknown) =>
+    isConnectionError(error) ||
+    (error instanceof ApiError && error.status >= 500);
+  const readChart = <T,>(path: string) =>
+    api<T>(path, "GET", undefined, AbortSignal.timeout(5000));
+  const savedTypes = useMemo(
+    () => [
+      ...new Map(
+        downloads.flatMap((record) => record.types).map((t) => [t.id, t]),
+      ).values(),
+    ],
+    [downloads],
+  );
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      void offlineServices
+        .list(user.id)
+        .then((value) => {
+          if (active) setDownloads(value);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    offlineChanges.addEventListener("change", refresh);
+    return () => {
+      active = false;
+      offlineChanges.removeEventListener("change", refresh);
+    };
+  }, [user.id]);
   const keepAwake = useKeepAwake("charts");
   const capoSaves = useRef<Promise<unknown>>(Promise.resolve());
   const [capos, setCapos] = useState<Record<string, number>>({});
@@ -87,7 +138,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     [audioMode, setAudioMode] = useState<"stems" | "practice">("stems");
   const sidebar = useSidebar();
   const currentPage = useRef<ReaderSelection>({ itemId: "", page: 0 });
-  const queue = plan?.items.filter((i) => i.kind === "song") ?? [],
+  const queue =
+      plan?.items.filter(
+        (i) => i.kind === "song" && i.songId && i.arrangementId,
+      ) ?? [],
     item = queue[index];
   const [neighbors, setNeighbors] = useState<Record<string, Song>>({});
   const activeSong =
@@ -97,9 +151,18 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   );
   const songCache = useRef(new Map<string, Promise<Song>>());
   function loadSong(id: string) {
+    if (snapshotRef.current) {
+      const song = snapshotRef.current.songs[id];
+      return song
+        ? Promise.resolve(song)
+        : Promise.reject(
+            new Error("This song is not in the downloaded service."),
+          );
+    }
     let pending = songCache.current.get(id);
     if (!pending) {
-      pending = api<Song>(`/songs/${id}`).catch((error) => {
+      pending = readChart<Song>(`/songs/${id}`).catch((error) => {
+        if (unavailable(error)) reportOffline();
         songCache.current.delete(id);
         throw error;
       });
@@ -141,23 +204,47 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   }, [plan]);
   useEffect(() => {
     let active = true;
-    void api<ServicePlan[]>("/services")
-      .then((value) => {
-        if (active) {
-          setServices(value);
-          const id =
-            routeId("charts") ||
-            new URLSearchParams(location.search).get("service");
-          if (id) void selectService(id, true);
-        }
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      });
+    void (async () => {
+      let list: ServicePlan[];
+      try {
+        list = offline
+          ? (await offlineServices.list(user.id))
+              .filter((record) => {
+                try {
+                  verifyService(record);
+                  return true;
+                } catch {
+                  return false;
+                }
+              })
+              .map((record) => record.service)
+          : await readChart<ServicePlan[]>("/services");
+      } catch (error) {
+        if (!unavailable(error)) throw error;
+        reportOffline();
+        list = (await offlineServices.list(user.id)).map(
+          (record) => record.service,
+        );
+      }
+      if (!active) return;
+      setServices(list);
+      const id =
+        plan?.id ||
+        routeId("charts") ||
+        new URLSearchParams(location.search).get("service");
+      if (id && (!plan || (offline && !snapshotRef.current)))
+        void selectService(id, true);
+      if (offline && !list.length)
+        setError(
+          "No services have been downloaded for this account. Connect and download a service first.",
+        );
+    })().catch((error) => {
+      if (active) setError(error.message);
+    });
     return () => {
       active = false;
     };
-  }, []);
+  }, [offline, user.id, offline ? downloads : null]);
   useEffect(() => {
     let active = true;
     setError("");
@@ -188,6 +275,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     if (error) transition.cancel();
   }, [error, transition]);
   async function selectService(id: string, restore = false) {
+    const epoch = ++requestEpoch.current;
     transition.cancel();
     songCache.current.clear();
     setNeighbors({});
@@ -195,12 +283,46 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     setLoading(true);
     setError("");
     setPlan(null);
+    setSong(null);
     try {
       await capoSaves.current;
-      const [next, preferences] = await Promise.all([
-        api<ServiceDetail>(`/services/${id}`),
-        api<Record<string, number>>(`/chart-preferences/services/${id}`),
-      ]);
+      if (epoch !== requestEpoch.current) return;
+      snapshotRef.current = null;
+      setSnapshot(null);
+      let next: ServiceDetail, preferences: Record<string, number>;
+      let saved: SavedService | null = null;
+      try {
+        if (offline) throw new TypeError("Offline");
+        [next, preferences] = await Promise.all([
+          readChart<ServiceDetail>(`/services/${id}`),
+          readChart<Record<string, number>>(
+            `/chart-preferences/services/${id}`,
+          ),
+        ]);
+      } catch (error) {
+        if (!unavailable(error)) throw error;
+        saved = await offlineServices.get(user.id, id);
+        if (!saved)
+          throw new Error(
+            "This service is not downloaded on this device. Connect to open it.",
+          );
+        next = saved.service;
+        preferences = saved.preferences;
+        reportOffline();
+      }
+      if (epoch !== requestEpoch.current) return;
+      snapshotRef.current = saved;
+      setSnapshot(saved);
+      if (saved)
+        setNeighbors(
+          Object.fromEntries(
+            next.items.flatMap((item) =>
+              item.songId && saved!.songs[item.songId]
+                ? [[item.id, saved!.songs[item.songId]]]
+                : [],
+            ),
+          ),
+        );
       setCapos((old) => ({
         ...old,
         ...Object.fromEntries(
@@ -232,9 +354,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       setSidebarItems(true);
       if (!restore) setSettings(false);
     } catch (e) {
-      setError((e as Error).message);
+      if (epoch === requestEpoch.current) setError((e as Error).message);
     } finally {
-      setLoading(false);
+      if (epoch === requestEpoch.current) setLoading(false);
     }
   }
   function navigate(n: number, last = false, swiped = false) {
@@ -264,6 +386,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     setNextStatus("");
     if (
       tracksEnabled &&
+      !offline &&
+      !snapshot &&
       preparedItem === item?.id &&
       nextItem?.songId &&
       nextItem.arrangementId
@@ -297,6 +421,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     };
   }, [
     tracksEnabled,
+    offline,
+    snapshot,
     preparedItem,
     item?.id,
     nextItem?.songId,
@@ -368,7 +494,16 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           <h2>{item?.title || item?.songTitle || "Choose a service"}</h2>
         </div>
         <AccountToolbar
-          status={<PedalCompatibilityStatus />}
+          status={
+            <>
+              {(offline || snapshot) && (
+                <span className="charts-offline-badge" role="status">
+                  {snapshot ? "Downloaded copy" : "Offline"}
+                </span>
+              )}
+              <PedalCompatibilityStatus />
+            </>
+          }
           beforeApps={
             <CapoMenu
               musicalKey={arrangement?.musicalKey}
@@ -383,7 +518,19 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 }));
                 const path = `/chart-preferences/services/${plan.id}/items/${item.id}`;
                 capoSaves.current = capoSaves.current
-                  .then(() => api(path, "PATCH", { capo: value }))
+                  .then(async () => {
+                    const saved = snapshotRef.current;
+                    if (saved) {
+                      const updated = {
+                        ...saved,
+                        preferences: { ...saved.preferences, [item.id]: value },
+                      };
+                      await offlineServices.put(updated);
+                      snapshotRef.current = updated;
+                      return;
+                    }
+                    return api(path, "PATCH", { capo: value });
+                  })
                   .catch(() => {
                     setError(
                       "Transpose could not be saved. Check your connection and select the value again.",
@@ -437,8 +584,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 selected={plan?.id ?? ""}
                 disabled={loading}
                 scope="charts"
+                serviceTypes={offline ? savedTypes : undefined}
                 choose={(id) => {
-                  if (plan?.id === id) {
+                  if (plan?.id === id && !snapshot) {
                     setSidebarItems(true);
                     setSettings(false);
                     writeRoute(`/charts/services/${id}`, {
@@ -452,7 +600,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             items={
               <div className="charts-items">
                 <SidebarBack onClick={() => setSidebarItems(false)} />
-                {tracksEnabled && plan && (
+                {plan && <DownloadService key={plan.id} id={plan.id} />}
+                {tracksEnabled && !offline && !snapshot && plan && (
                   <ServiceAudioCache
                     key={plan.id}
                     resources={offlineResources}
@@ -471,7 +620,12 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                           <SlidesIcon name={entry.kind} />
                         </span>
                       }
-                      detail={`${entry.arrangementName ?? ""}${entry.musicalKey ? ` · Key ${entry.musicalKey}` : ""}`}
+                      detail={
+                        entry.arrangementId
+                          ? `${entry.arrangementName ?? ""}${entry.musicalKey ? ` · Key ${entry.musicalKey}` : ""}`
+                          : "Song not assigned"
+                      }
+                      disabled={!entry.songId || !entry.arrangementId}
                       selected={item?.id === entry.id}
                       onClick={() => {
                         setSettings(false);
@@ -561,10 +715,20 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 />
                 Lyrics only
               </label>
+              {offline && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={requestReconnect}
+                >
+                  Reconnect
+                </button>
+              )}
+              <OfflineServiceSettings />
               <AudioDownloadSettings />
               {nextStatus && <p className="muted">{nextStatus}</p>}
               <PedalControls />
-              {tracksEnabled && <AudioPartRouting />}
+              {tracksEnabled && !offline && !snapshot && <AudioPartRouting />}
             </section>
           )}
           <div
@@ -576,9 +740,29 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 {error}
               </p>
             )}
+            {(offline || snapshot) && plan && (
+              <p className="charts-offline-notice" role="status">
+                Using downloaded charts and PDFs. Offline audio playback is not
+                included yet.{" "}
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={
+                    offline
+                      ? requestReconnect
+                      : () => void selectService(plan.id, true)
+                  }
+                >
+                  {offline ? "Reconnect" : "Use live service"}
+                </button>
+              </p>
+            )}
             {loading && <p role="status">Loading service…</p>}
             {plan && item && !arrangement && !error && (
               <p role="status">Loading song…</p>
+            )}
+            {plan && !queue.length && !loading && (
+              <p>No assigned songs in this service.</p>
             )}
             {plan && item && (
               <MusicPage
@@ -596,6 +780,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   return {
                     capo,
                     lyricsOnly,
+                    pdfs: snapshot?.pdfs,
                     musicalKey: arr?.musicalKey,
                     itemId: entry.id,
                     ready: !!arr,
@@ -645,13 +830,31 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               <div className="musician-welcome">
                 <h2>Music first. Everything else close at hand.</h2>
                 <p>
-                  Choose a service from the set list. Swipe through music pages
+                  Choose a service from the sidebar. Swipe through music pages
                   and into the next song.
                 </p>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => sidebar?.setOpen(true)}
+                >
+                  Choose service
+                </button>
+                {offline && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={requestReconnect}
+                  >
+                    Reconnect
+                  </button>
+                )}
               </div>
             )}
           </div>
           {tracksEnabled &&
+            !offline &&
+            !snapshot &&
             plan &&
             queue.length > 0 &&
             !(audioArrangement && (hasStems || selectedPractice)) && (
@@ -662,6 +865,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               />
             )}
           {tracksEnabled &&
+            !offline &&
+            !snapshot &&
             audioArrangement &&
             (hasStems || selectedPractice) && (
               <footer

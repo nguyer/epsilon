@@ -149,6 +149,8 @@ export function MusicPage({
   const [pdfs, setPdfs] = useState(new Map<string, PDFDocumentProxy>());
   const [pdfErrors, setPdfErrors] = useState(new Map<string, string>());
   const pdfTasks = useRef(new Map<string, ReturnType<typeof getDocument>>());
+  const pdfPending = useRef(new Map<string, number>());
+  const pdfEpoch = useRef(0);
   const alive = useRef(true);
   const counts = useMemo(
     () => new Map([...pdfs].map(([id, pdf]) => [id, pdf.numPages])),
@@ -186,23 +188,39 @@ export function MusicPage({
   useEffect(() => {
     for (const song of songs) {
       const id = song.resourceId;
-      if (!id || pdfTasks.current.has(id)) continue;
-      const task = getDocument({
-        url: `/api/resources/${id}`,
-        cMapUrl: "/assets/pdfjs/cmaps/",
-        standardFontDataUrl: "/assets/pdfjs/standard_fonts/",
-        wasmUrl: "/assets/pdfjs/wasm/",
-        iccUrl: "/assets/pdfjs/iccs/",
-      });
-      pdfTasks.current.set(id, task);
-      void task.promise
-        .then((pdf) => {
-          if (alive.current && pdfTasks.current.get(id) === task)
-            setPdfs((old) => new Map(old).set(id, pdf));
-        })
+      if (!id || pdfTasks.current.has(id) || pdfPending.current.has(id))
+        continue;
+      const epoch = pdfEpoch.current;
+      pdfPending.current.set(id, epoch);
+      void (async () => {
+        const blob = song.pdfs?.[id];
+        const source = blob
+          ? { data: new Uint8Array(await blob.arrayBuffer()) }
+          : { url: `/api/resources/${id}` };
+        if (epoch !== pdfEpoch.current || !alive.current) return;
+        const task = getDocument({
+          ...source,
+          cMapUrl: "/assets/pdfjs/cmaps/",
+          standardFontDataUrl: "/assets/pdfjs/standard_fonts/",
+          wasmUrl: "/assets/pdfjs/wasm/",
+          iccUrl: "/assets/pdfjs/iccs/",
+        });
+        pdfTasks.current.set(id, task);
+        const pdf = await task.promise;
+        if (
+          epoch === pdfEpoch.current &&
+          alive.current &&
+          pdfTasks.current.get(id) === task
+        )
+          setPdfs((old) => new Map(old).set(id, pdf));
+      })()
         .catch((error) => {
-          if (alive.current && pdfTasks.current.get(id) === task)
+          if (epoch === pdfEpoch.current && alive.current)
             setPdfErrors((old) => new Map(old).set(id, error.message));
+        })
+        .finally(() => {
+          if (pdfPending.current.get(id) === epoch)
+            pdfPending.current.delete(id);
         });
     }
   }, [songs]);
@@ -210,6 +228,8 @@ export function MusicPage({
     alive.current = true;
     return () => {
       alive.current = false;
+      pdfEpoch.current++;
+      pdfPending.current.clear();
       for (const task of pdfTasks.current.values()) void task.destroy();
       pdfTasks.current.clear();
       if (timer.current) clearTimeout(timer.current);

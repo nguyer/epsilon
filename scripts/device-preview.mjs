@@ -67,6 +67,9 @@ export function createDevicePreview({
     if (!(
       pathname === "/" ||
       pathname === "/manifest.webmanifest" ||
+      pathname === "/sw.js" ||
+      pathname === "/index.html" ||
+      /^\/api\/chart-preferences\/services\/[0-9a-f-]{36}$/.test(pathname) ||
       /^\/icons\/(?:icon-192|icon-512|maskable-512|apple-touch-icon)\.png$/.test(
         pathname,
       ) ||

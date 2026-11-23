@@ -1,7 +1,7 @@
 import { ServiceTypeFilter, useServiceTypeFilter } from "../ServiceTypeFilter";
 import { matchesServiceType } from "../service-type-filter";
 import { SidebarRow } from "./SidebarRow";
-import type { ServicePlan } from "@church/planning-model";
+import type { ServiceType, ServicePlan } from "@church/planning-model";
 import { groupServices, localDate } from "./service-groups";
 import { useEffect, useState } from "react";
 export function ServiceSelector({
@@ -10,12 +10,14 @@ export function ServiceSelector({
   choose,
   disabled,
   scope = "slides",
+  serviceTypes,
 }: {
   services: ServicePlan[];
   selected: string;
   choose: (id: string) => void;
   disabled: boolean;
   scope?: string;
+  serviceTypes?: ServiceType[];
 }) {
   const [today, setToday] = useState(localDate);
   useEffect(() => {
@@ -29,7 +31,7 @@ export function ServiceSelector({
       document.removeEventListener("visibilitychange", update);
     };
   }, [today]);
-  const typeFilter = useServiceTypeFilter(scope);
+  const typeFilter = useServiceTypeFilter(scope, serviceTypes);
   const visibleServices = services.filter((s) =>
     matchesServiceType(s, typeFilter.selection),
   );

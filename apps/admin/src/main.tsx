@@ -1,8 +1,9 @@
+import { registerOfflineShell } from "./offline/shell";
 import { Sidebar, AppNavigation } from "./Sidebar";
 import { LoadingShell } from "./LoadingShell";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Home } from "./Home";
-import { AuthGate } from "./auth";
+import { AuthGate, useOfflineSession } from "./auth";
 import { People } from "./People";
 import React, { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -29,12 +30,14 @@ const AudienceScreen = lazy(() =>
 import { ServicePlanner } from "./ServicePlanner";
 import { SongsLibrary } from "./SongsLibrary";
 function App() {
+  const offline = useOfflineSession();
   const [readOnly, setReadOnly] = useState(false);
   useEffect(() => {
+    if (offline) return;
     void api<{ readOnly: boolean }>("/runtime")
       .then((r) => setReadOnly(r.readOnly))
       .catch(() => {});
-  }, []);
+  }, [offline]);
   const path = location.pathname;
   const output =
     /^\/slides\/services\/([0-9a-f-]{36})\/(audience|confidence)$/.exec(path);
@@ -153,3 +156,7 @@ createRoot(document.getElementById("root")!).render(
     </AuthGate>
   </React.StrictMode>,
 );
+
+void registerOfflineShell()?.catch(() => {
+  /* Offline settings report installation failures. */
+});

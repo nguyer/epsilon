@@ -10,6 +10,7 @@ export type ReaderSong = {
   lyricsOnly?: boolean;
   musicalKey?: string;
   resourceId: string | null;
+  pdfs?: Record<string, Blob>;
   ready: boolean;
 };
 export type ReaderSelection = { itemId: string; page: number };

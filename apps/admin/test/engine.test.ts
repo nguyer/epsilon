@@ -1,3 +1,4 @@
+import { chunkGuardFrames } from "../src/audio/chunk-playback";
 import { DeviceAudioStore } from "../src/audio/device-store";
 import { IDBFactory } from "fake-indexeddb";
 import { AudioRangeCache, audioCache } from "../src/audio/range-cache";
@@ -481,9 +482,12 @@ test("arrangements over 1.2 GB use bounded range reads and a shared gapless chun
       assert.ok(
         starts.every(
           (start) =>
-            Math.abs(start[0] - (10.15 + chunk * 2)) < 1e-9 &&
-            start[1] === (chunk === 0 ? 0 : 32 / 8000) &&
-            start[2] === 2,
+            Math.abs(
+              start[0] -
+                (10.15 +
+                  chunk * 2 -
+                  (chunk === 0 ? 0 : chunkGuardFrames(8000) / 8000)),
+            ) < 1e-9 && start.length === 1,
         ),
       );
     }
@@ -495,16 +499,17 @@ test("arrangements over 1.2 GB use bounded range reads and a shared gapless chun
       length: number;
       getChannelData: (c: number) => Float32Array;
     };
-    assert.equal(firstBuffer.length, 16032);
-    assert.equal(secondBuffer.length, 16064);
+    const guard = chunkGuardFrames(8000);
+    assert.equal(firstBuffer.length, 16000 + guard);
+    assert.equal(secondBuffer.length, 16000 + guard * 2);
     assert.equal(
       firstBuffer.getChannelData(0)[16000],
-      secondBuffer.getChannelData(0)[32],
+      secondBuffer.getChannelData(0)[guard],
       "Guard samples match the next chunk's first played frame",
     );
     assert.equal(
       firstBuffer.getChannelData(0)[15999],
-      secondBuffer.getChannelData(0)[31],
+      secondBuffer.getChannelData(0)[guard - 1],
     );
     context.currentTime = 12.4;
     context.sources.slice(0, 10).forEach((source) => source.onended?.());
@@ -517,7 +522,10 @@ test("arrangements over 1.2 GB use bounded range reads and a shared gapless chun
       context.sources
         .slice(before)
         .slice(0, 10)
-        .every((source) => Math.abs(source.starts[0][0] - 12.55) < 1e-9),
+        .every(
+          (source) =>
+            Math.abs(source.starts[0][0] - (12.55 - guard / 8000)) < 1e-9,
+        ),
     );
     assert.ok(
       wav.ranges.some(
@@ -687,7 +695,12 @@ test("fully saved WAVs prepare a short startup runway, reuse decoded chunks and 
     assert.ok(
       secondContext.sources
         .slice(-2)
-        .every((source) => source.starts[0][0] === 14.15),
+        .every(
+          (source) =>
+            Math.abs(
+              source.starts[0][0] - (14.15 - chunkGuardFrames(8000) / 8000),
+            ) < 1e-9,
+        ),
     );
   } finally {
     first.dispose();
@@ -885,6 +898,70 @@ test("channels exposed only after audio resume are wired before the first stem s
     );
     assert.ok(context.sources.every((source) => source.starts[0][0] === 10.08));
     assert.equal(engine.playing, true);
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+
+test("mixed compressed/WAV stems do not restart compressed audio at chunk boundaries and release overlap gains on pause", async () => {
+  const wav = virtualWav(30),
+    context = new FakeContext(),
+    engine = new RehearsalEngine(context as unknown as AudioContext);
+  let tick = () => {};
+  mock.method(globalThis, "setInterval", (callback: () => void) => {
+    tick = callback;
+    return {} as any;
+  });
+  mock.method(globalThis, "fetch", (input: unknown, init?: RequestInit) =>
+    String(input).endsWith("/1")
+      ? compressedResponse(input, init)
+      : wav.fetcher(input, init),
+  );
+  try {
+    await engine.load(
+      [
+        {
+          ...resources[0],
+          id: "wav",
+          name: "Stem.wav",
+          mime: "audio/wav",
+          bytes: wav.bytes,
+        },
+        resources[1],
+      ],
+      new AbortController().signal,
+      () => {},
+    );
+    await engine.play();
+    const compressed = () =>
+      context.sources.filter(
+        (source) => (source.buffer as { duration: number }).duration === 5,
+      );
+    assert.equal(compressed().length, 1);
+    assert.equal(compressed()[0].starts[0][0], 10.15);
+    context.currentTime = 12.4;
+    tick();
+    for (let n = 0; n < 50 && engine.bufferedUntil === 20; n++)
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    assert.equal(engine.bufferedUntil, 22);
+    assert.equal(
+      compressed().length,
+      1,
+      "Buffered stems play as one continuous source even when other stems stream",
+    );
+    const envelopes = context.nodes.filter(
+      (node) =>
+        node.kind === "gain" &&
+        node.connections.length === 1 &&
+        node.connections.some(
+          ([target]) => (target as FakeNode)?.kind === "gain",
+        ),
+    );
+    assert.ok(envelopes.length > 1);
+    engine.pause();
+    assert.ok(envelopes.every((node) => node.connections.length === 0));
+    assert.ok(context.sources.every((source) => source.stopped));
   } finally {
     engine.dispose();
     mock.restoreAll();

@@ -1,3 +1,14 @@
+import { appHref } from "./routes";
+import {
+  pendingLogoutKey,
+  offlineAccountKey,
+  reconnectEvent,
+  rememberAccount,
+  readOfflineAccount,
+  forgetAccount,
+  isConnectionError,
+  offlineSessionEvent,
+} from "./offline/account";
 import {
   createContext,
   useContext,
@@ -15,6 +26,8 @@ import { AccountToolbar } from "./AppHeader";
 import { canAccess, type CurrentUser } from "./access";
 export { canAccess } from "./access";
 const Auth = createContext<CurrentUser | null>(null);
+const OfflineSession = createContext(false);
+export const useOfflineSession = () => useContext(OfflineSession);
 export const useCurrentUser = () => useContext(Auth);
 const originalFetch = window.fetch.bind(window);
 // Include the existing Slides session for requests made by the other apps too.
@@ -47,13 +60,29 @@ window.fetch = (input, init) => {
   return originalFetch(input, init);
 };
 export async function signOut() {
+  // Lock local access immediately, even when the server cannot be reached.
   try {
-    await fetch("/api/auth/logout", { method: "POST" });
-  } finally {
-    setAudioCacheUser(null);
-    sessionStorage.removeItem("church.slides.session");
-    location.assign(location.pathname);
+    forgetAccount(localStorage);
+    localStorage.setItem(pendingLogoutKey, "1");
+  } catch {}
+  setAudioCacheUser(null);
+  sessionStorage.removeItem("church.slides.session");
+  let loggedOut = false;
+  try {
+    const response = await fetch("/api/auth/logout", {
+      method: "POST",
+      signal: AbortSignal.timeout(2000),
+    });
+    if (response.ok) {
+      loggedOut = true;
+      try {
+        localStorage.removeItem(pendingLogoutKey);
+      } catch {}
+    }
+  } catch {
+    /* Offline sign-out still closes access to downloaded services. */
   }
+  location.assign(loggedOut ? location.pathname : "/charts");
 }
 export function AuthGate({ children }: { children: ReactNode }) {
   const [chartsLightMode] = useBrowserBoolean(chartsLightModeKey, false);
@@ -71,6 +100,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     [],
   );
   const [user, setUser] = useState<CurrentUser | null>(null),
+    [offline, setOffline] = useState(false),
     [loaded, setLoaded] = useState(false),
     [setup, setSetup] = useState(false),
     [error, setError] = useState(""),
@@ -81,29 +111,116 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   useEffect(() => {
     if (publicOutput) return;
-    void (async () => {
+    let active = true,
+      checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
+      let accessRejected = false;
       try {
-        const res = await fetch("/api/auth/me");
+        if (!navigator.onLine) throw new TypeError("Offline");
+        let pendingLogout = false;
+        try {
+          pendingLogout = localStorage.getItem(pendingLogoutKey) === "1";
+        } catch {}
+        if (pendingLogout) {
+          const response = await fetch("/api/auth/logout", {
+            method: "POST",
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!response.ok) throw new Error("Connect to sign in again.");
+          try {
+            localStorage.removeItem(pendingLogoutKey);
+          } catch {}
+        }
+        const res = await fetch("/api/auth/me", {
+          signal: AbortSignal.timeout(5000),
+          cache: "no-store",
+        });
+        if (!active) return;
         if (res.ok) {
           const u = await res.json();
+          if (!active) return;
           setAudioCacheUser(u.id);
           setUser(u);
+          setOffline(false);
+          setError("");
+          try {
+            rememberAccount(localStorage, u);
+          } catch {}
           sessionStorage.setItem(
             "church.slides.session",
             JSON.stringify({ token: u.token, name: u.name }),
           );
-        } else if (res.status === 401) {
+        } else if (res.status === 401 || res.status === 403) {
+          accessRejected = true;
+          // A reachable server is authoritative: never substitute an old offline identity.
+          try {
+            forgetAccount(localStorage);
+          } catch {}
           sessionStorage.removeItem("church.slides.session");
-          const s = await fetch("/api/auth/status");
-          if (!s.ok) throw new Error("Could not connect to the server.");
-          setSetup((await s.json()).setup);
-        } else throw new Error("Could not load your account.");
-      } catch (e) {
-        setError((e as Error).message);
+          setAudioCacheUser(null);
+          setUser(null);
+          setOffline(false);
+          const status = await fetch("/api/auth/status", {
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!status.ok) throw new Error("Could not connect to the server.");
+          const data = await status.json();
+          if (active) setSetup(data.setup);
+        } else if (res.status >= 500)
+          throw new TypeError("The server is unavailable.");
+        else throw new Error("Could not load your account.");
+      } catch (error) {
+        if (!active) return;
+        let saved: CurrentUser | null = null;
+        if (!accessRejected && isConnectionError(error)) {
+          try {
+            saved = readOfflineAccount(localStorage);
+          } catch {}
+        }
+        if (saved) {
+          setAudioCacheUser(saved.id);
+          setUser(saved);
+          setOffline(true);
+          setError("");
+        } else
+          setError(
+            "Connect to the server and sign in before using downloaded services.",
+          );
       } finally {
-        setLoaded(true);
+        checking = false;
+        if (active) setLoaded(true);
       }
-    })();
+    };
+    const disconnected = () => setOffline(true);
+    const visible = () => {
+      if (document.visibilityState === "visible" && navigator.onLine)
+        void check();
+    };
+    void check();
+    const accountChanged = (event: StorageEvent) => {
+      if (event.key === offlineAccountKey && event.newValue === null) {
+        setUser(null);
+        setOffline(false);
+        setAudioCacheUser(null);
+      }
+    };
+    window.addEventListener("storage", accountChanged);
+    window.addEventListener(reconnectEvent, check);
+    window.addEventListener("online", check);
+    window.addEventListener("offline", disconnected);
+    window.addEventListener(offlineSessionEvent, disconnected);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      active = false;
+      window.removeEventListener("storage", accountChanged);
+      window.removeEventListener(reconnectEvent, check);
+      window.removeEventListener("online", check);
+      window.removeEventListener("offline", disconnected);
+      window.removeEventListener(offlineSessionEvent, disconnected);
+      document.removeEventListener("visibilitychange", visible);
+    };
   }, [publicOutput]);
   if (publicOutput) return children;
   if (!loaded) return <LoadingShell />;
@@ -132,6 +249,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
                 );
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.message);
+                try {
+                  localStorage.removeItem(pendingLogoutKey);
+                } catch {}
                 sessionStorage.setItem(
                   "church.slides.session",
                   JSON.stringify(data),
@@ -183,29 +303,41 @@ export function AuthGate({ children }: { children: ReactNode }) {
     (path === "settings" ? user.userType === "Admin" : canAccess(user, path));
   return (
     <Auth.Provider value={user}>
-      <SidebarProvider>
-        <div
-          className="platform-app"
-          data-appearance={
-            path === "charts" && !chartsLightMode ? "dark" : "light"
-          }
-        >
-          {allowed ? (
-            children
-          ) : (
-            <>
-              <header>
-                <h1>Access unavailable</h1>
-                <AccountToolbar />
-              </header>
-              <p className="content">
-                Your account does not have access to this app. Choose an
-                available app, or ask an Admin for access.
-              </p>
-            </>
-          )}
-        </div>
-      </SidebarProvider>
+      <OfflineSession.Provider value={offline}>
+        <SidebarProvider>
+          <div
+            key={user.id}
+            className="platform-app"
+            data-appearance={
+              path === "charts" && !chartsLightMode ? "dark" : "light"
+            }
+          >
+            {offline && path !== "charts" ? (
+              <main className="content">
+                <h1>εpsilon is offline</h1>
+                <p>
+                  Downloaded services are available in Charts. Connect to use
+                  the other apps.
+                </p>
+                <a href={appHref("/charts")}>Open Charts</a>
+              </main>
+            ) : allowed ? (
+              children
+            ) : (
+              <>
+                <header>
+                  <h1>Access unavailable</h1>
+                  <AccountToolbar />
+                </header>
+                <p className="content">
+                  Your account does not have access to this app. Choose an
+                  available app, or ask an Admin for access.
+                </p>
+              </>
+            )}
+          </div>
+        </SidebarProvider>
+      </OfflineSession.Provider>
     </Auth.Provider>
   );
 }

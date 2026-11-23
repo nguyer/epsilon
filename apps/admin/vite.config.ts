@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 export default defineConfig({
-  plugins: [react(), pdfAssets()],
+  plugins: [react(), pdfAssets(), offlineShell()],
   server: { proxy: { "/api": { target: "http://127.0.0.1:3001", ws: true } } },
 });
 
@@ -50,6 +51,62 @@ function pdfAssets(): Plugin {
             res.statusCode = 404;
             res.end("PDF asset not found");
           });
+      });
+    },
+  };
+}
+
+// Cache the complete built interface, including lazy Charts/PDF chunks and local fonts.
+function offlineShell(): Plugin {
+  return {
+    name: "epsilon-offline-shell",
+    enforce: "post",
+    async generateBundle(_, bundle) {
+      const publicRoot = new URL("./public/", import.meta.url);
+      const publicFiles: string[] = [];
+      async function walk(prefix = "") {
+        for (const entry of await readdir(new URL(prefix, publicRoot), {
+          withFileTypes: true,
+        })) {
+          const path = prefix + entry.name;
+          if (entry.isDirectory()) await walk(path + "/");
+          else publicFiles.push(path);
+        }
+      }
+      await walk();
+      const files = [...new Set([...Object.keys(bundle), ...publicFiles])]
+        .filter((path) => !path.endsWith(".map"))
+        .sort();
+      if (!files.includes("index.html"))
+        throw new Error("Offline shell is missing index.html");
+      const source = await readFile(
+        new URL("./src/offline/worker.js", import.meta.url),
+        "utf8",
+      );
+      const hash = createHash("sha256").update(source);
+      for (const name of files) {
+        const entry = bundle[name];
+        hash.update(name);
+        hash.update(
+          entry
+            ? entry.type === "chunk"
+              ? entry.code
+              : entry.source
+            : await readFile(new URL(name, publicRoot)),
+        );
+      }
+      this.emitFile({
+        type: "asset",
+        fileName: "sw.js",
+        source: source
+          .replace(
+            "__EPSILON_CACHE__",
+            JSON.stringify("epsilon-shell-" + hash.digest("hex").slice(0, 20)),
+          )
+          .replace(
+            "__EPSILON_FILES__",
+            JSON.stringify(files.map((path) => "/" + path)),
+          ),
       });
     },
   };

@@ -1,3 +1,4 @@
+import { connectWavChunk } from "./chunk-playback";
 import {
   rehearsalMixInput,
   outputRouteInput,
@@ -52,6 +53,7 @@ export class RehearsalEngine {
   private preferredRoutes = new Map<string, OutputRoute>();
   private tracks = new Map<string, Track>();
   private sources: AudioBufferSourceNode[] = [];
+  private sourceEnvelopes = new Map<AudioBufferSourceNode, GainNode>();
   private offset = 0;
   private startedAt = 0;
   private command = 0;
@@ -260,24 +262,29 @@ export class RehearsalEngine {
     this.startedAt = when;
     this.playing = true;
     try {
-      for (const track of this.tracks.values()) {
-        if (this.offset >= track.duration) continue;
-        const source = this.context.createBufferSource();
-        source.buffer = track.buffer!;
-        source.connect(track.gain);
-        source.onended = () => {
-          source.disconnect();
-          if (command === this.command && track.duration === this.duration) {
-            this.offset = this.duration;
-            this.playing = false;
-          }
-        };
-        this.sources.push(source);
-        source.start(when, this.offset);
-      }
+      this.startBufferedTracks(when, command);
     } catch (error) {
       this.pause();
       throw error;
+    }
+  }
+  private startBufferedTracks(when: number, command: number) {
+    for (const track of this.tracks.values()) {
+      if (track.wav || this.offset >= track.duration) continue;
+      const source = this.context.createBufferSource();
+      source.buffer = track.buffer!;
+      source.connect(track.gain);
+      source.onended = () => {
+        source.disconnect();
+        if (command === this.command && track.duration === this.duration) {
+          this.offset = this.duration;
+          this.playing = false;
+          this.clearStreamTimer();
+          this.streamAbort?.abort();
+        }
+      };
+      this.sources.push(source);
+      source.start(when, this.offset);
     }
   }
   pause() {
@@ -295,7 +302,9 @@ export class RehearsalEngine {
       source.onended = null;
       source.stop();
       source.disconnect();
+      this.sourceEnvelopes.get(source)?.disconnect();
     }
+    this.sourceEnvelopes.clear();
     this.sources = [];
   }
   stop() {
@@ -341,16 +350,26 @@ export class RehearsalEngine {
     command: number,
   ) {
     for (const [id, track] of this.tracks) {
-      if (start >= track.duration) continue;
-      const chunk = track.wav ? buffers.get(id) : undefined;
-      const buffer = track.wav ? chunk?.buffer : track.buffer;
-      if (!buffer)
+      if (!track.wav || start >= track.duration) continue;
+      const chunk = buffers.get(id);
+      if (!chunk)
         throw new Error(`Audio is missing for ${track.resource.name}.`);
-      const source = this.context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(track.gain);
+      const scheduled = connectWavChunk(
+        this.context,
+        chunk,
+        start,
+        Math.min(end, track.duration),
+        when,
+        this.offset,
+        track.duration,
+        track.gain,
+      );
+      const source = scheduled.source;
+      this.sourceEnvelopes.set(source, scheduled.envelope);
       source.onended = () => {
         source.disconnect();
+        this.sourceEnvelopes.get(source)?.disconnect();
+        this.sourceEnvelopes.delete(source);
         const index = this.sources.indexOf(source);
         if (index >= 0) this.sources.splice(index, 1);
         if (
@@ -365,11 +384,7 @@ export class RehearsalEngine {
         }
       };
       this.sources.push(source);
-      source.start(
-        when,
-        track.wav ? chunk!.offset : start,
-        Math.min(end, track.duration) - start,
-      );
+      source.start(scheduled.readWhen);
     }
     this.queuedUntil = end;
   }
@@ -408,6 +423,7 @@ export class RehearsalEngine {
       this.startedAt = this.context.currentTime + 0.15;
       this.playing = true;
       this.buffering = false;
+      this.startBufferedTracks(this.startedAt, command);
       for (const chunk of prepared)
         this.scheduleChunk(
           chunk.buffers,

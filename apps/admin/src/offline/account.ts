@@ -1,0 +1,73 @@
+import { canAccess, type CurrentUser } from "../access";
+export const offlineAccountKey = "epsilon.offline.account.v1";
+export function rememberAccount(
+  storage: Pick<Storage, "setItem">,
+  user: CurrentUser,
+) {
+  // Never persist a session token or password as an offline credential.
+  storage.setItem(
+    offlineAccountKey,
+    JSON.stringify({
+      id: user.id,
+      name: user.name,
+      userType: user.userType,
+      appAccess: user.appAccess,
+    }),
+  );
+}
+export function readOfflineAccount(
+  storage: Pick<Storage, "getItem">,
+): CurrentUser | null {
+  try {
+    const u = JSON.parse(storage.getItem(offlineAccountKey) ?? "null");
+    if (
+      !u ||
+      typeof u.id !== "string" ||
+      typeof u.name !== "string" ||
+      !["User", "Admin"].includes(u.userType) ||
+      !Array.isArray(u.appAccess) ||
+      !u.appAccess.every((app: unknown) => typeof app === "string") ||
+      !canAccess(u, "charts")
+    )
+      return null;
+    return {
+      id: u.id,
+      name: u.name,
+      userType: u.userType,
+      appAccess: u.appAccess,
+    };
+  } catch {
+    return null;
+  }
+}
+export function forgetAccount(storage: Pick<Storage, "removeItem">) {
+  storage.removeItem(offlineAccountKey);
+}
+export const offlineSessionEvent = "epsilon-offline-session";
+export function reportOffline() {
+  window.dispatchEvent(new Event(offlineSessionEvent));
+}
+export function isConnectionError(error: unknown) {
+  return (
+    error instanceof TypeError ||
+    (error instanceof DOMException &&
+      ["AbortError", "TimeoutError"].includes(error.name))
+  );
+}
+
+export const pendingLogoutKey = "epsilon.offline.logoutPending";
+
+export const reconnectEvent = "epsilon-reconnect";
+export function requestReconnect() {
+  window.dispatchEvent(new Event(reconnectEvent));
+}
+
+export function verifyOfflineAccount(
+  storage: Pick<Storage, "getItem">,
+  user: string,
+) {
+  if (readOfflineAccount(storage)?.id !== user)
+    throw new Error(
+      "Offline account access is not saved. Allow website storage and sign in again before downloading.",
+    );
+}

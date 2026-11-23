@@ -4,6 +4,15 @@ import fastifyStatic from "@fastify/static";
 export const appPage =
   /^\/(?:songs(?:\/[0-9a-f-]{36})?|(?:plans|planning)(?:\/services\/[0-9a-f-]{36})?|(?:charts|music-stand)(?:\/services\/[0-9a-f-]{36})?(?:\/settings)?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?|(?:people|admin|media|settings|account))\/?$/;
 export async function registerWeb(app: FastifyInstance, root: string) {
+  app.addHook("onSend", async (request, reply, payload) => {
+    const path = request.url.split("?")[0];
+    if (
+      ["/", "/sw.js", "/index.html", "/manifest.webmanifest"].includes(path) ||
+      (["GET", "HEAD"].includes(request.method) && appPage.test(path))
+    )
+      reply.header("Cache-Control", "no-cache");
+    return payload;
+  });
   await app.register(fastifyStatic, { root });
   app.setNotFoundHandler((req, reply) => {
     const path = req.url.split("?")[0];

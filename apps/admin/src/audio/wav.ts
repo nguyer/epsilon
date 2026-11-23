@@ -1,3 +1,4 @@
+import { chunkGuardFrames } from "./chunk-playback";
 import { decodedAudio } from "./decoded-cache";
 import { decodePcm } from "./pcm-decoder";
 export { pcmSample } from "./pcm";
@@ -142,15 +143,15 @@ export async function wavBuffer(
   const first = Math.max(0, Math.round(start * info.sampleRate)),
     last = Math.min(info.frames, Math.round(end * info.sampleRate));
   if (last <= first) return null;
-  // Include neighboring samples so browser resampling does not interpolate
-  // against silence at each chunk edge. Only the requested interval is played.
-  const readFirst = Math.max(0, first - 32),
-    readLast = Math.min(info.frames, last + 32);
+  // Guard the short overlap plus the resampling filter on both sides.
+  const guard = chunkGuardFrames(info.sampleRate);
+  const readFirst = Math.max(0, first - guard),
+    readLast = Math.min(info.frames, last + guard);
   const key = `${audioCache.namespace}:${resource.id}:${resource.bytes}:${info.sampleRate}:${info.channels}:${info.format}:${info.bits}:${info.dataOffset}:${readFirst}:${readLast}`;
   const cached = decodedAudio.get(key);
   if (cached) {
     signal.throwIfAborted();
-    return { buffer: cached, offset: (first - readFirst) / info.sampleRate };
+    return { buffer: cached, offset: start - readFirst / info.sampleRate };
   }
   const data = await audioRange(
     resource,
@@ -171,5 +172,5 @@ export async function wavBuffer(
     buffer.getChannelData(channel).set(samples),
   );
   decodedAudio.put(key, buffer);
-  return { buffer, offset: (first - readFirst) / info.sampleRate };
+  return { buffer, offset: start - readFirst / info.sampleRate };
 }

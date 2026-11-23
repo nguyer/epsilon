@@ -167,6 +167,9 @@ test("device preview forwards shared authentication and blocks all library write
         403,
       );
     for (const path of [
+      "/sw.js",
+      "/index.html",
+      "/api/chart-preferences/services/00000000-0000-4000-8000-000000000001",
       "/assets/pdf.worker-test.mjs",
       "/assets/pdfjs/standard_fonts/LiberationSans-Regular.ttf",
       "/assets/pdfjs/cmaps/Roman.bcmap",

@@ -1,0 +1,75 @@
+let registration: Promise<ServiceWorkerRegistration> | undefined;
+export function registerOfflineShell() {
+  if (
+    !window.isSecureContext ||
+    !("serviceWorker" in navigator) ||
+    import.meta.env.DEV ||
+    !navigator.onLine
+  )
+    return undefined;
+  registration ??= navigator.serviceWorker
+    .register("/sw.js", { updateViaCache: "none" })
+    .catch((error) => {
+      registration = undefined;
+      throw error;
+    });
+  return registration;
+}
+export async function verifyOfflineShell() {
+  if (!window.isSecureContext)
+    throw new Error(
+      "Offline launch requires HTTPS. Open εpsilon using its secure address.",
+    );
+  if (!("serviceWorker" in navigator) || import.meta.env.DEV)
+    throw new Error(
+      "Offline launch is available in the built app, not the development server.",
+    );
+  let active = await navigator.serviceWorker.getRegistration("/");
+  if (!active?.active) {
+    await registerOfflineShell();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      active = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  "The app is still preparing for offline use. Try again shortly.",
+                ),
+              ),
+            30000,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (!active.active) throw new Error("The offline app is not ready yet.");
+  const ready = await new Promise<boolean>((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => {
+      channel.port1.close();
+      reject(
+        new Error(
+          "Could not verify the offline app. Reconnect and reopen εpsilon.",
+        ),
+      );
+    }, 10000);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(event.data?.ready === true);
+    };
+    active!.active!.postMessage({ type: "VERIFY_OFFLINE_SHELL" }, [
+      channel.port2,
+    ]);
+  });
+  if (!ready)
+    throw new Error(
+      "Some app files are missing. Reconnect and reopen εpsilon before downloading.",
+    );
+  return { updateReady: !!active.waiting };
+}

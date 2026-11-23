@@ -644,3 +644,43 @@
 .responsive-shell[data-sidebar-animate="false"] .slides-console .slide-themes {
   transition: none;
 }
+
+.offline-service-action > small {
+  display: block;
+  margin: 8px 0;
+  color: var(--muted);
+}
+.offline-service-action button + button {
+  margin-top: 8px;
+}
+.offline-service-settings {
+  margin: 24px 0;
+}
+.offline-service-settings ul {
+  list-style: none;
+  padding: 0;
+}
+.offline-service-settings li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.offline-service-settings li > a {
+  flex: 1;
+  min-width: 160px;
+}
+.offline-service-settings li small {
+  color: var(--muted);
+}
+.charts-offline-badge {
+  font-size: 12px;
+  color: var(--muted);
+}
+.charts-offline-notice {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 12px;
+}

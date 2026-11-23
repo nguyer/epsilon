@@ -14,7 +14,15 @@ test("bookmarked app pages serve the frontend while missing APIs and files remai
       join(dir, "index.html"),
       "<!doctype html><title>Church app</title>",
     );
+    await writeFile(
+      join(dir, "sw.js"),
+      "self.addEventListener('fetch', () => {});",
+    );
     await registerWeb(app, dir);
+    const worker = await app.inject("/sw.js");
+    assert.equal(worker.statusCode, 200);
+    assert.match(worker.headers["content-type"]!, /javascript/);
+    assert.equal(worker.headers["cache-control"], "no-cache");
     for (const path of [
       "/songs",
       "/songs/00000000-0000-4000-8000-000000000001",

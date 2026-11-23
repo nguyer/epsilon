@@ -531,3 +531,86 @@ docker compose --env-file .env.images -f compose.images.yaml up -d --force-recre
 
 This option requires an image containing this change. It does not disable Docker's
 own health-status tracking or PostgreSQL background activity.
+
+## Offline Charts PWA — first increment
+
+Charts can now launch without a server connection after preparation on the same
+device and origin. Use **trusted HTTPS** (including a correctly configured HTTPS
+reverse proxy or Tailscale HTTPS address); an ordinary LAN HTTP address cannot
+install the offline service worker. Localhost is supported for desktop development.
+Use a production build, not Vite's development server.
+
+1. Open εpsilon in Safari over HTTPS and sign in while connected.
+2. On iPad, use **Share → Add to Home Screen**, then open the installed app and
+   sign in there if necessary. Prepare downloads in that installed app; do not
+   assume Safari and the Home Screen installation share storage or login state.
+3. Open Charts, choose a service, and press **Download service offline** above its
+   order of service. This action is available even with Enable tracks unchecked.
+4. Wait for **Ready offline · Charts and PDFs**. The app shell, chosen arrangements,
+   ChordPro source, service order, initial transpose settings and every PDF belonging
+   to those arrangements are verified before reporting readiness. No stems or
+   practice audio are fetched by this action.
+5. Close the app, enable airplane mode, then reopen it. The offline homepage links
+   to Charts; downloaded services appear in the service selector. Direct bookmarked
+   `/charts/services/<id>` and `/charts/settings` routes also launch offline.
+
+The service copy is explicit: reconnecting does not silently replace an open
+downloaded service. Select the service again online to read the live version, or
+use **Update downloaded service** to replace its saved copy. Download updates are
+published in one IndexedDB transaction; cancellation, storage failure and incomplete
+PDF downloads preserve the previous complete copy. Downloads belong to the signed-in
+account. Signing out locks offline access immediately; an offline logout is completed
+against the server on the next connection. A reachable server's 401/403 always takes
+precedence over the remembered account. Offline access has no time expiry, as intended
+for this increment; permissions are checked again on reconnect/foreground or via
+**Reconnect**. Other apps require a connection.
+
+Charts settings lists saved services, estimated chart/PDF storage usage, and controls
+to remove one service or all of the current account's service downloads. Existing
+audio-download controls remain separate. The app requests persistent storage where
+supported, but iPadOS can still evict website data or users can clear it. Readiness
+is verified again when opening a downloaded service; incomplete data is not treated
+as ready. Changing hostname, protocol, port, browser or installation can create a
+different storage area and requires signing in/downloading again.
+
+This increment supports offline ChordPro/PDF reading, page turns, existing local
+annotations and pedal page controls. Offline transpose changes are saved with the
+device's service copy. **Offline preference synchronization and full offline audio
+playback are not part of this increment**; the playback bar is hidden for offline
+copies even if tracks are enabled. Existing online playback and audio downloads
+continue to work normally. Offline layout/UI settings remain device preferences.
+
+The service worker precaches only built application files (including lazy chunks,
+fonts and PDF renderer assets), never general API responses or private media.
+`sw.js`, HTML and the manifest are served with revalidation headers. Updates install
+in the background but do not forcibly replace an active application: close all
+εpsilon tabs/windows, then reopen to activate a waiting update. No automatic reload
+interrupts a chart session or playback.
+
+Validation: automated tests cover interrupted/cancelled/failed downloads, account
+partitioning, reopened IndexedDB copies and PDF bytes, invalid/missing data, selective
+removal, offline identity, cached cold navigation, asset completeness checks and
+service-worker update isolation. A real iPad acceptance test should still include
+closing every app window, enabling airplane mode, reopening the Home Screen app and
+turning through both ChordPro and PDF songs in a saved service. Browser shell launch
+was also checked locally with the server stopped; iPad storage and installation
+behavior requires device testing.
+
+## Audio boundary regression
+
+Streamed PCM WAV chunks use a short, phase-aligned overlap with complementary
+linear gain ramps. Each source starts from its guarded first sample with a silent
+gain default, allowing its resampler to settle before it contributes audio. The
+blend preserves unity gain and the shared song timeline. Fully decoded compressed
+stems run continuously rather than restarting at each WAV chunk boundary.
+
+Automated engine checks cover synchronized starts/seeks, bounded large-file reads,
+unity-gain joins, mixed-format playback, envelope cleanup and buffer underruns.
+For a real browser render check, run the frontend development server and open
+`/test/audio-render.html`, then press **Run render checks**. This compares streamed
+output against an uninterrupted reference using `OfflineAudioContext`, including
+44.1/48/96 kHz conversions and fractional seeks. It renders silently and reports
+PASS/FAIL and numerical error; it does not send sound to the speakers. The fixture
+is a development-only page and is not included in the production application.
+Physical iPad/interface listening tests remain necessary for hardware-specific
+glitches and real-time CPU starvation.
