@@ -608,10 +608,15 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             items={
               <div className="charts-items">
                 <SidebarBack onClick={() => setSidebarItems(false)} />
-                {plan && <DownloadService key={plan.id} id={plan.id} />}
+                {plan && (
+                  <DownloadService
+                    key={`service-download:${plan.id}`}
+                    id={plan.id}
+                  />
+                )}
                 {tracksEnabled && !offline && !snapshot && plan && (
                   <ServiceAudioCache
-                    key={plan.id}
+                    key={`audio-download:${plan.id}`}
                     resources={offlineResources}
                     enabled={tracksEnabled}
                     visible={!!sidebar?.open && sidebarItems}

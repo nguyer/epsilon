@@ -1,3 +1,4 @@
+import { watchSessionExpiry } from "../session-expiry.js";
 import { audienceOutput, confidenceOutput } from "@church/slides-model";
 import type { FastifyInstance } from "fastify";
 import { WebSocketServer, WebSocket } from "ws";
@@ -20,7 +21,7 @@ type Client = {
   subscriptionVersion: number;
   lastConfidenceKey?: string;
   deadline: ReturnType<typeof setTimeout>;
-  expiry?: ReturnType<typeof setTimeout>;
+  expiry?: () => void;
 };
 type Dependencies = {
   authenticate: (token: string) => Promise<User>;
@@ -230,12 +231,16 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
                 draft: "",
                 seen: Date.now(),
               };
-              client.expiry = setTimeout(
+              client.expiry = watchSessionExpiry(
+                user.expiresAt,
+                async () => {
+                  const current = await deps.authenticate(data.token);
+                  client.user = current;
+                  return current.expiresAt;
+                },
                 () =>
                   socket.close(4401, "Slides session expired; sign in again"),
-                Math.max(1, user.expiresAt.getTime() - Date.now()),
               );
-              client.expiry.unref();
             }
             client.role = data.role;
             client.serviceId = data.serviceId;
@@ -291,7 +296,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
     });
     socket.on("close", () => {
       clearTimeout(client.deadline);
-      if (client.expiry) clearTimeout(client.expiry);
+      client.expiry?.();
       clients.delete(socket);
       broadcastPresence(client.serviceId);
     });

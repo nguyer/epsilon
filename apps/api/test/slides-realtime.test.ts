@@ -465,3 +465,74 @@ test("authenticated controllers switch services on one connection without leakin
     await app.close();
   }
 });
+
+test("a remembered controller session stays connected and logout still closes its socket", async () => {
+  const app = Fastify(),
+    serviceId = randomUUID();
+  const room = {
+    service: {
+      id: serviceId,
+      title: "Remembered service",
+      revision: 1,
+      archivedAt: null,
+    },
+    items: [],
+    live: {
+      key: `live:${serviceId}`,
+      revision: 0,
+      data: {
+        itemId: null,
+        slideId: null,
+        text: "",
+        style: defaultStyle,
+        blank: true,
+      },
+      updatedBy: "test",
+      updatedAt: "",
+    },
+    peers: [],
+  };
+  const realtime = slidesRealtime(app, {
+    authenticate: async () => ({
+      id: "remembered-user",
+      name: "Remembered user",
+      expiresAt: new Date(Date.now() + 30 * 24 * 3600000),
+    }),
+    catalog: async () => [],
+    room: async () => room,
+    output: async () => ({ revision: 0, output: room.live.data }),
+  });
+  let inbox: Inbox | undefined;
+  try {
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const { port } = app.server.address() as { port: number };
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/api/slides/socket`);
+    inbox = new Inbox(socket);
+    await once(socket, "open");
+    const snapshot = inbox.wait((e) => e.type === "snapshot");
+    inbox.send({
+      type: "subscribe",
+      role: "controller",
+      serviceId,
+      token: "remembered-fixture-token",
+      clientId: "remembered-tab",
+    });
+    await snapshot;
+    // An overflowing Node timer fires in 1 ms; allow it to run before checking the connection.
+    await new Promise((done) => setTimeout(done, 30));
+    assert.equal(socket.readyState, WebSocket.OPEN);
+    const presence = inbox.wait(
+      (e) =>
+        e.type === "presence" &&
+        e.peers.some((p: any) => p.target === "Still connected"),
+    );
+    inbox.send({ type: "presence", target: "Still connected", draft: "" });
+    await presence;
+    const closed = once(socket, "close");
+    realtime.revokeUser("remembered-user");
+    assert.equal((await closed)[0], 4401);
+  } finally {
+    inbox?.close();
+    await app.close();
+  }
+});
