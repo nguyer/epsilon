@@ -1,5 +1,6 @@
 import { t as tr } from "./i18n";
 import { useEffect, useId, useRef, useState } from "react";
+import { UserAvatar } from "./UserAvatar";
 import { AppIcon } from "./AppIcon";
 import { signOut, useCurrentUser } from "./auth";
 export function AccountMenu({
@@ -56,7 +57,11 @@ export function AccountMenu({
         aria-controls={id}
         onClick={() => setOpen(!open)}
       >
-        <AppIcon name="user" />
+        {user?.photoVersion ? (
+          <UserAvatar user={user} own />
+        ) : (
+          <AppIcon name="user" />
+        )}
       </button>
       {open && (
         <nav className="account-menu-panel" aria-label={tr("Account")} id={id}>

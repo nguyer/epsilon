@@ -1,8 +1,10 @@
 import { t as tr } from "./i18n";
+import { UserAvatar } from "./UserAvatar";
 import { WorkspaceTabs, WorkspaceSidebar } from "./WorkspaceNavigation";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { useEffect, useState } from "react";
 import { useCurrentUser } from "./auth";
+import { canAccess } from "./access";
 import { apps } from "./routes";
 import "./people.css";
 type User = {
@@ -13,6 +15,7 @@ type User = {
   userType: "User" | "Admin";
   appAccess: string[];
   enabled: boolean;
+  photoVersion?: string | null;
 };
 type Group = { id: string; name: string };
 type Role = Group & { groupId: string };
@@ -46,11 +49,13 @@ export function People() {
     [groupName, setGroupName] = useState(""),
     [selectedGroup, setSelectedGroup] = useState<string | null>(null),
     [addingGroup, setAddingGroup] = useState(false);
+  const protectedAccount =
+    current?.userType !== "Admin" && draft?.userType === "Admin";
   async function load() {
     setData(await request(""));
   }
   useEffect(() => {
-    if (current?.userType === "Admin")
+    if (canAccess(current, "people"))
       void load().catch((e) => setError(e.message));
   }, [current]);
   useEffect(() => {
@@ -93,7 +98,7 @@ export function People() {
         <AccountToolbar />
       </header>
       <main className="people-page">
-        {current?.userType !== "Admin" ? (
+        {!canAccess(current, "people") ? (
           <p>{tr("Ask an Admin to manage accounts and group assignments.")}</p>
         ) : (
           <>
@@ -120,10 +125,11 @@ export function People() {
                   label={tr("Users")}
                   items={data.users.map((u) => ({
                     id: u.id,
+                    icon: <UserAvatar user={u} />,
                     label:
                       [u.firstName, u.lastName].filter(Boolean).join(" ") ||
                       u.name,
-                    detail: u.userType + (!u.enabled ? tr(" · Disabled") : ""),
+                    detail: !u.enabled ? tr("Disabled") : undefined,
                   }))}
                   selected={selected}
                   disabled={busy}
@@ -150,7 +156,19 @@ export function People() {
                     onSubmit={(e) => {
                       e.preventDefault();
                       void run(async () => {
-                        const { id, ...values } = draft;
+                        const { id, photoVersion, ...values } = draft;
+                        if (protectedAccount) {
+                          await request(
+                            `/users/${id}/memberships`,
+                            "PUT",
+                            members.map(({ groupId, roleIds }) => ({
+                              groupId,
+                              roleIds,
+                            })),
+                          );
+                          await load();
+                          return;
+                        }
                         const saved = await request(
                           id ? `/users/${id}` : "/users",
                           id ? "PUT" : "POST",
@@ -162,7 +180,7 @@ export function People() {
                             ),
                           },
                         );
-                        if (saved.id === current.id) {
+                        if (saved.id === current?.id) {
                           location.reload();
                           return;
                         }
@@ -174,17 +192,20 @@ export function People() {
                     }}
                   >
                     <div className="people-detail-heading">
-                      <h2>
-                        {draft.id
-                          ? [draft.firstName, draft.lastName]
-                              .filter(Boolean)
-                              .join(" ") || draft.name
-                          : tr("New user")}
-                      </h2>{" "}
+                      <div className="people-user-heading">
+                        <UserAvatar user={draft} />
+                        <h2>
+                          {draft.id
+                            ? [draft.firstName, draft.lastName]
+                                .filter(Boolean)
+                                .join(" ") || draft.name
+                            : tr("New user")}
+                        </h2>{" "}
+                      </div>
                       <label className="people-enabled">
                         <input
                           type="checkbox"
-                          disabled={busy}
+                          disabled={busy || protectedAccount}
                           checked={draft.enabled}
                           onChange={(e) =>
                             setDraft({ ...draft, enabled: e.target.checked })
@@ -194,102 +215,108 @@ export function People() {
                       </label>
                     </div>
                     <fieldset disabled={busy}>
-                      <div className="people-name-fields">
-                        <label>
-                          {tr("First name")}
-                          <input
-                            autoComplete="given-name"
-                            maxLength={100}
-                            value={draft.firstName}
-                            onChange={(e) =>
-                              setDraft({ ...draft, firstName: e.target.value })
-                            }
-                          />
-                        </label>
-                        <label>
-                          {tr("Last name")}
-                          <input
-                            autoComplete="family-name"
-                            maxLength={100}
-                            value={draft.lastName}
-                            onChange={(e) =>
-                              setDraft({ ...draft, lastName: e.target.value })
-                            }
-                          />
-                        </label>
-                      </div>
-                      <label>
-                        {tr("Username")}
-                        <input
-                          required
-                          pattern="[a-z0-9_-]{3,40}"
-                          value={draft.name}
-                          onChange={(e) =>
-                            setDraft({ ...draft, name: e.target.value })
-                          }
-                        />
-                      </label>
-                      <label>
-                        {tr("User Type")}
-                        <select
-                          value={draft.userType}
-                          onChange={(e) =>
-                            setDraft({
-                              ...draft,
-                              userType: e.target.value as User["userType"],
-                            })
-                          }
-                        >
-                          <option value="User">{tr("User")}</option>
-                          <option value="Admin">{tr("Admin")}</option>
-                        </select>
-                      </label>
-                      <label>
-                        {draft.id
-                          ? tr("New password (leave blank to keep)")
-                          : tr("Password")}
-                        <input
-                          type="password"
-                          autoComplete="new-password"
-                          minLength={10}
-                          required={!draft.id}
-                          value={pw}
-                          onChange={(e) => setPw(e.target.value)}
-                        />
-                      </label>
-                      <h3>{tr("App access")}</h3>
-                      {draft.userType === "Admin" ? (
-                        <p>
-                          {tr(
-                            "Admins have access to every app and System settings.",
-                          )}
-                        </p>
-                      ) : (
-                        <div className="people-checks">
-                          {apps.map((a) => {
-                            const key = a.path.slice(1);
-                            return (
-                              <label key={key}>
-                                <input
-                                  type="checkbox"
-                                  checked={draft.appAccess.includes(key)}
-                                  onChange={(e) =>
-                                    setDraft({
-                                      ...draft,
-                                      appAccess: e.target.checked
-                                        ? [...draft.appAccess, key]
-                                        : draft.appAccess.filter(
-                                            (k) => k !== key,
-                                          ),
-                                    })
-                                  }
-                                />
-                                {a.name}
-                              </label>
-                            );
-                          })}
+                      <fieldset disabled={protectedAccount}>
+                        <div className="people-name-fields">
+                          <label>
+                            {tr("First name")}
+                            <input
+                              autoComplete="given-name"
+                              maxLength={100}
+                              value={draft.firstName}
+                              onChange={(e) =>
+                                setDraft({
+                                  ...draft,
+                                  firstName: e.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                          <label>
+                            {tr("Last name")}
+                            <input
+                              autoComplete="family-name"
+                              maxLength={100}
+                              value={draft.lastName}
+                              onChange={(e) =>
+                                setDraft({ ...draft, lastName: e.target.value })
+                              }
+                            />
+                          </label>
                         </div>
-                      )}
+                        <label>
+                          {tr("Username")}
+                          <input
+                            required
+                            pattern="[a-z0-9_-]{3,40}"
+                            value={draft.name}
+                            onChange={(e) =>
+                              setDraft({ ...draft, name: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          {tr("User Type")}
+                          <select
+                            disabled={current?.userType !== "Admin"}
+                            value={draft.userType}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                userType: e.target.value as User["userType"],
+                              })
+                            }
+                          >
+                            <option value="User">{tr("User")}</option>
+                            <option value="Admin">{tr("Admin")}</option>
+                          </select>
+                        </label>
+                        <label>
+                          {draft.id
+                            ? tr("New password (leave blank to keep)")
+                            : tr("Password")}
+                          <input
+                            type="password"
+                            autoComplete="new-password"
+                            minLength={10}
+                            required={!draft.id}
+                            value={pw}
+                            onChange={(e) => setPw(e.target.value)}
+                          />
+                        </label>
+                        <h3>{tr("App access")}</h3>
+                        {draft.userType === "Admin" ? (
+                          <p>
+                            {tr(
+                              "Admins have access to every app and System settings.",
+                            )}
+                          </p>
+                        ) : (
+                          <div className="people-checks">
+                            {apps.map((a) => {
+                              const key = a.path.slice(1);
+                              return (
+                                <label key={key}>
+                                  <input
+                                    type="checkbox"
+                                    checked={draft.appAccess.includes(key)}
+                                    onChange={(e) =>
+                                      setDraft({
+                                        ...draft,
+                                        appAccess: e.target.checked
+                                          ? [...draft.appAccess, key]
+                                          : draft.appAccess.filter(
+                                              (k) => k !== key,
+                                            ),
+                                      })
+                                    }
+                                  />
+                                  {a.name}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </fieldset>
                       <h3>{tr("Groups and roles")}</h3>
                       {!data.groups.length && (
                         <p>

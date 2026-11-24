@@ -3,6 +3,9 @@ export type CurrentUser = {
   defaultLanguage?: "en" | "es";
   id: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
+  photoVersion?: string | null;
   userType: "User" | "Admin";
   appAccess: string[];
 };

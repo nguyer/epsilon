@@ -1,0 +1,103 @@
+.user-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--control, #e5e5e1);
+  color: var(--ink, #171717);
+  overflow: hidden;
+}
+.user-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.user-avatar .app-icon {
+  width: 60%;
+  height: 60%;
+}
+.account-menu-toggle .user-avatar {
+  width: 28px;
+  height: 28px;
+}
+.account-menu-toggle:has(.user-avatar) {
+  padding: 6px;
+}
+.content.account-content {
+  max-width: none;
+  min-width: 0;
+}
+.account-profile {
+  width: 100%;
+}
+.account-section {
+  padding: 0 0 24px;
+  margin: 0 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+.account-section h3 {
+  margin: 0 0 16px;
+}
+.account-section fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.account-photo-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+.account-photo-row > .user-avatar {
+  width: 112px;
+  height: 112px;
+}
+.account-photo-row button {
+  margin-right: 8px;
+  margin-bottom: 8px;
+}
+.account-photo-help {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0;
+}
+.account-name-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.workspace-sidebar-item-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.workspace-sidebar-item-heading > span:last-child {
+  flex: 1;
+  min-width: 0;
+}
+.workspace-sidebar-has-icon small {
+  padding-left: 46px;
+}
+.people-user-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.people-user-heading .user-avatar {
+  width: 64px;
+  height: 64px;
+}
+@media (max-width: 600px) {
+  .account-name-fields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .account-photo-row {
+    flex-wrap: wrap;
+  }
+}

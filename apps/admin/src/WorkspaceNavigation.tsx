@@ -32,7 +32,12 @@ export function WorkspaceTabs({
     </nav>
   );
 }
-type SidebarItem = { id: string; label: string; detail?: string };
+type SidebarItem = {
+  id: string;
+  label: string;
+  detail?: string;
+  icon?: ReactNode;
+};
 export function WorkspaceSidebar({
   label,
   items,
@@ -63,14 +68,21 @@ export function WorkspaceSidebar({
         key={item.id}
         type="button"
         disabled={disabled}
-        className={selected === item.id ? "" : "secondary"}
+        className={`${selected === item.id ? "" : "secondary"} ${item.icon ? "workspace-sidebar-has-icon" : ""}`}
         aria-current={selected === item.id ? "true" : undefined}
         onClick={() => {
           choose(item.id);
           sidebar?.closeSmall();
         }}
       >
-        {item.label}
+        {item.icon ? (
+          <span className="workspace-sidebar-item-heading">
+            {item.icon}
+            <span>{item.label}</span>
+          </span>
+        ) : (
+          item.label
+        )}
         {item.detail && <small>{item.detail}</small>}
       </button>
     ));

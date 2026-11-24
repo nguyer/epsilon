@@ -2,6 +2,7 @@ import { translateMessage, type Language } from "@church/i18n";
 import { chartPreferences } from "./modules/chart-preferences.js";
 import { audioPreferences } from "./modules/audio-preferences.js";
 import { serviceTypeRoutes } from "./modules/service-types.js";
+import { accountSettings } from "./modules/account.js";
 import { people, peopleAuth } from "./modules/people.js";
 import Fastify from "fastify";
 import { RequestLogging } from "./request-logging.js";
@@ -89,6 +90,7 @@ export async function buildApp(db: Database, mediaDir: string) {
   app.get("/api/runtime", async () => ({ readOnly: false }));
   const auth = peopleAuth(db);
   await people(app, db, auth);
+  await accountSettings(app, db, auth);
   await library(app, db, mediaDir);
   await audioPreferences(app, db, auth);
   await chartPreferences(app, db, auth);

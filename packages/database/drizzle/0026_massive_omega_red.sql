@@ -1,0 +1,3 @@
+ALTER TABLE "slide_operators" ADD COLUMN "photo_data" "bytea";--> statement-breakpoint
+ALTER TABLE "slide_operators" ADD COLUMN "photo_version" uuid;--> statement-breakpoint
+ALTER TABLE "slide_operators" ADD CONSTRAINT "user_photo_valid" CHECK (("slide_operators"."photo_data" is null and "slide_operators"."photo_version" is null) or ("slide_operators"."photo_data" is not null and "slide_operators"."photo_version" is not null and octet_length("slide_operators"."photo_data") between 1 and 524288));

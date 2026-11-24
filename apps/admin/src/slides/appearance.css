@@ -285,6 +285,11 @@
   place-items: center;
   flex-shrink: 0;
 }
+.slides-console .slides-header .account-menu-toggle {
+  padding: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
 .toolbar-user {
   display: grid;
   place-items: center;

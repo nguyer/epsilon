@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AccountProfile } from "./AccountProfile";
 import { api } from "./api";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Sidebar, AppNavigation } from "./Sidebar";
@@ -45,10 +46,11 @@ export function LanguageSettings({ system }: { system: boolean }) {
         <Sidebar>
           <AppNavigation />
         </Sidebar>
-        <section className="content">
-          <h2>{system ? t("System settings") : t("My Account")}</h2>
+        <section className={system ? "content" : "content account-content"}>
+          {system && <h2>{t("System settings")}</h2>}
+          {!system && <AccountProfile />}
           <form
-            style={{ maxWidth: 480 }}
+            style={system ? { maxWidth: 480 } : undefined}
             onSubmit={async (e) => {
               e.preventDefault();
               setBusy(true);
@@ -100,7 +102,7 @@ export function LanguageSettings({ system }: { system: boolean }) {
             <button disabled={!loaded || busy}>
               {busy ? t("Saving…") : t("Save")}
             </button>
-            {saved && <p role="status">{t("Saved")}</p>}
+            {system && saved && <p role="status">{t("Saved")}</p>}
             {error && (
               <p role="alert" className="error">
                 {error}

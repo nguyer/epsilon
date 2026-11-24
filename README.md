@@ -315,9 +315,9 @@ A smaller gear-icon **System settings** link appears beneath the app grid and op
 
 ## People and app access
 
-Open **People** from the app switcher as an Admin to create accounts, reset passwords, disable users, and assign app access. User Type is either **User** or **Admin**. Admins have every app and System settings; Users only see the apps granted to them. People management itself requires Admin. An enabled Admin must always remain.
+Open **People** from the app switcher as an Admin to create accounts, reset passwords, disable users, and assign app access. User Type is either **User** or **Admin**. Admins have every app and System settings; Users only see the apps granted to them. Users with People access can manage regular accounts and groups/roles, including assignments for Admins. Only Admins can edit Admin account details, create Admins, or promote Users to Admins. An enabled Admin must always remain.
 
-Existing Slides accounts retain their passwords and become Admins when migration 0010 runs. New installations offer a one-time first Admin setup; after that only Admins can create accounts. All apps share an eight-hour session. Password, User Type, enabled status, and effective app-access changes revoke that user's sessions and disconnect their controller sessions. Profile names and group assignments preserve sign-in. Users can sign out from the app switcher in every app. Audience/confidence outputs and projection media content remain public for output windows on the trusted local network.
+Existing Slides accounts retain their passwords and become Admins when migration 0010 runs. New installations offer a one-time first Admin setup; after that Admins and Users with People access can create regular accounts. All apps share an eight-hour session. Password, User Type, enabled status, and effective app-access changes revoke that user's sessions and disconnect their controller sessions. Profile names and group assignments preserve sign-in. Users can sign out from the app switcher in every app. Audience/confidence outputs and projection media content remain public for output windows on the trusted local network.
 
 Slides access permits editing slides, but adding, deleting, or reordering service items requires Plans access too. These permissions are enforced by the API. Apps share read access needed for their own screens (for example Charts can read its services, songs, and resources). The device preview on port 3003 retains its existing restriction on library writes.
 
@@ -753,3 +753,21 @@ and permanent deletion removes it with the original. There is no idle scanning.
 The Docker runtime includes FFmpeg. For local development, install FFmpeg on the
 API host (`sudo apt-get install ffmpeg` on Ubuntu) and keep it on PATH. The API
 tests exercise real MP4/WebM preview generation, so FFmpeg is required there too.
+
+### Personal account settings
+
+**My Account** lets signed-in users edit their first/last name and username,
+change their password after confirming the current password, and upload or remove
+a profile picture. Photos accept PNG, JPEG or WebP up to 5 MB and are converted
+to a 512 × 512 JPEG with metadata removed. The small processed photo is stored
+atomically with the user in PostgreSQL, so database backups include it. Photos
+appear in the account menu and in the People user list/editor. Requests to fetch
+photos require a session: users can read their own; people with People access can read People photos.
+Photos are not added to the shared Media library or offline shell cache.
+
+Personal endpoints derive the target user from the authenticated session and
+reject permission/target-ID fields. A People app grant allows regular-account management and group assignments;
+Admin account details and promotions remain restricted to Admins. Changing a password
+rotates the current session, preserves its remembered-session setting, and revokes
+older sessions and Slides connections. Current-password checks are rate limited.
+Apply migration `0026_massive_omega_red.sql` when updating an existing server.

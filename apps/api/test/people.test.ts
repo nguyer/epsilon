@@ -136,7 +136,7 @@ test(
       ).token;
       assert.equal(
         (await call("GET", "/api/people", undefined, v)).statusCode,
-        403,
+        200,
       );
       assert.equal(
         (

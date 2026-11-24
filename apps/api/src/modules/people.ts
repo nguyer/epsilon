@@ -62,6 +62,17 @@ async function digest(value: string) {
     salt + ":" + ((await derive(value, salt, 64)) as Buffer).toString("hex")
   );
 }
+export { digest as hashPassword, hash as hashSessionToken, sessionCookie };
+export async function verifyPassword(value: string, encoded?: string) {
+  const [salt, expected] = (
+    encoded ?? "0".repeat(32) + ":" + "0".repeat(128)
+  ).split(":");
+  const calculated = (await derive(value, salt, 64)) as Buffer;
+  const bytes = Buffer.from(expected ?? "", "hex");
+  return (
+    bytes.length === calculated.length && timingSafeEqual(calculated, bytes)
+  );
+}
 export function peopleAuth(db: Database) {
   async function authenticate(token: string | undefined) {
     if (!token) return fail(401, "Please sign in.");
@@ -70,6 +81,9 @@ export function peopleAuth(db: Database) {
         language: users.language,
         id: users.id,
         name: users.name,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        photoVersion: users.photoVersion,
         userType: users.userType,
         appAccess: users.appAccess,
         enabled: users.enabled,
@@ -211,11 +225,8 @@ export async function people(
           )[0];
         });
       } else {
-        const [salt, d] = (
-          u?.passwordHash ?? "0".repeat(32) + ":" + "0".repeat(128)
-        ).split(":");
-        const calculated = (await derive(data.password, salt, 64)) as Buffer;
-        if (!u?.enabled || !timingSafeEqual(calculated, Buffer.from(d, "hex")))
+        const valid = await verifyPassword(data.password, u?.passwordHash);
+        if (!u?.enabled || !valid)
           fail(401, "Username or password is incorrect.");
       }
       const token = randomBytes(32).toString("hex");
@@ -252,12 +263,13 @@ export async function people(
     name: users.name,
     firstName: users.firstName,
     lastName: users.lastName,
+    photoVersion: users.photoVersion,
     userType: users.userType,
     appAccess: users.appAccess,
     enabled: users.enabled,
   };
   app.get("/api/people", async (req) => {
-    await admin(req);
+    await auth.requireApps(req, "people");
     return {
       users: await db.select(safe).from(users).orderBy(users.name),
       groups: (await db.select().from(groups)).sort(alphabetical),
@@ -283,7 +295,7 @@ export async function people(
       await tx.insert(members).values(data.map((d) => ({ ...d, userId })));
   }
   app.post("/api/people/users", async (req, reply) => {
-    await admin(req);
+    const actor = await auth.requireApps(req, "people");
     const {
       password: pw,
       memberships: assignments,
@@ -293,6 +305,17 @@ export async function people(
     const encoded = await digest(pw!);
     const u = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(824108)`);
+      const [manager] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, actor.id));
+      if (
+        !manager?.enabled ||
+        (manager.userType !== "Admin" && !manager.appAccess.includes("people"))
+      )
+        fail(403, "You do not have access to this app.");
+      if (manager.userType !== "Admin" && values.userType === "Admin")
+        fail(403, "Only Admins can create or promote Admin accounts.");
       const [u] = await tx
         .insert(users)
         .values({ ...values, passwordHash: encoded })
@@ -305,13 +328,31 @@ export async function people(
     return reply.code(201).send(u);
   });
   app.put<{ Params: { id: string } }>("/api/people/users/:id", async (req) => {
-    await admin(req);
+    const actor = await auth.requireApps(req, "people");
     const id = z.string().uuid().parse(req.params.id),
       d = account.parse(req.body);
     const result = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(824108)`);
       const [old] = await tx.select().from(users).where(eq(users.id, id));
       if (!old) fail(404, "User not found.");
+      const [manager] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, actor.id));
+      if (
+        !manager?.enabled ||
+        (manager.userType !== "Admin" && !manager.appAccess.includes("people"))
+      )
+        fail(403, "You do not have access to this app.");
+      if (manager.userType !== "Admin") {
+        if (old.userType === "Admin")
+          fail(
+            403,
+            "Only Admins can change Admin accounts. Use group assignments instead.",
+          );
+        if (d.userType === "Admin")
+          fail(403, "Only Admins can create or promote Admin accounts.");
+      }
       if (
         old.userType === "Admin" &&
         old.enabled &&
@@ -344,7 +385,7 @@ export async function people(
     return result.user;
   });
   app.post("/api/people/groups", async (req, reply) => {
-    await admin(req);
+    await auth.requireApps(req, "people");
     const d = z
       .object({ name: z.string().trim().min(1).max(100) })
       .strict()
@@ -358,7 +399,7 @@ export async function people(
     return reply.code(201).send(g);
   });
   app.put<{ Params: { id: string } }>("/api/people/groups/:id", async (req) => {
-    await admin(req);
+    await auth.requireApps(req, "people");
     const d = z
       .object({ name: z.string().trim().min(1).max(100) })
       .strict()
@@ -374,7 +415,7 @@ export async function people(
   app.delete<{ Params: { id: string } }>(
     "/api/people/groups/:id",
     async (req) => {
-      await admin(req);
+      await auth.requireApps(req, "people");
       await db
         .delete(groups)
         .where(eq(groups.id, z.string().uuid().parse(req.params.id)));
@@ -384,7 +425,7 @@ export async function people(
   app.post<{ Params: { id: string } }>(
     "/api/people/groups/:id/roles",
     async (req, reply) => {
-      await admin(req);
+      await auth.requireApps(req, "people");
       const d = z
         .object({ name: z.string().trim().min(1).max(100) })
         .strict()
@@ -402,7 +443,7 @@ export async function people(
   app.delete<{ Params: { id: string } }>(
     "/api/people/roles/:id",
     async (req) => {
-      await admin(req);
+      await auth.requireApps(req, "people");
       const id = z.string().uuid().parse(req.params.id);
       await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(824108)`);
@@ -421,7 +462,7 @@ export async function people(
   app.put<{ Params: { id: string } }>(
     "/api/people/users/:id/memberships",
     async (req) => {
-      await admin(req);
+      await auth.requireApps(req, "people");
       const id = z.string().uuid().parse(req.params.id),
         data = memberships.parse(req.body);
       await db.transaction(async (tx) => {
@@ -451,7 +492,7 @@ export async function people(
     )
       return;
     if (path.startsWith("/api/people")) {
-      await admin(req);
+      await auth.requireApps(req, "people");
       return;
     }
     if (path.startsWith("/api/slides")) {

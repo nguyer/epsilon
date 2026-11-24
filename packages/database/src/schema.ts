@@ -1,5 +1,6 @@
 import {
   pgTable,
+  customType,
   boolean,
   type AnyPgColumn,
   uuid,
@@ -14,6 +15,9 @@ import {
   jsonb,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+const binary = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea",
+});
 export const songs = pgTable("songs", {
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   id: uuid().primaryKey().defaultRandom(),
@@ -177,6 +181,8 @@ export const slideOperators = pgTable(
     id: uuid().primaryKey().defaultRandom(),
     name: text().notNull().unique(),
     passwordHash: text("password_hash").notNull(),
+    photoData: binary("photo_data"),
+    photoVersion: uuid("photo_version"),
     language: text("language").$type<"en" | "es">(),
     firstName: text("first_name").notNull().default(""),
     lastName: text("last_name").notNull().default(""),
@@ -185,6 +191,10 @@ export const slideOperators = pgTable(
     enabled: boolean().notNull().default(true),
   },
   (t) => [
+    check(
+      "user_photo_valid",
+      sql`(${t.photoData} is null and ${t.photoVersion} is null) or (${t.photoData} is not null and ${t.photoVersion} is not null and octet_length(${t.photoData}) between 1 and 524288)`,
+    ),
     check(
       "user_language_supported",
       sql`${t.language} is null or ${t.language} in ('en','es')`,
