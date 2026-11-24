@@ -1,5 +1,9 @@
 import { watchSessionExpiry } from "../session-expiry.js";
-import { audienceOutput, confidenceOutput } from "@church/slides-model";
+import {
+  audienceOutput,
+  confidenceOutput,
+  slideResources,
+} from "@church/slides-model";
 import type { FastifyInstance } from "fastify";
 import { WebSocketServer, WebSocket } from "ws";
 import { createHash } from "node:crypto";
@@ -146,6 +150,14 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
                 ? confidenceOutput(current.output)
                 : audienceOutput(current.output),
           });
+          if (client.role === "audience") {
+            const room = await deps.room(client.serviceId);
+            send(client, {
+              type: "resources",
+              serviceId: client.serviceId,
+              resources: slideResources(room.items),
+            });
+          }
         }
       }
     } catch (e) {
@@ -323,7 +335,11 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
     peers,
     changed() {
       for (const client of clients.values())
-        if (client.role === "controller" || client.role === "confidence")
+        if (
+          client.role === "controller" ||
+          client.role === "confidence" ||
+          client.role === "audience"
+        )
           void refresh(client);
     },
     live(serviceId: string, record: RecordState) {

@@ -8,6 +8,11 @@ import type {
 import type { ServicePlan } from "@church/planning-model";
 export type SlideEvent =
   | {
+      type: "resources";
+      serviceId: string;
+      resources: import("@church/slides-model").SlideResources;
+    }
+  | {
       type: "snapshot";
       services: ServicePlan[];
       room: Room | null;
@@ -120,6 +125,15 @@ export function openSlidesChannel(
         const data = JSON.parse(String(message.data));
         if (data.type === "error") {
           options.error(localizeMessage(data.message));
+          return;
+        }
+        if (data.type === "resources") {
+          if (
+            subscription.role !== "audience" ||
+            data.serviceId !== subscription.serviceId
+          )
+            return;
+          options.event(data as SlideEvent);
           return;
         }
         if (data.type === "live") {

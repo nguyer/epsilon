@@ -235,8 +235,18 @@ test(
       assert.deepEqual(concurrent.map((r) => r.statusCode).sort(), [200, 409]);
       await formatA;
       await formatB;
-      assert.ok(audience.events.every((e) => e.type === "output"));
-      assert.equal(audience.events.at(-1).output.text, "One\nTwo\nThree");
+      assert.ok(
+        audience.events.every((e) => ["output", "resources"].includes(e.type)),
+      );
+      assert.ok(
+        audience.events.some(
+          (e) => e.type === "resources" && e.resources[0].id === item.id,
+        ),
+      );
+      assert.equal(
+        audience.events.filter((e) => e.type === "output").at(-1).output.text,
+        "One\nTwo\nThree",
+      );
       const library = b.wait(
         (e) =>
           e.type === "snapshot" &&
@@ -295,7 +305,7 @@ test(
       );
       await black;
       assert.equal(
-        otherAudience.inbox.events.length,
+        otherAudience.inbox.events.filter((e) => e.type === "output").length,
         1,
         "Other services must not receive this service’s live updates",
       );

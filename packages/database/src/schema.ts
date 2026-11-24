@@ -213,6 +213,7 @@ export const slideRecords = pgTable("slide_records", {
 export const mediaFolders = pgTable(
   "media_folders",
   {
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     id: uuid().primaryKey().defaultRandom(),
     parentId: uuid("parent_id").references((): AnyPgColumn => mediaFolders.id, {
       onDelete: "restrict",
@@ -233,6 +234,7 @@ export const mediaFolders = pgTable(
 export const mediaAssets = pgTable(
   "media_assets",
   {
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     id: uuid().primaryKey().defaultRandom(),
     folderId: uuid("folder_id").references(() => mediaFolders.id, {
       onDelete: "restrict",
@@ -370,3 +372,9 @@ export const systemSettings = pgTable(
     ),
   ],
 );
+
+// Durable cleanup queue: remove bytes after the metadata transaction commits.
+// Retried when Trash is emptied; no idle polling or disk writes.
+export const mediaFileDeletions = pgTable("media_file_deletions", {
+  key: text().primaryKey(),
+});

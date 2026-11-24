@@ -1,0 +1,289 @@
+.media-workspace {
+  overflow: hidden;
+  height: auto;
+}
+.media-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.media-page-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.media-page-toolbar h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.media-page-toolbar nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.media-page-toolbar nav button {
+  overflow-wrap: anywhere;
+}
+.media-page-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.media-library button,
+.media-row-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.media-library .slides-icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.media-file-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.media-file-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.media-file-row > .slides-icon {
+  width: 44px;
+  height: 38px;
+  flex: 0 0 44px;
+  color: var(--muted);
+}
+.media-file-thumbnail {
+  width: 44px;
+  height: 38px;
+  object-fit: contain;
+  flex-shrink: 0;
+  background: #ddd;
+  border: 1px solid var(--line);
+}
+.media-file-name,
+.media-folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.media-file-name strong {
+  display: block;
+  font-weight: 600;
+}
+.media-file-name small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.media-library .media-folder-name {
+  justify-content: flex-start;
+  text-align: left;
+}
+.media-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.media-library .media-icon-button {
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.media-empty,
+.media-notice,
+.media-main > .error {
+  padding: 16px 20px;
+  margin: 0;
+}
+.media-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+@media (max-width: 600px) {
+  .media-page-toolbar {
+    padding: 8px 12px;
+  }
+  .media-file-row {
+    padding: 12px;
+  }
+  .media-file-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .media-row-actions {
+    margin-left: auto;
+  }
+  .media-file-name {
+    min-width: calc(100% - 64px);
+  }
+}
+
+.media-library .people-list button {
+  justify-content: flex-start;
+}
+
+/* Folder titles are text, like file titles; only the row's actions are boxed. */
+.platform-app[data-appearance]
+  .media-library
+  .media-file-name
+  > button.media-folder-name {
+  display: block;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  border-radius: 0;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.media-library .people-list > div {
+  flex-shrink: 0;
+}
+.media-library .people-list button span {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.media-selection-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 48px;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 3px 20px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.media-select-all {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+.media-select-control {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+.media-library input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  flex-shrink: 0;
+}
+.media-file-row {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.media-file-row.media-selected {
+  background: var(--cue-fill, #e2eee8);
+}
+.media-file-row.media-dragging {
+  opacity: 0.45;
+}
+.media-drop-over {
+  outline: 2px solid var(--cue, #245c4d);
+  outline-offset: -2px;
+  background: var(--cue-fill, #e2eee8);
+}
+.media-drop-over > button {
+  background: var(--cue-fill, #e2eee8) !important;
+}
+.media-list-drop-area {
+  min-height: 100%;
+}
+.media-drag-overlay {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 320px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface, #f2f2ef);
+  color: var(--ink, #171717);
+  box-shadow: 0 5px 20px #0003;
+  pointer-events: none;
+}
+.media-drag-overlay svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+@media (max-width: 600px) {
+  .media-selection-toolbar {
+    padding: 3px 12px;
+  }
+  .media-file-name {
+    min-width: 0;
+    flex-basis: calc(100% - 100px);
+  }
+}
+
+/* Folder navigation is unboxed text/icon, including while hovered. */
+.platform-app[data-appearance]
+  .media-library
+  button:is(.media-folder-name, .media-folder-icon),
+.platform-app[data-appearance]
+  .media-library
+  button:is(.media-folder-name, .media-folder-icon):not(:disabled):hover {
+  background: transparent;
+  background-image: none;
+  color: inherit;
+  border: 0;
+  box-shadow: none;
+}
+.platform-app[data-appearance] .media-library button.media-folder-icon {
+  width: 44px;
+  height: 38px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  flex: 0 0 44px;
+  border-radius: 0;
+  color: var(--muted);
+}
+.media-library .media-folder-icon .slides-icon {
+  width: 44px;
+  height: 38px;
+}

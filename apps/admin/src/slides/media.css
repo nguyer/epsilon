@@ -3,7 +3,7 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  margin: 16px 0;
+  margin: 8px 0;
 }
 .media-toolbar nav {
   display: flex;
@@ -170,23 +170,6 @@
   }
 }
 
-.media-toolbar nav {
-  align-items: center;
-  gap: 4px;
-}
-.slides-app[data-appearance] .media-toolbar nav button {
-  height: 40px;
-  min-height: 40px;
-  display: inline-flex;
-  align-items: center;
-  padding: 8px;
-  line-height: 20px;
-}
-.media-toolbar > button {
-  height: 40px;
-  min-height: 40px;
-  line-height: 20px;
-}
 .media-folder .slides-icon {
   width: 36px;
   height: 32px;

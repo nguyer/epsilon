@@ -1,4 +1,7 @@
 const paths: Record<string, string> = {
+  upload: "M12 16V3M7 8l5-5 5 5M4 16v5h16v-5",
+  move: "M3 7V4h6l3 3h9v5M3 7v13h9M14 17h8M18 13l4 4-4 4",
+  video: "M3 5h13v14H3ZM16 9l5-3v12l-5-3",
   download: "M12 3v12M7 10l5 5 5-5M4 16v5h16v-5",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
   undo: "M9 4 3 10l6 6M3 10h11a7 7 0 0 1 7 7v3",

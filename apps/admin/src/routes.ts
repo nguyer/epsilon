@@ -56,14 +56,17 @@ export function routeId(
 export function writeRoute(
   path: string,
   values: Record<string, string | number | null | undefined> = {},
+  mode: "replace" | "push" = "replace",
 ) {
   const url = new URL(path, location.origin);
   for (const [key, value] of Object.entries(values))
     if (value !== null && value !== undefined && value !== "")
       url.searchParams.set(key, String(value));
   const target = url.pathname + url.search;
-  if (target !== location.pathname + location.search)
-    history.replaceState(null, "", target);
+  if (target !== location.pathname + location.search) {
+    if (mode === "push") history.pushState(null, "", target);
+    else history.replaceState(null, "", target);
+  }
   const app = apps.find(
     (a) => url.pathname === a.path || url.pathname.startsWith(a.path + "/"),
   );

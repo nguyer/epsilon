@@ -1,10 +1,18 @@
+import { createVideoThumbnails } from "./video-thumbnails.js";
 import { looksLikeSvg, prepareSvg, svgPolicy } from "./svg.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { mediaAssets, mediaFolders, type Database } from "@church/database";
-import { eq, isNull, asc } from "drizzle-orm";
+import { eq, isNull, asc, and, sql } from "drizzle-orm";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink, stat, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  unlink,
+  stat,
+  readFile,
+  writeFile,
+  rename,
+} from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -74,12 +82,58 @@ export async function mediaLibrary(
   operator: (req: FastifyRequest) => Promise<unknown>,
 ) {
   const directory = join(mediaDir, "projection");
+  const thumbnails = createVideoThumbnails(
+    mediaDir,
+    async (id, temporary, destination) => {
+      // Serialize publication with permanent deletion, so a finished job cannot leave an orphan.
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(9273421)`);
+        if (
+          !(
+            await tx
+              .select({ id: mediaAssets.id })
+              .from(mediaAssets)
+              .where(eq(mediaAssets.id, id))
+          ).length
+        )
+          throw fail(404, "Media not found.");
+        await rename(temporary, destination);
+      });
+    },
+  );
+  app.get<{ Params: { id: string } }>(
+    "/api/media/assets/:id/thumbnail",
+    async (req, reply) => {
+      const id = uuid.parse(req.params.id);
+      const [asset] = await db
+        .select()
+        .from(mediaAssets)
+        .where(eq(mediaAssets.id, id));
+      if (!asset || asset.kind !== "video")
+        throw fail(404, "Video thumbnail unavailable.");
+      let path: string;
+      try {
+        path = await thumbnails.get(asset);
+      } catch {
+        throw fail(404, "Video thumbnail unavailable.");
+      }
+      const file = await stat(path).catch(() => null);
+      if (!file) throw fail(404, "Video thumbnail unavailable.");
+      return reply
+        .header("Cache-Control", "public, max-age=31536000, immutable")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Length", file.size)
+        .type("image/jpeg")
+        .send(createReadStream(path));
+    },
+  );
+
   async function folder(id?: string | null) {
     if (!id) return;
     const [row] = await db
       .select()
       .from(mediaFolders)
-      .where(eq(mediaFolders.id, id));
+      .where(and(eq(mediaFolders.id, id), isNull(mediaFolders.deletedAt)));
     if (!row) throw fail(404, "Folder not found.");
   }
   app.get("/api/media", async (req) => {
@@ -90,18 +144,24 @@ export async function mediaLibrary(
       .select()
       .from(mediaFolders)
       .where(
-        query.folderId
-          ? eq(mediaFolders.parentId, query.folderId)
-          : isNull(mediaFolders.parentId),
+        and(
+          isNull(mediaFolders.deletedAt),
+          query.folderId
+            ? eq(mediaFolders.parentId, query.folderId)
+            : isNull(mediaFolders.parentId),
+        ),
       )
       .orderBy(asc(mediaFolders.name));
     const assets = await db
       .select()
       .from(mediaAssets)
       .where(
-        query.folderId
-          ? eq(mediaAssets.folderId, query.folderId)
-          : isNull(mediaAssets.folderId),
+        and(
+          isNull(mediaAssets.deletedAt),
+          query.folderId
+            ? eq(mediaAssets.folderId, query.folderId)
+            : isNull(mediaAssets.folderId),
+        ),
       )
       .orderBy(asc(mediaAssets.name));
     const breadcrumbs: { id: string; name: string }[] = [];
@@ -142,7 +202,29 @@ export async function mediaLibrary(
       .parse(req.body);
     await folder(data.parentId);
     try {
-      const [row] = await db.insert(mediaFolders).values(data).returning();
+      const row = await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(9273421)`);
+        if (
+          data.parentId &&
+          !(
+            await tx
+              .select()
+              .from(mediaFolders)
+              .where(
+                and(
+                  eq(mediaFolders.id, data.parentId),
+                  isNull(mediaFolders.deletedAt),
+                ),
+              )
+          ).length
+        )
+          throw fail(404, "Folder not found.");
+        const [created] = await tx
+          .insert(mediaFolders)
+          .values(data)
+          .returning();
+        return created;
+      });
       return reply.code(201).send(row);
     } catch (e) {
       if ((e as any).code === "23505" || (e as any).cause?.code === "23505")
@@ -208,10 +290,39 @@ export async function mediaLibrary(
           .at(-1)
           ?.replace(/[\x00-\x1f]/g, "")
           .slice(0, 200) || "Untitled media";
-      const [asset] = await db
-        .insert(mediaAssets)
-        .values({ id, folderId: folderId ?? null, name, bytes, ...type })
-        .returning();
+      const asset = await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(9273421)`);
+        if (
+          folderId &&
+          !(
+            await tx
+              .select()
+              .from(mediaFolders)
+              .where(
+                and(
+                  eq(mediaFolders.id, folderId),
+                  isNull(mediaFolders.deletedAt),
+                ),
+              )
+          ).length
+        )
+          throw fail(404, "Folder not found.");
+        const [created] = await tx
+          .insert(mediaAssets)
+          .values({ id, folderId: folderId ?? null, name, bytes, ...type! })
+          .returning();
+        return created;
+      });
+      if (asset.kind === "video") {
+        try {
+          await thumbnails.get(asset);
+        } catch {
+          req.log.warn(
+            { mediaId: asset.id },
+            "Video thumbnail generation failed",
+          );
+        }
+      }
       return reply.code(201).send(asset);
     } catch (e) {
       await unlink(path).catch(() => {});

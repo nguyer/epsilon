@@ -7,13 +7,13 @@ import {
 } from "./background-state";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { mediaUrl, type MediaReference } from "@church/slides-model";
-import { posters } from "./media-cache";
-export function usePoster(media: MediaReference) {
+import { posters, acquireVideo, releaseVideo } from "./media-cache";
+export function usePoster(media: MediaReference, enabled = true) {
   const [poster, setPoster] = useState<{ id: string; url: string } | null>(
     null,
   );
   useEffect(() => {
-    if (media.kind !== "video") return;
+    if (media.kind !== "video" || !enabled) return;
     let active = true;
     void posters
       .get(media)
@@ -24,7 +24,7 @@ export function usePoster(media: MediaReference) {
     return () => {
       active = false;
     };
-  }, [media.id, media.kind]);
+  }, [media.id, media.kind, enabled]);
   return poster?.id === media.id ? poster.url : undefined;
 }
 export function MediaLayer({
@@ -43,9 +43,29 @@ export function MediaLayer({
   const video = useRef<HTMLVideoElement>(null),
     [error, setError] = useState(false),
     [blocked, setBlocked] = useState(false),
-    poster = usePoster(media);
+    poster = usePoster(media, !playing);
+  const videoHost = useRef<HTMLSpanElement>(null);
   const ready = useRef(onReady);
   ready.current = onReady;
+  useLayoutEffect(() => {
+    if (media.kind !== "video" || !playing || !videoHost.current) return;
+    const node = acquireVideo(media);
+    video.current = node;
+    node.className = `slide-media ${background ? "" : "media-content"}`;
+    node.muted = background || silent;
+    node.loop = background;
+    node.onloadeddata = () => ready.current?.();
+    node.onerror = failed;
+    videoHost.current.appendChild(node);
+    if (node.readyState >= 2) ready.current?.();
+    return () => {
+      node.onloadeddata = null;
+      node.onerror = null;
+      node.remove();
+      video.current = null;
+      releaseVideo(media, node);
+    };
+  }, [media.id, media.kind, playing, background, silent]);
   useEffect(() => {
     const node = video.current;
     if (!node) return;
@@ -88,18 +108,7 @@ export function MediaLayer({
           )}
         </>
       ) : (
-        <video
-          ref={video}
-          className={className}
-          src={mediaUrl(media)}
-          poster={poster}
-          muted={background || silent}
-          loop={background}
-          playsInline
-          preload="auto"
-          onLoadedData={() => ready.current?.()}
-          onError={failed}
-        />
+        <span ref={videoHost} style={{ display: "contents" }} />
       )}
       {error && (
         <span className="media-error" role="status">

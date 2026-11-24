@@ -2,7 +2,7 @@ import { t as tr } from "./i18n";
 import { LanguageBoundary } from "./i18n";
 import { LanguageSettings } from "./LanguageSettings";
 import { registerOfflineShell } from "./offline/shell";
-import { Sidebar, AppNavigation } from "./Sidebar";
+import { MediaLibrary } from "./MediaLibrary";
 import { LoadingShell } from "./LoadingShell";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Home } from "./Home";
@@ -103,35 +103,7 @@ function Root() {
   if (location.pathname === "/people") return <People />;
   if (location.pathname === "/settings" || location.pathname === "/account")
     return <LanguageSettings system={location.pathname === "/settings"} />;
-  const placeholder = (
-    {
-      "/media": {
-        title: tr("Media"),
-        heading: tr("Your shared media library"),
-        text: tr(
-          "A dedicated Media workspace is coming soon. For now, upload and organize images and videos using the media picker in Slides.",
-        ),
-      },
-    } as Record<string, { title: string; heading: string; text: string }>
-  )[location.pathname];
-  if (placeholder)
-    return (
-      <>
-        <header>
-          <AppBrand app={location.pathname.slice(1)} />
-          <AccountToolbar />
-        </header>
-        <div className="generic-workspace">
-          <Sidebar>
-            <AppNavigation />
-          </Sidebar>
-          <section className="content">
-            <h2>{placeholder.heading}</h2>
-            <p>{placeholder.text}</p>
-          </section>
-        </div>
-      </>
-    );
+  if (location.pathname === "/media") return <MediaLibrary />;
   if (
     !/^\/(?:songs(?:\/[0-9a-f-]{36})?|plans(?:\/services\/[0-9a-f-]{36})?|charts(?:\/services\/[0-9a-f-]{36})?(?:\/settings)?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?)\/?$/.test(
       location.pathname,

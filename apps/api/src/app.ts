@@ -8,6 +8,7 @@ import { RequestLogging } from "./request-logging.js";
 import multipart from "@fastify/multipart";
 import type { Database } from "@church/database";
 import { ZodError } from "zod";
+import { mediaManagement } from "./modules/media-management.js";
 import { library } from "./modules/library.js";
 import { slides } from "./modules/slides.js";
 import { planning } from "./modules/planning.js";
@@ -94,5 +95,6 @@ export async function buildApp(db: Database, mediaDir: string) {
   await planning(app, db);
   await serviceTypeRoutes(app, db);
   await slides(app, db, mediaDir, auth);
+  await mediaManagement(app, db, mediaDir, auth);
   return app;
 }

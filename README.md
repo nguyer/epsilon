@@ -680,3 +680,76 @@ cookie for 30 days. Active remembered sessions renew when fewer than seven days
 remain; normal sessions retain their eight-hour lifetime. Sign-out, disabling an
 account, and password resets still revoke access. No persistent browser-storage
 login token is added. Apply database migrations when updating an installation.
+
+### Slides resource preparation
+
+The default Barlow Medium font is preloaded from the initial HTML. Opening a
+service also requests the Barlow weights/styles used by its items. The controller
+and audience window each prepare up to three distinct current/upcoming media
+assets independently. Idle videos are buffered in a small reusable element pool;
+images are decoded ahead of display. Changing service order or formatting updates
+the audience resource manifest over the existing WebSocket. The live slide is
+still delivered immediately, without waiting for preparation.
+
+This is best-effort browser buffering, not an offline download or a guarantee that
+an entire video is resident. Devices can limit preloading, and video encoding and
+connection speed still affect startup. No video conversion is performed. Developer
+Tools Performance entries named `slides:font-ready:*` and `slides:video-ready:*`
+record preparation durations; video readiness means the first frame is available,
+not that the whole file has downloaded. Test cold and warm loads separately on
+the actual output device when comparing performance.
+
+### Media workspace and Trash
+
+Open **Media** to browse folders, upload images/videos (including multiple files),
+download, rename, move, and move files to Trash. The same folders are available in
+the Slides media picker. Files keep their IDs and content URLs when moved or
+renamed, so saved themes, slides, and live snapshots continue to resolve them.
+Folder moves reject cycles; folders must have no active contents before they can
+be trashed. Upload formats/limits match the Slides picker: PNG, JPEG, GIF, WebP,
+SVG, MP4 and WebM; 100 MB maximum, with SVG limited to 5 MB.
+
+**Trash** includes deleted media, empty folders, songs, arrangements and song
+resources (stems, practice audio and PDFs). Deleted parents group their children;
+restore the song/arrangement first. Restoring an arrangement restores only the
+resources deleted with it, preserving earlier individual deletions. If a media
+file's original folder is no longer available, restoring puts it at the root.
+Trashed media remains playable by existing slide references until permanently
+deleted. Emptying Trash requires confirmation and removes stored files as well as
+metadata; permanently deleted media can no longer be used by those slides.
+Songs/arrangements still referenced by any service or template remain in Trash.
+
+Management and Trash require Media access. Viewing/restoring/emptying musical
+items additionally requires Songs access; Admins have both. Slides users retain
+the existing picker upload/folder creation permissions. Failed storage cleanup is
+kept in a durable queue and retried on the next **Empty trash**, without idle
+polling. Apply migration `0025_spicy_loki.sql` when updating an existing server.
+
+Media selection changes only through checkboxes, with Shift-click ranges and Select all.
+Clicking a row does not select it; a folder icon or name opens that folder.
+Selected files/folders can be moved together using the Move action or dragged
+onto a folder row or a sidebar folder. On touch screens, hold a row briefly to
+start dragging; the checkboxes and Move action are also available. The sidebar lists All media, top-level folders and Trash; nested folders remain
+in the main browser. Sidebar items are drop targets only. Dropping onto Trash asks for confirmation. Moves and
+bulk trash operations validate the whole selection in one transaction.
+Each Trash row has a permanent-delete icon; a selection can also be permanently
+deleted without emptying unrelated Trash items. Service-reference protection and
+the durable file cleanup queue apply to both deletion paths.
+Dragging files or directories from the computer into the browser uploads them,
+preserving nested and empty folders. Existing folders with matching names are
+reused; normal upload format and size limits still apply.
+
+Media folder and Trash navigation use browser history. Back/Forward restores the
+previous location and clears the old selection; reselecting the current folder
+does not add another history entry. Reloading keeps the bookmarked folder.
+
+Video previews are generated on the server using FFmpeg and persisted under
+`MEDIA_DIR/thumbnails`. New uploads prepare their preview before returning;
+existing videos generate one on first thumbnail request. The Media workspace,
+Slides media picker and slide overview reuse the same cached JPEG. Generation is
+limited to two processes at a time with a timeout and atomic file publication;
+failed previews fall back to a video icon. Renaming/moving retains the thumbnail,
+and permanent deletion removes it with the original. There is no idle scanning.
+The Docker runtime includes FFmpeg. For local development, install FFmpeg on the
+API host (`sudo apt-get install ffmpeg` on Ubuntu) and keep it on PATH. The API
+tests exercise real MP4/WebM preview generation, so FFmpeg is required there too.

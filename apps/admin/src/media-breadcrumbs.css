@@ -1,0 +1,36 @@
+.media-page-toolbar .media-breadcrumbs,
+.media-toolbar .media-breadcrumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  flex: 1;
+}
+.media-breadcrumb-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.media-path-separator {
+  color: var(--muted);
+  flex-shrink: 0;
+  line-height: 20px;
+}
+.platform-app[data-appearance] .media-breadcrumbs button,
+.slides-app[data-appearance] .media-breadcrumbs button,
+.media-page-toolbar .media-page-actions > button,
+.media-toolbar > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  min-height: 40px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 8px 12px;
+  line-height: 20px;
+}

@@ -12,7 +12,9 @@ import {
 import { SlideThemes, mergeThemeCatalog } from "./SlideThemes";
 import type { ThemeCatalog } from "@church/slides-model";
 import { ConfidenceCanvas } from "./ConfidenceMonitor";
-import { warmMedia } from "./media-cache";
+import { prepareMedia, clearPreparedMedia } from "./media-cache";
+import { upcomingMedia, prepareFonts } from "./preparation";
+import { slideResources, type SlideResources } from "@church/slides-model";
 import { WallClock } from "./Clock";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -80,6 +82,7 @@ const emptyOutput: OutputState = {
 };
 export function AudienceScreen({ serviceId }: { serviceId: string }) {
   useKeepAwake("slides");
+  const [resources, setResources] = useState<SlideResources>([]);
   const [output, setOutput] = useState(emptyOutput),
     [connected, setConnected] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -90,10 +93,16 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
       error: () => {},
       event: (event) => {
         if (event.type === "output") setOutput(event.output);
+        if (event.type === "resources") setResources(event.resources);
       },
     });
     return () => channel.close();
   }, [serviceId]);
+  useEffect(() => {
+    prepareFonts([output.style, ...resources.map((item) => item.style)]);
+    prepareMedia(upcomingMedia(resources, output.itemId, output.media?.id));
+  }, [resources, output.itemId, output.style, output.media?.id]);
+  useEffect(() => () => clearPreparedMedia(), [serviceId]);
   return (
     <div className="audience-screen" ref={host}>
       <SlideCanvas {...output} label={tr("Audience output")} playMedia />
@@ -559,19 +568,17 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   }
   useEffect(() => {
     if (!room) return;
-    const selectedIndex = room.items.findIndex(
-      (entry) => entry.id === item?.id,
+    const resources = slideResources(room.items);
+    prepareFonts(resources.map((entry) => entry.style));
+    prepareMedia(
+      upcomingMedia(
+        resources,
+        item?.id ?? null,
+        item?.slides[preview]?.media?.id,
+      ),
     );
-    const nearby = room.items.slice(
-      Math.max(0, selectedIndex),
-      Math.max(0, selectedIndex) + 3,
-    );
-    for (const entry of nearby) {
-      if (entry.style.backgroundMedia) warmMedia(entry.style.backgroundMedia);
-      const firstMedia = entry.slides.find((slide) => slide.media)?.media;
-      if (firstMedia) warmMedia(firstMedia);
-    }
-  }, [room?.service.id, room?.service.revision, item?.id]);
+  }, [room, item?.id, preview]);
+  useEffect(() => () => clearPreparedMedia(), []);
   function edit() {
     if (!item) return;
     setError("");

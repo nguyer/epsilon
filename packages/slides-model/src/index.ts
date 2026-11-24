@@ -5,6 +5,8 @@ export const mediaReference = z
 export type MediaReference = z.infer<typeof mediaReference>;
 export const mediaUrl = (media: MediaReference) =>
   `/api/media/assets/${media.id}/content`;
+export const mediaThumbnailUrl = (media: MediaReference) =>
+  `/api/media/assets/${media.id}/thumbnail`;
 export const slideFonts = {
   barlow: { label: "Barlow", family: "Barlow, Arial, sans-serif" },
   arial: { label: "Arial", family: "Arial, Helvetica, sans-serif" },
@@ -634,3 +636,23 @@ export const songRecordKey = (
 
 export const chartChangedWarning =
   "The chart changed or its slide structure was updated. Saved custom breaks are suspended; review and save formatting again.";
+
+// Presentation resources only: no editable text, chords, or private service metadata.
+export type SlideResources = {
+  id: string;
+  style: SlideStyle;
+  media: MediaReference[];
+}[];
+export function slideResources(items: DeckItem[]): SlideResources {
+  return items.map((item) => ({
+    id: item.id,
+    style: item.style,
+    media: [
+      ...new Map(
+        [item.style.backgroundMedia, ...item.slides.map((s) => s.media)]
+          .filter((m): m is MediaReference => !!m)
+          .map((m) => [m.id, m]),
+      ).values(),
+    ],
+  }));
+}

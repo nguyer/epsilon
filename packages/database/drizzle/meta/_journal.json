@@ -176,6 +176,13 @@
       "when": 1795456531141,
       "tag": "0024_rich_black_bird",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795493952357,
+      "tag": "0025_spicy_loki",
+      "breakpoints": true
     }
   ]
 }

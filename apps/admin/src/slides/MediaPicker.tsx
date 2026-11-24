@@ -1,6 +1,8 @@
 import { t as tr, localizeMessage } from "../i18n";
 import { useEffect, useRef, useState } from "react";
-import { mediaUrl, type MediaReference } from "@church/slides-model";
+import { type MediaReference } from "@church/slides-model";
+import { MediaBreadcrumbs } from "../MediaBreadcrumbs";
+import { MediaThumbnail } from "../MediaThumbnail";
 import { SlidesIcon } from "./SlidesIcon";
 import { Modal } from "./Modal";
 import "./media.css";
@@ -127,17 +129,11 @@ export function MediaPicker({
   return (
     <Modal title={tr("Choose image or video")} close={close} busy={busy}>
       <div className="media-toolbar">
-        <nav aria-label={tr("Media folders")}>
-          <button disabled={busy} onClick={() => setFolder(null)}>
-            {tr("Media")}
-          </button>
-          {listing.breadcrumbs.map((f) => (
-            <button key={f.id} disabled={busy} onClick={() => setFolder(f.id)}>
-              {" "}
-              / {f.name}
-            </button>
-          ))}
-        </nav>
+        <MediaBreadcrumbs
+          folders={listing.breadcrumbs}
+          navigate={setFolder}
+          disabled={busy}
+        />
         <button
           disabled={busy || loading}
           onClick={() => setNewFolder((v) => !v)}
@@ -215,16 +211,7 @@ export function MediaPicker({
                 disabled={busy}
                 onClick={() => setSelected(asset)}
               >
-                {asset.kind === "image" ? (
-                  <img src={mediaUrl(asset)} alt="" loading="lazy" />
-                ) : (
-                  <video
-                    src={mediaUrl(asset)}
-                    muted
-                    playsInline
-                    preload="metadata"
-                  />
-                )}
+                <MediaThumbnail media={asset} />
                 <strong>{asset.name}</strong>
                 <small>
                   {asset.kind === "video" ? tr("Video") : tr("Image")} ·{" "}

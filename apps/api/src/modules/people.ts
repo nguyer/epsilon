@@ -447,7 +447,7 @@ export async function people(
       /^\/api\/(health|runtime|auth(?:\/|$))/.test(path) ||
       path.startsWith("/api/slides/auth/") ||
       path.startsWith("/api/slides/output/") ||
-      /^\/api\/media\/assets\/[^/]+\/content$/.test(path)
+      /^\/api\/media\/assets\/[^/]+\/(?:content|thumbnail)$/.test(path)
     )
       return;
     if (path.startsWith("/api/people")) {
