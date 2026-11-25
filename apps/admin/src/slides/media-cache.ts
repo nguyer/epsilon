@@ -62,28 +62,10 @@ function videoPoster(media: MediaReference): Promise<string> {
   });
 }
 export const posters = createPosterCache(videoPoster);
-export function warmMedia(media: MediaReference) {
-  if (media.kind === "video") void posters.get(media).catch(() => {});
-  else {
-    const image = new Image();
-    image.src = mediaUrl(media);
-  }
-}
-
-const prepared = new Map<string, HTMLVideoElement>();
-let wanted = new Set<string>();
-const active = new Map<string, number>();
-const images = new Map<string, HTMLImageElement>();
 function disposeVideo(video: HTMLVideoElement) {
   video.pause();
   video.removeAttribute("src");
   video.load();
-}
-export function clearPreparedMedia() {
-  wanted.clear();
-  for (const video of prepared.values()) disposeVideo(video);
-  prepared.clear();
-  images.clear();
 }
 function newVideo(media: MediaReference) {
   const video = document.createElement("video");
@@ -106,52 +88,52 @@ function newVideo(media: MediaReference) {
   video.load();
   return video;
 }
-export function prepareMedia(media: MediaReference[]) {
-  const nearby = media.slice(0, 3);
-  wanted = new Set(nearby.filter((m) => m.kind === "video").map((m) => m.id));
-  for (const [id, video] of prepared)
-    if (!wanted.has(id)) {
-      disposeVideo(video);
-      prepared.delete(id);
-    }
-  for (const asset of nearby) {
-    if (asset.kind === "video") {
-      if (!prepared.has(asset.id) && !active.has(asset.id))
-        prepared.set(asset.id, newVideo(asset));
-    } else if (!images.has(asset.id)) {
-      const image = new Image();
-      image.src = mediaUrl(asset);
-      void image.decode?.().catch(() => {});
-      images.set(asset.id, image);
-      while (images.size > 12) images.delete(images.keys().next().value!);
-    }
+// Keep recently displayed backgrounds ready to resume. Detached players are
+// paused, never shared by two live canvases, and bounded on mobile.
+const recentBackgrounds = new Map<
+  string,
+  {
+    video: HTMLVideoElement;
+    timer: ReturnType<typeof setTimeout>;
   }
+>();
+function discardBackground(id: string) {
+  const entry = recentBackgrounds.get(id);
+  if (!entry) return;
+  recentBackgrounds.delete(id);
+  clearTimeout(entry.timer);
+  disposeVideo(entry.video);
 }
-export function acquireVideo(media: MediaReference) {
-  const cached = prepared.get(media.id);
-  const video = cached && !cached.error ? cached : newVideo(media);
-  if (cached && cached !== video) disposeVideo(cached);
-  prepared.delete(media.id);
-  active.set(media.id, (active.get(media.id) ?? 0) + 1);
-  return video;
+
+export function acquireVideo(media: MediaReference, background = false) {
+  const entry = background ? recentBackgrounds.get(media.id) : undefined;
+  if (!entry) return newVideo(media);
+  if (entry.video.error) {
+    discardBackground(media.id);
+    return newVideo(media);
+  }
+  recentBackgrounds.delete(media.id);
+  clearTimeout(entry.timer);
+  return entry.video;
 }
-export function releaseVideo(media: MediaReference, video: HTMLVideoElement) {
-  const count = (active.get(media.id) ?? 1) - 1;
-  if (count) active.set(media.id, count);
-  else active.delete(media.id);
+
+export function releaseVideo(
+  media: MediaReference,
+  video: HTMLVideoElement,
+  background = false,
+) {
+  if (!background || video.error || video.readyState < 2) {
+    disposeVideo(video);
+    return;
+  }
   video.pause();
-  video.muted = true;
-  if (
-    !video.error &&
-    wanted.has(media.id) &&
-    !prepared.has(media.id) &&
-    prepared.size < 3
-  ) {
-    try {
-      video.currentTime = 0;
-    } catch {
-      /* A failed/unfinished load may not be seekable. */
-    }
-    prepared.set(media.id, video);
-  } else disposeVideo(video);
+  discardBackground(media.id);
+  recentBackgrounds.set(media.id, {
+    video,
+    timer: setTimeout(() => discardBackground(media.id), 120_000),
+  });
+  if (recentBackgrounds.size > 2) {
+    const oldest = recentBackgrounds.keys().next().value;
+    if (oldest !== undefined) discardBackground(oldest);
+  }
 }

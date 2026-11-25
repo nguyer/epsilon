@@ -963,5 +963,8 @@
   "Required roles: {v0}": "Roles requeridos: {v0}",
   "Group options": "Opciones del grupo",
   "Remove group": "Quitar grupo",
-  "{v0}, app menu": "{v0}, menú de aplicaciones"
+  "{v0}, app menu": "{v0}, menú de aplicaciones",
+  "Slides is disconnected.": "Slides está desconectado.",
+  "The slide change was not acknowledged.": "No se recibió confirmación del cambio de diapositiva.",
+  "Choose a service before sending a slide live.": "Selecciona un servicio antes de mostrar una diapositiva en vivo."
 }

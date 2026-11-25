@@ -27,8 +27,32 @@ type Client = {
   deadline: ReturnType<typeof setTimeout>;
   expiry?: () => void;
 };
+export const liveCueInput = z
+  .object({
+    revision: z.number().int().min(0),
+    blank: z.boolean().optional(),
+    itemId: z.string().uuid().optional(),
+    slideId: z.string().max(100).optional(),
+    itemRevision: z.number().int().optional(),
+    sourceHash: z.string().optional(),
+  })
+  .strict();
+export type LiveCue = z.infer<typeof liveCueInput>;
+const cueMessage = z
+  .object({
+    type: z.literal("take-live"),
+    requestId: z.number().int().positive(),
+    cue: liveCueInput,
+  })
+  .strict();
 type Dependencies = {
   authenticate: (token: string) => Promise<User>;
+  takeLive: (
+    serviceId: string,
+    cue: LiveCue,
+    user: User,
+    originClientId?: string,
+  ) => Promise<RecordState>;
   room: (id: string) => Promise<Room>;
   catalog: () => Promise<ServicePlan[]>;
   themes?: () => Promise<import("@church/slides-model").ThemeCatalog>;
@@ -210,6 +234,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
     client.deadline.unref();
     clients.set(socket, client);
     let chain = Promise.resolve();
+    let controllerToken: string | undefined;
     socket.on("error", () => {});
     socket.on("pong", () => {
       client.alive = true;
@@ -225,6 +250,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
             if (data.role === "controller") {
               const user = await deps.authenticate(data.token);
               if (socket.readyState !== WebSocket.OPEN) return;
+              controllerToken = data.token;
               client.user = user;
               client.tokenHash = createHash("sha256")
                 .update(data.token)
@@ -281,6 +307,31 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
             broadcastPresence(previous);
             await refresh(client);
             broadcastPresence(client.serviceId);
+            return;
+          }
+          if (message.type === "take-live") {
+            const { requestId, cue } = cueMessage.parse(message);
+            try {
+              if (!client.serviceId || !controllerToken)
+                throw new Error(
+                  "Choose a service before sending a slide live.",
+                );
+              const user = await deps.authenticate(controllerToken);
+              if (socket.readyState !== WebSocket.OPEN) return;
+              const record = await deps.takeLive(
+                client.serviceId,
+                cue,
+                user,
+                client.peer.clientId,
+              );
+              send(client, { type: "cue-result", requestId, record });
+            } catch (e) {
+              send(client, {
+                type: "cue-result",
+                requestId,
+                error: (e as Error).message,
+              });
+            }
             return;
           }
           const data = presence.parse(message);
@@ -342,7 +393,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
         )
           void refresh(client);
     },
-    live(serviceId: string, record: RecordState) {
+    live(serviceId: string, record: RecordState, originClientId?: string) {
       for (const client of clients.values())
         if (client.serviceId === serviceId) {
           if (client.role === "audience")
@@ -360,7 +411,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
               output: confidenceOutput(record.data as OutputState),
             });
           else if (client.role === "controller")
-            send(client, { type: "live", serviceId, record });
+            send(client, { type: "live", serviceId, record, originClientId });
         }
     },
     revokeUser(userId: string) {

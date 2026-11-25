@@ -188,27 +188,27 @@ test(
           (e) => e.type === "live" && e.record.revision === 1,
         );
       const started = performance.now();
-      assert.equal(
-        (
-          await call(
-            "PUT",
-            base + "/live",
-            {
-              revision: 0,
-              itemId: item.id,
-              slideId: item.slides[0].id,
-              itemRevision: 0,
-              sourceHash: item.sourceHash,
-            },
-            tokens[0],
-          )
-        ).statusCode,
-        200,
+      const accepted = a.wait(
+        (e) => e.type === "cue-result" && e.requestId === 1,
       );
+      const cue = {
+        revision: 0,
+        itemId: item.id,
+        slideId: item.slides[0].id,
+        itemRevision: 0,
+        sourceHash: item.sourceHash,
+      };
+      a.send({ type: "take-live", requestId: 1, cue });
+      assert.equal((await accepted).record.revision, 1);
+      const rejected = a.wait(
+        (e) => e.type === "cue-result" && e.requestId === 2,
+      );
+      a.send({ type: "take-live", requestId: 2, cue });
+      assert.equal(typeof (await rejected).error, "string");
       assert.equal((await audienceLive).output.text, "One\nTwo\nThree");
-      await controllerLive;
+      assert.equal((await controllerLive).originClientId, "one");
       console.log(
-        `Live WebSocket update (API + LAN proxy): ${Math.round(performance.now() - started)} ms`,
+        `Live WebSocket update (LAN proxy): ${Math.round(performance.now() - started)} ms`,
       );
       const formatA = a.wait(
           (e) =>
@@ -413,6 +413,9 @@ test("authenticated controllers switch services on one connection without leakin
     peers: [],
   });
   const realtime = slidesRealtime(app, {
+    takeLive: async () => {
+      throw new Error("Unexpected live cue");
+    },
     authenticate: async () => {
       authentications++;
       return {
@@ -503,6 +506,9 @@ test("a remembered controller session stays connected and logout still closes it
     peers: [],
   };
   const realtime = slidesRealtime(app, {
+    takeLive: async () => {
+      throw new Error("Unexpected live cue");
+    },
     authenticate: async () => ({
       id: "remembered-user",
       name: "Remembered user",

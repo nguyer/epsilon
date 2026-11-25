@@ -12,11 +12,10 @@ import {
 import { SlideThemes, mergeThemeCatalog } from "./SlideThemes";
 import type { ThemeCatalog } from "@church/slides-model";
 import { ConfidenceCanvas } from "./ConfidenceMonitor";
-import { prepareMedia, clearPreparedMedia } from "./media-cache";
-import { upcomingMedia, prepareFonts } from "./preparation";
+import { prioritizeSlideControl, usePresentationMedia } from "./preparation";
 import { slideResources, type SlideResources } from "@church/slides-model";
 import { WallClock } from "./Clock";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   defaultStyle,
   confidenceOutput,
@@ -92,17 +91,16 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
       status: setConnected,
       error: () => {},
       event: (event) => {
-        if (event.type === "output") setOutput(event.output);
+        if (event.type === "output") {
+          prioritizeSlideControl();
+          setOutput(event.output);
+        }
         if (event.type === "resources") setResources(event.resources);
       },
     });
     return () => channel.close();
   }, [serviceId]);
-  useEffect(() => {
-    prepareFonts([output.style, ...resources.map((item) => item.style)]);
-    prepareMedia(upcomingMedia(resources, output.itemId, output.media?.id));
-  }, [resources, output.itemId, output.style, output.media?.id]);
-  useEffect(() => () => clearPreparedMedia(), [serviceId]);
+  usePresentationMedia(resources, serviceId);
   return (
     <div className="audience-screen" ref={host}>
       <SlideCanvas {...output} label={tr("Audience output")} playMedia />
@@ -277,6 +275,12 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     direction: Direction;
   } | null>(null);
   const sending = useRef(false);
+  const [cuePending, setCuePending] = useState(false);
+  const [directions, setDirections] = useState<Direction[]>([]);
+  const [remoteCue, setRemoteCue] = useState<{
+    serviceId: string;
+    record: RecordState;
+  } | null>(null);
   const selectedTile = useRef<HTMLButtonElement>(null);
   const channel = useRef<ReturnType<typeof openSlidesChannel> | null>(null);
   const selectedService = useRef(serviceId);
@@ -310,9 +314,10 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             setPreview(selection.preview);
           }
           setRoom((current) => applySnapshot(current, event.room));
-        } else if (event.type === "live")
+        } else if (event.type === "live") {
           setRoom((current) => applyLive(current, event.record));
-        else if (event.type === "presence")
+          if (event.originClientId !== clientId.current) setRemoteCue(event);
+        } else if (event.type === "presence")
           setRoom((current) =>
             current?.service.id === event.serviceId
               ? { ...current, peers: event.peers }
@@ -343,6 +348,31 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       inline: "nearest",
     });
   }, [item?.id, chosen?.id]);
+  useEffect(() => {
+    if (!remoteCue) return;
+    setRemoteCue(null);
+    if (
+      editing ||
+      settings ||
+      themes ||
+      planDialog ||
+      room?.service.id !== remoteCue.serviceId ||
+      room.live.revision !== remoteCue.record.revision
+    )
+      return;
+    const output = remoteCue.record.data as OutputState | null;
+    if (!output?.itemId || output.blank) return;
+    const targetItem = room.items.find((entry) => entry.id === output.itemId);
+    const targetIndex =
+      targetItem?.slides.findIndex((slide) => slide.id === output.slideId) ??
+      -1;
+    if (targetItem && targetIndex >= 0) {
+      armed.current = null;
+      setDirections([]);
+      setItemId(targetItem.id);
+      setPreview(targetIndex);
+    }
+  }, [remoteCue, room, editing, settings, themes, planDialog]);
   const selectedStyle = item?.style ?? defaultStyle;
   useEffect(() => {
     if (themes) return;
@@ -406,6 +436,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     }
     if (!(await leaveDraft())) return;
     setSidebarItems(true);
+    setDirections([]);
+    setRemoteCue(null);
     armed.current = null;
     selectedService.current = id;
     preferLiveOnEntry.current = true;
@@ -566,19 +598,12 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       setDeleteError((e as Error).message);
     }
   }
-  useEffect(() => {
-    if (!room) return;
-    const resources = slideResources(room.items);
-    prepareFonts(resources.map((entry) => entry.style));
-    prepareMedia(
-      upcomingMedia(
-        resources,
-        item?.id ?? null,
-        item?.slides[preview]?.media?.id,
-      ),
-    );
-  }, [room, item?.id, preview]);
-  useEffect(() => () => clearPreparedMedia(), []);
+  const presentationItems = room?.items;
+  const presentationResources = useMemo(
+    () => (presentationItems ? slideResources(presentationItems) : []),
+    [presentationItems],
+  );
+  usePresentationMedia(presentationResources, serviceId);
   function edit() {
     if (!item) return;
     setError("");
@@ -598,13 +623,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       (blank === undefined && (!selection || editing))
     )
       return false;
+    const socket = channel.current;
+    if (!socket) return false;
     sending.current = true;
+    setCuePending(true);
+    prioritizeSlideControl();
     setError("");
     try {
-      const next = await request<RecordState>(
-        `/services/${serviceId}/live`,
-        session,
-        "PUT",
+      const next = await socket.takeLive(
         blank !== undefined
           ? { revision: room.live.revision, blank }
           : {
@@ -622,20 +648,44 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       return false;
     } finally {
       sending.current = false;
+      setCuePending(false);
     }
   }
   function navigate(direction: Direction) {
-    if (settings || themes) return;
     if (
       editing ||
+      settings ||
+      themes ||
+      planDialog ||
       !session ||
       !room ||
       !item ||
       !connected ||
       busy ||
-      sending.current
+      room.service.isTemplate
     )
       return;
+    setDirections((current) => [...current, direction]);
+  }
+  useEffect(() => {
+    if (!directions.length) return;
+    if (
+      editing ||
+      settings ||
+      themes ||
+      planDialog ||
+      !session ||
+      !room ||
+      !item ||
+      !connected ||
+      room.service.id !== serviceId
+    ) {
+      setDirections([]);
+      return;
+    }
+    if (busy || cuePending || sending.current || remoteCue) return;
+    const direction = directions[0];
+    setDirections((current) => current.slice(1));
     const cue = armed.current;
     const next = moveSlide(
       room.items,
@@ -664,15 +714,32 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     if (next.show && next.slideId)
       void take(undefined, { item: nextItem, slideId: next.slideId }).then(
         (ok) => {
-          if (!ok)
+          if (!ok) {
+            setDirections([]);
             armed.current = {
               itemId: next.itemId,
               slideId: next.slideId,
               direction,
             };
+          }
         },
       );
-  }
+  }, [
+    directions,
+    cuePending,
+    remoteCue,
+    editing,
+    settings,
+    themes,
+    planDialog,
+    session,
+    room,
+    item,
+    chosen,
+    connected,
+    busy,
+    serviceId,
+  ]);
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       const element = event.target instanceof HTMLElement ? event.target : null;
@@ -685,15 +752,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         editing || settings || themes || planDialog,
         typing,
       );
-      if (
-        !direction ||
-        !session ||
-        !room ||
-        !item ||
-        !connected ||
-        busy ||
-        sending.current
-      )
+      if (!direction || !session || !room || !item || !connected || busy)
         return;
       event.preventDefault();
       navigate(direction);
@@ -963,6 +1022,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     choose={async (id) => {
                       if (!(await leaveDraft())) return;
                       armed.current = null;
+                      setDirections([]);
                       setItemId(id);
                       setPreview(0);
                       sidebar?.closeSmall();
@@ -1127,11 +1187,13 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                         aria-pressed={preview === n}
                         onClick={() => {
                           armed.current = null;
+                          setDirections([]);
                           setPreview(n);
                         }}
                         onDoubleClick={() => {
                           if (editing || busy || !connected || !item) return;
                           armed.current = null;
+                          setDirections([]);
                           setPreview(n);
                           void take(undefined, { item, slideId: slide.id });
                         }}

@@ -49,21 +49,23 @@ export function MediaLayer({
   ready.current = onReady;
   useLayoutEffect(() => {
     if (media.kind !== "video" || !playing || !videoHost.current) return;
-    const node = acquireVideo(media);
+    const node = acquireVideo(media, background);
     video.current = node;
     node.className = `slide-media ${background ? "" : "media-content"}`;
     node.muted = background || silent;
     node.loop = background;
     node.onloadeddata = () => ready.current?.();
+    node.onplaying = () => ready.current?.();
     node.onerror = failed;
     videoHost.current.appendChild(node);
     if (node.readyState >= 2) ready.current?.();
     return () => {
       node.onloadeddata = null;
+      node.onplaying = null;
       node.onerror = null;
       node.remove();
       video.current = null;
-      releaseVideo(media, node);
+      releaseVideo(media, node, background);
     };
   }, [media.id, media.kind, playing, background, silent]);
   useEffect(() => {

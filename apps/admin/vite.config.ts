@@ -79,10 +79,17 @@ function offlineShell(): Plugin {
         .sort();
       if (!files.includes("index.html"))
         throw new Error("Offline shell is missing index.html");
-      const source = await readFile(
-        new URL("./src/offline/worker.js", import.meta.url),
-        "utf8",
+      const slideFonts = files.filter((path) =>
+        /^assets\/barlow-latin-.*\.woff2?$/.test(path),
       );
+      const shellFiles = files.filter((path) => !slideFonts.includes(path));
+      const source = (
+        await Promise.all(
+          ["worker.js", "slides-cache-worker.js"].map((name) =>
+            readFile(new URL("./src/offline/" + name, import.meta.url), "utf8"),
+          ),
+        )
+      ).join("\n");
       const hash = createHash("sha256").update(source);
       for (const name of files) {
         const entry = bundle[name];
@@ -105,7 +112,11 @@ function offlineShell(): Plugin {
           )
           .replace(
             "__EPSILON_FILES__",
-            JSON.stringify(files.map((path) => "/" + path)),
+            JSON.stringify(shellFiles.map((path) => "/" + path)),
+          )
+          .replace(
+            "__EPSILON_SLIDE_FONTS__",
+            JSON.stringify(slideFonts.map((path) => "/" + path)),
           ),
       });
     },

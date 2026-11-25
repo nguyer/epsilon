@@ -1,55 +1,50 @@
-import {
-  resolvedFontWeight,
-  type SlideResources,
-  type SlideStyle,
-  type MediaReference,
-} from "@church/slides-model";
-// Current item, then upcoming distinct resources, with a hard bound on video decoders.
-export function upcomingMedia(
-  resources: SlideResources,
-  itemId: string | null,
-  mediaId?: string,
-) {
-  const start = Math.max(
-    0,
-    resources.findIndex((item) => item.id === itemId),
-  );
-  const found = new Map<string, MediaReference>();
-  for (const item of resources.slice(start)) {
-    const current =
-      item.id === itemId && mediaId
-        ? item.media.findIndex((m) => m.id === mediaId)
-        : 0;
-    for (const media of item.media.slice(Math.max(0, current)))
-      if (!found.has(media.id)) found.set(media.id, media);
-    if (found.size >= 3) break;
-  }
-  return [...found.values()].slice(0, 3);
+import { useEffect } from "react";
+import { mediaUrl } from "@church/slides-model";
+import { resolvedFontWeight, type SlideResources } from "@church/slides-model";
+export function prioritizeSlideControl() {
+  navigator.serviceWorker?.controller?.postMessage({
+    type: "SLIDE_CONTROL_ACTIVE",
+  });
 }
-const loadingFonts = new Set<string>();
-export function prepareFonts(styles: SlideStyle[]) {
-  const fonts = new Set(
-    styles
-      .filter((s) => s.font === "barlow")
-      .map(
-        (s) =>
-          `${s.italic ? "italic" : "normal"} ${resolvedFontWeight(s)} 56px Barlow`,
+
+export function usePresentationMedia(
+  resources: SlideResources,
+  serviceId: string,
+) {
+  // The manifest changes with the deck, not with every live cue or preview selection.
+  const manifest = JSON.stringify({
+    paths: [...new Set(resources.flatMap((item) => item.media.map(mediaUrl)))],
+    fonts: [
+      ...new Set(
+        resources
+          .filter((item) => item.style.font === "barlow")
+          .map(
+            ({ style }) =>
+              `${resolvedFontWeight(style)}-${style.italic ? "italic" : "normal"}`,
+          ),
       ),
-  );
-  for (const font of fonts) {
-    if (loadingFonts.has(font) || !document.fonts) continue;
-    loadingFonts.add(font);
-    const started = performance.now();
-    void document.fonts
-      .load(font)
-      .then(() => {
-        performance.measure(`slides:font-ready:${font}`, {
-          start: started,
-          end: performance.now(),
-        });
-      })
-      .catch(() => {
-        loadingFonts.delete(font);
+    ],
+  });
+  useEffect(() => {
+    const worker = navigator.serviceWorker;
+    if (!worker) return;
+    const { paths, fonts } = JSON.parse(manifest) as {
+      paths: string[];
+      fonts: string[];
+    };
+    const update = () =>
+      worker.controller?.postMessage({
+        type: "WARM_SLIDE_MEDIA",
+        paths,
+        fonts,
       });
-  }
+    update();
+    worker.addEventListener("controllerchange", update);
+    window.addEventListener("online", update);
+    return () => {
+      worker.removeEventListener("controllerchange", update);
+      window.removeEventListener("online", update);
+      worker.controller?.postMessage({ type: "WARM_SLIDE_MEDIA", paths: [] });
+    };
+  }, [manifest, serviceId]);
 }

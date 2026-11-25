@@ -12,7 +12,11 @@ import {
   revisionInput,
 } from "@church/planning-model";
 import { mediaLibrary, validateMedia } from "./media.js";
-import { slidesRealtime } from "./slides-realtime.js";
+import {
+  liveCueInput,
+  slidesRealtime,
+  type LiveCue,
+} from "./slides-realtime.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Database } from "@church/database";
 import {
@@ -291,6 +295,7 @@ export async function slides(
   }
   const hub = slidesRealtime(app, {
     authenticate,
+    takeLive,
     themes: () => themeCatalog(db),
     room,
     output,
@@ -467,70 +472,69 @@ export async function slides(
       return save(item.record.key, input.revision, data, user.name);
     },
   );
+  async function takeLive(
+    serviceId: string,
+    input: LiveCue,
+    user: { name: string },
+    originClientId?: string,
+  ) {
+    const current = await room(serviceId);
+    if (current.service.isTemplate)
+      throw new ErrorResponse(
+        400,
+        "Templates cannot be sent live. Create a service from the template first.",
+      );
+    let output: OutputState =
+      (current.live.data as OutputState | null) ?? blank;
+    if (input.blank !== undefined) output = { ...output, blank: input.blank };
+    else {
+      const item = current.items.find((i) => i.id === input.itemId),
+        slide = item?.slides.find((s) => s.id === input.slideId);
+      if (!item || !slide)
+        throw new ErrorResponse(
+          409,
+          "That slide changed or was removed. Select it again.",
+        );
+      if (
+        item.record.revision !== input.itemRevision ||
+        item.sourceHash !== input.sourceHash
+      )
+        throw new ErrorResponse(
+          409,
+          "This slide changed. Review it before sending it live.",
+        );
+      output = {
+        itemId: item.id,
+        slideId: slide.id,
+        text: slide.text,
+        media: slide.media,
+        style: item.style,
+        blank: false,
+        confidence: confidenceForSlide(
+          current.items,
+          item.id,
+          slide.id,
+          output,
+        ),
+      };
+    }
+    const result = await save(
+      current.live.key,
+      input.revision,
+      output,
+      user.name,
+    );
+    hub.live(current.service.id, result, originClientId);
+    return result;
+  }
   app.put<{ Params: { id: string } }>(
     "/api/slides/services/:id/live",
-    async (req) => {
-      const user = await operator(req),
-        current = await room(uuid.parse(req.params.id));
-      if (current.service.isTemplate)
-        throw new ErrorResponse(
-          400,
-          "Templates cannot be sent live. Create a service from the template first.",
-        );
-      const input = z
-        .object({
-          revision: z.number().int().min(0),
-          blank: z.boolean().optional(),
-          itemId: uuid.optional(),
-          slideId: z.string().max(100).optional(),
-          itemRevision: z.number().int().optional(),
-          sourceHash: z.string().optional(),
-        })
-        .strict()
-        .parse(req.body);
-      let output: OutputState =
-        (current.live.data as OutputState | null) ?? blank;
-      if (input.blank !== undefined) output = { ...output, blank: input.blank };
-      else {
-        const item = current.items.find((i) => i.id === input.itemId),
-          slide = item?.slides.find((s) => s.id === input.slideId);
-        if (!item || !slide)
-          throw new ErrorResponse(
-            409,
-            "That slide changed or was removed. Select it again.",
-          );
-        if (
-          item.record.revision !== input.itemRevision ||
-          item.sourceHash !== input.sourceHash
-        )
-          throw new ErrorResponse(
-            409,
-            "This slide changed. Review it before sending it live.",
-          );
-        output = {
-          itemId: item.id,
-          slideId: slide.id,
-          text: slide.text,
-          media: slide.media,
-          style: item.style,
-          blank: false,
-          confidence: confidenceForSlide(
-            current.items,
-            item.id,
-            slide.id,
-            output,
-          ),
-        };
-      }
-      const result = await save(
-        current.live.key,
-        input.revision,
-        output,
-        user.name,
-      );
-      hub.live(current.service.id, result);
-      return result;
-    },
+    async (req) =>
+      takeLive(
+        uuid.parse(req.params.id),
+        liveCueInput.parse(req.body),
+        await operator(req),
+      ),
   );
   app.get<{ Params: { id: string } }>("/api/slides/output/:id", async (req) => {
     const current = await output(uuid.parse(req.params.id));

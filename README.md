@@ -683,21 +683,22 @@ login token is added. Apply database migrations when updating an installation.
 
 ### Slides resource preparation
 
-The default Barlow Medium font is preloaded from the initial HTML. Opening a
-service also requests the Barlow weights/styles used by its items. The controller
-and audience window each prepare up to three distinct current/upcoming media
-assets independently. Idle videos are buffered in a small reusable element pool;
-images are decoded ahead of display. Changing service order or formatting updates
-the audience resource manifest over the existing WebSocket. The live slide is
-still delivered immediately, without waiting for preparation.
+The controller sends live cues and receives acknowledgements on its existing
+WebSocket. The server validates revisions and sends updates directly to the
+other controllers and outputs. Media preparation runs separately.
 
-This is best-effort browser buffering, not an offline download or a guarantee that
-an entire video is resident. Devices can limit preloading, and video encoding and
-connection speed still affect startup. No video conversion is performed. Developer
-Tools Performance entries named `slides:font-ready:*` and `slides:video-ready:*`
-record preparation durations; video readiness means the first frame is available,
-not that the whole file has downloaded. Test cold and warm loads separately on
-the actual output device when comparing performance.
+On secure origins with an active service worker, the controller and audience
+window queue their current presentation's images, videos, and Barlow fonts.
+Tabs share one paced background download per browser origin. Media downloads
+use small ranges and pause between transfers during cue activity. An asset can
+play directly from the server while its cached copy is unavailable.
+
+Complete downloads are reused across services. Assets expire after seven days
+without use and are cleaned up on access or presentation preparation. The cache
+uses up to 256 MiB, with a 100 MiB limit per media file, subject to browser storage
+availability. Browsers can evict cached data. A cold, high-bitrate video can still
+consume substantial bandwidth while it streams. Compare cold and warm playbacks
+on the actual output devices when measuring performance.
 
 ### Media workspace and Trash
 

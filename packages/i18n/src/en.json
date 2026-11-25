@@ -963,5 +963,8 @@
   "Required roles: {v0}": "Required roles: {v0}",
   "Group options": "Group options",
   "Remove group": "Remove group",
-  "{v0}, app menu": "{v0}, app menu"
+  "{v0}, app menu": "{v0}, app menu",
+  "Slides is disconnected.": "Slides is disconnected.",
+  "The slide change was not acknowledged.": "The slide change was not acknowledged.",
+  "Choose a service before sending a slide live.": "Choose a service before sending a slide live."
 }
