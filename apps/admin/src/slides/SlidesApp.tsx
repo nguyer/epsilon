@@ -729,7 +729,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   return (
     <div className="slides-app slides-console" data-appearance={appearance}>
       <header className="slides-header">
-        <AppBrand app="slides" />
+        <AppBrand app="slides" beforeLeave={leaveDraft} />
 
         <span className="toolbar-service-title">
           {services.find((s) => s.id === serviceId)?.title ??

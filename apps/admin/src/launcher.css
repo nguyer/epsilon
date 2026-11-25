@@ -2,13 +2,6 @@
   position: relative;
   flex-shrink: 0;
 }
-.app-launcher-toggle {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  padding: 10px;
-}
 .app-launcher svg {
   width: 24px;
   height: 24px;
@@ -19,15 +12,11 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.app-launcher-toggle svg {
-  fill: currentColor;
-  stroke: none;
-}
 .app-launcher .app-launcher-links {
   position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  width: 290px;
+  top: 100%;
+  inset-inline-start: 0;
+  width: min(290px, calc(100vw - 76px));
   padding: 16px;
   margin: 0;
   display: block;
@@ -76,20 +65,13 @@
   border-color: var(--cue, #996400);
 }
 
-header > .app-launcher {
-  margin-left: auto;
-}
-.slides-header > .app-launcher {
-  margin-left: 0;
-}
-/* The login form has no full toolbar, but its launcher still lives on the right. */
-.slides-login > .app-launcher {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.musician-top > .app-launcher {
-  flex: 0 0 auto;
+.app-launcher .app-launcher-links a.launcher-home-link {
+  flex-direction: row;
+  justify-content: flex-start;
+  min-height: 44px;
+  padding: 8px 10px;
+  margin-bottom: 14px;
+  border-color: transparent;
 }
 
 .app-launcher .app-launcher-links a.system-settings-link {
@@ -121,7 +103,40 @@ header > .app-launcher {
   gap: 12px;
   flex-shrink: 0;
 }
-.app-brand > .app-icon {
+.app-brand .app-launcher {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.app-brand {
+  --brand-gap: 12px;
+}
+.platform-app[data-appearance] header .app-brand button.app-launcher-brand,
+.slides-app[data-appearance]
+  .slides-header
+  .app-brand
+  button.app-launcher-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--brand-gap);
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+}
+.app-launcher-brand > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app-brand .app-launcher-brand > .app-icon {
   width: 28px;
   height: 28px;
   flex-basis: 28px;
@@ -144,9 +159,6 @@ header > .app-launcher {
   height: 44px;
   padding: 10px;
 }
-.account-toolbar > .app-launcher {
-  margin: 0;
-}
 .musician-top h2 {
   font-size: 16px;
   margin: 0;
@@ -156,6 +168,7 @@ header > .app-launcher {
     gap: 4px;
   }
   .app-brand {
+    --brand-gap: 8px;
     gap: 8px;
   }
   .app-brand h1 {
@@ -213,7 +226,7 @@ header > .app-launcher {
 .account-menu .account-menu-panel {
   position: absolute;
   z-index: 1000;
-  top: calc(100% + 10px);
+  top: 100%;
   right: 0;
   width: 200px;
   max-width: calc(100vw - 24px);
@@ -260,4 +273,31 @@ header > .app-launcher {
 .account-menu-panel > p {
   margin: 8px;
   font-size: 13px;
+}
+
+/* Hidden popouts stay mounted so dismissal can animate as well as opening. */
+:is(.app-launcher-links, .account-menu-panel) {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 140ms ease-out,
+    transform 140ms ease-out;
+}
+:is(.app-launcher-links, .account-menu-panel)[inert] {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition:
+    opacity 120ms ease-in,
+    transform 120ms ease-in,
+    visibility 0s 120ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.app-launcher-links, .account-menu-panel),
+  :is(.app-launcher-links, .account-menu-panel)[inert] {
+    transition: none;
+    transform: none;
+  }
 }

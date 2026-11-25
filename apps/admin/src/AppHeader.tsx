@@ -1,11 +1,18 @@
 import { t as tr } from "./i18n";
 import { SidebarToggle } from "./Sidebar";
 import type { ReactNode } from "react";
-import { AppIcon } from "./AppIcon";
 import { AppLauncher } from "./AppLauncher";
 import { AccountMenu } from "./AccountMenu";
 import { apps } from "./routes";
-export function AppBrand({ app }: { app: string }) {
+export function AppBrand({
+  app,
+  title,
+  beforeLeave,
+}: {
+  app: string;
+  title?: string;
+  beforeLeave?: () => Promise<boolean>;
+}) {
   const entry = apps.find((a) => a.path === "/" + app),
     name =
       app === "home"
@@ -16,8 +23,10 @@ export function AppBrand({ app }: { app: string }) {
   return (
     <div className="app-brand">
       <SidebarToggle />
-      <AppIcon
-        name={
+      <AppLauncher
+        name={title ?? name}
+        beforeLeave={beforeLeave}
+        icon={
           app === "home"
             ? "bible"
             : app === "account"
@@ -25,7 +34,6 @@ export function AppBrand({ app }: { app: string }) {
               : (entry?.icon ?? "settings")
         }
       />
-      <h1>{name}</h1>
     </div>
   );
 }
@@ -45,7 +53,6 @@ export function AccountToolbar({
       {status}
       {beforeApps}
       {children}
-      <AppLauncher beforeLeave={beforeLeave} />
       <AccountMenu beforeLeave={beforeLeave} />
     </div>
   );

@@ -962,5 +962,6 @@
   "Open roles: {v0}": "Open roles: {v0}",
   "Required roles: {v0}": "Required roles: {v0}",
   "Group options": "Group options",
-  "Remove group": "Remove group"
+  "Remove group": "Remove group",
+  "{v0}, app menu": "{v0}, app menu"
 }

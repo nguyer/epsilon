@@ -962,5 +962,6 @@
   "Open roles: {v0}": "Roles sin asignar: {v0}",
   "Required roles: {v0}": "Roles requeridos: {v0}",
   "Group options": "Opciones del grupo",
-  "Remove group": "Quitar grupo"
+  "Remove group": "Quitar grupo",
+  "{v0}, app menu": "{v0}, menú de aplicaciones"
 }

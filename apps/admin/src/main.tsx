@@ -68,17 +68,14 @@ function App() {
       </Suspense>
     );
   const plans = path.startsWith("/plans");
+  const beforeLeave = plans
+    ? undefined
+    : () => songEditor.current?.beforeLeave() ?? Promise.resolve(true);
   return (
     <>
       <header>
-        <AppBrand app={plans ? "plans" : "songs"} />
-        <AccountToolbar
-          beforeLeave={
-            plans
-              ? undefined
-              : () => songEditor.current?.beforeLeave() ?? Promise.resolve(true)
-          }
-        />
+        <AppBrand app={plans ? "plans" : "songs"} beforeLeave={beforeLeave} />
+        <AccountToolbar beforeLeave={beforeLeave} />
       </header>
       {plans ? (
         <ServicePlanner
@@ -112,7 +109,7 @@ function Root() {
     return (
       <>
         <header>
-          <h1>{tr("Page not found")}</h1>
+          <AppBrand app="home" title={tr("Page not found")} />
           <AccountToolbar />
         </header>
         <p className="content">{tr("Choose an app to continue.")}</p>

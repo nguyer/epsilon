@@ -24,7 +24,7 @@ import { setAudioCacheUser } from "./audio/range-cache";
 import "./signin.css";
 import { SidebarProvider } from "./Sidebar";
 import { LoadingShell } from "./LoadingShell";
-import { AccountToolbar } from "./AppHeader";
+import { AccountToolbar, AppBrand } from "./AppHeader";
 import { canAccess, type CurrentUser } from "./access";
 export { canAccess } from "./access";
 const Auth = createContext<CurrentUser | null>(null);
@@ -353,7 +353,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             ) : (
               <>
                 <header>
-                  <h1>{tr("Access unavailable")}</h1>
+                  <AppBrand app="home" title={tr("Access unavailable")} />
                   <AccountToolbar />
                 </header>
                 <p className="content">
