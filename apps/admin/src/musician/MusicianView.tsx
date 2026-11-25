@@ -20,6 +20,8 @@ import {
   chartsTracksKey,
 } from "../browser-setting";
 import { CapoMenu } from "./CapoMenu";
+import { AnnotationMenu } from "./AnnotationMenu";
+import type { AnnotationOptions } from "./AnnotationLayer";
 import { capoKey } from "./capo";
 import { Sidebar, SidebarLevels, SidebarBack, useSidebar } from "../Sidebar";
 import { ServiceSelector } from "../slides/ServiceSelector";
@@ -102,6 +104,17 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   const keepAwake = useKeepAwake("charts");
   const capoSaves = useRef<Promise<unknown>>(Promise.resolve());
   const [capos, setCapos] = useState<Record<string, number>>({});
+  const [annotations, setAnnotations] = useState<AnnotationOptions>({
+    enabled: false,
+    tool: "pen",
+    text: "",
+    penColor: "#d94634",
+    highlightColor: "#ffdf42",
+    penThickness: 2.5,
+    highlightThickness: 24,
+  });
+  const [annotationActions, setAnnotationActions] =
+    useState<HTMLDivElement | null>(null);
   const [tracksEnabled, setTracksEnabled] = useBrowserBoolean(
     chartsTracksKey,
     true,
@@ -383,8 +396,12 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     setReaderSelection({ itemId: target.id, page: last ? -1 : 0 });
     setSidebarItems(true);
   }
-  useChartAction("previous-song", () => navigate(index - 1));
-  useChartAction("next-song", () => navigate(index + 1));
+  useChartAction("previous-song", () => {
+    if (!annotations.enabled) navigate(index - 1);
+  });
+  useChartAction("next-song", () => {
+    if (!annotations.enabled) navigate(index + 1);
+  });
   const nextItem = queue[index + 1];
   useEffect(() => {
     const controller = new AbortController();
@@ -511,43 +528,58 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             </>
           }
           beforeApps={
-            <CapoMenu
-              musicalKey={arrangement?.musicalKey}
-              value={plan && item ? (capos[capoKey(plan.id, item.id)] ?? 0) : 0}
-              disabled={!arrangement?.chart.trim()}
-              change={(value) => {
-                if (!plan || !item || !arrangement?.chart.trim()) return;
-                transition.cancel();
-                setCapos((old) => ({
-                  ...old,
-                  [capoKey(plan.id, item.id)]: value,
-                }));
-                const path = `/chart-preferences/services/${plan.id}/items/${item.id}`;
-                capoSaves.current = capoSaves.current
-                  .then(async () => {
-                    const saved = snapshotRef.current;
-                    if (saved) {
-                      const updated = {
-                        ...saved,
-                        preferences: { ...saved.preferences, [item.id]: value },
-                      };
-                      await offlineServices.put(updated);
-                      snapshotRef.current = updated;
-                      return;
-                    }
-                    return api(path, "PATCH", { capo: value });
-                  })
-                  .catch(() => {
-                    setError(
-                      tr(
-                        "Transpose could not be saved. Check your connection and select the value again.",
-                      ),
-                    );
-                  });
-                setDocumentChoices((old) => ({ ...old, [item.id]: null }));
-                setReaderSelection({ itemId: item.id, page: 0 });
-              }}
-            />
+            <>
+              <AnnotationMenu
+                options={annotations}
+                disabled={settings || !arrangement}
+                change={(update) =>
+                  setAnnotations((options) => ({ ...options, ...update }))
+                }
+                actionsRef={setAnnotationActions}
+              />
+              <CapoMenu
+                musicalKey={arrangement?.musicalKey}
+                value={
+                  plan && item ? (capos[capoKey(plan.id, item.id)] ?? 0) : 0
+                }
+                disabled={annotations.enabled || !arrangement?.chart.trim()}
+                change={(value) => {
+                  if (!plan || !item || !arrangement?.chart.trim()) return;
+                  transition.cancel();
+                  setCapos((old) => ({
+                    ...old,
+                    [capoKey(plan.id, item.id)]: value,
+                  }));
+                  const path = `/chart-preferences/services/${plan.id}/items/${item.id}`;
+                  capoSaves.current = capoSaves.current
+                    .then(async () => {
+                      const saved = snapshotRef.current;
+                      if (saved) {
+                        const updated = {
+                          ...saved,
+                          preferences: {
+                            ...saved.preferences,
+                            [item.id]: value,
+                          },
+                        };
+                        await offlineServices.put(updated);
+                        snapshotRef.current = updated;
+                        return;
+                      }
+                      return api(path, "PATCH", { capo: value });
+                    })
+                    .catch(() => {
+                      setError(
+                        tr(
+                          "Transpose could not be saved. Check your connection and select the value again.",
+                        ),
+                      );
+                    });
+                  setDocumentChoices((old) => ({ ...old, [item.id]: null }));
+                  setReaderSelection({ itemId: item.id, page: 0 });
+                }}
+              />
+            </>
           }
         >
           <button
@@ -747,6 +779,16 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               {nextStatus && <p className="muted">{nextStatus}</p>}
               <PedalControls />
               {tracksEnabled && !offline && !snapshot && <AudioPartRouting />}
+              <p className="muted">
+                {tr("Charts build {v0}", {
+                  v0: import.meta.env.DEV
+                    ? tr("Development build")
+                    : new URL(import.meta.url).pathname
+                        .split("/")
+                        .at(-1)
+                        ?.replace(/^MusicianView-|\.js$/g, ""),
+                })}
+              </p>
             </section>
           )}
           <div
@@ -786,6 +828,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             {plan && item && (
               <MusicPage
                 key={plan.id}
+                userId={user.id}
                 motion={transition}
                 selection={readerSelection}
                 songs={queue.map((entry) => {
@@ -811,6 +854,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                           : (arr?.resources.find((r) => r.kind === "pdf")?.id ??
                             null),
                     chart: arr?.chart ?? "",
+                    arrangementId: arr?.id,
                     title: value?.title ?? entry.songTitle ?? tr("Song"),
                     identity: arr
                       ? `${arr.id}:${chartIdentity(arr.chart)}`
@@ -845,10 +889,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                       page,
                     });
                 }}
-                tool="turn"
-                text=""
-                color="#d94634"
-                penOnly
+                annotations={annotations}
+                annotationActions={annotationActions}
               />
             )}
             {!plan && !loading && (

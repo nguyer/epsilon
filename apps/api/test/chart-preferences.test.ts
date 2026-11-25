@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes, createHash } from "node:crypto";
+import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ import {
 import { eq, inArray } from "drizzle-orm";
 import { buildApp } from "../src/app.js";
 test(
-  "transpose preferences persist per user and service entry with Charts permission",
+  "transpose and private chart annotations persist with Charts permission",
   { skip: !process.env.TEST_DATABASE_URL },
   async () => {
     process.env.NODE_ENV = "test";
@@ -129,6 +129,44 @@ test(
       assert.deepEqual((await app.inject({ url: path, headers: a })).json(), {
         [items[0].id]: 0,
       });
+      const annotationsPath =
+        "/api/chart-preferences/annotations/" + arr.id + "/chart:abcd:10";
+      const first = {
+        id: randomUUID(),
+        mark: { kind: "text", text: "Hold", at: [0.2, 0.3], color: "#000000" },
+        anchor: {
+          kind: "chart",
+          row: 0,
+          column: 3,
+          origin: [21, 30],
+          width: 600,
+          height: 400,
+          font: 18,
+        },
+      };
+      const second = { ...first, id: randomUUID() };
+      const saveMarks = (
+        headers: typeof a,
+        put: (typeof first)[],
+        remove: string[],
+      ) =>
+        app.inject({
+          method: "PATCH",
+          url: annotationsPath,
+          headers,
+          payload: { put, remove },
+        });
+      assert.equal((await saveMarks(blocked, [first], [])).statusCode, 403);
+      assert.equal((await saveMarks(a, [first], [])).statusCode, 200);
+      assert.equal((await saveMarks(a, [second], [])).statusCode, 200);
+      const readMarks = async (headers: typeof a) =>
+        (await app.inject({ url: annotationsPath, headers })).json();
+      assert.deepEqual(await readMarks(b), []);
+      assert.equal((await readMarks(a)).length, 2);
+      assert.equal((await saveMarks(b, [], [first.id])).statusCode, 200);
+      assert.equal((await readMarks(a)).length, 2);
+      assert.equal((await saveMarks(a, [], [first.id])).statusCode, 200);
+      assert.deepEqual(await readMarks(a), [second]);
       const [unchanged] = await c.db
         .select()
         .from(arrangements)

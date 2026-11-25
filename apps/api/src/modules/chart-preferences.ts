@@ -1,11 +1,18 @@
 import type { FastifyInstance } from "fastify";
 import {
   chartItemPreferences,
+  chartAnnotations,
+  arrangements,
+  resources,
   serviceItems,
   services,
   type Database,
 } from "@church/database";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import {
+  chartAnnotationDocument,
+  chartAnnotationPatch,
+} from "@church/music-model";
 import { z } from "zod";
 import type { peopleAuth } from "./people.js";
 const id = z.string().uuid();
@@ -14,6 +21,93 @@ export async function chartPreferences(
   db: Database,
   auth: ReturnType<typeof peopleAuth>,
 ) {
+  const annotationPath =
+    "/api/chart-preferences/annotations/:arrangementId/:document";
+  const annotationParams = z.object({
+    arrangementId: id,
+    document: chartAnnotationDocument,
+  });
+  function annotationScope(
+    userId: string,
+    arrangementId: string,
+    document: string,
+  ) {
+    return and(
+      eq(chartAnnotations.userId, userId),
+      eq(chartAnnotations.arrangementId, arrangementId),
+      eq(chartAnnotations.document, document),
+    );
+  }
+  app.get(annotationPath, async (req) => {
+    const user = await auth.requireApps(req, "charts");
+    const { arrangementId, document } = annotationParams.parse(req.params);
+    const rows = await db
+      .select({ data: chartAnnotations.data })
+      .from(chartAnnotations)
+      .where(annotationScope(user.id, arrangementId, document))
+      .orderBy(asc(chartAnnotations.createdAt), asc(chartAnnotations.id));
+    return rows.map(({ data }) => data);
+  });
+  app.patch(annotationPath, async (req, reply) => {
+    const user = await auth.requireApps(req, "charts");
+    const { arrangementId, document } = annotationParams.parse(req.params);
+    const { put, remove } = chartAnnotationPatch.parse(req.body);
+    const pdf = document.startsWith("pdf:");
+    if (put.some(({ anchor }) => (anchor.kind === "pdf") !== pdf))
+      return reply
+        .code(400)
+        .send({ message: "Annotation does not match this chart." });
+    const exists = pdf
+      ? await db
+          .select({ id: resources.id })
+          .from(resources)
+          .where(
+            and(
+              eq(resources.id, document.slice(4)),
+              eq(resources.arrangementId, arrangementId),
+              eq(resources.kind, "pdf"),
+            ),
+          )
+      : await db
+          .select({ id: arrangements.id })
+          .from(arrangements)
+          .where(eq(arrangements.id, arrangementId));
+    if (!exists.length)
+      return reply
+        .code(404)
+        .send({ message: "Arrangement or chart not found." });
+    await db.transaction(async (tx) => {
+      if (remove.length)
+        await tx
+          .delete(chartAnnotations)
+          .where(
+            and(
+              annotationScope(user.id, arrangementId, document),
+              inArray(chartAnnotations.id, remove),
+            ),
+          );
+      for (const data of put)
+        await tx
+          .insert(chartAnnotations)
+          .values({
+            id: data.id,
+            userId: user.id,
+            arrangementId,
+            document,
+            data,
+          })
+          .onConflictDoUpdate({
+            target: [
+              chartAnnotations.userId,
+              chartAnnotations.arrangementId,
+              chartAnnotations.document,
+              chartAnnotations.id,
+            ],
+            set: { data },
+          });
+    });
+    return { saved: true };
+  });
   app.get<{ Params: { serviceId: string } }>(
     "/api/chart-preferences/services/:serviceId",
     async (req, reply) => {

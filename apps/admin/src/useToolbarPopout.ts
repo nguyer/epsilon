@@ -7,9 +7,12 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+import { isPenHover } from "./input-modality";
+
 export function useToolbarPopout() {
   const [open, setOpen] = useState(false);
   const pinned = useRef(false);
+  const hoveringPen = useRef<number | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -45,11 +48,25 @@ export function useToolbarPopout() {
       onPointerEnter(event: ReactPointerEvent<HTMLDivElement>) {
         if (event.pointerType === "mouse") setOpen(true);
       },
+      onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+        if (isPenHover(event) && hoveringPen.current !== event.pointerId) {
+          hoveringPen.current = event.pointerId;
+          setOpen(true);
+        }
+      },
       onPointerLeave(event: ReactPointerEvent<HTMLDivElement>) {
+        const penLeaving =
+          hoveringPen.current === event.pointerId &&
+          event.pointerType === "pen";
+        if (penLeaving) hoveringPen.current = null;
         const focus = document.activeElement;
         const focusInPanel =
           focus !== trigger.current && host.current?.contains(focus);
-        if (event.pointerType === "mouse" && !pinned.current && !focusInPanel)
+        if (
+          (event.pointerType === "mouse" || penLeaving) &&
+          !pinned.current &&
+          !focusInPanel
+        )
           close();
       },
       onBlur(event: FocusEvent<HTMLDivElement>) {

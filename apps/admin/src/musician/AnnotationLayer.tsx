@@ -1,202 +1,531 @@
 import { t as tr } from "../i18n";
-import { useRef, useState, type PointerEvent } from "react";
-import { notesKey, readNotes, writeNotes, type Mark } from "./annotations";
-export type Tool = "turn" | "text" | "pen" | "highlight";
-export function AnnotationLayer({
-  pageKey,
-  showControls = true,
-  tool,
-  text,
-  color,
-  penOnly,
-}: {
-  pageKey: string;
-  showControls?: boolean;
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import { AppIcon } from "../AppIcon";
+import { isPenHover } from "../input-modality";
+import { Modal } from "../slides/Modal";
+import { annotationSaveQueue, readNotes, type Mark } from "./annotations";
+import type { StoredChartMark } from "@church/music-model";
+import type { layoutChart } from "./chord-chart";
+import { chartNoteId, type ChartNoteDocument } from "./chart-note-store";
+import {
+  anchorAnnotation,
+  measureAnnotationPage,
+  projectAnnotation,
+  type AnnotationGeometry,
+} from "./annotation-anchors";
+
+export type Tool = "text" | "pen" | "highlight" | "erase";
+export type AnnotationOptions = {
+  enabled: boolean;
   tool: Tool;
   text: string;
-  color: string;
-  penOnly: boolean;
-}) {
-  const [initial] = useState(() => {
-    try {
-      return { marks: readNotes(localStorage, pageKey), error: "" };
-    } catch {
-      return {
-        marks: [] as Mark[],
-        error: tr(
-          "Saved annotations could not be read. They have been preserved. Export browser data before clearing storage.",
-        ),
-      };
+  penColor: string;
+  highlightColor: string;
+  penThickness: number;
+  highlightThickness: number;
+};
+type Stroke = Extract<Mark, { points: unknown }>;
+type Gesture = { id: number; pointerType: string } & (
+  { kind: "draw"; mark: Stroke } | { kind: "erase"; erased: Set<string> }
+);
+export function AnnotationLayer({
+  noteDocument,
+  legacyKey,
+  page,
+  layout,
+  width,
+  height,
+  actionsHost,
+  enabled,
+  tool,
+  text,
+  penColor,
+  highlightColor,
+  penThickness,
+  highlightThickness,
+}: {
+  noteDocument: ChartNoteDocument;
+  legacyKey: string;
+  page: number;
+  layout: ReturnType<typeof layoutChart> | null;
+  width: number;
+  height: number;
+  actionsHost?: HTMLDivElement | null;
+} & AnnotationOptions) {
+  const layer = useRef<SVGSVGElement>(null);
+  const [geometry, setGeometry] = useState<AnnotationGeometry | null>(null);
+  const [clearSelection, setClearSelection] = useState<Set<string> | null>(
+    null,
+  );
+  const [draft, setDraft] = useState<Stroke | null>(null);
+  const [erased, setErased] = useState<Set<string> | null>(null);
+  const [past, setPast] = useState<
+    { added: string[]; removed: StoredChartMark[] }[]
+  >([]);
+  const { records, error } = useSyncExternalStore(
+    noteDocument.subscribe,
+    noteDocument.snapshot,
+    noteDocument.snapshot,
+  );
+  const draftFrame = useRef<number | null>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const queue = useMemo(
+    () => annotationSaveQueue<true>(noteDocument.flush),
+    [noteDocument],
+  );
+  const font = layout?.font ?? 18;
+  const isPdf = !layout;
+  useEffect(() => {
+    const surface = layer.current;
+    if (!enabled || !surface) return;
+    function keepDrawingInCharts(event: TouchEvent) {
+      // WebKit can hand rapid Pencil contacts to Scribble even on an SVG.
+      // Claim stylus touches on this surface only. Toolbar taps and text input keep their defaults.
+      if (
+        event.cancelable &&
+        Array.from(event.changedTouches).some(
+          (contact) =>
+            (contact as Touch & { touchType?: string }).touchType === "stylus",
+        )
+      )
+        event.preventDefault();
     }
-  });
-  const [marks, setMarks] = useState(initial.marks),
-    [draft, setDraft] = useState<Mark | null>(null),
-    [error, setError] = useState(initial.error);
-  const saved = useRef<string | null | undefined>(undefined);
-  if (saved.current === undefined) {
-    try {
-      saved.current = localStorage.getItem(notesKey(pageKey));
-    } catch {
-      saved.current = null;
-    }
-  }
-  const stroke = useRef<{
-    id: number;
-    mark: Extract<Mark, { points: unknown }>;
-  } | null>(null);
-  function point(e: PointerEvent<SVGSVGElement>): [number, number] {
-    const box = e.currentTarget.getBoundingClientRect();
-    return [
-      Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)),
-      Math.min(1, Math.max(0, (e.clientY - box.top) / box.height)),
-    ];
-  }
-  function save(next: Mark[]) {
-    setMarks(next);
-    try {
-      if (localStorage.getItem(notesKey(pageKey)) !== saved.current)
-        throw new Error(
-          tr(
-            "Another tab changed this page. Export your notes and reopen the page before editing.",
-          ),
-        );
-      writeNotes(localStorage, pageKey, next);
-      saved.current = localStorage.getItem(notesKey(pageKey));
-      setMarks(next);
-      setError("");
-    } catch (e) {
-      setError(
-        (e as Error).message +
-          tr(
-            " Annotations were not saved. Storage may be full or unavailable. Export your notes before leaving this page.",
-          ),
-      );
-    }
-  }
-  function begin(e: PointerEvent<SVGSVGElement>) {
+    const options = { passive: false };
+    surface.addEventListener("touchstart", keepDrawingInCharts, options);
+    surface.addEventListener("touchmove", keepDrawingInCharts, options);
+    return () => {
+      surface.removeEventListener("touchstart", keepDrawingInCharts);
+      surface.removeEventListener("touchmove", keepDrawingInCharts);
+    };
+  }, [enabled]);
+  useLayoutEffect(() => {
+    if (layer.current) setGeometry(measureAnnotationPage(layer.current, font));
+  }, [layout?.signature, page, width, height, font]);
+  useEffect(() => {
     if (
-      tool === "turn" ||
-      initial.error ||
-      stroke.current ||
-      !e.isPrimary ||
-      e.button !== 0
+      !geometry?.width ||
+      !geometry.height ||
+      noteDocument.importedLegacy(legacyKey)
     )
       return;
-    if (tool !== "text" && penOnly && e.pointerType === "touch") return;
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      const legacy = readNotes(localStorage, legacyKey);
+      noteDocument.importLegacy(
+        legacyKey,
+        legacy.flatMap((mark) => {
+          const anchor = anchorAnnotation(mark, page, isPdf, geometry);
+          return anchor ? [{ id: chartNoteId(), anchor, mark }] : [];
+        }),
+      );
+    } catch {
+      // Leave the original value available for recovery.
+    }
+  }, [geometry, legacyKey, noteDocument, page, isPdf]);
+  useEffect(() => {
+    const flushWhenHidden = () => {
+      if (document.visibilityState === "hidden") queue.flush();
+    };
+    window.addEventListener("pagehide", queue.flush);
+    document.addEventListener("visibilitychange", flushWhenHidden);
+    return () => {
+      window.removeEventListener("pagehide", queue.flush);
+      document.removeEventListener("visibilitychange", flushWhenHidden);
+      if (draftFrame.current !== null) {
+        cancelAnimationFrame(draftFrame.current);
+        draftFrame.current = null;
+      }
+      queue.flush();
+    };
+  }, [queue]);
+  const visible = useMemo(
+    () =>
+      records.flatMap((entry) => {
+        if (!geometry) return [];
+        const mark = projectAnnotation(
+          entry,
+          page,
+          geometry,
+          layout?.chartRows ?? [],
+        );
+        return mark ? [{ id: entry.id, mark }] : [];
+      }),
+    [records, geometry, layout?.chartRows, page],
+  );
+  function commit(put: StoredChartMark[], remove: ReadonlySet<string>) {
+    if (!put.length && !remove.size) return;
+    const removed = noteDocument
+      .snapshot()
+      .records.filter(({ id }) => remove.has(id));
+    setPast((history) => [
+      ...history.slice(-49),
+      { added: put.map(({ id }) => id), removed },
+    ]);
+    noteDocument.edit(put, [...remove]);
+    queue.enqueue(true);
+  }
+  function addMark(mark: Mark) {
+    if (!geometry) return;
+    const anchor = anchorAnnotation(mark, page, isPdf, geometry);
+    if (anchor) commit([{ id: chartNoteId(), mark, anchor }], new Set());
+  }
+  function undo() {
+    const previous = past.at(-1);
+    if (!previous || gesture.current) return;
+    setPast(past.slice(0, -1));
+    noteDocument.edit(previous.removed, previous.added);
+    queue.enqueue(true);
+  }
+  function eraseAt(event: PointerEvent<SVGSVGElement>, visited: Set<string>) {
+    const svg = event.currentTarget;
+    const target = svg.ownerDocument
+      .elementFromPoint(event.clientX, event.clientY)
+      ?.closest("[data-annotation-id]");
+    const id = target?.getAttribute("data-annotation-id");
+    if (!target || !svg.contains(target) || !id || visited.has(id)) return;
+    visited.add(id);
+    setErased(new Set(visited));
+  }
+  function begin(event: PointerEvent<SVGSVGElement>) {
+    if (
+      !enabled ||
+      !geometry ||
+      (!event.isPrimary && event.pointerType !== "pen") ||
+      event.button !== 0
+    )
+      return;
+    start(event);
+  }
+  function start(event: PointerEvent<SVGSVGElement>) {
+    const active = gesture.current;
+    if (active) {
+      // A new pen contact can arrive after a missing lift, or while a palm rests on the display.
+      if (
+        event.pointerType !== "pen" ||
+        (active.pointerType !== "pen" && active.pointerType !== "touch")
+      )
+        return;
+      interrupt(active);
+    }
+    event.stopPropagation();
+    const box = event.currentTarget.getBoundingClientRect();
     if (tool === "text") {
-      if (text.trim())
-        save([
-          ...marks,
-          {
-            kind: "text",
-            at: point(e),
-            text: text.trim().slice(0, 300),
-            color,
-          },
-        ]);
+      const note = text.trim();
+      if (note)
+        addMark({
+          kind: "text",
+          at: point(event, box),
+          text: note,
+          color: "#1b1b1b",
+        });
       return;
     }
-    const mark = { kind: tool, points: [point(e)], color } as Extract<
-      Mark,
-      { points: unknown }
-    >;
-    stroke.current = { id: e.pointerId, mark };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch (error) {
+      if (!(error instanceof DOMException) || error.name !== "NotFoundError")
+        throw error;
+    }
+    const pointerType = event.pointerType;
+    queue.pause();
+    if (tool === "erase") {
+      const visited = new Set<string>();
+      gesture.current = {
+        id: event.pointerId,
+        pointerType,
+        kind: "erase",
+        erased: visited,
+      };
+      eraseAt(event, visited);
+      return;
+    }
+    const mark = {
+      kind: tool,
+      points: [point(event, box)],
+      color: tool === "pen" ? penColor : highlightColor,
+      thickness: tool === "pen" ? penThickness : highlightThickness,
+    };
+    gesture.current = { id: event.pointerId, pointerType, kind: "draw", mark };
     setDraft(mark);
   }
-  function move(e: PointerEvent<SVGSVGElement>) {
-    const current = stroke.current;
-    if (!current || current.id !== e.pointerId) return;
-    e.stopPropagation();
-    if (current.mark.points.length < 5000) current.mark.points.push(point(e));
-    setDraft({ ...current.mark, points: [...current.mark.points] });
+  function move(event: PointerEvent<SVGSVGElement>) {
+    const current = gesture.current;
+    if (current?.id === event.pointerId && isPenHover(event)) {
+      interrupt(current);
+      return;
+    }
+    if (!current || current.id !== event.pointerId) {
+      if (
+        enabled &&
+        geometry &&
+        (tool === "pen" || tool === "highlight") &&
+        event.pointerType === "pen" &&
+        event.buttons & 1
+      ) {
+        // A delivered contact sample can start a stroke even if its pointerdown was dropped.
+        start(event);
+      }
+      return;
+    }
+    event.stopPropagation();
+    if (current.kind === "erase") eraseAt(event, current.erased);
+    else {
+      const box = event.currentTarget.getBoundingClientRect();
+      const samples = event.nativeEvent.getCoalescedEvents?.();
+      for (const sample of samples?.length ? samples : [event])
+        appendPoint(current.mark, point(sample, box));
+      if (draftFrame.current === null)
+        draftFrame.current = requestAnimationFrame(() => {
+          draftFrame.current = null;
+          if (gesture.current === current)
+            setDraft({ ...current.mark, points: [...current.mark.points] });
+        });
+    }
   }
-  function end(e: PointerEvent<SVGSVGElement>) {
-    if (stroke.current?.id !== e.pointerId) return;
-    e.stopPropagation();
-    const current = stroke.current;
-    stroke.current = null;
+  function clearGesture() {
+    gesture.current = null;
+    if (draftFrame.current !== null) cancelAnimationFrame(draftFrame.current);
+    draftFrame.current = null;
     setDraft(null);
-    save([...marks, current.mark]);
+    setErased(null);
+    queue.resume();
   }
-  const display = [...marks, ...(draft ? [draft] : [])];
+  function interrupt(current: Gesture) {
+    if (current.pointerType === "pen" && current.kind === "draw")
+      addMark({ ...current.mark });
+    clearGesture();
+  }
+  function cancel(event: PointerEvent<SVGSVGElement>) {
+    const current = gesture.current;
+    if (current?.id !== event.pointerId) return;
+    if (
+      event.type === "lostpointercapture" &&
+      event.currentTarget.hasPointerCapture(event.pointerId)
+    )
+      return;
+    interrupt(current);
+  }
+  function end(event: PointerEvent<SVGSVGElement>) {
+    const current = gesture.current;
+    if (!current || current.id !== event.pointerId) return;
+    event.stopPropagation();
+    if (current.kind === "draw") {
+      appendPoint(
+        current.mark,
+        point(event, event.currentTarget.getBoundingClientRect()),
+      );
+      addMark({ ...current.mark });
+    } else if (current.erased.size) {
+      commit([], current.erased);
+    }
+    clearGesture();
+  }
+  const eraseMode = enabled && tool === "erase";
   return (
     <>
       <svg
-        className={`annotation-layer ${tool === "turn" ? "turn" : "editing"}`}
+        className="annotation-highlights"
+        aria-hidden="true"
+        viewBox="0 0 1000 1000"
+        preserveAspectRatio="none"
+      >
+        {visible.map(
+          ({ id, mark }) =>
+            mark.kind === "highlight" &&
+            !erased?.has(id) && (
+              <AnnotationMark key={id} mark={mark} eraseMode={false} />
+            ),
+        )}
+        {draft?.kind === "highlight" && (
+          <AnnotationMark mark={draft} eraseMode={false} />
+        )}
+      </svg>
+      <svg
+        ref={layer}
+        className={"annotation-layer " + (enabled ? "editing" : "turn")}
         viewBox="0 0 1000 1000"
         preserveAspectRatio="none"
         aria-label={tr("Music annotations")}
         onPointerDown={begin}
         onPointerMove={move}
         onPointerUp={end}
-        onPointerCancel={() => {
-          stroke.current = null;
-          setDraft(null);
-        }}
+        onPointerCancel={cancel}
+        onLostPointerCapture={cancel}
       >
-        {display.map((m, i) =>
-          m.kind === "text" ? (
-            <text
-              key={i}
-              x={m.at[0] * 1000}
-              y={m.at[1] * 1000}
-              fill={m.color}
-              fontSize="20"
-              fontFamily="sans-serif"
-            >
-              {m.text}
-            </text>
-          ) : (
-            <polyline
-              key={i}
-              points={m.points
-                .map((p) => `${p[0] * 1000},${p[1] * 1000}`)
-                .join(" ")}
-              fill="none"
-              stroke={m.color}
-              strokeWidth={m.kind === "highlight" ? 24 : 2.5}
-              opacity={m.kind === "highlight" ? 0.3 : 1}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          ),
+        {visible.map(
+          ({ id, mark }) =>
+            !erased?.has(id) &&
+            (mark.kind !== "highlight" || eraseMode) && (
+              <g
+                key={id}
+                data-annotation-id={id}
+                opacity={mark.kind === "highlight" ? 0 : undefined}
+              >
+                <AnnotationMark mark={mark} eraseMode={eraseMode} />
+              </g>
+            ),
+        )}
+        {draft && draft.kind !== "highlight" && (
+          <AnnotationMark mark={draft} eraseMode={false} />
         )}
       </svg>
-      {showControls && (
-        <div className="annotation-actions">
-          <button
-            disabled={!marks.length || !!initial.error}
-            onClick={() => save(marks.slice(0, -1))}
-          >
-            {tr("Undo last mark")}
-          </button>
-          <button
-            onClick={() => {
-              const blob = new Blob(
-                [
-                  JSON.stringify(
-                    { pageKey, ...{ version: 1, marks } },
-                    null,
-                    2,
-                  ),
-                ],
-                { type: "application/json" },
-              );
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = "music-annotations.json";
-              a.click();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }}
-          >
-            {tr("Export page notes")}
-          </button>
-          {error && <span role="alert">{error}</span>}
-        </div>
+      {actionsHost &&
+        createPortal(
+          <>
+            <button
+              type="button"
+              className="secondary"
+              aria-label={tr("Undo")}
+              title={tr("Undo")}
+              disabled={!enabled || !past.length}
+              onClick={undo}
+            >
+              <AppIcon name="undo" />
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              aria-label={tr("Clear page annotations")}
+              title={tr("Clear page annotations")}
+              disabled={!enabled || !visible.length}
+              onClick={() => {
+                if (!gesture.current)
+                  setClearSelection(new Set(visible.map(({ id }) => id)));
+              }}
+            >
+              <AppIcon name="trash" />
+            </button>
+            {error && <p role="alert">{error}</p>}
+          </>,
+          actionsHost,
+        )}
+      {clearSelection && (
+        <Modal
+          title={tr("Clear page annotations?")}
+          close={() => setClearSelection(null)}
+          alert
+        >
+          <p>{tr("Clear all marks on this page?")}</p>
+          <div className="modal-actions">
+            <button
+              className="secondary"
+              type="button"
+              autoFocus
+              onClick={() => setClearSelection(null)}
+            >
+              {tr("Cancel")}
+            </button>
+            <button
+              className="delete-service-item"
+              type="button"
+              onClick={() => {
+                commit([], clearSelection);
+                setClearSelection(null);
+              }}
+            >
+              {tr("Clear page annotations")}
+            </button>
+          </div>
+        </Modal>
       )}
     </>
   );
 }
+
+function point(
+  sample: { clientX: number; clientY: number },
+  box: DOMRect,
+): [number, number] {
+  return [
+    Math.min(
+      1,
+      Math.max(0, (sample.clientX - box.left) / Math.max(1, box.width)),
+    ),
+    Math.min(
+      1,
+      Math.max(0, (sample.clientY - box.top) / Math.max(1, box.height)),
+    ),
+  ];
+}
+
+function appendPoint(mark: Stroke, next: [number, number]) {
+  const last = mark.points.at(-1);
+  if (
+    mark.points.length < 5000 &&
+    (last?.[0] !== next[0] || last?.[1] !== next[1])
+  )
+    mark.points.push(next);
+}
+
+const AnnotationMark = memo(function AnnotationMark({
+  mark,
+  eraseMode,
+}: {
+  mark: Mark;
+  eraseMode: boolean;
+}) {
+  if (mark.kind === "text")
+    return (
+      <text
+        x={mark.at[0] * 1000}
+        y={mark.at[1] * 1000}
+        fill={mark.color}
+        fontSize="20"
+        fontFamily="sans-serif"
+        stroke={eraseMode ? "transparent" : undefined}
+        strokeWidth={eraseMode ? 14 : undefined}
+      >
+        {mark.text}
+      </text>
+    );
+  const width = mark.thickness ?? (mark.kind === "highlight" ? 24 : 2.5);
+  const opacity = mark.kind === "highlight" ? 0.3 : 1;
+  const [x, y] = mark.points[0];
+  if (mark.points.length === 1)
+    return (
+      <circle
+        cx={x * 1000}
+        cy={y * 1000}
+        r={width / 2}
+        fill={mark.color}
+        opacity={opacity}
+        stroke={eraseMode ? "transparent" : undefined}
+        strokeWidth={eraseMode ? 18 : undefined}
+      />
+    );
+  const points = mark.points
+    .map(([x, y]) => String(x * 1000) + "," + String(y * 1000))
+    .join(" ");
+  return (
+    <>
+      {eraseMode && (
+        <polyline
+          points={points}
+          fill="none"
+          stroke="transparent"
+          strokeWidth={width + 18}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+      <polyline
+        points={points}
+        fill="none"
+        stroke={mark.color}
+        strokeWidth={width}
+        opacity={opacity}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </>
+  );
+});

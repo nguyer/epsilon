@@ -5,9 +5,19 @@ export function wrapConfidenceRow(
   row: { text: string; chords: string },
   columns: number,
 ) {
+  return wrapConfidenceRowWithOffsets(row, columns).map(({ text, chords }) => ({
+    text,
+    chords,
+  }));
+}
+export function wrapConfidenceRowWithOffsets(
+  row: { text: string; chords: string },
+  columns: number,
+) {
   const text = Array.from(row.text),
     chords = Array.from(row.chords);
-  const result: { text: string; chords: string }[] = [];
+  const result: { text: string; chords: string; start: number; end: number }[] =
+    [];
   let start = 0;
   const length = Math.max(text.length, chords.length);
   while (start < length) {
@@ -25,6 +35,8 @@ export function wrapConfidenceRow(
       }
     }
     result.push({
+      start,
+      end,
       text: text.slice(start, end).join("").trimEnd(),
       chords: chords.slice(start, end).join("").trimEnd(),
     });
@@ -36,7 +48,7 @@ export function wrapConfidenceRow(
     )
       start++;
   }
-  return result.length ? result : [{ text: "", chords: "" }];
+  return result.length ? result : [{ text: "", chords: "", start: 0, end: 1 }];
 }
 
 export function confidenceLayout(

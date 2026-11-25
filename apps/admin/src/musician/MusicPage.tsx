@@ -6,8 +6,10 @@ import {
   type PDFDocumentProxy,
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { AnnotationLayer, type Tool } from "./AnnotationLayer";
+import { AnnotationLayer, type AnnotationOptions } from "./AnnotationLayer";
 import { ChartContent } from "./ChartContent";
+import { ChartNoteDocument } from "./chart-note-store";
+import { chartIdentity } from "./annotations";
 import { useChartAction } from "./ChartControls";
 import {
   readerSheets,
@@ -23,22 +25,20 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 
 function Sheet({
   sheet,
+  noteDocument,
   pdf,
   width,
   height,
-  tool,
-  text,
-  color,
-  penOnly,
+  annotations,
+  annotationActions,
 }: {
   sheet: ReaderSheet;
+  noteDocument?: ChartNoteDocument;
   pdf?: PDFDocumentProxy;
   width: number;
   height: number;
-  tool: Tool;
-  text: string;
-  color: string;
-  penOnly: boolean;
+  annotations: AnnotationOptions;
+  annotationActions?: HTMLDivElement | null;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ratio, setRatio] = useState(1 / Math.SQRT2),
@@ -103,15 +103,17 @@ function Sheet({
           />
         )
       )}
-      {sheet.ready && (!sheet.song.resourceId || ready) && (
+      {noteDocument && sheet.ready && (!sheet.song.resourceId || ready) && (
         <AnnotationLayer
-          key={pageKey}
-          pageKey={pageKey}
-          showControls={false}
-          tool={tool}
-          text={text}
-          color={color}
-          penOnly={penOnly}
+          key={sheet.song.identity + ":" + (sheet.song.resourceId ?? "chart")}
+          noteDocument={noteDocument}
+          legacyKey={pageKey}
+          page={sheet.page}
+          layout={sheet.layout}
+          width={width}
+          height={height}
+          {...annotations}
+          actionsHost={annotationActions}
         />
       )}
       {(!sheet.ready || (sheet.song.resourceId && !ready)) && !error && (
@@ -130,24 +132,39 @@ function Sheet({
 
 /** One native scrolling surface spans every page and song in the service. */
 export function MusicPage({
+  userId,
   songs,
   selection,
   motion,
   onSelect,
-  tool,
-  text,
-  color,
-  penOnly,
+  annotations,
+  annotationActions,
 }: {
+  userId: string;
   songs: ReaderSong[];
   selection: ReaderSelection;
   motion: ReaderMotion;
   onSelect: (itemId: string, page: number, resourceId: string | null) => void;
-  tool: Tool;
-  text: string;
-  color: string;
-  penOnly: boolean;
+  annotations: AnnotationOptions;
+  annotationActions?: HTMLDivElement | null;
 }) {
+  const documents = useMemo(
+    () => new Map<string, ChartNoteDocument>(),
+    [userId],
+  );
+  function annotationDocument(song: ReaderSong) {
+    if (!song.arrangementId) return;
+    const key = song.resourceId
+      ? "pdf:" + song.resourceId
+      : "chart:" + chartIdentity(song.chart);
+    const id = song.arrangementId + ":" + key;
+    let notes = documents.get(id);
+    if (!notes) {
+      notes = new ChartNoteDocument(userId, song.arrangementId, key);
+      documents.set(id, notes);
+    }
+    return notes;
+  }
   const viewport = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [pdfs, setPdfs] = useState(new Map<string, PDFDocumentProxy>());
@@ -292,7 +309,7 @@ export function MusicPage({
   }
   settleRef.current = () => {
     const node = viewport.current;
-    if (!node || touch.current || mouse.current) return;
+    if (!node || annotations.enabled || touch.current || mouse.current) return;
     const index = snappedSheet(
       node.scrollLeft,
       widthRef.current,
@@ -320,10 +337,28 @@ export function MusicPage({
     return () => node.removeEventListener("scrollend", end);
   }, []);
   const commandedPage = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const node = viewport.current;
+    if (!node || !annotations.enabled) return;
+    if (timer.current) clearTimeout(timer.current);
+    touch.current = false;
+    mouse.current = false;
+    mouseDrag.current = null;
+    commandedPage.current = null;
+    pendingSelection.current = null;
+    node.classList.remove("mouse-dragging");
+    motion.cancel();
+    const index = sheetIndex(sheetsRef.current, anchor.current);
+    node.scrollTo({ left: index * widthRef.current, behavior: "instant" });
+    setCenter(index);
+    setSettled(index);
+    setIdleEpoch((old) => old + 1);
+  }, [annotations.enabled, motion]);
   useEffect(() => {
     commandedPage.current = null;
   }, [selection.itemId, selection.page]);
   function turnPage(direction: number) {
+    if (annotations.enabled) return;
     const node = viewport.current;
     if (!node) return;
     pendingSelection.current = null;
@@ -351,26 +386,43 @@ export function MusicPage({
       <div
         ref={viewport}
         className="chart-scrollport"
-        tabIndex={0}
+        data-annotating={annotations.enabled}
+        tabIndex={annotations.enabled ? -1 : 0}
         aria-label={tr("Swipe through service music")}
-        onTouchStart={() => {
+        onTouchStart={(event) => {
+          if (
+            annotations.enabled ||
+            !event.currentTarget.contains(event.target as Node)
+          )
+            return;
           touch.current = true;
           pendingSelection.current = null;
           motion.setMoving(true);
         }}
         onTouchEnd={(event) => {
+          if (
+            annotations.enabled ||
+            !event.currentTarget.contains(event.target as Node)
+          )
+            return;
           touch.current = event.touches.length > 0;
           scheduleSettle();
         }}
-        onTouchCancel={() => {
+        onTouchCancel={(event) => {
+          if (
+            annotations.enabled ||
+            !event.currentTarget.contains(event.target as Node)
+          )
+            return;
           touch.current = false;
           scheduleSettle();
         }}
         onPointerDown={(event) => {
           if (
+            !event.currentTarget.contains(event.target as Node) ||
             event.pointerType !== "mouse" ||
             event.button !== 0 ||
-            tool !== "turn"
+            annotations.enabled
           )
             return;
           mouse.current = true;
@@ -397,6 +449,11 @@ export function MusicPage({
           event.currentTarget.scrollLeft = drag.left - (event.clientX - drag.x);
         }}
         onPointerUp={(event) => {
+          if (
+            annotations.enabled ||
+            !event.currentTarget.contains(event.target as Node)
+          )
+            return;
           const drag = mouseDrag.current;
           mouse.current = false;
           mouseDrag.current = null;
@@ -424,12 +481,18 @@ export function MusicPage({
           scheduleSettle();
         }}
         onPointerCancel={(event) => {
+          if (
+            annotations.enabled ||
+            !event.currentTarget.contains(event.target as Node)
+          )
+            return;
           mouse.current = false;
           mouseDrag.current = null;
           event.currentTarget.classList.remove("mouse-dragging");
           scheduleSettle();
         }}
         onScroll={() => {
+          if (annotations.enabled) return;
           motion.setMoving(true);
           scheduleSettle();
           if (!frame.current)
@@ -469,6 +532,7 @@ export function MusicPage({
                 ) : (
                   <Sheet
                     sheet={sheet}
+                    noteDocument={annotationDocument(sheet.song)}
                     pdf={
                       sheet.song.resourceId
                         ? pdfs.get(sheet.song.resourceId)
@@ -476,10 +540,14 @@ export function MusicPage({
                     }
                     width={size.width}
                     height={size.height}
-                    tool={tool}
-                    text={text}
-                    color={color}
-                    penOnly={penOnly}
+                    annotations={
+                      index === settled
+                        ? annotations
+                        : { ...annotations, enabled: false }
+                    }
+                    annotationActions={
+                      index === settled ? annotationActions : null
+                    }
                   />
                 ))}
             </div>

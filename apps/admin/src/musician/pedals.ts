@@ -185,7 +185,7 @@ export function pedalInputBlocked(target: EventTarget | null) {
   return !!(
     node?.isContentEditable ||
     node?.closest?.(
-      "input,textarea,select,dialog,[role=dialog],[role=textbox],[role=slider],[contenteditable]",
+      "input,textarea,select,dialog,[role=dialog],[role=textbox],[role=slider],[contenteditable],[data-annotation-grip]",
     )
   );
 }

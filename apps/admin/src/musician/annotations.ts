@@ -1,27 +1,10 @@
 import { t as tr } from "../i18n";
 import { z } from "zod";
-const point = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]);
-const mark = z.discriminatedUnion("kind", [
-  z
-    .object({
-      kind: z.literal("text"),
-      at: point,
-      text: z.string().min(1).max(300),
-      color: z.string().regex(/^#[0-9a-f]{6}$/i),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.enum(["pen", "highlight"]),
-      points: z.array(point).min(1).max(5000),
-      color: z.string().regex(/^#[0-9a-f]{6}$/i),
-    })
-    .strict(),
-]);
+import { chartMark } from "@church/music-model";
 export const pageNotes = z
-  .object({ version: z.literal(1), marks: z.array(mark).max(500) })
+  .object({ version: z.literal(1), marks: z.array(chartMark).max(500) })
   .strict();
-export type Mark = z.infer<typeof mark>;
+export type Mark = z.infer<typeof chartMark>;
 export const notesKey = (page: string) =>
   `church.musician.annotations.v1:${page}`;
 export function readNotes(
@@ -38,6 +21,38 @@ export function writeNotes(
 ) {
   const data = pageNotes.parse({ version: 1, marks });
   storage.setItem(notesKey(page), JSON.stringify(data));
+}
+// All notes on a page share one storage entry. Batch full-page writes between gestures.
+export function annotationSaveQueue<T>(write: (value: T) => void, delay = 350) {
+  let pending: T | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let gestureActive = false;
+  function flush() {
+    clearTimeout(timer);
+    const next = pending;
+    pending = undefined;
+    if (next !== undefined) write(next);
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (!gestureActive && pending !== undefined)
+      timer = setTimeout(flush, delay);
+  }
+  return {
+    enqueue(marks: T) {
+      pending = marks;
+      schedule();
+    },
+    pause() {
+      gestureActive = true;
+      clearTimeout(timer);
+    },
+    resume() {
+      gestureActive = false;
+      schedule();
+    },
+    flush,
+  };
 }
 export function chartIdentity(text: string) {
   // Stable content identity: changed charts receive fresh annotations.

@@ -276,7 +276,7 @@
 }
 
 /* Hidden popouts stay mounted so dismissal can animate as well as opening. */
-:is(.app-launcher-links, .account-menu-panel) {
+:is(.app-launcher-links, .account-menu-panel, .charts-tool-panel) {
   visibility: visible;
   opacity: 1;
   transform: translateY(0);
@@ -284,7 +284,7 @@
     opacity 140ms ease-out,
     transform 140ms ease-out;
 }
-:is(.app-launcher-links, .account-menu-panel)[inert] {
+:is(.app-launcher-links, .account-menu-panel, .charts-tool-panel)[inert] {
   visibility: hidden;
   opacity: 0;
   transform: translateY(-4px);
@@ -295,8 +295,8 @@
     visibility 0s 120ms;
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.app-launcher-links, .account-menu-panel),
-  :is(.app-launcher-links, .account-menu-panel)[inert] {
+  :is(.app-launcher-links, .account-menu-panel, .charts-tool-panel),
+  :is(.app-launcher-links, .account-menu-panel, .charts-tool-panel)[inert] {
     transition: none;
     transform: none;
   }

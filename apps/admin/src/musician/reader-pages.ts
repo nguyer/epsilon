@@ -5,6 +5,7 @@ export type ReaderSong = {
   title: string;
   arrangementInfo: string;
   identity: string;
+  arrangementId?: string;
   chart: string;
   capo?: number;
   lyricsOnly?: boolean;

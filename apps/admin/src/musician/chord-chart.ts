@@ -1,11 +1,16 @@
 import { t as tr } from "../i18n";
 import { capoLine } from "./capo";
 import { chordLine, confidenceRows } from "@church/slides-model";
-import { wrapConfidenceRow } from "../slides/confidence-layout";
+import { wrapConfidenceRowWithOffsets } from "../slides/confidence-layout";
 export type ChartRow = {
   kind: "section" | "note" | "line" | "space" | "column" | "page";
   text: string;
   chords?: string;
+};
+type ChartLayoutRow = ChartRow & {
+  source: number;
+  start?: number;
+  end?: number;
 };
 const sectionHeader =
   /^\[(intro|verse|verso|estrofa|chorus|coro|bridge|puente|outro|interlude|interludio|pre[- ]?(?:chorus|coro)|refrain|refrán|estribillo|instrumental|tag|ending|final|solo)(?:\s+(?:\d+|[ivx]+))?\]$/iu;
@@ -142,15 +147,17 @@ export function layoutChart(
         : row.kind === "note"
           ? 28
           : ((row.text ? 1 : 0) + (row.chords ? 1 : 0) || 1) * font * 1.25 + 6;
-  const rows = parseChart(chart, capo, key, lyricsOnly).flatMap((row) => {
-    if (row.kind === "space" || row.kind === "page" || row.kind === "column")
-      return [row];
-    return wrapConfidenceRow(
-      { text: row.text, chords: row.chords ?? "" },
-      chars,
-    ).map((part) => ({ ...row, ...part }));
-  });
-  const pages: ChartRow[][][] = [[[]]];
+  const rows = parseChart(chart, capo, key, lyricsOnly).flatMap(
+    (row, source): ChartLayoutRow[] => {
+      if (row.kind === "space" || row.kind === "page" || row.kind === "column")
+        return [{ ...row, source }];
+      return wrapConfidenceRowWithOffsets(
+        { text: row.text, chords: row.chords ?? "" },
+        chars,
+      ).map((part) => ({ ...row, ...part, source }));
+    },
+  );
+  const pages: ChartLayoutRow[][][] = [[[]]];
   let used = 0;
   const current = () => pages.at(-1)!.at(-1)!;
   function advance(page = false) {
@@ -172,8 +179,19 @@ export function layoutChart(
     current().push(row);
     used += rowHeight(row);
   }
+  const chartRows: { start: number; page: number }[][] = [
+    [{ start: 0, page: 0 }],
+  ];
+  pages.forEach((columns, page) => {
+    for (const column of columns)
+      for (const row of column) {
+        if (row.start === undefined) continue;
+        (chartRows[row.source + 1] ??= []).push({ start: row.start, page });
+      }
+  });
   return {
     pages,
+    chartRows,
     columns,
     font,
     padding,

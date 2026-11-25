@@ -1,5 +1,6 @@
 import {
   pgTable,
+  primaryKey,
   customType,
   boolean,
   type AnyPgColumn,
@@ -362,6 +363,27 @@ export const chartItemPreferences = pgTable(
   (t) => [
     uniqueIndex("chart_item_user_unique").on(t.userId, t.itemId),
     check("chart_capo_range", sql`${t.capo} between 0 and 12`),
+  ],
+);
+
+export const chartAnnotations = pgTable(
+  "chart_annotations",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => slideOperators.id, { onDelete: "cascade" }),
+    arrangementId: uuid("arrangement_id")
+      .notNull()
+      .references(() => arrangements.id, { onDelete: "cascade" }),
+    document: text().notNull(),
+    id: uuid().notNull(),
+    data: jsonb().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.arrangementId, t.document, t.id] }),
   ],
 );
 

@@ -452,8 +452,10 @@ export function RehearsalPlayer({
                           <button
                             type="button"
                             className="mixer-solo"
-                            aria-label={tr("Solo {v0}", { v0: channelName })}
-                            title={tr("Solo {v0}", { v0: channelName })}
+                            aria-label={tr("Solo channel {v0}", {
+                              v0: channelName,
+                            })}
+                            title={tr("Solo channel {v0}", { v0: channelName })}
                             aria-pressed={soloTracks.has(stem.id)}
                             onClick={() => toggleSolo(stem.id)}
                           >

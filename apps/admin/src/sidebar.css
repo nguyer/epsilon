@@ -1,5 +1,12 @@
 .responsive-shell {
   --sidebar-width: 260px;
+  --panel-ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --panel-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --sidebar-motion-duration: 240ms;
+  --sidebar-easing: var(--panel-ease-in);
+}
+.responsive-shell[data-sidebar-open="true"] {
+  --sidebar-easing: var(--panel-ease-out);
 }
 .hamburger-toggle {
   display: grid;
@@ -322,7 +329,7 @@
 .responsive-shell .app-sidebar {
   width: 100%;
   overflow: hidden;
-  transition: flex-basis 240ms ease-in-out;
+  transition: flex-basis var(--sidebar-motion-duration) var(--sidebar-easing);
 }
 .responsive-shell .app-sidebar[data-open="false"] {
   flex-basis: 0;
@@ -333,7 +340,8 @@
 .responsive-shell .platform-app .people-layout,
 .responsive-shell .slides-console .shared-slides-layout,
 .responsive-shell .slides-console .slide-themes {
-  transition: grid-template-columns 240ms ease-in-out;
+  transition: grid-template-columns var(--sidebar-motion-duration)
+    var(--sidebar-easing);
 }
 @media (max-width: 767px) {
   .responsive-shell .app-sidebar,
@@ -344,8 +352,8 @@
     transform: translateX(-100%);
     visibility: hidden;
     transition:
-      transform 240ms ease-in-out,
-      visibility 0s linear 240ms;
+      transform var(--sidebar-motion-duration) var(--sidebar-easing),
+      visibility 0s linear var(--sidebar-motion-duration);
   }
   .responsive-shell .app-sidebar[data-open="true"] {
     transform: translateX(0);
@@ -358,7 +366,7 @@
   .sidebar-scrim {
     opacity: 0;
     pointer-events: none;
-    transition: opacity 240ms ease-in-out;
+    transition: opacity var(--sidebar-motion-duration) var(--sidebar-easing);
   }
   .app-sidebar[data-open="true"] .sidebar-scrim {
     opacity: 1;
@@ -397,7 +405,7 @@
 
 .responsive-shell .app-sidebar-panel {
   transform: translateX(0);
-  transition: transform 240ms ease-in-out;
+  transition: transform var(--sidebar-motion-duration) var(--sidebar-easing);
 }
 .responsive-shell .app-sidebar[data-open="false"] > .app-sidebar-panel {
   transform: translateX(-100%);
@@ -600,8 +608,8 @@
   transform: translateX(-100%);
   visibility: hidden;
   transition:
-    transform 240ms ease-in-out,
-    visibility 0s linear 240ms;
+    transform var(--sidebar-motion-duration) var(--sidebar-easing),
+    visibility 0s linear var(--sidebar-motion-duration);
 }
 .responsive-shell .charts-layout > .app-sidebar[data-open="true"] {
   transform: translateX(0);
@@ -624,7 +632,7 @@
   z-index: 190;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 240ms ease-in-out;
+  transition: opacity var(--sidebar-motion-duration) var(--sidebar-easing);
 }
 .responsive-shell .charts-layout > .sidebar-scrim[data-open="true"] {
   opacity: 1;

@@ -70,14 +70,6 @@
 .musician-toolbar input[type="color"] {
   width: 48px;
 }
-.musician-toolbar .pen-only {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.pen-only input {
-  width: auto;
-}
 .annotation-hint {
   font-size: 12px;
   margin: 0;
@@ -115,6 +107,7 @@
 }
 .music-paper {
   position: relative;
+  isolation: isolate;
   background: white;
   box-shadow: 0 3px 20px #0002;
   flex-shrink: 0;
@@ -134,38 +127,34 @@
   color: #111;
   font-family: ui-monospace, monospace;
 }
+.annotation-highlights,
 .annotation-layer {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
+.annotation-highlights {
+  pointer-events: none;
+}
+.music-paper:not(.chord-paper) .annotation-highlights {
+  /* PDF text is rasterized with the page. Multiply preserves the dark ink. */
+  mix-blend-mode: multiply;
+}
+.chord-paper .chord-chart {
+  position: relative;
+  z-index: 1;
+}
+.annotation-layer {
+  z-index: 2;
+}
 .annotation-layer.turn {
   pointer-events: none;
 }
 .annotation-layer.editing {
   touch-action: none;
+  -webkit-touch-callout: none;
   cursor: crosshair;
-}
-.annotation-actions {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  display: flex;
-  gap: 6px;
-  transform: translateY(100%);
-  z-index: 2;
-  font-size: 11px;
-}
-.annotation-actions button {
-  padding: 2px 8px;
-  min-height: 30px;
-  font-size: 10px;
-  background: #f5f7f3;
-  color: #245c4d;
-}
-.annotation-actions span {
-  background: #fff3d7;
 }
 .musician-song-nav {
   padding-top: 30px;
@@ -459,13 +448,6 @@
   height: 10px;
 }
 
-.chord-paper .annotation-actions {
-  bottom: 0;
-  transform: none;
-  background: var(--panel);
-  padding: 4px;
-}
-
 .platform-app[data-appearance="dark"]
   .musician-app
   .musician-player
@@ -681,6 +663,10 @@
   -webkit-overflow-scrolling: touch;
   user-select: none;
   -webkit-user-select: none;
+}
+.chart-scrollport[data-annotating="true"] {
+  overflow-x: hidden;
+  touch-action: none;
 }
 .chart-scrollport::-webkit-scrollbar {
   display: none;
@@ -1125,6 +1111,7 @@
   grid-column: 1;
 }
 .musician-player > .player-mixer-viewport {
+  --mixer-motion-duration: 200ms;
   position: absolute;
   display: block;
   bottom: 60px;
@@ -1134,7 +1121,7 @@
   overflow: hidden;
   visibility: hidden;
   pointer-events: none;
-  transition: visibility 0s linear 240ms;
+  transition: visibility 0s linear var(--mixer-motion-duration);
 }
 .musician-player.expanded > .player-mixer-viewport {
   visibility: visible;
@@ -1146,10 +1133,11 @@
   border-top: 1px solid var(--line, #39413e);
   border-bottom: 1px solid var(--line, #39413e);
   transform: translateY(100%);
-  transition: transform 240ms ease-out;
+  transition: transform var(--mixer-motion-duration) var(--panel-ease-in);
 }
 .musician-player.expanded .player-mixer-viewport .player-mixer-panel {
   transform: translateY(0);
+  transition-timing-function: var(--panel-ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
   .musician-player > .player-mixer-viewport,
@@ -1425,60 +1413,121 @@
   cursor: default;
 }
 
-.charts-capo {
+.charts-tool-popout {
   position: relative;
   flex: 0 0 auto;
 }
-.charts-capo > summary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 40px;
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  background: var(--control);
-  cursor: pointer;
-  white-space: nowrap;
-  list-style: none;
-}
-.charts-capo > summary::-webkit-details-marker {
-  display: none;
-}
-.charts-capo-popup {
-  position: absolute;
-  z-index: 40;
-  top: calc(100% + 8px);
-  right: 0;
-  width: min(208px, calc(100vw - 24px));
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  background: var(--panel);
-  color: var(--ink);
-  box-shadow: 0 8px 24px #0006;
-}
-.charts-capo-popup label {
-  margin: 0;
-}
-.charts-capo-popup p {
-  font-size: 13px;
-  line-height: 1.5;
-  margin: 12px 0 0;
-}
-
-.charts-capo > summary {
+.musician-top .charts-tool-toggle {
+  display: grid;
+  place-items: center;
   width: 40px;
   height: 40px;
   padding: 8px;
 }
-.charts-capo > summary .app-icon {
+.charts-tool-toggle .app-icon {
   width: 22px;
   height: 22px;
 }
-.charts-capo-popup h3 {
+.charts-tool-panel {
+  position: absolute;
+  z-index: 1000;
+  top: 100%;
+  right: 0;
+  width: min(208px, calc(100vw - 24px));
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 8px 24px #0006;
+}
+.charts-tool-panel label {
+  margin: 0;
+}
+.charts-tool-panel h3 {
   margin: 0 0 12px;
   font-size: 16px;
+}
+.charts-annotation-popup {
+  display: grid;
+  gap: 10px;
+  width: min(356px, calc(100vw - 24px));
+  padding: 12px;
+}
+.charts-annotation-popup[data-floating="true"] {
+  position: fixed;
+  right: auto;
+}
+.charts-annotation-tools {
+  display: grid;
+  grid-template-columns: 24px repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.musician-top .charts-annotation-tools button,
+.musician-top .charts-annotation-tools input {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 5px;
+  min-width: 0;
+  width: 100%;
+  height: 40px;
+}
+.musician-top .charts-annotation-tools .charts-annotation-grip {
+  padding: 2px;
+  cursor: grab;
+  touch-action: none;
+}
+.charts-annotation-grip .app-icon {
+  display: block;
+  width: 16px;
+  height: 20px;
+}
+.musician-top .charts-annotation-tools .charts-annotation-grip:active {
+  cursor: grabbing;
+}
+.charts-annotation-tools button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--cue);
+}
+.charts-annotation-popup .charts-annotation-thickness {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 10px;
+}
+.charts-annotation-thickness input {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  accent-color: var(--cue);
+}
+.charts-annotation-thickness output {
+  font-variant-numeric: tabular-nums;
+}
+.charts-annotation-tools input:disabled {
+  opacity: 0.45;
+}
+.charts-annotation-page-actions {
+  display: contents;
+}
+.charts-annotation-page-actions:not(:empty) ~ .charts-annotation-undo-fallback {
+  display: none;
+}
+.charts-annotation-page-actions > p {
+  position: absolute;
+  inset: 100% 0 auto;
+  margin: 0;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+@media (max-width: 600px) {
+  .musician-top .account-toolbar {
+    position: relative;
+  }
+  .musician-top .charts-tool-popout {
+    position: static;
+  }
 }
 .charts-transpose-stepper {
   display: grid;
@@ -1500,7 +1549,7 @@
   min-width: 0;
 }
 
-.charts-capo > summary[data-active="true"] {
+.musician-top .charts-tool-toggle[data-active="true"] {
   border-color: var(--ink);
   box-shadow: inset 0 0 0 2px var(--ink);
 }

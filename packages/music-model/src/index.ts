@@ -239,3 +239,5 @@ export const arrangementAudioPatch = z.union([
 ]);
 export type ArrangementAudioPatch = z.infer<typeof arrangementAudioPatch>;
 export const decibelsToGain = (db: number) => Math.pow(10, db / 20);
+
+export * from "./chart-annotations.js";

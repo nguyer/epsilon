@@ -16,7 +16,11 @@ export function ChartContent({
       style={{ padding: layout.padding, fontSize: layout.font }}
     >
       {pageIndex === 0 && (
-        <div className="chord-chart-heading" style={{ height: layout.header }}>
+        <div
+          className="chord-chart-heading"
+          data-chart-row={-1}
+          style={{ height: layout.header }}
+        >
           <h2>{title}</h2>
           <p>{arrangementInfo}</p>
         </div>
@@ -30,24 +34,31 @@ export function ChartContent({
       >
         {layout.pages[pageIndex]?.map((column, index) => (
           <div className="chord-chart-column" key={index}>
-            {column.map((row, n) =>
-              row.kind === "space" ? (
+            {column.map((row, n) => {
+              const anchor = {
+                "data-chart-row": row.source,
+                "data-chart-start": row.start,
+                "data-chart-end": row.end,
+              };
+              return row.kind === "space" ? (
                 <div className="chart-space" key={n} />
               ) : row.kind === "section" ? (
-                <h3 key={n}>{row.text}</h3>
+                <h3 key={n} {...anchor}>
+                  {row.text}
+                </h3>
               ) : row.kind === "note" ? (
-                <p className="chart-note" key={n}>
+                <p className="chart-note" key={n} {...anchor}>
                   {row.text}
                 </p>
               ) : (
-                <div className="chart-line" key={n}>
+                <div className="chart-line" key={n} {...anchor}>
                   {row.chords && (
                     <div className="chart-chords">{row.chords}</div>
                   )}
                   {row.text && <div className="chart-lyrics">{row.text}</div>}
                 </div>
-              ),
-            )}
+              );
+            })}
           </div>
         ))}
       </div>

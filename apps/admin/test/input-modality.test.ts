@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { trackInputModality, type InputModality } from "../src/input-modality";
+import {
+  isPenHover,
+  trackInputModality,
+  type InputModality,
+} from "../src/input-modality";
 test("touch controls return to normal styling while keyboard navigation retains visible focus", () => {
   const target = new EventTarget(),
     values: InputModality[] = [];
@@ -45,4 +49,25 @@ test("touch fallback suppresses sticky hover and a real mouse move restores hove
   stop();
   target.dispatchEvent(new Event("touchstart"));
   assert.equal(values.at(-1), "pointer");
+});
+
+test("only actual non-contact pen movement restores shared hover styling", () => {
+  const target = new EventTarget();
+  const values: InputModality[] = [];
+  const stop = trackInputModality(target, (value) => values.push(value));
+  const pen = (type: string, buttons: number, pressure: number) =>
+    Object.assign(new Event(type), { pointerType: "pen", buttons, pressure });
+  try {
+    assert.equal(isPenHover(pen("pointerenter", 0, 0)), false);
+    target.dispatchEvent(pen("pointerdown", 1, 0.2));
+    target.dispatchEvent(pen("pointermove", 1, 0));
+    target.dispatchEvent(pen("pointermove", 0, 0.2));
+    assert.equal(values.at(-1), "touch");
+    target.dispatchEvent(pen("pointermove", 0, 0));
+    assert.equal(values.at(-1), "pointer");
+    target.dispatchEvent(new Event("touchstart"));
+    assert.equal(values.at(-1), "touch");
+  } finally {
+    stop();
+  }
 });
