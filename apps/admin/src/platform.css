@@ -243,7 +243,9 @@
       nav button,
       .people-list button,
       .app-launcher button,
-      .musician-toolbar button
+      .musician-toolbar button,
+      .mixer-solo,
+      .mixer-mute
     )
   ) {
   background: #245c4d;
@@ -257,7 +259,9 @@
       nav button,
       .people-list button,
       .app-launcher button,
-      .musician-toolbar button
+      .musician-toolbar button,
+      .mixer-solo,
+      .mixer-mute
     )
   ):not(:disabled):hover:not(:where([data-input-modality="touch"] *)) {
   background: #1c493c;

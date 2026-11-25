@@ -1,5 +1,12 @@
 import { t as tr } from "./i18n";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type Arrangement, type PartRouting } from "@church/music-model";
 import { RehearsalEngine, type OutputRoute } from "./audio/engine";
 import { watchAudioOutputs } from "./audio/output-devices";
@@ -65,6 +72,8 @@ export function RehearsalPlayer({
     .filter((r) => r.kind === (audioMode === "practice" ? "practice" : "stem"))
     .slice(0, audioMode === "practice" ? 1 : undefined);
   const [expanded, setExpanded] = useState(false);
+  const mixerId = useId();
+  const [soloTracks, setSoloTracks] = useState(() => new Set<string>());
   useEffect(() => {
     if (autoLoad) void load();
   }, []);
@@ -154,6 +163,16 @@ export function RehearsalPlayer({
   useEffect(() => {
     engine.current?.setMetering(ready && (!dock || expanded));
   }, [ready, dock, expanded]);
+  useLayoutEffect(() => {
+    if (ready) engine.current?.setSoloTracks(soloTracks);
+  }, [ready, soloTracks]);
+  function toggleSolo(id: string) {
+    setSoloTracks((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
   async function load(restore = recovery.current) {
     const current = ++generation.current;
     abort.current?.abort();
@@ -351,125 +370,152 @@ export function RehearsalPlayer({
       className={`player ${dock ? "musician-player" : ""} ${expanded ? "expanded" : ""}`}
       aria-label={tr("Rehearsal player")}
     >
-      <div className="player-mixer-panel" hidden={dock && !expanded}>
-        <div className="row">
-          <div>
-            <small>{tr("REHEARSAL")}</small>
-            <h2>
-              {arrangement.name} · {arrangement.musicalKey}
-            </h2>
+      <div
+        className="player-mixer-viewport"
+        id={mixerId}
+        inert={dock && !expanded}
+      >
+        <div className="player-mixer-panel">
+          <div className="row">
+            <div>
+              <small>{tr("REHEARSAL")}</small>
+              <h2>
+                {arrangement.name} · {arrangement.musicalKey}
+              </h2>
+            </div>
+            <button type="button" className="secondary" onClick={close}>
+              {tr("Close player")}
+            </button>
           </div>
-          <button type="button" className="secondary" onClick={close}>
-            {tr("Close player")}
-          </button>
-        </div>
-        {ready && (
-          <div className="mixer-console">
-            <div className="mixer" aria-label={tr("Stem channels")}>
-              {orderedMixerChannels(stems).map(
-                ({ stem, name: channelName }) => {
-                  const track = mix[stem.id] ?? { volume: 1, muted: false };
-                  const selectedRoute = routes[stem.id] ?? "default";
-                  const preferred =
-                    selectedRoute === "default"
-                      ? defaultRoute(stem)
-                      : parseRoute(selectedRoute);
-                  const available = routeAvailable(preferred, outputChannels);
-                  const activeRoute = playbackRoute(preferred, outputChannels);
-                  const outputNumber =
-                    activeRoute.kind === "mono"
-                      ? String(activeRoute.channel + 1)
-                      : `${activeRoute.firstChannel + 1}/${activeRoute.firstChannel + 2}`;
-                  return (
-                    <div className="mixer-track" key={stem.id}>
-                      <MixerChannelName name={channelName} title={stem.name} />
-                      <VolumeFader
-                        name={stem.name}
-                        gain={track.volume}
-                        active={!dock || expanded}
-                        getLevel={() => engine.current?.meterPeak(stem.id) ?? 0}
-                        onChange={(volume) =>
-                          changeTrack(stem.id, volume, track.muted)
-                        }
-                      />
-                      <label
-                        className="output-route"
-                        title={`${routeLabel(playbackRoute(preferred, outputChannels))}${available ? "" : tr(" (saved output unavailable)")}`}
-                      >
-                        <span aria-hidden="true">
-                          {outputNumber} <AppIcon name="chevronDown" />
-                        </span>
-                        <select
-                          aria-label={tr("{v0} output", { v0: stem.name })}
-                          disabled={playing || working}
-                          value={selectedRoute}
-                          onChange={(e) => routeStem(stem.id, e.target.value)}
+          {ready && (
+            <div className="mixer-console">
+              <div className="mixer" aria-label={tr("Stem channels")}>
+                {orderedMixerChannels(stems).map(
+                  ({ stem, name: channelName }) => {
+                    const track = mix[stem.id] ?? { volume: 1, muted: false };
+                    const selectedRoute = routes[stem.id] ?? "default";
+                    const preferred =
+                      selectedRoute === "default"
+                        ? defaultRoute(stem)
+                        : parseRoute(selectedRoute);
+                    const available = routeAvailable(preferred, outputChannels);
+                    const activeRoute = playbackRoute(
+                      preferred,
+                      outputChannels,
+                    );
+                    const outputNumber =
+                      activeRoute.kind === "mono"
+                        ? String(activeRoute.channel + 1)
+                        : `${activeRoute.firstChannel + 1}/${activeRoute.firstChannel + 2}`;
+                    return (
+                      <div className="mixer-track" key={stem.id}>
+                        <MixerChannelName
+                          name={channelName}
+                          title={stem.name}
+                        />
+                        <VolumeFader
+                          name={stem.name}
+                          gain={track.volume}
+                          active={!dock || expanded}
+                          getLevel={() =>
+                            engine.current?.meterPeak(stem.id) ?? 0
+                          }
+                          onChange={(volume) =>
+                            changeTrack(stem.id, volume, track.muted)
+                          }
+                        />
+                        <label
+                          className="output-route"
+                          title={`${routeLabel(playbackRoute(preferred, outputChannels))}${available ? "" : tr(" (saved output unavailable)")}`}
                         >
-                          <option value="default">
-                            {tr("Default ·")} {routeLabel(defaultRoute(stem))}
-                          </option>
-                          {selectedRoute !== "default" && !available && (
-                            <option value={selectedRoute} disabled>
-                              {routeLabel(preferred)} {tr("(unavailable)")}
+                          <span aria-hidden="true">
+                            {outputNumber} <AppIcon name="chevronDown" />
+                          </span>
+                          <select
+                            aria-label={tr("{v0} output", { v0: stem.name })}
+                            disabled={playing || working}
+                            value={selectedRoute}
+                            onChange={(e) => routeStem(stem.id, e.target.value)}
+                          >
+                            <option value="default">
+                              {tr("Default ·")} {routeLabel(defaultRoute(stem))}
                             </option>
-                          )}
-                          <RouteOptions channels={outputChannels} />
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        className="mixer-mute"
-                        aria-label={tr("Mute {v0}", { v0: stem.name })}
-                        aria-pressed={track.muted}
-                        onClick={() =>
-                          changeTrack(stem.id, track.volume, !track.muted)
-                        }
-                      >
-                        {tr("MUTE")}
-                      </button>
-                    </div>
-                  );
-                },
-              )}
+                            {selectedRoute !== "default" && !available && (
+                              <option value={selectedRoute} disabled>
+                                {routeLabel(preferred)} {tr("(unavailable)")}
+                              </option>
+                            )}
+                            <RouteOptions channels={outputChannels} />
+                          </select>
+                        </label>
+                        <div className="mixer-channel-buttons">
+                          <button
+                            type="button"
+                            className="mixer-solo"
+                            aria-label={tr("Solo {v0}", { v0: channelName })}
+                            title={tr("Solo {v0}", { v0: channelName })}
+                            aria-pressed={soloTracks.has(stem.id)}
+                            onClick={() => toggleSolo(stem.id)}
+                          >
+                            {tr("S")}
+                          </button>
+                          <button
+                            type="button"
+                            className="mixer-mute"
+                            aria-label={tr("Mute {v0}", { v0: channelName })}
+                            title={tr("Mute {v0}", { v0: channelName })}
+                            aria-pressed={track.muted}
+                            onClick={() =>
+                              changeTrack(stem.id, track.volume, !track.muted)
+                            }
+                          >
+                            {tr("M")}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  },
+                )}
+              </div>
+              <div className="mixer-track mixer-master">
+                <MixerChannelName name="Master" />
+                <VolumeFader
+                  name="Master"
+                  gain={master}
+                  active={!dock || expanded}
+                  getLevel={() => engine.current?.meterPeak() ?? 0}
+                  onChange={(volume) => {
+                    setMaster(volume);
+                    engine.current?.setMaster(masterMuted ? 0 : volume);
+                    writer.enqueue({ master: volume });
+                  }}
+                />
+                <button
+                  className="mixer-master-output mixer-reconnect secondary"
+                  type="button"
+                  aria-label={tr("Reconnect audio")}
+                  title={audioNotice || tr("Reconnect audio")}
+                  onClick={() => reconnectLatest.current()}
+                >
+                  <AppIcon name="reload" />
+                </button>
+                <button
+                  type="button"
+                  className="mixer-mute"
+                  aria-label={tr("Mute master")}
+                  aria-pressed={masterMuted}
+                  onClick={() => {
+                    setMasterMuted(!masterMuted);
+                    engine.current?.setMaster(masterMuted ? master : 0);
+                    writer.enqueue({ masterMuted: !masterMuted });
+                  }}
+                >
+                  {tr("MUTE")}
+                </button>
+              </div>
             </div>
-            <div className="mixer-track mixer-master">
-              <MixerChannelName name="Master" />
-              <VolumeFader
-                name="Master"
-                gain={master}
-                active={!dock || expanded}
-                getLevel={() => engine.current?.meterPeak() ?? 0}
-                onChange={(volume) => {
-                  setMaster(volume);
-                  engine.current?.setMaster(masterMuted ? 0 : volume);
-                  writer.enqueue({ master: volume });
-                }}
-              />
-              <button
-                className="mixer-master-output mixer-reconnect secondary"
-                type="button"
-                aria-label={tr("Reconnect audio")}
-                title={audioNotice || tr("Reconnect audio")}
-                onClick={() => reconnectLatest.current()}
-              >
-                <AppIcon name="reload" />
-              </button>
-              <button
-                type="button"
-                className="mixer-mute"
-                aria-label={tr("Mute master")}
-                aria-pressed={masterMuted}
-                onClick={() => {
-                  setMasterMuted(!masterMuted);
-                  engine.current?.setMaster(masterMuted ? master : 0);
-                  writer.enqueue({ masterMuted: !masterMuted });
-                }}
-              >
-                {tr("MUTE")}
-              </button>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       {!ready && (!dock || (!loading && !!error)) && (
         <div className="row player-load">
@@ -607,7 +653,8 @@ export function RehearsalPlayer({
               title={expanded ? tr("Collapse mixer") : tr("Expand mixer")}
               disabled={!ready || loading}
               aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
+              aria-controls={mixerId}
+              onClick={() => setExpanded((open) => !open)}
             >
               <AppIcon name={expanded ? "chevronDown" : "chevronUp"} />
             </button>

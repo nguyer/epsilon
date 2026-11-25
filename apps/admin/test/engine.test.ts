@@ -27,7 +27,7 @@ type FakeNode = {
   connections: unknown[][];
   gain: {
     value: number;
-    setTargetAtTime: () => void;
+    setTargetAtTime: (value: number) => void;
     setValueAtTime: (...args: number[]) => void;
     linearRampToValueAtTime: (...args: number[]) => void;
   };
@@ -49,7 +49,9 @@ class FakeContext {
       connections: [] as unknown[][],
       gain: {
         value: 1,
-        setTargetAtTime: () => {},
+        setTargetAtTime: (value: number) => {
+          node.gain.value = value;
+        },
         setValueAtTime: () => {},
         linearRampToValueAtTime: () => {},
       },
@@ -205,6 +207,33 @@ test("stems share scheduled time and offset across pause, resume and seek", asyn
     engine.stop();
     assert.equal(engine.position, 0);
     assert.equal(engine.playing, false);
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+test("solo isolates selected tracks without modifying their faders or mutes", async () => {
+  const { engine, context } = await loaded();
+  const channels = context.nodes.filter(
+    (node) =>
+      node.kind === "gain" &&
+      node.connections.some(
+        ([target]) => (target as FakeNode)?.kind === "splitter2",
+      ),
+  );
+  const levels = () => channels.map(({ gain }) => gain.value);
+  try {
+    engine.setTrack("0", 0.5, false);
+    engine.setTrack("1", 0.75, false);
+    engine.setSoloTracks(["0"]);
+    assert.deepEqual(levels(), [0.5, 0]);
+    engine.setTrack("1", 0.9, false);
+    assert.deepEqual(levels(), [0.5, 0]);
+    engine.setSoloTracks(["0", "1"]);
+    assert.deepEqual(levels(), [0.5, 0.9]);
+    engine.setTrack("0", 0.5, true);
+    engine.setSoloTracks([]);
+    assert.deepEqual(levels(), [0, 0.9]);
   } finally {
     engine.dispose();
     mock.restoreAll();

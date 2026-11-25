@@ -183,6 +183,14 @@ test("mixer ordering prioritizes click and guide, alphabetizes instruments, numb
     ["d", "c", "f", "h", "e", "b", "g", "a"],
   );
   assert.equal(stems[0].id, "a");
+  const unmapped = [
+    { id: "i", name: "Layer.02.wav", part: null },
+    { id: "j", name: "Room", part: null },
+  ] as Resource[];
+  assert.deepEqual(
+    orderedMixerChannels(unmapped).map(({ name }) => name),
+    ["Layer.02", "Room"],
+  );
 });
 
 test("failed mix saves retry automatically without replacing newer edits", async (context) => {

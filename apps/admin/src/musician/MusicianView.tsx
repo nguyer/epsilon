@@ -881,18 +881,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           {tracksEnabled &&
             !offline &&
             !snapshot &&
-            plan &&
-            queue.length > 0 &&
-            !(audioArrangement && (hasStems || selectedPractice)) && (
-              <footer
-                style={{ minHeight: audioHeight }}
-                className="musician-audio chart-empty-audio"
-                aria-hidden="true"
-              />
-            )}
-          {tracksEnabled &&
-            !offline &&
-            !snapshot &&
             audioArrangement &&
             (hasStems || selectedPractice) && (
               <footer

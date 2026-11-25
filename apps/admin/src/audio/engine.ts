@@ -32,6 +32,8 @@ type Track = {
   resource: Resource;
   duration: number;
   gain: GainNode;
+  volume: number;
+  muted: boolean;
   splitter: ChannelSplitterNode;
   mono: GainNode;
 };
@@ -53,6 +55,7 @@ export class RehearsalEngine {
   initialMaxChannels: number;
   private preferredRoutes = new Map<string, OutputRoute>();
   private tracks = new Map<string, Track>();
+  private soloTracks = new Set<string>();
   private sources: AudioBufferSourceNode[] = [];
   private sourceEnvelopes = new Map<AudioBufferSourceNode, GainNode>();
   private offset = 0;
@@ -197,6 +200,8 @@ export class RehearsalEngine {
         resource,
         duration,
         gain,
+        volume: 1,
+        muted: false,
         splitter,
         mono,
       });
@@ -498,18 +503,27 @@ export class RehearsalEngine {
       });
   }
   setTrack(id: string, volume: number, muted: boolean) {
-    this.tracks
-      .get(id)
-      ?.gain.gain.setTargetAtTime(
-        muted
-          ? 0
-          : Math.max(
-              0,
-              Math.min(maxMixerGain, Number.isFinite(volume) ? volume : 0),
-            ),
-        this.context.currentTime,
-        0.01,
-      );
+    const track = this.tracks.get(id);
+    if (!track) return;
+    track.volume = Math.max(
+      0,
+      Math.min(maxMixerGain, Number.isFinite(volume) ? volume : 0),
+    );
+    track.muted = muted;
+    this.updateTrackGain(id, track);
+  }
+  setSoloTracks(ids: Iterable<string>) {
+    this.soloTracks = new Set([...ids].filter((id) => this.tracks.has(id)));
+    for (const [id, track] of this.tracks) this.updateTrackGain(id, track);
+  }
+  private updateTrackGain(id: string, track: Track) {
+    const audible =
+      !track.muted && (!this.soloTracks.size || this.soloTracks.has(id));
+    track.gain.gain.setTargetAtTime(
+      audible ? track.volume : 0,
+      this.context.currentTime,
+      0.01,
+    );
   }
   setRoute(id: string, route: OutputRoute) {
     if (this.playing || this.buffering)

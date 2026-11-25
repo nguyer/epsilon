@@ -44,7 +44,9 @@ export function orderedMixerChannels(stems: Resource[]) {
           ? 3
           : 2;
   const label = (stem: Resource) =>
-    stem.part ? tr(stemPartLabels[stem.part]) : stem.name;
+    stem.part
+      ? tr(stemPartLabels[stem.part])
+      : stem.name.replace(/\.[^.]+$/, "") || stem.name;
   return [...stems]
     .sort(
       (a, b) =>
@@ -55,8 +57,8 @@ export function orderedMixerChannels(stems: Resource[]) {
     )
     .map((stem, _, sorted) => {
       const name = stem.part
-        ? (shortNames[stem.part] ?? label(stem))
-        : stem.name;
+        ? tr(shortNames[stem.part] ?? stemPartLabels[stem.part])
+        : label(stem);
       const siblings = sorted.filter((other) => other.part === stem.part);
       return {
         stem,
