@@ -86,6 +86,8 @@
   "Buffering…": "Cargando búfer…",
   "Stop": "Detener",
   "Playback position": "Posición de reproducción",
+  "Stop previous track": "Detener pista anterior",
+  "Stop previous track: {v0}": "Detener pista anterior: {v0}",
   "Playback time": "Tiempo de reproducción",
   "Mix not saved. Retrying automatically.": "Mezcla sin guardar. Reintentando automáticamente.",
   "Saving mix": "Guardando mezcla",

@@ -1567,3 +1567,29 @@
   font-weight: 600;
   margin: 14px 0 7px;
 }
+
+.musician-player .charts-playback-bar:has(.stop-previous-track) {
+  grid-template-columns: 44px 44px 44px minmax(0, 1fr) auto 44px;
+}
+.musician-player
+  .charts-playback-bar[data-ready="false"]
+  > .stop-previous-track {
+  opacity: 1;
+  cursor: pointer;
+}
+.charts-tail-only {
+  display: flex;
+  align-items: center;
+  padding-top: 8px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+.charts-tail-only .stop-previous-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 500px) {
+  .musician-player .charts-playback-bar:has(.stop-previous-track) {
+    grid-template-columns: 40px 40px 40px minmax(0, 1fr) auto 40px;
+  }
+}

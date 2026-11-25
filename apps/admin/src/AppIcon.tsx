@@ -9,6 +9,7 @@ const paths: Record<string, string> = {
   play: "m8 4 12 8-12 8Z",
   pause: "M8 5v14M16 5v14",
   stop: "M6 6h12v12H6Z",
+  stopPrevious: "M11 7h10v10H11ZM7 8l-4 4 4 4",
   chevronUp: "m6 15 6-6 6 6",
   chevronDown: "m6 9 6 6 6-6",
   bible:

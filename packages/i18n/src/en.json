@@ -86,6 +86,8 @@
   "Buffering…": "Buffering…",
   "Stop": "Stop",
   "Playback position": "Playback position",
+  "Stop previous track": "Stop previous track",
+  "Stop previous track: {v0}": "Stop previous track: {v0}",
   "Playback time": "Playback time",
   "Mix not saved. Retrying automatically.": "Mix not saved. Retrying automatically.",
   "Saving mix": "Saving mix",

@@ -39,7 +39,14 @@ import {
 } from "./ChartControls";
 import { AudioPartRouting } from "../AudioPartRouting";
 import { AppBrand, AccountToolbar } from "../AppHeader";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ServiceDetail, ServicePlan } from "@church/planning-model";
 import type { Song } from "@church/music-model";
 import { api, ApiError } from "../api";
@@ -50,6 +57,8 @@ import {
 } from "./ServiceAudioCache";
 import { prepareAudioBeginning } from "../audio/preparation";
 import { RehearsalPlayer } from "../RehearsalPlayer";
+import { ChartsPlayback } from "./charts-playback";
+import { StopPreviousTrack } from "./StopPreviousTrack";
 import { ReaderMotion } from "./reader-motion";
 import type { ReaderSelection } from "./reader-pages";
 import { MusicPage } from "./MusicPage";
@@ -157,6 +166,24 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         (i) => i.kind === "song" && i.songId && i.arrangementId,
       ) ?? [],
     item = queue[index];
+  const playback = useMemo(() => new ChartsPlayback(), []);
+  const previousTrack = useSyncExternalStore(
+    playback.subscribe,
+    playback.snapshot,
+    playback.snapshot,
+  );
+  const playbackEnabled = tracksEnabled && !offline && !snapshot;
+  useLayoutEffect(() => () => playback.select(null), [playback]);
+  useLayoutEffect(() => {
+    playback.select(
+      playbackEnabled && plan ? { serviceId: plan.id, itemId: item?.id } : null,
+    );
+  }, [playback, playbackEnabled, plan?.id, item?.id]);
+  useEffect(() => {
+    if (!previousTrack) return;
+    const timer = window.setInterval(playback.collectTail, 100);
+    return () => window.clearInterval(timer);
+  }, [playback, previousTrack]);
   const [neighbors, setNeighbors] = useState<Record<string, Song>>({});
   const activeSong =
     song && song.itemId === item?.id ? song.song : neighbors[item?.id ?? ""];
@@ -920,9 +947,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               </div>
             )}
           </div>
-          {tracksEnabled &&
-            !offline &&
-            !snapshot &&
+          {playbackEnabled &&
+            plan &&
+            item &&
             audioArrangement &&
             (hasStems || selectedPractice) && (
               <footer
@@ -963,10 +990,36 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   arrangement={audioArrangement}
                   onPrepared={() => setPreparedItem(item.id)}
                   beforeLoad={transition.whenIdle}
+                  createPlayer={playback.createPlayer}
+                  releasePlayer={(player) =>
+                    playback.retire(player, {
+                      serviceId: plan.id,
+                      itemId: item.id,
+                      title:
+                        item.title || item.songTitle || audioArrangement.name,
+                    })
+                  }
+                  beforePlay={() => playback.restartIfPlaying(item.id)}
+                  previousTrack={
+                    previousTrack
+                      ? { title: previousTrack.title, stop: playback.stopTail }
+                      : undefined
+                  }
                   close={() => sidebar?.setOpen(true)}
                   dock
                   autoLoad
                   audioMode={audioMode}
+                />
+              </footer>
+            )}
+          {playbackEnabled &&
+            previousTrack &&
+            !(audioArrangement && (hasStems || selectedPractice)) && (
+              <footer className="musician-audio charts-tail-only">
+                <StopPreviousTrack
+                  title={previousTrack.title}
+                  stop={playback.stopTail}
+                  showLabel
                 />
               </footer>
             )}

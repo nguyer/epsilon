@@ -30,6 +30,7 @@ import {
   playbackRoute,
   preferredRoute,
 } from "./audio/routing";
+import { StopPreviousTrack } from "./musician/StopPreviousTrack";
 import {
   reconnectPreferences,
   mixForOutputs,
@@ -45,6 +46,10 @@ export function RehearsalPlayer({
   audioMode = "stems",
   onPrepared,
   beforeLoad,
+  createPlayer,
+  releasePlayer,
+  beforePlay,
+  previousTrack,
 }: {
   arrangement: Arrangement;
   close: () => void;
@@ -53,6 +58,10 @@ export function RehearsalPlayer({
   audioMode?: "stems" | "practice";
   onPrepared?: () => void;
   beforeLoad?: (signal: AbortSignal) => Promise<void>;
+  createPlayer?: () => RehearsalEngine;
+  releasePlayer?: (player: RehearsalEngine) => void;
+  beforePlay?: () => void;
+  previousTrack?: { title: string; stop: () => void };
 }) {
   const user = useCurrentUser();
   const writer = useMemo(
@@ -96,6 +105,8 @@ export function RehearsalPlayer({
   const [outputChannels, setOutputChannels] = useState(0);
   const [masterMuted, setMasterMuted] = useState(false);
   const recovery = useRef<ReconnectSnapshot | null>(null);
+  const releaseLatest = useRef(releasePlayer);
+  releaseLatest.current = releasePlayer;
   const reconnectLatest = useRef<() => void>(() => {});
   const [audioNotice, setAudioNotice] = useState("");
   useEffect(() => {
@@ -156,8 +167,12 @@ export function RehearsalPlayer({
       ++generation.current;
       window.clearInterval(timer);
       abort.current?.abort();
-      engine.current?.dispose();
+      const player = engine.current;
       engine.current = null;
+      if (player) {
+        if (releaseLatest.current) releaseLatest.current(player);
+        else player.dispose();
+      }
     };
   }, []);
   useEffect(() => {
@@ -204,7 +219,9 @@ export function RehearsalPlayer({
       controller.signal.throwIfAborted();
       const reuse = previous?.refreshOutputChannels() ?? false;
       if (!reuse) previous?.dispose();
-      const player = reuse ? previous! : new RehearsalEngine();
+      const player = reuse
+        ? previous!
+        : (createPlayer?.() ?? new RehearsalEngine());
       engine.current = player;
       setOutputChannels(player.outputChannels);
       const [, preferences] = await Promise.all([
@@ -307,13 +324,16 @@ export function RehearsalPlayer({
       }
     }
   }
+  function play(player: RehearsalEngine) {
+    beforePlay?.();
+    return player.play();
+  }
   useChartAction("play-pause", () => {
     if (!ready || working) return;
-    void act((player) => (player.playing ? player.pause() : player.play()));
+    void act((player) => (player.playing ? player.pause() : play(player)));
   });
   useChartAction("play", () => {
-    if (ready && !working && !engine.current?.playing)
-      void act((player) => player.play());
+    if (ready && !working && !engine.current?.playing) void act(play);
   });
   useChartAction("pause", () => {
     engine.current?.pause();
@@ -581,7 +601,7 @@ export function RehearsalPlayer({
                   : tr("Play")
             }
             disabled={!ready || loading || working}
-            onClick={() => void act((p) => (playing ? p.pause() : p.play()))}
+            onClick={() => void act((p) => (playing ? p.pause() : play(p)))}
           >
             {dock ? (
               <AppIcon
@@ -605,6 +625,7 @@ export function RehearsalPlayer({
           >
             {dock ? <AppIcon name="stop" /> : tr("Stop")}
           </button>
+          {previousTrack && <StopPreviousTrack {...previousTrack} />}
           <label className="player-seek">
             {!dock && <span>{tr("Playback position")}</span>}
             <input

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { RehearsalEngine, requestPlaybackSession } from "../src/audio/engine";
 import { setAudioCacheUser } from "../src/audio/range-cache";
 import type { Resource } from "@church/music-model";
+import { ChartsPlayback } from "../src/musician/charts-playback";
 let cacheTest = 0;
 beforeEach(() => setAudioCacheUser(`engine-test-${++cacheTest}`));
 function compressedResponse(input: unknown, init?: RequestInit) {
@@ -994,5 +995,58 @@ test("mixed compressed/WAV stems do not restart compressed audio at chunk bounda
   } finally {
     engine.dispose();
     mock.restoreAll();
+  }
+});
+
+test("Charts keeps one outgoing song playing while the next starts on the shared outputs", async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "AudioContext",
+  );
+  Object.defineProperty(globalThis, "AudioContext", {
+    configurable: true,
+    value: FakeContext,
+  });
+  mock.method(globalThis, "fetch", compressedResponse);
+  const playback = new ChartsPlayback();
+  const first = { serviceId: "service", itemId: "first", title: "First song" };
+  const second = { ...first, itemId: "second", title: "Second song" };
+  const third = { ...first, itemId: "third", title: "Third song" };
+  const one = playback.createPlayer();
+  const context = one.outputContext as unknown as FakeContext;
+  let two: RehearsalEngine | undefined;
+  try {
+    playback.select(first);
+    await one.load(resources, new AbortController().signal, () => {});
+    await one.play();
+    playback.select(second);
+    playback.retire(one, first);
+    assert.deepEqual(playback.snapshot(), first);
+    assert.equal(one.playing, true);
+    two = playback.createPlayer();
+    assert.equal(two.outputContext, one.outputContext);
+    await two.load(resources, new AbortController().signal, () => {});
+    assert.equal(two.playing, false);
+    await two.play();
+    assert.equal(one.playing && two.playing, true);
+    context.sources[0].onended?.();
+    playback.collectTail();
+    assert.equal(playback.snapshot(), null);
+    assert.equal(two.playing, true);
+    assert.equal(context.state, "running");
+    playback.select(third);
+    playback.retire(two, second);
+    assert.deepEqual(playback.snapshot(), second);
+    playback.stopTail();
+    assert.equal(two.playing, false);
+    assert.equal(context.state, "closed");
+  } finally {
+    playback.select(null);
+    one.dispose();
+    two?.dispose();
+    mock.restoreAll();
+    if (descriptor)
+      Object.defineProperty(globalThis, "AudioContext", descriptor);
+    else Reflect.deleteProperty(globalThis, "AudioContext");
   }
 });

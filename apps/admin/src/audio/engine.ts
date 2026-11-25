@@ -91,7 +91,10 @@ export class RehearsalEngine {
     this.streamTimer = null;
   }
 
-  constructor(context?: AudioContext) {
+  constructor(
+    context?: AudioContext,
+    private readonly releaseContext?: () => void,
+  ) {
     requestPlaybackSession();
     this.context = context ?? new AudioContext({ latencyHint: "playback" });
     context = this.context;
@@ -748,6 +751,7 @@ export class RehearsalEngine {
     this.preferredRoutes.clear();
     this.master.disconnect();
     this.merger.disconnect();
-    void this.context.close().catch(() => {});
+    if (this.releaseContext) this.releaseContext();
+    else void this.context.close().catch(() => {});
   }
 }
