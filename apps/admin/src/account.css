@@ -35,7 +35,6 @@
 .account-section {
   padding: 0 0 24px;
   margin: 0 0 24px;
-  border-bottom: 1px solid var(--line);
 }
 .account-section h3 {
   margin: 0 0 16px;
@@ -100,4 +99,35 @@
   .account-photo-row {
     flex-wrap: wrap;
   }
+}
+
+/* Explicit tracks and centered contents prevent a photo from stretching the grid. */
+.responsive-shell .platform-app header .account-menu .account-menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.account-menu .account-menu-toggle .user-avatar {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+}
+.account-menu .account-menu-toggle .user-avatar img {
+  display: block;
+}
+@media (max-width: 600px) {
+  .account-menu .account-menu-toggle .user-avatar {
+    width: 24px;
+    height: 24px;
+    flex-basis: 24px;
+  }
+}
+
+.account-content > form.account-section {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0 0 24px;
+  margin: 0 0 24px;
 }

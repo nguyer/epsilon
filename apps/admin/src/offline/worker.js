@@ -4,6 +4,35 @@ const FILES = __EPSILON_FILES__;
 const urls = new Set(
   FILES.map((path) => new URL(path, self.location.origin).href),
 );
+const clientFiles = new Map();
+async function pruneUnusedShells() {
+  const clients = await self.clients.matchAll({
+    type: "window",
+    includeUncontrolled: true,
+  });
+  const live = new Set(clients.map((client) => client.id));
+  for (const id of clientFiles.keys())
+    if (!live.has(id)) clientFiles.delete(id);
+  // Older app versions do not report their files. Keep their complete shells
+  // until those windows close; never guess which assets an active page needs.
+  if (clients.some((client) => !clientFiles.has(client.id))) return;
+  for (const name of await caches.keys()) {
+    if (!name.startsWith("epsilon-shell-") || name === CACHE) continue;
+    const cache = await caches.open(name);
+    let used = false;
+    for (const files of clientFiles.values()) {
+      if (
+        (await Promise.all(files.map((file) => cache.match(file)))).every(
+          Boolean,
+        )
+      ) {
+        used = true;
+        break;
+      }
+    }
+    if (!used) await caches.delete(name);
+  }
+}
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
@@ -12,6 +41,9 @@ self.addEventListener("install", (event) => {
         await cache.addAll(
           FILES.map((path) => new Request(path, { cache: "reload" })),
         );
+        // Activate only after the entire new shell is available. Open pages keep
+        // running their existing code and can still fetch their older assets.
+        await self.skipWaiting();
       } catch (error) {
         await caches.delete(CACHE);
         throw error;
@@ -19,18 +51,37 @@ self.addEventListener("install", (event) => {
     })(),
   );
 });
-// No skipWaiting: an update must never replace an app currently in use.
+// Activation changes the fetch handler, never reloads an open presentation/player.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      for (const name of await caches.keys())
-        if (name.startsWith("epsilon-shell-") && name !== CACHE)
-          await caches.delete(name);
       await self.clients.claim();
+      await pruneUnusedShells();
     })(),
   );
 });
 self.addEventListener("message", (event) => {
+  if (
+    event.data?.type === "CLIENT_SHELL_FILES" &&
+    typeof event.source?.id === "string"
+  ) {
+    const files = event.data.files;
+    if (
+      !Array.isArray(files) ||
+      !files.length ||
+      files.length > 32 ||
+      !files.every(
+        (file) =>
+          typeof file === "string" &&
+          file.startsWith("/assets/") &&
+          !file.includes(".."),
+      )
+    )
+      return;
+    clientFiles.set(event.source.id, files);
+    event.waitUntil(pruneUnusedShells());
+    return;
+  }
   if (event.data?.type !== "VERIFY_OFFLINE_SHELL" || !event.ports[0]) return;
   event.waitUntil(
     (async () => {
@@ -54,14 +105,33 @@ self.addEventListener("fetch", (event) => {
   const navigation =
     request.mode === "navigate" &&
     (url.pathname === "/" || /^\/charts(?:\/|$)/.test(url.pathname));
-  if (!navigation && !urls.has(url.href)) return;
+  const appAsset = url.pathname.startsWith("/assets/");
+  if (!navigation && !urls.has(url.href) && !appAsset) return;
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE);
-      return (
-        (await cache.match(navigation ? "/index.html" : request)) ??
-        fetch(request)
-      );
+      // The dashboard must pick up new builds while open Charts instances keep
+      // their versioned offline shell. Never cache a partial new build here.
+      if (navigation && url.pathname === "/") {
+        try {
+          const response = await fetch(request, {
+            cache: "no-cache",
+            signal: AbortSignal.timeout(3000),
+          });
+          if (response.ok) return response;
+        } catch {}
+      }
+      const cached = await cache.match(navigation ? "/index.html" : request);
+      if (cached) return cached;
+      if (appAsset) {
+        // An open page can request a lazy chunk or font from its previous build.
+        for (const name of await caches.keys()) {
+          if (!name.startsWith("epsilon-shell-") || name === CACHE) continue;
+          const previous = await (await caches.open(name)).match(request);
+          if (previous) return previous;
+        }
+      }
+      return fetch(request);
     })(),
   );
 });

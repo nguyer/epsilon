@@ -67,6 +67,30 @@ export function AccountMenu({
         <nav className="account-menu-panel" aria-label={tr("Account")} id={id}>
           <a
             className="account-menu-item"
+            href="/"
+            aria-disabled={busy}
+            onClick={(event) => {
+              if (busy) {
+                event.preventDefault();
+                return;
+              }
+              if (
+                beforeLeave &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.shiftKey &&
+                event.button === 0
+              ) {
+                event.preventDefault();
+                void leave(() => location.assign("/"));
+              }
+            }}
+          >
+            <AppIcon name="bible" />
+            <span>{tr("My home")}</span>
+          </a>
+          <a
+            className="account-menu-item"
             href="/account"
             aria-disabled={busy}
             onClick={(event) => {

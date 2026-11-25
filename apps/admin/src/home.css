@@ -115,3 +115,76 @@
     height: 40px;
   }
 }
+
+@media (max-width: 600px), (max-height: 700px) {
+  .platform-app[data-appearance] main.epsilon-home:has(.dashboard-assignments) {
+    padding: 12px 16px;
+  }
+  .epsilon-home:has(.dashboard-assignments) > .home-apps {
+    gap: 8px;
+  }
+  .platform-app[data-appearance]
+    .epsilon-home:has(.dashboard-assignments)
+    .home-app {
+    min-height: 88px;
+    padding: 8px;
+    gap: 8px;
+  }
+  .epsilon-home:has(.dashboard-assignments) .home-app .app-icon {
+    width: 36px;
+    height: 36px;
+  }
+  .epsilon-home:has(.dashboard-assignments) .home-app span {
+    font-size: 16px;
+  }
+}
+@media (max-height: 700px) {
+  .epsilon-home:has(.dashboard-assignment) > .home-wordmark {
+    display: none;
+  }
+  .platform-app[data-appearance]
+    .epsilon-home:has(.dashboard-assignments)
+    .home-app {
+    min-height: 72px;
+  }
+}
+@media (min-width: 600px) and (max-height: 500px) {
+  .epsilon-home:has(.dashboard-assignments) > .home-apps {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .epsilon-home:has(.dashboard-assignments) .home-app span {
+    font-size: 14px;
+  }
+}
+
+/* Assignment cards participate in normal page flow; the dashboard can scroll. */
+.platform-app[data-appearance] main.epsilon-home:has(.dashboard-assignments) {
+  display: flex;
+  overflow-y: auto;
+  justify-content: flex-start;
+  align-items: center;
+}
+.epsilon-home > .dashboard-assignments {
+  width: 100%;
+  align-self: center;
+  flex-shrink: 0;
+  margin: 24px 0;
+}
+.epsilon-home .dashboard-assignment-list {
+  flex: none;
+}
+.epsilon-home:has(.dashboard-assignments) > .home-wordmark {
+  flex-shrink: 0;
+}
+
+.epsilon-home:has(.dashboard-assignment) > .home-wordmark {
+  display: none;
+}
+
+/* Six 150px app links plus five 16px gaps define the shared content width. */
+.epsilon-home > .home-apps,
+.epsilon-home > .dashboard-assignments {
+  width: 100%;
+  max-width: 980px;
+}

@@ -38,6 +38,7 @@ services:
       start_period: 10s
     environment:
       LOG_HEALTH_CHECKS: ${LOG_HEALTH_CHECKS:-false}
+      TZ: ${TZ:-UTC}
       DATABASE_URL: postgres://church:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment file}@db:5432/church
     ports:
       - "${EPSILON_BIND_ADDRESS:-127.0.0.1}:${EPSILON_PORT:-3005}:3001"

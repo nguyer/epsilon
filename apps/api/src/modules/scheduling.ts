@@ -1,0 +1,510 @@
+import type { FastifyInstance } from "fastify";
+import {
+  type Database,
+  services,
+  serviceItems,
+  serviceGroups,
+  serviceAssignments,
+  peopleGroups,
+  groupRoles,
+  groupMembers,
+  slideOperators as users,
+} from "@church/database";
+import { eq, and, asc, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import { staffingStatus } from "@church/planning-model";
+import type { peopleAuth } from "./people.js";
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type Reader = Pick<Database, "select">;
+const fail = (code: number, message: string): never => {
+  throw Object.assign(new Error(message), { statusCode: code });
+};
+const id = z.string().uuid();
+const revision = z.number().int().min(1);
+export async function staffingSummaries(db: Reader) {
+  const rows = await db
+    .select({
+      serviceId: serviceGroups.serviceId,
+      userId: serviceAssignments.userId,
+      status: serviceAssignments.status,
+      enabled: users.enabled,
+    })
+    .from(serviceAssignments)
+    .innerJoin(
+      serviceGroups,
+      eq(serviceGroups.id, serviceAssignments.serviceGroupId),
+    )
+    .leftJoin(users, eq(users.id, serviceAssignments.userId));
+  const byService = new Map<
+    string,
+    { userId: string | null; status: string }[]
+  >();
+  for (const row of rows) {
+    const list = byService.get(row.serviceId) ?? [];
+    list.push({ userId: row.enabled ? row.userId : null, status: row.status });
+    byService.set(row.serviceId, list);
+  }
+  return new Map(
+    [...byService].map(([key, slots]) => [key, staffingStatus(slots)]),
+  );
+}
+export async function copyStaffing(tx: Tx, sourceId: string, targetId: string) {
+  const [source] = await tx
+    .select({ isTemplate: services.isTemplate })
+    .from(services)
+    .where(eq(services.id, sourceId));
+  const groups = await tx
+    .select()
+    .from(serviceGroups)
+    .where(eq(serviceGroups.serviceId, sourceId));
+  for (const old of groups) {
+    const [created] = await tx
+      .insert(serviceGroups)
+      .values({ serviceId: targetId, groupId: old.groupId })
+      .returning();
+    const slots = await tx
+      .select()
+      .from(serviceAssignments)
+      .where(eq(serviceAssignments.serviceGroupId, old.id))
+      .orderBy(asc(serviceAssignments.id));
+    for (const slot of slots) {
+      // Template defaults become invitations; previous service responses never carry over.
+      let userId: string | null = null;
+      if (source?.isTemplate && slot.userId) {
+        const [member] = await tx
+          .select({ roleIds: groupMembers.roleIds })
+          .from(groupMembers)
+          .innerJoin(users, eq(users.id, groupMembers.userId))
+          .where(
+            and(
+              eq(groupMembers.groupId, old.groupId),
+              eq(groupMembers.userId, slot.userId),
+              eq(users.enabled, true),
+            ),
+          );
+        if (member?.roleIds.includes(slot.roleId)) userId = slot.userId;
+      }
+      await tx.insert(serviceAssignments).values({
+        serviceGroupId: created.id,
+        roleId: slot.roleId,
+        userId,
+      });
+    }
+  }
+}
+async function detail(db: Reader, serviceId: string) {
+  const [service] = await db
+    .select()
+    .from(services)
+    .where(eq(services.id, serviceId));
+  if (!service) return fail(404, "Service not found");
+  const groups = await db
+    .select({
+      id: serviceGroups.id,
+      groupId: serviceGroups.groupId,
+      name: peopleGroups.name,
+    })
+    .from(serviceGroups)
+    .innerJoin(peopleGroups, eq(peopleGroups.id, serviceGroups.groupId))
+    .where(eq(serviceGroups.serviceId, serviceId))
+    .orderBy(asc(peopleGroups.name));
+  const slots = await db
+    .select({ slot: serviceAssignments })
+    .from(serviceAssignments)
+    .innerJoin(
+      serviceGroups,
+      eq(serviceGroups.id, serviceAssignments.serviceGroupId),
+    )
+    .where(eq(serviceGroups.serviceId, serviceId))
+    .orderBy(asc(serviceAssignments.id));
+  return {
+    revision: service.revision,
+    groups,
+    slots: slots.map((s) => s.slot),
+  };
+}
+// Dates and times use the server's configured timezone (TZ). A service with no
+// start time remains on the dashboard through its calendar day.
+export function serviceEndTime(
+  service: { serviceDate: string | null; startTime: string | null },
+  minutes: number,
+) {
+  if (!service.serviceDate) return new Date(0);
+  const end = new Date(
+    service.serviceDate + "T" + (service.startTime ?? "00:00") + ":00",
+  );
+  if (!service.startTime || minutes <= 0) {
+    end.setHours(0, 0, 0, 0);
+    end.setDate(end.getDate() + 1);
+  } else end.setMinutes(end.getMinutes() + minutes);
+  return end;
+}
+export function serviceHasEnded(
+  service: { serviceDate: string | null; startTime: string | null },
+  minutes: number,
+  now = new Date(),
+) {
+  return serviceEndTime(service, minutes).getTime() <= now.getTime();
+}
+export async function scheduling(
+  app: FastifyInstance,
+  db: Database,
+  auth: ReturnType<typeof peopleAuth>,
+) {
+  const mutate = async (
+    serviceId: string,
+    expected: number,
+    work: (tx: Tx, service: typeof services.$inferSelect) => Promise<void>,
+  ) =>
+    db.transaction(async (tx) => {
+      const [service] = await tx
+        .select()
+        .from(services)
+        .where(eq(services.id, serviceId))
+        .for("update");
+      if (!service) return fail(404, "Service not found");
+      if (service.revision !== expected)
+        return fail(
+          409,
+          "This service changed. Reload before saving assignments.",
+        );
+      if (service.archivedAt)
+        return fail(409, "Restore this archived service before editing it.");
+      await work(tx, service);
+      await tx
+        .update(services)
+        .set({ revision: expected + 1, updatedAt: new Date() })
+        .where(eq(services.id, serviceId));
+      return detail(tx, serviceId);
+    });
+  app.get("/api/scheduling/directory", async (req) => {
+    await auth.requireApps(req, "plans");
+    return {
+      groups: await db
+        .select()
+        .from(peopleGroups)
+        .orderBy(asc(peopleGroups.name)),
+      roles: await db.select().from(groupRoles).orderBy(asc(groupRoles.name)),
+      members: await db.select().from(groupMembers),
+      users: await db
+        .select({
+          id: users.id,
+          name: users.name,
+          firstName: users.firstName,
+          lastName: users.lastName,
+        })
+        .from(users)
+        .where(eq(users.enabled, true))
+        .orderBy(asc(users.name)),
+    };
+  });
+  app.get<{ Params: { id: string } }>(
+    "/api/services/:id/staffing",
+    async (req) => {
+      await auth.requireApps(req, "plans");
+      return detail(db, id.parse(req.params.id));
+    },
+  );
+  app.put<{ Params: { id: string } }>(
+    "/api/services/:id/staffing/groups",
+    async (req) => {
+      await auth.requireApps(req, "plans");
+      const serviceId = id.parse(req.params.id);
+      const data = z
+        .object({ revision, groupIds: z.array(id).max(100) })
+        .strict()
+        .parse(req.body);
+      if (new Set(data.groupIds).size !== data.groupIds.length)
+        return fail(400, "Choose each group only once.");
+      return mutate(serviceId, data.revision, async (tx) => {
+        const all = new Set(
+          (await tx.select().from(peopleGroups)).map((g) => g.id),
+        );
+        if (data.groupIds.some((g) => !all.has(g)))
+          return fail(400, "Choose an existing group.");
+        const old = await tx
+          .select()
+          .from(serviceGroups)
+          .where(eq(serviceGroups.serviceId, serviceId));
+        for (const group of old)
+          if (!data.groupIds.includes(group.groupId))
+            await tx
+              .delete(serviceGroups)
+              .where(eq(serviceGroups.id, group.id));
+        for (const groupId of data.groupIds)
+          if (!old.some((g) => g.groupId === groupId))
+            await tx.insert(serviceGroups).values({ serviceId, groupId });
+      });
+    },
+  );
+  app.post<{ Params: { id: string } }>(
+    "/api/services/:id/staffing/slots",
+    async (req, reply) => {
+      await auth.requireApps(req, "plans");
+      const serviceId = id.parse(req.params.id);
+      const data = z
+        .object({
+          revision,
+          groupId: id,
+          roleId: id,
+        })
+        .strict()
+        .parse(req.body);
+      const result = await mutate(serviceId, data.revision, async (tx) => {
+        const [group] = await tx
+          .select()
+          .from(serviceGroups)
+          .where(
+            and(
+              eq(serviceGroups.serviceId, serviceId),
+              eq(serviceGroups.groupId, data.groupId),
+            ),
+          );
+        const [role] = await tx
+          .select()
+          .from(groupRoles)
+          .where(
+            and(
+              eq(groupRoles.id, data.roleId),
+              eq(groupRoles.groupId, data.groupId),
+            ),
+          );
+        if (!group || !role)
+          return fail(400, "Choose a role in a responsible group.");
+        await tx.insert(serviceAssignments).values({
+          serviceGroupId: group.id,
+          roleId: data.roleId,
+        });
+      });
+      return reply.code(201).send(result);
+    },
+  );
+  app.put<{ Params: { id: string; slotId: string } }>(
+    "/api/services/:id/staffing/slots/:slotId",
+    async (req) => {
+      await auth.requireApps(req, "plans");
+      const serviceId = id.parse(req.params.id),
+        slotId = id.parse(req.params.slotId);
+      const data = z
+        .object({ revision, userId: id.nullable() })
+        .strict()
+        .parse(req.body);
+      return mutate(serviceId, data.revision, async (tx) => {
+        const [row] = await tx
+          .select({ slot: serviceAssignments, group: serviceGroups })
+          .from(serviceAssignments)
+          .innerJoin(
+            serviceGroups,
+            eq(serviceGroups.id, serviceAssignments.serviceGroupId),
+          )
+          .where(
+            and(
+              eq(serviceAssignments.id, slotId),
+              eq(serviceGroups.serviceId, serviceId),
+            ),
+          )
+          .for("update");
+        if (!row) return fail(404, "Assignment not found.");
+        if (data.userId) {
+          const [member] = await tx
+            .select({ member: groupMembers })
+            .from(groupMembers)
+            .innerJoin(users, eq(users.id, groupMembers.userId))
+            .where(
+              and(
+                eq(groupMembers.groupId, row.group.groupId),
+                eq(groupMembers.userId, data.userId),
+                eq(users.enabled, true),
+              ),
+            )
+            .for("share");
+          if (!member?.member.roleIds.includes(row.slot.roleId))
+            return fail(400, "Choose an enabled member with this group role.");
+        }
+        if (data.userId) {
+          const others = await tx
+            .select()
+            .from(serviceAssignments)
+            .where(
+              and(
+                eq(serviceAssignments.serviceGroupId, row.group.id),
+                eq(serviceAssignments.roleId, row.slot.roleId),
+                eq(serviceAssignments.userId, data.userId),
+              ),
+            );
+          if (others.some((slot) => slot.id !== slotId))
+            return fail(
+              409,
+              "This person is already assigned to this role in this service.",
+            );
+        }
+        if (row.slot.userId !== data.userId)
+          await tx
+            .update(serviceAssignments)
+            .set({
+              userId: data.userId,
+              status: "Unconfirmed",
+              revision: row.slot.revision + 1,
+            })
+            .where(eq(serviceAssignments.id, slotId));
+      });
+    },
+  );
+  app.delete<{ Params: { id: string; slotId: string } }>(
+    "/api/services/:id/staffing/slots/:slotId",
+    async (req) => {
+      await auth.requireApps(req, "plans");
+      const serviceId = id.parse(req.params.id),
+        slotId = id.parse(req.params.slotId);
+      const data = z.object({ revision }).strict().parse(req.body);
+      return mutate(serviceId, data.revision, async (tx) => {
+        const [slot] = await tx
+          .select({ id: serviceAssignments.id })
+          .from(serviceAssignments)
+          .innerJoin(
+            serviceGroups,
+            eq(serviceGroups.id, serviceAssignments.serviceGroupId),
+          )
+          .where(
+            and(
+              eq(serviceAssignments.id, slotId),
+              eq(serviceGroups.serviceId, serviceId),
+            ),
+          );
+        if (!slot) return fail(404, "Assignment not found.");
+        await tx
+          .delete(serviceAssignments)
+          .where(eq(serviceAssignments.id, slotId));
+      });
+    },
+  );
+  const upcoming = async (userId: string) => {
+    const rows = await db
+      .select({
+        assignment: serviceAssignments,
+        service: services,
+        group: peopleGroups.name,
+        role: groupRoles.name,
+      })
+      .from(serviceAssignments)
+      .innerJoin(
+        serviceGroups,
+        eq(serviceGroups.id, serviceAssignments.serviceGroupId),
+      )
+      .innerJoin(services, eq(services.id, serviceGroups.serviceId))
+      .innerJoin(peopleGroups, eq(peopleGroups.id, serviceGroups.groupId))
+      .innerJoin(groupRoles, eq(groupRoles.id, serviceAssignments.roleId))
+      .where(
+        and(
+          eq(serviceAssignments.userId, userId),
+          eq(services.isTemplate, false),
+          isNull(services.archivedAt),
+        ),
+      )
+      .orderBy(
+        asc(services.serviceDate),
+        asc(services.startTime),
+        asc(peopleGroups.name),
+        asc(groupRoles.name),
+      );
+    const durations = await db
+      .select({
+        serviceId: serviceItems.serviceId,
+        minutes: sql<number>`sum(${serviceItems.durationMinutes})::integer`,
+      })
+      .from(serviceItems)
+      .groupBy(serviceItems.serviceId);
+    const times = new Map(durations.map((d) => [d.serviceId, d.minutes]));
+    return rows
+      .filter((r) => !serviceHasEnded(r.service, times.get(r.service.id) ?? 0))
+      .map((r) => ({
+        ...r.assignment,
+        endsAt: serviceEndTime(
+          r.service,
+          times.get(r.service.id) ?? 0,
+        ).toISOString(),
+        serviceId: r.service.id,
+        serviceTitle: r.service.title,
+        serviceDate: r.service.serviceDate,
+        startTime: r.service.startTime,
+        location: r.service.location,
+        groupName: r.group,
+        roleName: r.role,
+      }));
+  };
+  app.get("/api/auth/assignments", async (req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return upcoming((await auth.operator(req)).id);
+  });
+  app.put<{ Params: { id: string } }>(
+    "/api/auth/assignments/:id",
+    async (req) => {
+      const user = await auth.operator(req),
+        assignmentId = id.parse(req.params.id);
+      const data = z
+        .object({ revision, status: z.enum(["Confirmed", "Declined"]) })
+        .strict()
+        .parse(req.body);
+      await db.transaction(async (tx) => {
+        // The same service lock serializes responses with reassignments and removal.
+        const [found] = await tx
+          .select({ serviceId: serviceGroups.serviceId })
+          .from(serviceAssignments)
+          .innerJoin(
+            serviceGroups,
+            eq(serviceGroups.id, serviceAssignments.serviceGroupId),
+          )
+          .where(
+            and(
+              eq(serviceAssignments.id, assignmentId),
+              eq(serviceAssignments.userId, user.id),
+            ),
+          );
+        if (!found) return fail(404, "Assignment not found.");
+        const [service] = await tx
+          .select()
+          .from(services)
+          .where(eq(services.id, found.serviceId))
+          .for("update");
+        const [slot] = await tx
+          .select()
+          .from(serviceAssignments)
+          .where(
+            and(
+              eq(serviceAssignments.id, assignmentId),
+              eq(serviceAssignments.userId, user.id),
+            ),
+          )
+          .for("update");
+        if (!slot) return fail(404, "Assignment not found.");
+        if (slot.revision !== data.revision)
+          return fail(
+            409,
+            "This assignment changed. Reload before responding.",
+          );
+        const items = await tx
+          .select()
+          .from(serviceItems)
+          .where(eq(serviceItems.serviceId, service.id));
+        if (
+          service.isTemplate ||
+          service.archivedAt ||
+          serviceHasEnded(
+            service,
+            items.reduce((n, i) => n + i.durationMinutes, 0),
+          )
+        )
+          return fail(409, "This service has already ended or is archived.");
+        await tx
+          .update(serviceAssignments)
+          .set({ status: data.status, revision: slot.revision + 1 })
+          .where(eq(serviceAssignments.id, assignmentId));
+        await tx
+          .update(services)
+          .set({ revision: service.revision + 1, updatedAt: new Date() })
+          .where(eq(services.id, service.id));
+      });
+      return upcoming(user.id);
+    },
+  );
+}

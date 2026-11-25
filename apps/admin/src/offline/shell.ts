@@ -1,4 +1,29 @@
 import { t as tr } from "../i18n";
+let watchingController = false;
+function reportShellFiles() {
+  const files = [
+    ...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>(
+      'script[type="module"][src], link[rel="stylesheet"][href]',
+    ),
+  ]
+    .map(
+      (element) =>
+        new URL(
+          element instanceof HTMLScriptElement ? element.src : element.href,
+          location.href,
+        ),
+    )
+    .filter(
+      (url) =>
+        url.origin === location.origin && url.pathname.startsWith("/assets/"),
+    )
+    .map((url) => url.pathname);
+  if (files.length)
+    navigator.serviceWorker.controller?.postMessage({
+      type: "CLIENT_SHELL_FILES",
+      files,
+    });
+}
 let registration: Promise<ServiceWorkerRegistration> | undefined;
 export function registerOfflineShell() {
   if (
@@ -8,8 +33,21 @@ export function registerOfflineShell() {
     !navigator.onLine
   )
     return undefined;
+  if (!watchingController) {
+    watchingController = true;
+    navigator.serviceWorker.addEventListener(
+      "controllerchange",
+      reportShellFiles,
+    );
+    window.addEventListener("pageshow", reportShellFiles);
+    window.addEventListener("focus", reportShellFiles);
+  }
   registration ??= navigator.serviceWorker
     .register("/sw.js", { updateViaCache: "none" })
+    .then((result) => {
+      reportShellFiles();
+      return result;
+    })
     .catch((error) => {
       registration = undefined;
       throw error;

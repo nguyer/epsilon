@@ -1,3 +1,4 @@
+import { MyAssignments } from "./MyAssignments";
 import { t as tr } from "./i18n";
 import { Sidebar, AppNavigation } from "./Sidebar";
 import { AccountToolbar, AppBrand } from "./AppHeader";
@@ -29,6 +30,7 @@ export function Home() {
                 </a>
               ))}
           </nav>
+          <MyAssignments />
           <div className="home-wordmark" aria-hidden="true">
             εpsilon
           </div>

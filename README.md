@@ -771,3 +771,60 @@ Admin account details and promotions remain restricted to Admins. Changing a pas
 rotates the current session, preserves its remembered-session setting, and revokes
 older sessions and Slides connections. Current-password checks are rate limited.
 Apply migration `0026_massive_omega_red.sql` when updating an existing server.
+
+## Service scheduling and confirmations
+
+In **Plans**, select a service or template and open **People and roles**. Check its
+responsible groups, then add the required roles from each group. Requirements apply to the service. Add the same role several times
+when you need several people, such as two Singers or two Electric Guitar players. Set up
+group memberships and roles in People first; the person selector lists enabled
+members who have the required role in that group. Assigning people requires Plans
+access, and does not require People account-management access.
+
+Templates store responsible groups, role requirements, and optional default people.
+Creating a service from a template copies those defaults as new Unconfirmed
+assignments. Template assignments do not appear on anyone's dashboard and cannot
+be confirmed or declined. If a default person is disabled or no longer has that
+group role, the new service leaves that requirement unassigned. Duplicating an
+ordinary service copies requirements with no assigned people or previous responses.
+One person cannot occupy two copies of the same role within a responsible group.
+
+Service lists in Plans, Slides and Charts show staffing indicators. Red
+exclamation means an assignment was declined; orange exclamation means someone
+is still needed; yellow question mark means all requirements have people but
+some are unconfirmed; green check means everyone confirmed. A decline takes
+priority over missing people, which takes priority over unconfirmed responses.
+Services without requirements and templates do not display an indicator.
+
+Assigned users see **My assignments** on the home dashboard, even if they do not
+have Plans access. Confirm and Decline update only their own assignments; both
+remain on the dashboard afterward and the user can change their response.
+Assigning a different person resets the requirement to Unconfirmed. Responses
+and staffing changes use revision checks so a stale page cannot silently overwrite
+another person's changes. Removing a service item does not affect scheduling;
+removing a responsible group removes its requirements and assignments. Removing
+a role in People removes the corresponding requirements. Disabling an assigned
+account marks its requirements as needing someone again.
+
+Archived services and services that have ended are excluded from the dashboard.
+When both a start time and estimated item durations exist, their sum defines the
+end time. Otherwise assignments remain through the service's calendar day.
+The dashboard removes expired entries while it is open and refreshes on returning
+to the window. Service times use the server timezone: set `TZ` to your church's
+IANA timezone (for example `America/Guatemala`) in your deployment environment.
+The supplied Compose files default to UTC. Migration 0027 adds the scheduling
+tables without changing existing service or account data.
+
+Migration 0028 simplifies requirements to the service level and permits repeated
+roles. Existing item-scoped requirements retain their IDs, assigned people, and
+responses; their association with the individual service item is removed.
+
+Offline shell updates activate only after all new app files have been cached.
+They do not reload open Charts, Slides, or dashboard pages. Existing pages keep
+their running code, and lazy assets from older versions remain available until
+those pages close. Old pages that cannot report their version conservatively
+retain their caches. Current pages report their entry scripts and stylesheets so
+unused shell versions can be reclaimed safely. A normal homepage navigation or
+refresh uses the current online app; cached Charts navigation remains available
+offline. This prevents an older worker from holding the dashboard on a build that
+does not show current assignments. Downloaded service/audio data is not cleared.

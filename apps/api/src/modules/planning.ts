@@ -1,3 +1,4 @@
+import { copyStaffing, staffingSummaries } from "./scheduling.js";
 import { randomUUID } from "node:crypto";
 import { songRecordKey } from "@church/slides-model";
 import type { FastifyInstance } from "fastify";
@@ -48,6 +49,9 @@ async function detail(db: Pick<Database, "select">, serviceId: string) {
   if (!rows.length) throw new RequestError(404, "Service not found");
   return {
     ...rows[0].service,
+    staffingStatus: rows[0].service.isTemplate
+      ? "empty"
+      : ((await staffingSummaries(db)).get(serviceId) ?? "empty"),
     items: rows
       .filter((row) => row.item !== null)
       .map((row) => ({
@@ -131,6 +135,7 @@ async function copyItems(tx: Tx, sourceId: string, targetId: string) {
         updatedAt: new Date(),
       });
   }
+  await copyStaffing(tx, sourceId, targetId);
 }
 export async function planning(app: FastifyInstance, db: Database) {
   const mutate = serviceMutations(db);
@@ -141,7 +146,8 @@ export async function planning(app: FastifyInstance, db: Database) {
         archived: z.enum(["active", "archived", "all"]).default("active"),
       })
       .parse(req.query);
-    return db
+    const summaries = await staffingSummaries(db);
+    const rows = await db
       .select()
       .from(services)
       .where(
@@ -157,6 +163,12 @@ export async function planning(app: FastifyInstance, db: Database) {
         ),
       )
       .orderBy(desc(services.serviceDate), asc(services.title));
+    return rows.map((service) => ({
+      ...service,
+      staffingStatus: service.isTemplate
+        ? "empty"
+        : (summaries.get(service.id) ?? "empty"),
+    }));
   });
   app.post<{ Params: { id: string } }>(
     "/api/services/:id/archive",

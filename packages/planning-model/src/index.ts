@@ -94,6 +94,7 @@ export type ServicePlan = Omit<ServiceInput, "isTemplate" | "serviceTypeId"> & {
   revision: number;
   updatedAt: string;
   archivedAt: string | null;
+  staffingStatus?: StaffingStatus;
 };
 export type ServiceItem = ServiceItemInput & {
   id: string;
@@ -112,3 +113,29 @@ export type ServiceType = {
   defaultThemeId: string;
   revision: number;
 };
+
+export type StaffingStatus =
+  "empty" | "unassigned" | "unconfirmed" | "declined" | "confirmed";
+export type AssignmentStatus = "Unconfirmed" | "Confirmed" | "Declined";
+export type StaffingSlot = {
+  id: string;
+  serviceGroupId: string;
+  roleId: string;
+  userId: string | null;
+  status: AssignmentStatus;
+  revision: number;
+};
+export type StaffingDetail = {
+  revision: number;
+  groups: { id: string; groupId: string; name: string }[];
+  slots: StaffingSlot[];
+};
+export function staffingStatus(
+  slots: { userId: string | null; status: string }[],
+): StaffingStatus {
+  if (!slots.length) return "empty";
+  if (slots.some((s) => s.userId && s.status === "Declined")) return "declined";
+  if (slots.some((s) => !s.userId)) return "unassigned";
+  if (slots.some((s) => s.status !== "Confirmed")) return "unconfirmed";
+  return "confirmed";
+}

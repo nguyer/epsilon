@@ -16,6 +16,7 @@ export async function api<T>(
   const response = await fetch("/api" + path, {
     method,
     signal,
+    cache: path.startsWith("/auth/assignments") ? "no-store" : "default",
     headers:
       body === undefined || body instanceof FormData
         ? {}

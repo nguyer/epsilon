@@ -388,3 +388,46 @@ export const systemSettings = pgTable(
 export const mediaFileDeletions = pgTable("media_file_deletions", {
   key: text().primaryKey(),
 });
+
+// Scheduling requirements belong to a service, optionally to one item in it.
+export const serviceGroups = pgTable(
+  "service_groups",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    serviceId: uuid("service_id")
+      .notNull()
+      .references(() => services.id, { onDelete: "cascade" }),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => peopleGroups.id, { onDelete: "cascade" }),
+  },
+  (t) => [uniqueIndex("service_group_unique").on(t.serviceId, t.groupId)],
+);
+export const serviceAssignments = pgTable(
+  "service_assignments",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    serviceGroupId: uuid("service_group_id")
+      .notNull()
+      .references(() => serviceGroups.id, { onDelete: "cascade" }),
+    roleId: uuid("role_id")
+      .notNull()
+      .references(() => groupRoles.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => slideOperators.id, {
+      onDelete: "set null",
+    }),
+    status: text()
+      .$type<"Unconfirmed" | "Confirmed" | "Declined">()
+      .notNull()
+      .default("Unconfirmed"),
+    revision: integer().notNull().default(1),
+  },
+  (t) => [
+    index("service_assignment_user_idx").on(t.userId),
+    check(
+      "service_assignment_status",
+      sql`${t.status} in ('Unconfirmed','Confirmed','Declined')`,
+    ),
+    check("service_assignment_revision", sql`${t.revision} > 0`),
+  ],
+);

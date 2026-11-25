@@ -100,9 +100,6 @@ export function AccountProfile() {
                     {tr("Remove picture")}
                   </button>
                 )}
-                <p className="account-photo-help">
-                  {tr("PNG, JPEG or WebP, up to 5 MB.")}
-                </p>
               </div>
             </div>
             <input

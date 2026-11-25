@@ -50,6 +50,7 @@ export function LanguageSettings({ system }: { system: boolean }) {
           {system && <h2>{t("System settings")}</h2>}
           {!system && <AccountProfile />}
           <form
+            className={system ? undefined : "account-section"}
             style={system ? { maxWidth: 480 } : undefined}
             onSubmit={async (e) => {
               e.preventDefault();
@@ -77,6 +78,7 @@ export function LanguageSettings({ system }: { system: boolean }) {
               }
             }}
           >
+            {!system && <h3>{t("Language")}</h3>}
             <label>
               {system ? t("Default language") : t("Language")}
               <select

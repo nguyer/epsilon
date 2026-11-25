@@ -3,11 +3,13 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { AuthGate } from "../src/auth";
 import { LanguageSettings } from "../src/LanguageSettings";
+import { Home } from "../src/Home";
 import { People } from "../src/People";
 import { offlineAccountKey, pendingLogoutKey } from "../src/offline/account";
 import "../src/style.css";
 import "../src/platform.css";
 const people = new URLSearchParams(location.search).has("people");
+const home = new URLSearchParams(location.search).has("home");
 const keys = [offlineAccountKey, pendingLogoutKey, "church.language"];
 const saved = keys.map((key) => [key, localStorage.getItem(key)] as const),
   session = sessionStorage.getItem("church.slides.session");
@@ -25,7 +27,7 @@ window.addEventListener(
   { once: true },
 );
 localStorage.removeItem(pendingLogoutKey);
-history.replaceState(null, "", people ? "/people" : "/account");
+history.replaceState(null, "", home ? "/" : people ? "/people" : "/account");
 let profile = {
   id: "11111111-1111-4111-8111-111111111111",
   name: "jamie",
@@ -40,12 +42,28 @@ window.fetch = async (input, init) => {
   if (path === "/api/auth/me")
     return Response.json({
       ...profile,
-      userType: people ? "Admin" : "User",
+      userType: people || home ? "Admin" : "User",
       appAccess: ["charts", "people"],
       language: null,
       defaultLanguage: "en",
       token: "memory-fixture",
     });
+  if (path === "/api/auth/assignments")
+    return Response.json([
+      {
+        id: "assignment-1",
+        revision: 1,
+        status: "Unconfirmed",
+        serviceId: "service-1",
+        serviceTitle: "Sunday Morning Worship",
+        serviceDate: "2099-06-01",
+        startTime: "10:00",
+        location: "Main auditorium",
+        groupName: "Band",
+        roleName: "Piano",
+        endsAt: "2099-06-01T12:00:00Z",
+      },
+    ]);
   if (path === "/api/auth/profile" && method === "GET")
     return Response.json(profile);
   if (path === "/api/auth/profile" && method === "PUT") {
@@ -77,6 +95,12 @@ window.fetch = async (input, init) => {
 };
 createRoot(document.getElementById("root")!).render(
   <AuthGate>
-    {people ? <People /> : <LanguageSettings system={false} />}
+    {home ? (
+      <Home />
+    ) : people ? (
+      <People />
+    ) : (
+      <LanguageSettings system={false} />
+    )}
   </AuthGate>,
 );

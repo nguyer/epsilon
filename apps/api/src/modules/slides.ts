@@ -1,3 +1,4 @@
+import { staffingSummaries } from "./scheduling.js";
 import type { peopleAuth } from "./people.js";
 import { registerThemes, themeCatalog } from "./slide-themes.js";
 import {
@@ -294,6 +295,7 @@ export async function slides(
     room,
     output,
     catalog: async () => {
+      const summaries = await staffingSummaries(db);
       const rows = await db
         .select()
         .from(services)
@@ -301,6 +303,9 @@ export async function slides(
         .orderBy(desc(services.serviceDate), asc(services.title));
       return rows.map((row) => ({
         ...row,
+        staffingStatus: row.isTemplate
+          ? "empty"
+          : (summaries.get(row.id) ?? "empty"),
         updatedAt: row.updatedAt.toISOString(),
         archivedAt: row.archivedAt?.toISOString() ?? null,
       }));

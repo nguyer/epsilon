@@ -1,3 +1,5 @@
+import { ServiceStaffing } from "./ServiceStaffing";
+import { StaffingIndicator } from "./StaffingIndicator";
 import { plannerServiceGroups } from "./planner-service-groups";
 import { t as tr, getLanguage } from "./i18n";
 import { ServiceTypeFilter, useServiceTypeFilter } from "./ServiceTypeFilter";
@@ -149,6 +151,10 @@ export function ServicePlanner({
   const sidebarItem = (service: ServicePlan) => ({
     id: service.id,
     label: service.title,
+    icon:
+      service.staffingStatus && service.staffingStatus !== "empty" ? (
+        <StaffingIndicator status={service.staffingStatus} />
+      ) : undefined,
     detail:
       (service.isTemplate
         ? (types.find((t) => t.id === service.serviceTypeId)?.name ??
@@ -365,6 +371,14 @@ export function ServicePlanner({
                     />
                   </details>
                 )}
+                <ServiceStaffing
+                  key={`staffing:${plan.id}`}
+                  plan={plan}
+                  readOnly={readOnly || !!plan.archivedAt}
+                  changed={async () =>
+                    accept(await api<ServiceDetail>(`/services/${plan.id}`))
+                  }
+                />
                 <p className="plan-summary">
                   {plan.items.length} {tr("items ·")} {total}{" "}
                   {tr("estimated minutes")}

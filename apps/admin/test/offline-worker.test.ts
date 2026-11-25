@@ -11,7 +11,9 @@ function worker(failInstall = false) {
   const records = new Map<string, Map<string, Response>>();
   const requests: string[] = [];
   let offline = false,
-    claims = 0;
+    claims = 0,
+    activations = 0;
+  let clients: { id: string }[] = [];
   const files = [
     "/index.html",
     "/assets/charts.js",
@@ -65,7 +67,11 @@ function worker(failInstall = false) {
         location: { origin: "https://epsilon.test" },
         addEventListener: (name: string, handler: any) =>
           handlers.set(name, handler),
+        skipWaiting: async () => {
+          activations++;
+        },
         clients: {
+          matchAll: async () => clients,
           claim: async () => {
             claims++;
           },
@@ -74,6 +80,7 @@ function worker(failInstall = false) {
       caches,
       URL,
       Request: WorkerRequest,
+      AbortSignal,
       fetch: async (request: any) => {
         requests.push(request.url);
         if (offline) throw new TypeError("Offline");
@@ -125,6 +132,21 @@ function worker(failInstall = false) {
   return {
     records,
     requests,
+    activations: () => activations,
+    setClients: (ids: string[]) => {
+      clients = ids.map((id) => ({ id }));
+    },
+    async report(clientId: string, files: string[]) {
+      let task: Promise<unknown> | undefined;
+      handlers.get("message")!({
+        source: { id: clientId },
+        data: { type: "CLIENT_SHELL_FILES", files },
+        waitUntil: (promise: Promise<unknown>) => {
+          task = promise;
+        },
+      });
+      await task;
+    },
     lifecycle,
     fetchRequest,
     verify,
@@ -162,7 +184,8 @@ test("cold Charts navigation and all renderer assets work offline without cachin
     w.fetchRequest("https://other.test/assets/charts.js"),
     undefined,
   );
-  assert.equal(w.requests.length, 0);
+  assert.equal(w.requests.length, 1);
+  assert.equal(new URL(w.requests[0]).pathname, "/");
   assert.equal((await w.verify()).ready, true);
   w.records.get("epsilon-shell-test")!.delete("/assets/charts.js");
   assert.equal((await w.verify()).ready, false);
@@ -180,5 +203,69 @@ test("failed installations remove only the incomplete new cache; updates activat
   await good.lifecycle("activate");
   assert.ok(!good.records.has("epsilon-shell-old"));
   assert.ok(good.records.has("unrelated"));
-  assert.ok(!source.includes("self.skipWaiting("));
+  assert.equal(w.activations(), 0);
+  assert.equal(good.activations(), 1);
+  assert.ok(!source.includes(".navigate("));
+});
+
+test("online homepage uses the current shell while Charts retains its complete offline version", async () => {
+  const w = worker();
+  await w.lifecycle("install");
+  assert.equal(
+    await (await w.fetchRequest("/", "navigate"))!.text(),
+    "network",
+  );
+  assert.equal(
+    await (await w.fetchRequest("/charts", "navigate"))!.text(),
+    "app shell",
+  );
+  assert.equal(w.requests.length, 1);
+  assert.equal((await w.verify()).ready, true);
+});
+
+test("new workers activate without losing assets used by open legacy Charts/Slides pages", async () => {
+  const w = worker();
+  w.records.set(
+    "epsilon-shell-old",
+    new Map([
+      ["/index.html", new Response("legacy app")],
+      ["/assets/legacy-charts.js", new Response("legacy lazy chunk")],
+      ["/assets/legacy.css", new Response("legacy styles")],
+    ]),
+  );
+  w.setClients(["legacy-player", "new-home"]);
+  await w.lifecycle("install");
+  assert.equal(w.activations(), 1);
+  await w.lifecycle("activate");
+  assert.ok(
+    w.records.has("epsilon-shell-old"),
+    "unknown legacy clients protect their existing files",
+  );
+  w.setOffline();
+  assert.equal(
+    await (await w.fetchRequest("/assets/legacy-charts.js"))!.text(),
+    "legacy lazy chunk",
+  );
+  assert.equal(
+    await (await w.fetchRequest("/charts", "navigate"))!.text(),
+    "app shell",
+  );
+  await w.report("new-home", ["/assets/charts.js"]);
+  assert.ok(w.records.has("epsilon-shell-old"));
+  await w.report("legacy-player", [
+    "/assets/legacy-charts.js",
+    "/assets/legacy.css",
+  ]);
+  assert.ok(
+    w.records.has("epsilon-shell-old"),
+    "known legacy clients retain the matching version",
+  );
+  w.setClients(["new-home"]);
+  await w.report("new-home", ["/assets/charts.js"]);
+  assert.ok(
+    !w.records.has("epsilon-shell-old"),
+    "unused versions are reclaimed after legacy windows close",
+  );
+  assert.ok(w.records.has("epsilon-shell-test"));
+  assert.equal(w.fetchRequest("/api/auth/assignments"), undefined);
 });
