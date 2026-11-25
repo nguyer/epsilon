@@ -1,50 +1,192 @@
-import { useEffect } from "react";
-import { mediaUrl } from "@church/slides-model";
-import { resolvedFontWeight, type SlideResources } from "@church/slides-model";
-export function prioritizeSlideControl() {
-  navigator.serviceWorker?.controller?.postMessage({
-    type: "SLIDE_CONTROL_ACTIVE",
-  });
+import { createContext, useEffect, useRef, useState } from "react";
+import {
+  mediaUrl,
+  resolvedFontWeight,
+  type MediaReference,
+  type SlideResources,
+  type SlideStyle,
+} from "@church/slides-model";
+
+const fontFiles = import.meta.glob<string>(
+  // Exclude latin-ext: those files omit the standard Latin glyphs.
+  "/node_modules/@fontsource/barlow/files/barlow-latin-[1-9]00-{normal,italic}.woff2",
+  { eager: true, query: "?url&no-inline", import: "default" },
+);
+const fonts = new Map(
+  Object.entries(fontFiles).map(([name, url]) => [
+    name.match(/(\d{3}-(?:normal|italic))\.woff2$/)?.[1],
+    url,
+  ]),
+);
+export const preparedBarlow = '"Presentation Barlow", Arial, sans-serif';
+export function slideFont(style: SlideStyle) {
+  if (style.font !== "barlow") return undefined;
+  return fonts.get(
+    `${resolvedFontWeight(style)}-${style.italic ? "italic" : "normal"}`,
+  );
 }
+
+type Frame = { style: SlideStyle; media?: MediaReference };
+function frameMedia(frame?: Frame) {
+  if (!frame) return [];
+  return [
+    frame.media?.kind === "video" ? undefined : frame.style.backgroundMedia,
+    frame.media,
+  ]
+    .filter((value): value is MediaReference => !!value)
+    .map(mediaUrl);
+}
+
+type Asset = { url: string; kind: "font" | "media"; urgent: boolean };
+type ReadyAsset = { source: string; release?: () => void };
+type ReadyAssets = ReadonlyMap<string, ReadyAsset>;
+export const PresentationAssets = createContext<ReadyAssets | null>(null);
 
 export function usePresentationMedia(
   resources: SlideResources,
-  serviceId: string,
+  frame?: Frame,
+  centerStyle?: SlideStyle,
 ) {
-  // The manifest changes with the deck, not with every live cue or preview selection.
-  const manifest = JSON.stringify({
-    paths: [...new Set(resources.flatMap((item) => item.media.map(mediaUrl)))],
-    fonts: [
-      ...new Set(
-        resources
-          .filter((item) => item.style.font === "barlow")
-          .map(
-            ({ style }) =>
-              `${resolvedFontWeight(style)}-${style.italic ? "italic" : "normal"}`,
-          ),
-      ),
-    ],
-  });
+  const frameFont = frame && slideFont(frame.style);
+  const centerFont = centerStyle && slideFont(centerStyle);
+  const currentMedia = frameMedia(frame);
+  const assets = new Map<string, Asset>();
+  function add(url: string | undefined, kind: Asset["kind"], urgent = false) {
+    if (url && !assets.has(url)) assets.set(url, { url, kind, urgent });
+  }
+  add(frameFont, "font", true);
+  add(centerFont, "font", true);
+  for (const url of currentMedia) add(url, "media", true);
+  for (const item of resources) {
+    add(slideFont(item.style), "font");
+    for (const media of item.media) add(mediaUrl(media), "media");
+  }
+  const manifest = JSON.stringify([...assets.values()]);
+  const [ready, setReady] = useState<ReadyAssets>(() => new Map());
+  const [partial, setPartial] = useState<{ url: string; fraction: number }>();
+  const worker = useRef<Worker | null>(null);
+  const owned = useRef(new Map<string, ReadyAsset>());
+  const wanted = useRef(new Map<string, Asset>());
+  async function receive(url: string, blob?: Blob) {
+    const asset = wanted.current.get(url);
+    if (!asset || owned.current.has(url)) return;
+    let entry: ReadyAsset = { source: url };
+    if (blob && asset.kind === "media") {
+      if (
+        blob.type.startsWith("video/") &&
+        navigator.serviceWorker?.controller
+      ) {
+        entry = { source: url + "?slides-cache=1" };
+      } else {
+        const source = URL.createObjectURL(blob);
+        entry = { source, release: () => URL.revokeObjectURL(source) };
+      }
+    } else if (blob) {
+      const face = [...fonts.entries()].find(([, value]) => value === url)?.[0];
+      if (face) {
+        const [weight, style] = face.split("-");
+        const fontUrl = URL.createObjectURL(blob);
+        const rule = document.createElement("style");
+        rule.textContent = `@font-face {
+          font-family: "Presentation Barlow";
+          src: url("${fontUrl}") format("woff2");
+          font-weight: ${weight};
+          font-style: ${style};
+        }`;
+        document.head.append(rule);
+        const release = () => {
+          rule.remove();
+          URL.revokeObjectURL(fontUrl);
+        };
+        try {
+          const faces = await document.fonts.load(
+            `${style} ${weight} 16px "Presentation Barlow"`,
+          );
+          if (faces.length && faces.every((font) => font.status === "loaded")) {
+            entry = { source: preparedBarlow, release };
+          } else release();
+        } catch {
+          release();
+        }
+      }
+    }
+    if (asset.kind === "font" && entry.source === url) {
+      const face = [...fonts.entries()]
+        .find(([, value]) => value === url)?.[0]
+        ?.split("-");
+      if (face) {
+        const [weight, style] = face;
+        await document.fonts
+          .load(`${style} ${weight} 16px Barlow`)
+          .catch(() => {});
+      }
+    }
+    if (!wanted.current.has(url) || owned.current.has(url)) {
+      entry.release?.();
+      return;
+    }
+    owned.current.set(url, entry);
+    setReady(new Map(owned.current));
+  }
   useEffect(() => {
-    const worker = navigator.serviceWorker;
-    if (!worker) return;
-    const { paths, fonts } = JSON.parse(manifest) as {
-      paths: string[];
-      fonts: string[];
-    };
-    const update = () =>
-      worker.controller?.postMessage({
-        type: "WARM_SLIDE_MEDIA",
-        paths,
-        fonts,
-      });
-    update();
-    worker.addEventListener("controllerchange", update);
-    window.addEventListener("online", update);
+    function fallback() {
+      for (const url of wanted.current.keys()) void receive(url);
+    }
+    try {
+      const instance = new Worker(
+        new URL("./asset-worker.js", import.meta.url),
+        { type: "module" },
+      );
+      worker.current = instance;
+      instance.onmessage = ({ data }) => {
+        if (typeof data.fraction === "number") setPartial(data);
+        else {
+          setPartial((current) =>
+            current?.url === data.url ? undefined : current,
+          );
+          void receive(data.url, data.blob);
+        }
+      };
+      instance.onerror = () => {
+        instance.terminate();
+        worker.current = null;
+        fallback();
+      };
+    } catch {
+      fallback();
+    }
     return () => {
-      worker.removeEventListener("controllerchange", update);
-      window.removeEventListener("online", update);
-      worker.controller?.postMessage({ type: "WARM_SLIDE_MEDIA", paths: [] });
+      worker.current?.terminate();
+      worker.current = null;
+      wanted.current.clear();
+      for (const entry of owned.current.values()) entry.release?.();
+      owned.current.clear();
     };
-  }, [manifest, serviceId]);
+  }, []);
+  useEffect(() => {
+    const list = JSON.parse(manifest) as Asset[];
+    wanted.current = new Map(list.map((asset) => [asset.url, asset]));
+    for (const [url, entry] of owned.current) {
+      if (!wanted.current.has(url)) {
+        entry.release?.();
+        owned.current.delete(url);
+      }
+    }
+    setReady(new Map(owned.current));
+    if (worker.current) worker.current.postMessage(list);
+    else for (const { url } of list) void receive(url);
+  }, [manifest]);
+  return {
+    ready,
+    centerReady: !centerFont || ready.has(centerFont),
+    frameReady:
+      (!frameFont || ready.has(frameFont)) &&
+      currentMedia.every((url) => ready.has(url)),
+    done: [...assets.keys()].filter((url) => ready.has(url)).length,
+    total: assets.size,
+    partial:
+      partial && assets.has(partial.url) && !ready.has(partial.url)
+        ? partial.fraction
+        : 0,
+  };
 }

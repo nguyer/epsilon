@@ -691,3 +691,29 @@
 .format-section-body > label {
   margin: 12px 0;
 }
+
+.slide-placeholders:not(.slide-grid) {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+}
+.slide-placeholders > div {
+  min-height: 32px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.slide-placeholders.slide-grid > div {
+  aspect-ratio: 16 / 9;
+}
+.slides-console .slides-live {
+  position: relative;
+}
+.presentation-progress {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 3px;
+  border: 0;
+  border-radius: 0;
+  accent-color: currentColor;
+}

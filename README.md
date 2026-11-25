@@ -687,18 +687,17 @@ The controller sends live cues and receives acknowledgements on its existing
 WebSocket. The server validates revisions and sends updates directly to the
 other controllers and outputs. Media preparation runs separately.
 
-On secure origins with an active service worker, the controller and audience
-window queue their current presentation's images, videos, and Barlow fonts.
-Tabs share one paced background download per browser origin. Media downloads
-use small ranges and pause between transfers during cue activity. An asset can
-play directly from the server while its cached copy is unavailable.
+Slides shows its console before the presentation arrives. A dedicated worker checks
+IndexedDB and prepares the live slide (or the first slide when nothing is live)
+before downloading the rest of the selected presentation. The slide grid can show
+text as soon as its font is ready. Live previews and audience windows use local
+media when ready. The controller shows presentation download progress at the
+bottom of the right column.
 
-Complete downloads are reused across services. Assets expire after seven days
-without use and are cleaned up on access or presentation preparation. The cache
-uses up to 256 MiB, with a 100 MiB limit per media file, subject to browser storage
-availability. Browsers can evict cached data. A cold, high-bitrate video can still
-consume substantial bandwidth while it streams. Compare cold and warm playbacks
-on the actual output devices when measuring performance.
+Images, videos, and Barlow fonts are reused across reloads and presentations in
+the same browser storage. Assets expire after 14 days without access. Browser
+storage limits still apply. When storage is unavailable, Slides can use media
+from the server.
 
 ### Media workspace and Trash
 

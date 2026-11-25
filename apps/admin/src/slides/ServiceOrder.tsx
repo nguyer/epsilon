@@ -82,11 +82,15 @@ export function ServiceOrder({
   add,
   reorder,
   sidebarToggle,
+  loading,
+  placeholder,
 }: {
   room: Room | null;
   selected: string | undefined;
   canEdit: boolean;
   sidebarToggle: ReactNode;
+  loading?: boolean;
+  placeholder?: ReactNode;
   choose: (id: string) => void;
   add: () => void;
   reorder: (ids: string[], revision: number) => void;
@@ -146,7 +150,8 @@ export function ServiceOrder({
           ))}
         </SortableContext>
       </DndContext>
-      {!room && <p>{tr("Select a service to view its slides.")}</p>}
+      {loading && placeholder}
+      {!room && !loading && <p>{tr("Select a service to view its slides.")}</p>}
       {room && (
         <button
           className="secondary order-add-item"

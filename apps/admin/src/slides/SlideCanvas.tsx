@@ -17,7 +17,8 @@ import "@fontsource/barlow/latin-800.css";
 import "@fontsource/barlow/latin-800-italic.css";
 import "@fontsource/barlow/latin-900.css";
 import "@fontsource/barlow/latin-900-italic.css";
-import { useLayoutEffect, useEffect, useRef } from "react";
+import { useContext, useLayoutEffect, useEffect, useRef } from "react";
+import { PresentationAssets, slideFont } from "./preparation";
 import { type MediaReference, type SlideStyle } from "@church/slides-model";
 import { MediaLayer, SlideBackground } from "./SlideBackground";
 import { textAppearance } from "./text-style";
@@ -43,6 +44,9 @@ export function SlideCanvas({
   editable?: boolean;
   onChange?: (text: string) => void;
 }) {
+  const prepared = useContext(PresentationAssets);
+  const font = slideFont(style);
+  const fontFamily = font && prepared?.get(font)?.source;
   const box = useRef<HTMLDivElement>(null),
     content = useRef<HTMLSpanElement>(null),
     textLayout = useRef<HTMLDivElement>(null),
@@ -91,6 +95,7 @@ export function SlideCanvas({
     blank,
     style.fontSize,
     style.font,
+    fontFamily,
     style.bold,
     style.fontWeight,
     style.italic,
@@ -158,9 +163,12 @@ export function SlideCanvas({
             }}
           >
             <span
-              style={textAppearance(
-                hasText ? style : { ...style, textBackgroundOpacity: 0 },
-              )}
+              style={{
+                ...textAppearance(
+                  hasText ? style : { ...style, textBackgroundOpacity: 0 },
+                ),
+                ...(fontFamily && fontFamily !== font ? { fontFamily } : {}),
+              }}
               ref={content}
               contentEditable={editable ? "plaintext-only" : undefined}
               suppressContentEditableWarning

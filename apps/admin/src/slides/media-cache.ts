@@ -67,7 +67,7 @@ function disposeVideo(video: HTMLVideoElement) {
   video.removeAttribute("src");
   video.load();
 }
-function newVideo(media: MediaReference) {
+function newVideo(media: MediaReference, source: string) {
   const video = document.createElement("video");
   video.muted = true;
   video.playsInline = true;
@@ -84,7 +84,7 @@ function newVideo(media: MediaReference) {
     },
     { once: true },
   );
-  video.src = mediaUrl(media);
+  video.src = source;
   video.load();
   return video;
 }
@@ -105,14 +105,18 @@ function discardBackground(id: string) {
   disposeVideo(entry.video);
 }
 
-export function acquireVideo(media: MediaReference, background = false) {
-  const entry = background ? recentBackgrounds.get(media.id) : undefined;
-  if (!entry) return newVideo(media);
+export function acquireVideo(
+  media: MediaReference,
+  background = false,
+  source = mediaUrl(media),
+) {
+  const entry = background ? recentBackgrounds.get(source) : undefined;
+  if (!entry) return newVideo(media, source);
   if (entry.video.error) {
-    discardBackground(media.id);
-    return newVideo(media);
+    discardBackground(source);
+    return newVideo(media, source);
   }
-  recentBackgrounds.delete(media.id);
+  recentBackgrounds.delete(source);
   clearTimeout(entry.timer);
   return entry.video;
 }
@@ -121,16 +125,17 @@ export function releaseVideo(
   media: MediaReference,
   video: HTMLVideoElement,
   background = false,
+  source = mediaUrl(media),
 ) {
   if (!background || video.error || video.readyState < 2) {
     disposeVideo(video);
     return;
   }
   video.pause();
-  discardBackground(media.id);
-  recentBackgrounds.set(media.id, {
+  discardBackground(source);
+  recentBackgrounds.set(source, {
     video,
-    timer: setTimeout(() => discardBackground(media.id), 120_000),
+    timer: setTimeout(() => discardBackground(source), 120_000),
   });
   if (recentBackgrounds.size > 2) {
     const oldest = recentBackgrounds.keys().next().value;

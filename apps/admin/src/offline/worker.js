@@ -56,7 +56,11 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       await self.clients.claim();
-      await pruneUnusedShells();
+      await Promise.all([
+        pruneUnusedShells(),
+        caches.delete("epsilon-slide-media-v1"),
+        caches.delete("epsilon-slide-media-access-v1"),
+      ]);
     })(),
   );
 });
@@ -99,8 +103,7 @@ self.addEventListener("fetch", (event) => {
   if (
     request.method !== "GET" ||
     url.origin !== self.location.origin ||
-    url.pathname.startsWith("/api/") ||
-    (typeof isPresentationFont === "function" && isPresentationFont(url))
+    url.pathname.startsWith("/api/")
   )
     return;
   const navigation =

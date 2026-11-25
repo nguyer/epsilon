@@ -12,7 +12,7 @@ import {
 import { SlideThemes, mergeThemeCatalog } from "./SlideThemes";
 import type { ThemeCatalog } from "@church/slides-model";
 import { ConfidenceCanvas } from "./ConfidenceMonitor";
-import { prioritizeSlideControl, usePresentationMedia } from "./preparation";
+import { PresentationAssets, usePresentationMedia } from "./preparation";
 import { slideResources, type SlideResources } from "@church/slides-model";
 import { WallClock } from "./Clock";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -79,6 +79,33 @@ const emptyOutput: OutputState = {
   style: defaultStyle,
   blank: true,
 };
+function useReadyOutput(
+  output: OutputState,
+  ready: boolean,
+  serviceId: string,
+) {
+  const [last, setLast] = useState({ serviceId, output: emptyOutput });
+  useEffect(() => {
+    if (ready) setLast({ serviceId, output });
+  }, [output, ready, serviceId]);
+  return ready
+    ? output
+    : last.serviceId === serviceId
+      ? last.output
+      : emptyOutput;
+}
+function SlidePlaceholders({ grid = false }: { grid?: boolean }) {
+  return (
+    <div
+      className={grid ? "slide-grid slide-placeholders" : "slide-placeholders"}
+      aria-hidden="true"
+    >
+      {Array.from({ length: grid ? 6 : 5 }, (_, index) => (
+        <div key={index} />
+      ))}
+    </div>
+  );
+}
 export function AudienceScreen({ serviceId }: { serviceId: string }) {
   useKeepAwake("slides");
   const [resources, setResources] = useState<SlideResources>([]);
@@ -92,7 +119,6 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
       error: () => {},
       event: (event) => {
         if (event.type === "output") {
-          prioritizeSlideControl();
           setOutput(event.output);
         }
         if (event.type === "resources") setResources(event.resources);
@@ -100,10 +126,16 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
     });
     return () => channel.close();
   }, [serviceId]);
-  usePresentationMedia(resources, serviceId);
+  const preparation = usePresentationMedia(
+    resources,
+    output.blank ? undefined : output,
+  );
+  const displayed = useReadyOutput(output, preparation.frameReady, serviceId);
   return (
     <div className="audience-screen" ref={host}>
-      <SlideCanvas {...output} label={tr("Audience output")} playMedia />
+      <PresentationAssets.Provider value={preparation.ready}>
+        <SlideCanvas {...displayed} label={tr("Audience output")} playMedia />
+      </PresentationAssets.Provider>
       <div className="screen-actions">
         <button
           className="audience-fullscreen"
@@ -211,6 +243,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     [error, setError] = useState(""),
     [connected, setConnected] = useState(false),
     [busy, setBusy] = useState(false);
+  const [catalogReady, setCatalogReady] = useState(false);
   const returnToItem = useRef<ThemeReturn | null>(
     readThemeReturn(new URL(location.href)),
   );
@@ -307,6 +340,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             return;
           if (event.themes) updateThemes(event.themes);
           setServices(event.services);
+          setCatalogReady(true);
           if (event.room && preferLiveOnEntry.current) {
             preferLiveOnEntry.current = false;
             const selection = serviceEntry(event.room);
@@ -603,7 +637,30 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     () => (presentationItems ? slideResources(presentationItems) : []),
     [presentationItems],
   );
-  usePresentationMedia(presentationResources, serviceId);
+  const firstItem = room?.items.find((entry) => entry.slides.length > 0);
+  const firstSlide = firstItem?.slides[0];
+  const firstPresentationFrame =
+    firstItem && firstSlide
+      ? { style: firstItem.style, media: firstSlide.media }
+      : undefined;
+  const hasLiveFrame = !!live.itemId && !!live.slideId;
+  const preparation = usePresentationMedia(
+    presentationResources,
+    hasLiveFrame ? (live.blank ? undefined : live) : firstPresentationFrame,
+    item?.style,
+  );
+  const displayed = useReadyOutput(live, preparation.frameReady, serviceId);
+  const roomLoading = !!serviceId && room?.service.id !== serviceId && !error;
+  const canOpenOutputs =
+    !!room && room.service.id === serviceId && preparation.frameReady;
+  const [previewService, setPreviewService] = useState("");
+  useEffect(() => {
+    if (canOpenOutputs) setPreviewService(serviceId);
+  }, [canOpenOutputs, serviceId]);
+  const showOutputs =
+    canOpenOutputs ||
+    (room?.service.id === serviceId && previewService === serviceId);
+  const showProgress = preparation.done < preparation.total;
   function edit() {
     if (!item) return;
     setError("");
@@ -627,7 +684,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     if (!socket) return false;
     sending.current = true;
     setCuePending(true);
-    prioritizeSlideControl();
     setError("");
     try {
       const next = await socket.takeLive(
@@ -997,12 +1053,18 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               <SidebarLevels
                 showItems={sidebarItems}
                 services={
-                  <ServiceSelector
-                    services={services}
-                    selected={serviceId}
-                    choose={(id) => void chooseService(id)}
-                    disabled={busy}
-                  />
+                  !catalogReady && !error ? (
+                    <div className="slides-order">
+                      <SlidePlaceholders />
+                    </div>
+                  ) : (
+                    <ServiceSelector
+                      services={services}
+                      selected={serviceId}
+                      choose={(id) => void chooseService(id)}
+                      disabled={busy}
+                    />
+                  )
                 }
                 items={
                   <ServiceOrder
@@ -1011,6 +1073,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     }
                     key={serviceId}
                     room={room}
+                    loading={roomLoading}
+                    placeholder={<SlidePlaceholders />}
                     selected={item?.id}
                     canEdit={
                       canPlan &&
@@ -1171,59 +1235,67 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                       )}
                     </p>
                   ))}
-                  <div className="slide-grid">
-                    {slides.map((slide, n) => (
-                      <button
-                        className={
-                          "slide-tile" +
-                          (live.itemId === item?.id &&
-                          live.slideId === slide.id &&
-                          !live.blank
-                            ? " is-live"
-                            : "")
-                        }
-                        key={slide.id}
-                        ref={preview === n ? selectedTile : undefined}
-                        aria-pressed={preview === n}
-                        onClick={() => {
-                          armed.current = null;
-                          setDirections([]);
-                          setPreview(n);
-                        }}
-                        onDoubleClick={() => {
-                          if (editing || busy || !connected || !item) return;
-                          armed.current = null;
-                          setDirections([]);
-                          setPreview(n);
-                          void take(undefined, { item, slideId: slide.id });
-                        }}
-                      >
-                        <SlideCanvas
-                          media={slide.media}
-                          text={slide.text}
-                          style={selectedStyle}
-                          label={tr("Slide {v0}{v1}", {
-                            v0: n + 1,
-                            v1: slide.section ? `: ${slide.section}` : "",
-                          })}
-                        />
-                        <span>
-                          {n + 1}
-                          {slide.section ? ` · ${slide.section}` : ""}
-                          {live.itemId === item?.id &&
-                          live.slideId === slide.id &&
-                          !live.blank ? (
-                            <span className="slide-live-label">
-                              {" "}
-                              {tr("· LIVE")}
-                            </span>
-                          ) : (
-                            ""
-                          )}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                  {roomLoading || !preparation.centerReady ? (
+                    <SlidePlaceholders grid />
+                  ) : (
+                    <div className="slide-grid">
+                      {slides.map((slide, n) => (
+                        <button
+                          className={
+                            "slide-tile" +
+                            (live.itemId === item?.id &&
+                            live.slideId === slide.id &&
+                            !live.blank
+                              ? " is-live"
+                              : "")
+                          }
+                          key={slide.id}
+                          ref={preview === n ? selectedTile : undefined}
+                          aria-pressed={preview === n}
+                          onClick={() => {
+                            armed.current = null;
+                            setDirections([]);
+                            setPreview(n);
+                          }}
+                          onDoubleClick={() => {
+                            if (editing || busy || !connected || !item) return;
+                            armed.current = null;
+                            setDirections([]);
+                            setPreview(n);
+                            void take(undefined, { item, slideId: slide.id });
+                          }}
+                        >
+                          <PresentationAssets.Provider
+                            value={preparation.ready}
+                          >
+                            <SlideCanvas
+                              media={slide.media}
+                              text={slide.text}
+                              style={selectedStyle}
+                              label={tr("Slide {v0}{v1}", {
+                                v0: n + 1,
+                                v1: slide.section ? `: ${slide.section}` : "",
+                              })}
+                            />
+                          </PresentationAssets.Provider>
+                          <span>
+                            {n + 1}
+                            {slide.section ? ` · ${slide.section}` : ""}
+                            {live.itemId === item?.id &&
+                            live.slideId === slide.id &&
+                            !live.blank ? (
+                              <span className="slide-live-label">
+                                {" "}
+                                {tr("· LIVE")}
+                              </span>
+                            ) : (
+                              ""
+                            )}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {item && !slides.length && !editing && (
                     <p>
                       {tr("No slides here yet.")}{" "}
@@ -1249,13 +1321,15 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                 <>
                   <h2 className="live-label">{tr("Live view")}</h2>
                   <div className="live-preview">
-                    <SlideCanvas
-                      {...live}
-                      label={tr("Current audience slide")}
-                      playMedia
-                      mutedMedia
-                    />
-                    {serviceId && (
+                    <PresentationAssets.Provider value={preparation.ready}>
+                      <SlideCanvas
+                        {...displayed}
+                        label={tr("Current audience slide")}
+                        playMedia
+                        mutedMedia
+                      />
+                    </PresentationAssets.Provider>
+                    {showOutputs && (
                       <a
                         className="audience-popout"
                         href={`/slides/services/${serviceId}/audience`}
@@ -1272,8 +1346,15 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     {tr("Confidence Monitor")}
                   </h2>
                   <div className="confidence-preview live-preview">
-                    <ConfidenceCanvas output={confidenceOutput(live)} />
-                    {serviceId && (
+                    {showOutputs ? (
+                      <ConfidenceCanvas output={confidenceOutput(displayed)} />
+                    ) : (
+                      <SlideCanvas
+                        {...emptyOutput}
+                        label={tr("Confidence monitor")}
+                      />
+                    )}
+                    {showOutputs && (
                       <a
                         className="audience-popout"
                         href={`/slides/services/${serviceId}/confidence`}
@@ -1344,6 +1425,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                   </div>
                   <WallClock />
                 </>
+              )}
+              {showProgress && (
+                <progress
+                  className="presentation-progress"
+                  max={preparation.total}
+                  value={preparation.done + preparation.partial}
+                  aria-label={tr("Presentation download progress")}
+                />
               )}
             </aside>
           </div>

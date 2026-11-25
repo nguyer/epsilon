@@ -13,13 +13,6 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icons/epsilon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <link
-      rel="preload"
-      href="/node_modules/@fontsource/barlow/files/barlow-latin-500-normal.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
     <title>εpsilon</title>
     <script>
       (() => {
@@ -89,22 +82,46 @@
       }
       .app-loading-columns {
         display: grid;
-        grid-template-columns: 240px 260px 1fr 320px;
+        grid-template-columns: 280px minmax(0, 1fr) 280px;
       }
       .app-loading-columns > div {
         border-right: 1px solid var(--boot-line);
+        padding: 16px;
+        min-width: 0;
       }
-      html:not([data-boot-slides="true"]) .app-loading-columns {
-        display: none;
+      .app-loading-columns span {
+        display: block;
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--boot-line) 30%, var(--boot-bg));
       }
+      .app-loading-sidebar span {
+        height: 32px;
+        margin-bottom: 8px;
+      }
+      .app-loading-slides {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+        align-content: start;
+      }
+      .app-loading-slides span,
+      .app-loading-outputs span {
+        aspect-ratio: 16 / 9;
+      }
+      .app-loading-outputs span {
+        margin-bottom: 20px;
+        border: 1px solid var(--boot-line);
+        background: #000;
+      }
+      html:not([data-boot-slides="true"]) .app-loading-columns,
       html[data-boot-output="true"] .app-loading-shell > div {
         display: none;
       }
-      @media (max-width: 1000px) {
+      @media (max-width: 900px) {
         .app-loading-columns {
-          grid-template-columns: 200px 1fr 280px;
+          grid-template-columns: minmax(0, 1fr) minmax(120px, 28vw);
         }
-        .app-loading-columns > div:first-child {
+        .app-loading-sidebar {
           display: none;
         }
       }
@@ -115,10 +132,14 @@
       <div class="app-loading-shell" aria-hidden="true">
         <div></div>
         <div class="app-loading-columns">
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
+          <div class="app-loading-sidebar">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <div class="app-loading-slides">
+            <span></span><span></span><span></span><span></span><span></span
+            ><span></span>
+          </div>
+          <div class="app-loading-outputs"><span></span><span></span></div>
         </div>
       </div>
     </div>

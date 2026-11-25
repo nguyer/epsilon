@@ -5,7 +5,14 @@ import {
   finishBackground,
   type BackgroundLayer,
 } from "./background-state";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { PresentationAssets } from "./preparation";
 import { mediaUrl, type MediaReference } from "@church/slides-model";
 import { posters, acquireVideo, releaseVideo } from "./media-cache";
 export function usePoster(media: MediaReference, enabled = true) {
@@ -40,16 +47,25 @@ export function MediaLayer({
   silent?: boolean;
   onReady?: () => void;
 }) {
+  const prepared = useContext(PresentationAssets);
+  const original = mediaUrl(media);
+  const preferred =
+    prepared?.get(original)?.source ??
+    (prepared === null ? original : undefined);
+  const [failedSource, setFailedSource] = useState<string>();
+  const [errorSource, setErrorSource] = useState<string>();
+  const source = preferred && failedSource === preferred ? original : preferred;
+  const error = !!source && errorSource === source;
   const video = useRef<HTMLVideoElement>(null),
-    [error, setError] = useState(false),
     [blocked, setBlocked] = useState(false),
-    poster = usePoster(media, !playing);
+    poster = usePoster(media, !playing && !!source);
   const videoHost = useRef<HTMLSpanElement>(null);
   const ready = useRef(onReady);
   ready.current = onReady;
   useLayoutEffect(() => {
-    if (media.kind !== "video" || !playing || !videoHost.current) return;
-    const node = acquireVideo(media, background);
+    if (media.kind !== "video" || !playing || !source || !videoHost.current)
+      return;
+    const node = acquireVideo(media, background, source);
     video.current = node;
     node.className = `slide-media ${background ? "" : "media-content"}`;
     node.muted = background || silent;
@@ -58,6 +74,7 @@ export function MediaLayer({
     node.onplaying = () => ready.current?.();
     node.onerror = failed;
     videoHost.current.appendChild(node);
+    if (node.error) failed();
     if (node.readyState >= 2) ready.current?.();
     return () => {
       node.onloadeddata = null;
@@ -65,39 +82,47 @@ export function MediaLayer({
       node.onerror = null;
       node.remove();
       video.current = null;
-      releaseVideo(media, node, background);
+      releaseVideo(media, node, background, source);
     };
-  }, [media.id, media.kind, playing, background, silent]);
+  }, [media.id, media.kind, playing, background, silent, source]);
   useEffect(() => {
     const node = video.current;
     if (!node) return;
     let active = true;
     setBlocked(false);
     if (playing)
-      void node.play().catch(() => {
-        if (active) setBlocked(true);
+      void node.play().catch((reason: DOMException) => {
+        if (!active) return;
+        if (reason.name === "NotSupportedError") failed();
+        else if (reason.name === "NotAllowedError") setBlocked(true);
       });
     else node.pause();
     return () => {
       active = false;
       node.pause();
     };
-  }, [playing, media.id, background, silent]);
+  }, [playing, media.id, background, silent, source]);
   const className = `slide-media ${background ? "" : "media-content"}`;
   function failed() {
-    setError(true);
+    if (source !== original) {
+      setFailedSource(source);
+      return;
+    }
+    setErrorSource(source);
     ready.current?.();
   }
   return (
     <>
       {media.kind === "image" ? (
-        <img
-          className={className}
-          src={mediaUrl(media)}
-          alt=""
-          onLoad={() => ready.current?.()}
-          onError={failed}
-        />
+        source && (
+          <img
+            className={className}
+            src={source}
+            alt=""
+            onLoad={() => ready.current?.()}
+            onError={failed}
+          />
+        )
       ) : !playing ? (
         <>
           {poster && (

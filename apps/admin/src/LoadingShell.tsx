@@ -6,10 +6,20 @@ export function LoadingShell() {
         <>
           <div />
           <div className="app-loading-columns">
-            <div />
-            <div />
-            <div />
-            <div />
+            <div className="app-loading-sidebar">
+              {Array.from({ length: 5 }, (_, index) => (
+                <span key={index} />
+              ))}
+            </div>
+            <div className="app-loading-slides">
+              {Array.from({ length: 6 }, (_, index) => (
+                <span key={index} />
+              ))}
+            </div>
+            <div className="app-loading-outputs">
+              <span />
+              <span />
+            </div>
           </div>
         </>
       )}
