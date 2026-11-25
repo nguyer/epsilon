@@ -914,6 +914,7 @@
   "Current password is incorrect.": "La contraseña actual es incorrecta.",
   "Choose a profile picture.": "Elige una foto de perfil.",
   "Profile pictures must be 5 MB or smaller.": "Las fotos de perfil deben pesar 5 MB o menos.",
+  "PNG, JPEG or WebP, up to 5 MB.": "PNG, JPEG o WebP, de hasta 5 MB.",
   "Choose a PNG, JPEG or WebP profile picture.": "Elige una foto de perfil PNG, JPEG o WebP.",
   "This picture could not be processed. Choose another image.": "No se pudo procesar esta foto. Elige otra imagen.",
   "Profile picture processing is unavailable. Please try again later.": "El procesamiento de fotos de perfil no está disponible. Inténtalo de nuevo más tarde.",
@@ -955,5 +956,11 @@
   "This person is already assigned to this role in this service.": "Esta persona ya tiene asignado este rol en este servicio.",
   "Add required role": "Agregar rol requerido",
   "Groups required for this service": "Grupos requeridos para este servicio",
-  "My home": "Mi inicio"
+  "My home": "Mi inicio",
+  "Add group": "Agregar grupo",
+  "No groups added yet.": "Aún no se han agregado grupos.",
+  "Open roles: {v0}": "Roles sin asignar: {v0}",
+  "Required roles: {v0}": "Roles requeridos: {v0}",
+  "Group options": "Opciones del grupo",
+  "Remove group": "Quitar grupo"
 }

@@ -384,11 +384,16 @@
   outline-offset: 3px;
 }
 .planner-add-item {
-  display: flex;
+  display: inline-flex;
+  width: fit-content;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin: 20px 0;
+  gap: 5px;
+  padding: 6px 10px;
+}
+.planner-add-item .app-icon {
+  width: 16px;
+  height: 16px;
 }
 @media (max-width: 850px) {
   .service-pane-heading {

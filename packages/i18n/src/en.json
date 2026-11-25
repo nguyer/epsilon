@@ -956,5 +956,11 @@
   "This person is already assigned to this role in this service.": "This person is already assigned to this role in this service.",
   "Add required role": "Add required role",
   "Groups required for this service": "Groups required for this service",
-  "My home": "My home"
+  "My home": "My home",
+  "Add group": "Add group",
+  "No groups added yet.": "No groups added yet.",
+  "Open roles: {v0}": "Open roles: {v0}",
+  "Required roles: {v0}": "Required roles: {v0}",
+  "Group options": "Group options",
+  "Remove group": "Remove group"
 }
