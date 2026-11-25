@@ -47,9 +47,10 @@
 .media-browser strong {
   overflow-wrap: anywhere;
 }
-.slides-app[data-appearance] .media-browser .selected {
+.slides-app[data-appearance] .media-browser .media-asset[aria-pressed="true"] {
   outline: 2px solid var(--cue);
-  outline-offset: 0;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--cue);
 }
 .media-folder {
   justify-content: center;
@@ -178,4 +179,8 @@
 .slide-canvas > .slide-media.media-content {
   z-index: 1;
   background: transparent;
+}
+
+.slide-canvas .pdf-slide-page {
+  object-fit: contain;
 }

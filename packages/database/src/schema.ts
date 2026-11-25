@@ -259,7 +259,7 @@ export const mediaAssets = pgTable(
   },
   (t) => [
     index("media_folder_assets_idx").on(t.folderId),
-    check("media_asset_kind", sql`${t.kind} in ('image','video')`),
+    check("media_asset_kind", sql`${t.kind} in ('image','video','pdf')`),
     check("media_asset_bytes", sql`${t.bytes}>0`),
   ],
 );

@@ -17,12 +17,12 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
-import type { MediaReference } from "@church/slides-model";
+import type { MediaAssetReference } from "@church/slides-model";
 const uuid = z.string().uuid();
 const folderQuery = z
   .object({
     folderId: uuid.optional(),
-    kind: z.enum(["visual", "image", "video"]).default("visual"),
+    kind: z.enum(["all", "visual", "image", "video"]).default("all"),
   })
   .strict();
 const fail = (statusCode: number, message: string) =>
@@ -54,16 +54,18 @@ export function mediaType(bytes: Buffer) {
     bytes.includes(Buffer.from("webm"))
   )
     return { kind: "video", mime: "video/webm" };
+  if (/^%PDF-[0-9]\.[0-9]/.test(bytes.toString("ascii", 0, 8)))
+    return { kind: "pdf", mime: "application/pdf" };
   if (looksLikeSvg(bytes)) return { kind: "image", mime: "image/svg+xml" };
   return null;
 }
 export async function validateMedia(
   db: Database,
-  refs: (MediaReference | undefined)[],
+  refs: (MediaAssetReference | undefined)[],
 ) {
   const unique = new Map(
     refs
-      .filter((r): r is MediaReference => !!r)
+      .filter((r): r is MediaAssetReference => !!r)
       .map((r) => [r.id + ":" + r.kind, r]),
   );
   for (const ref of unique.values()) {
@@ -178,7 +180,10 @@ export async function mediaLibrary(
     return {
       folders,
       assets: assets.filter(
-        (a) => query.kind === "visual" || a.kind === query.kind,
+        (a) =>
+          query.kind === "all" ||
+          a.kind === query.kind ||
+          (query.kind === "visual" && a.kind !== "pdf"),
       ),
       breadcrumbs,
     };
@@ -240,10 +245,10 @@ export async function mediaLibrary(
       .parse(req.query);
     await folder(folderId);
     const file = await req.file();
-    if (!file) throw fail(400, "Choose an image or video to upload.");
+    if (!file) throw fail(400, "Choose an image, video or PDF to upload.");
     if (file.mimetype.startsWith("audio/")) {
       file.file.resume();
-      throw fail(415, "Choose an image or video, rather than an audio file.");
+      throw fail(415, "Choose an image, video or PDF.");
     }
     const id = randomUUID(),
       path = join(directory, id);
@@ -282,7 +287,7 @@ export async function mediaLibrary(
       if (!type || !bytes)
         throw fail(
           415,
-          "Choose a PNG, JPEG, GIF, WebP, SVG, MP4 or WebM file.",
+          "Choose a PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF file.",
         );
       const name =
         file.filename
@@ -346,6 +351,8 @@ export async function mediaLibrary(
         .header("X-Content-Type-Options", "nosniff")
         .header("Accept-Ranges", "bytes")
         .header("Cache-Control", "public, max-age=31536000, immutable");
+      if (asset.mime === "application/pdf")
+        reply.header("Content-Disposition", "attachment");
       if (asset.mime === "image/svg+xml")
         reply.header("Content-Security-Policy", svgPolicy);
       const range = req.headers.range;

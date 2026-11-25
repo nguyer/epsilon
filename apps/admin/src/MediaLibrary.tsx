@@ -14,7 +14,7 @@ import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Sidebar, useSidebar } from "./Sidebar";
 import { Modal } from "./slides/Modal";
 import { SlidesIcon } from "./slides/SlidesIcon";
-import { mediaUrl, type MediaReference } from "@church/slides-model";
+import { mediaUrl, type MediaAssetReference } from "@church/slides-model";
 import { writeRoute } from "./routes";
 import { MediaDragRow, MediaDrop, stopMediaControlDrag } from "./MediaDrag";
 import {
@@ -29,7 +29,7 @@ import { MediaThumbnail } from "./MediaThumbnail";
 import "./people.css";
 import "./media-library.css";
 type Folder = { id: string; name: string; parentId: string | null };
-type Asset = MediaReference & { name: string; bytes: number };
+type Asset = MediaAssetReference & { name: string; bytes: number };
 type Listing = { folders: Folder[]; assets: Asset[]; breadcrumbs: Folder[] };
 type TrashEntry = MediaItem & { context: string; deletedAt: string };
 type Dialog = {
@@ -537,7 +537,7 @@ export function MediaLibrary() {
                 type="file"
                 hidden
                 multiple
-                accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm"
+                accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm,application/pdf,.pdf"
                 onChange={(e) => {
                   const files = Array.from(e.target.files ?? []).map(
                     (file) => ({ file, path: [] }),
@@ -725,7 +725,9 @@ export function MediaLibrary() {
                               <small>
                                 {asset.kind === "video"
                                   ? tr("Video")
-                                  : tr("Image")}{" "}
+                                  : asset.kind === "pdf"
+                                    ? tr("PDF")
+                                    : tr("Image")}{" "}
                                 · {(asset.bytes / 1024 / 1024).toFixed(1)}{" "}
                                 {tr("MB")}
                               </small>

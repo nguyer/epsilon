@@ -19,8 +19,10 @@ import "@fontsource/barlow/latin-900.css";
 import "@fontsource/barlow/latin-900-italic.css";
 import { useContext, useLayoutEffect, useEffect, useRef } from "react";
 import { PresentationAssets, slideFont } from "./preparation";
-import { type MediaReference, type SlideStyle } from "@church/slides-model";
+import { type SlideMedia, type SlideStyle } from "@church/slides-model";
 import { MediaLayer, SlideBackground } from "./SlideBackground";
+import { PdfSlide } from "./PdfSlide";
+import { mediaUrl } from "@church/slides-model";
 import { textAppearance } from "./text-style";
 import "./media.css";
 export function SlideCanvas({
@@ -34,7 +36,7 @@ export function SlideCanvas({
   playMedia = false,
   mutedMedia = false,
 }: {
-  media?: MediaReference;
+  media?: SlideMedia;
   playMedia?: boolean;
   mutedMedia?: boolean;
   text: string;
@@ -46,6 +48,10 @@ export function SlideCanvas({
 }) {
   const prepared = useContext(PresentationAssets);
   const font = slideFont(style);
+  const pdfUrl = media?.kind === "pdf" ? mediaUrl(media) : undefined;
+  const pdfSource =
+    pdfUrl &&
+    (prepared?.get(pdfUrl)?.source ?? (prepared === null ? pdfUrl : undefined));
   const fontFamily = font && prepared?.get(font)?.source;
   const box = useRef<HTMLDivElement>(null),
     content = useRef<HTMLSpanElement>(null),
@@ -142,7 +148,10 @@ export function SlideCanvas({
           playing={playMedia}
         />
       )}
-      {!blank && media && (
+      {!blank && media?.kind === "pdf" && pdfSource && (
+        <PdfSlide source={pdfSource} page={media.page} large={playMedia} />
+      )}
+      {!blank && media && media.kind !== "pdf" && (
         <MediaLayer
           key={media.id}
           media={media}

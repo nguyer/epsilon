@@ -2,7 +2,7 @@ import { createContext, useEffect, useRef, useState } from "react";
 import {
   mediaUrl,
   resolvedFontWeight,
-  type MediaReference,
+  type SlideMedia,
   type SlideResources,
   type SlideStyle,
 } from "@church/slides-model";
@@ -26,14 +26,14 @@ export function slideFont(style: SlideStyle) {
   );
 }
 
-type Frame = { style: SlideStyle; media?: MediaReference };
+type Frame = { style: SlideStyle; media?: SlideMedia };
 function frameMedia(frame?: Frame) {
   if (!frame) return [];
   return [
     frame.media?.kind === "video" ? undefined : frame.style.backgroundMedia,
     frame.media,
   ]
-    .filter((value): value is MediaReference => !!value)
+    .filter((value): value is SlideMedia => !!value)
     .map(mediaUrl);
 }
 

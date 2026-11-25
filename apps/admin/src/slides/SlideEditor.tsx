@@ -3,6 +3,7 @@ import { itemThemeId, itemThemeBinding } from "./theme-catalog";
 import { markThemeControls, themeFieldLabel } from "./theme-controls";
 import {
   themeChanges,
+  maxCustomSlides,
   resolveThemeStyle,
   type ThemeCatalog,
   type ThemeOverrides,
@@ -21,7 +22,7 @@ import { NumericSlider } from "./NumericSlider";
 import { fontWeights, resolvedFontWeight } from "@church/slides-model";
 import { SlidesIcon } from "./SlidesIcon";
 import { MediaPicker } from "./MediaPicker";
-import { slideFonts, type MediaReference } from "@church/slides-model";
+import { slideFonts, type SlideMedia } from "@church/slides-model";
 import { createPortal } from "react-dom";
 import {
   DndContext,
@@ -342,27 +343,32 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         },
       });
     }
-    function add(media?: MediaReference) {
+    function add(media: (SlideMedia | undefined)[] = [undefined]) {
       setAddMenu(false);
-      if (!mutable || frame.document.slides.length >= 50) return;
-      const bytes = new Uint8Array(16);
-      crypto.getRandomValues(bytes);
-      bytes[6] = (bytes[6] & 15) | 64;
-      bytes[8] = (bytes[8] & 63) | 128;
-      const hex = Array.from(bytes, (b) =>
-        b.toString(16).padStart(2, "0"),
-      ).join("");
-      const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
       const current = historyRef.current.current;
+      if (
+        !mutable ||
+        !media.length ||
+        current.document.slides.length + media.length > maxCustomSlides
+      )
+        return;
+      const additions = media.map((asset) => {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        const hex = Array.from(bytes, (b) =>
+          b.toString(16).padStart(2, "0"),
+        ).join("");
+        const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+        return { id, text: "", ...(asset ? { media: asset } : {}) };
+      });
       commit({
         document: {
           ...current.document,
-          slides: [
-            ...current.document.slides,
-            { id, text: "", ...(media ? { media } : {}) },
-          ],
+          slides: [...current.document.slides, ...additions],
         },
-        selected: id,
+        selected: additions[0].id,
       });
     }
     function reset() {
@@ -908,22 +914,32 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 setMediaPicker("slide");
               }}
             >
-              {tr("Image/video slide")}
+              {tr("Image/video/PDF slide")}
             </button>
           </div>
         )}
 
-        {mediaPicker && (
+        {mediaPicker === "slide" && (
+          <MediaPicker
+            multiple
+            maxSelection={maxCustomSlides - frame.document.slides.length}
+            token={mediaToken}
+            close={() => setMediaPicker(null)}
+            choose={(media) => {
+              add(media);
+              setMediaPicker(null);
+            }}
+          />
+        )}
+        {mediaPicker === "background" && (
           <MediaPicker
             token={mediaToken}
             close={() => setMediaPicker(null)}
             choose={(media) => {
-              if (mediaPicker === "slide") add(media);
-              else
-                style({
-                  ...historyRef.current.current.document.style,
-                  backgroundMedia: media,
-                });
+              style({
+                ...historyRef.current.current.document.style,
+                backgroundMedia: media,
+              });
               setMediaPicker(null);
             }}
           />
@@ -1187,7 +1203,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                         className="add-slide-circle"
                         aria-label={tr("Add slide")}
                         title={tr("Add slide")}
-                        disabled={slides.length >= 50}
+                        disabled={slides.length >= maxCustomSlides}
                         onClick={(e) => {
                           const rect = e.currentTarget.getBoundingClientRect();
                           setMenuPosition({

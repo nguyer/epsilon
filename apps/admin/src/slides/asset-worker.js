@@ -38,7 +38,7 @@ async function pump() {
             response.redirected ||
             !(kind === "font"
               ? /^(font\/|application\/(font|octet-stream))/i.test(type)
-              : /^(image|video)\//i.test(type))
+              : /^(image\/|video\/|application\/pdf(?:;|$))/i.test(type))
           ) {
             await response.body?.cancel();
             throw new Error("Invalid presentation asset");

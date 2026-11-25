@@ -33,8 +33,12 @@ function multipart(data: Buffer, name = "photo.png") {
     headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
   };
 }
-test("projection uploads identify visual file signatures and reject active documents/audio", () => {
+test("projection uploads identify supported file signatures and reject unsupported files", () => {
   assert.equal(mediaType(png)?.mime, "image/png");
+  assert.deepEqual(mediaType(Buffer.from("%PDF-1.7\n")), {
+    kind: "pdf",
+    mime: "application/pdf",
+  });
   assert.deepEqual(
     mediaType(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>")),
     { kind: "image", mime: "image/svg+xml" },
@@ -180,6 +184,35 @@ test(
       assert.equal(videoRes.statusCode, 201, videoRes.body);
       const video = videoRes.json();
       assetIds.push(video.id);
+      const pdfForm = multipart(Buffer.from("%PDF-1.7\n"), "slides.pdf");
+      const pdfRes = await app.inject({
+        method: "POST",
+        url: `/api/media/assets?folderId=${child.id}`,
+        ...pdfForm,
+        headers: { ...pdfForm.headers, ...auth() },
+      });
+      assert.equal(pdfRes.statusCode, 201, pdfRes.body);
+      const pdf = pdfRes.json();
+      assetIds.push(pdf.id);
+      assert.equal(pdf.kind, "pdf");
+      const pdfContent = await app.inject(
+        `/api/media/assets/${pdf.id}/content`,
+      );
+      assert.equal(pdfContent.headers["content-type"], "application/pdf");
+      assert.equal(pdfContent.headers["content-disposition"], "attachment");
+      for (const [kind, includesPdf] of [
+        ["all", true],
+        ["visual", false],
+      ] as const) {
+        const result = await call(
+          "GET",
+          `/api/media?folderId=${child.id}&kind=${kind}`,
+        );
+        assert.equal(
+          result.assets.some((asset: { id: string }) => asset.id === pdf.id),
+          includesPdf,
+        );
+      }
       const bad = multipart(Buffer.from("<svg><broken></svg>"), "bad.png");
       assert.equal(
         (
@@ -194,7 +227,7 @@ test(
       );
       assert.equal(
         (await readdir(join(dir, "projection"))).length,
-        3,
+        4,
         "Failed uploads leave no orphaned file",
       );
       const listing = await call(
@@ -261,16 +294,27 @@ test(
       const path = `/api/slides/services/${serviceId}`,
         backgroundMedia = { id: video.id, kind: "video" },
         media = { id: asset.id, kind: "image" };
+      const pdfPages = [1, 2].map((page) => ({
+        id: randomUUID(),
+        text: "",
+        media: { id: pdf.id, kind: "pdf", page },
+      }));
       await call("PUT", `${path}/items/${itemId}`, {
         revision: 0,
         sourceHash: "",
         data: {
           style: { ...defaultStyle, backgroundMedia },
-          slides: [{ id: slideId, text: "", media }],
+          slides: [{ id: slideId, text: "", media }, ...pdfPages],
         },
       });
       let room = await call("GET", path);
       assert.deepEqual(room.items[0].slides[0].media, media);
+      assert.deepEqual(
+        room.items[0].slides
+          .slice(1)
+          .map((slide: { media: unknown }) => slide.media),
+        pdfPages.map((slide) => slide.media),
+      );
       await call("PUT", `${path}/live`, {
         revision: 0,
         itemId,

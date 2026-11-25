@@ -1,7 +1,7 @@
 import { t as tr } from "../i18n";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { mediaUrl, type Room, type MediaReference } from "@church/slides-model";
+import { mediaUrl, type Room, type SlideMedia } from "@church/slides-model";
 import { SlideCanvas } from "./SlideCanvas";
 import { powerPointSlides, powerPointFilename } from "./powerpoint-model";
 import {
@@ -44,9 +44,23 @@ function wait<T>(
   });
 }
 async function imageAsset(
-  media: MediaReference,
+  media: SlideMedia,
   signal: AbortSignal,
 ): Promise<PowerPointImage> {
+  if (media.kind === "pdf") {
+    const { renderSlidePdf } = await import("./pdf-slide");
+    const canvas = await renderSlidePdf(
+      mediaUrl(media),
+      media.page,
+      1920,
+      signal,
+    );
+    return {
+      data: canvas.toDataURL("image/png"),
+      width: canvas.width,
+      height: canvas.height,
+    };
+  }
   const response = await fetch(mediaUrl(media), {
     signal,
     credentials: "same-origin",
@@ -119,12 +133,13 @@ export async function exportPowerPoint(
   const root = createRoot(host),
     deck = powerPointDeck(room.service.title);
   const assets = new Map<string, Promise<PowerPointImage>>();
-  const asset = (media?: MediaReference) => {
+  const asset = (media?: SlideMedia) => {
     if (!media) return Promise.resolve(undefined);
-    let promise = assets.get(media.id);
+    const key = media.kind === "pdf" ? media.id + ":" + media.page : media.id;
+    let promise = assets.get(key);
     if (!promise) {
       promise = imageAsset(media, signal);
-      assets.set(media.id, promise);
+      assets.set(key, promise);
     }
     return promise;
   };

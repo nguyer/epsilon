@@ -3,9 +3,21 @@ export const mediaReference = z
   .object({ id: z.string().uuid(), kind: z.enum(["image", "video"]) })
   .strict();
 export type MediaReference = z.infer<typeof mediaReference>;
-export const mediaUrl = (media: MediaReference) =>
+export const slideMediaReference = z.union([
+  mediaReference,
+  z
+    .object({
+      id: z.string().uuid(),
+      kind: z.literal("pdf"),
+      page: z.number().int().positive(),
+    })
+    .strict(),
+]);
+export type SlideMedia = z.infer<typeof slideMediaReference>;
+export type MediaAssetReference = Pick<SlideMedia, "id" | "kind">;
+export const mediaUrl = (media: Pick<MediaAssetReference, "id">) =>
   `/api/media/assets/${media.id}/content`;
-export const mediaThumbnailUrl = (media: MediaReference) =>
+export const mediaThumbnailUrl = (media: Pick<MediaAssetReference, "id">) =>
   `/api/media/assets/${media.id}/thumbnail`;
 export const slideFonts = {
   barlow: { label: "Barlow", family: "Barlow, Arial, sans-serif" },
@@ -422,6 +434,7 @@ export function lyricSlides(lines: LyricLine[], style: SlideStyle) {
   flush();
   return result;
 }
+export const maxCustomSlides = 50;
 export const customInput = z
   .object({
     slides: z
@@ -430,11 +443,11 @@ export const customInput = z
           .object({
             id: z.string().uuid(),
             text: z.string().max(2000),
-            media: mediaReference.optional(),
+            media: slideMediaReference.optional(),
           })
           .strict(),
       )
-      .max(50),
+      .max(maxCustomSlides),
     style: styleInput,
     theme: themeBindingInput.optional(),
   })
@@ -448,7 +461,7 @@ export type RecordState = {
   updatedAt: string;
 };
 export type Slide = {
-  media?: MediaReference;
+  media?: SlideMedia;
   id: string;
   text: string;
   section: string;
@@ -472,7 +485,7 @@ export type DeckItem = {
   style: SlideStyle;
 };
 export type OutputState = {
-  media?: MediaReference;
+  media?: SlideMedia;
   itemId: string | null;
   slideId: string | null;
   text: string;
@@ -641,7 +654,7 @@ export const chartChangedWarning =
 export type SlideResources = {
   id: string;
   style: SlideStyle;
-  media: MediaReference[];
+  media: SlideMedia[];
 }[];
 export function slideResources(items: DeckItem[]): SlideResources {
   return items.map((item) => ({
@@ -650,7 +663,7 @@ export function slideResources(items: DeckItem[]): SlideResources {
     media: [
       ...new Map(
         [item.style.backgroundMedia, ...item.slides.map((s) => s.media)]
-          .filter((m): m is MediaReference => !!m)
+          .filter((m): m is SlideMedia => !!m)
           .map((m) => [m.id, m]),
       ).values(),
     ],

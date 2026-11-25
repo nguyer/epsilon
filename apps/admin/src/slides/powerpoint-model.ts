@@ -1,11 +1,11 @@
 import { t as tr } from "../i18n";
-import type { Room, SlideStyle, MediaReference } from "@church/slides-model";
+import type { Room, SlideStyle, SlideMedia } from "@church/slides-model";
 export type PowerPointSlide = {
   title: string;
   text: string;
   notes: string;
   style: SlideStyle;
-  media?: MediaReference;
+  media?: SlideMedia;
 };
 export function powerPointSlides(room: Room): PowerPointSlide[] {
   return room.items.flatMap((item) =>
@@ -24,7 +24,7 @@ export function powerPointSlides(room: Room): PowerPointSlide[] {
           ...(video ? { background: "#000000" } : {}),
           backgroundMedia: video ? undefined : item.style.backgroundMedia,
         },
-        media: slide.media?.kind === "image" ? slide.media : undefined,
+        media: slide.media?.kind === "video" ? undefined : slide.media,
       };
     }),
   );

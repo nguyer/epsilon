@@ -1,0 +1,2 @@
+ALTER TABLE "media_assets" DROP CONSTRAINT "media_asset_kind";--> statement-breakpoint
+ALTER TABLE "media_assets" ADD CONSTRAINT "media_asset_kind" CHECK ("media_assets"."kind" in ('image','video','pdf'));

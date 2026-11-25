@@ -1,25 +1,39 @@
 import { t as tr, localizeMessage } from "../i18n";
 import { useEffect, useRef, useState } from "react";
-import { type MediaReference } from "@church/slides-model";
+import {
+  mediaUrl,
+  type MediaAssetReference,
+  type MediaReference,
+  type SlideMedia,
+} from "@church/slides-model";
 import { MediaBreadcrumbs } from "../MediaBreadcrumbs";
 import { MediaThumbnail } from "../MediaThumbnail";
+import { selectMedia } from "../media-selection";
 import { SlidesIcon } from "./SlidesIcon";
 import { Modal } from "./Modal";
 import "./media.css";
 type Folder = { id: string; name: string };
-type Asset = MediaReference & { name: string; bytes: number; mime: string };
+type Asset = MediaAssetReference & {
+  name: string;
+  bytes: number;
+  mime: string;
+};
 type Listing = { folders: Folder[]; assets: Asset[]; breadcrumbs: Folder[] };
-export function MediaPicker({
-  token,
-  choose,
-  close,
-  kind = "visual",
-}: {
+type PickerProps = {
   kind?: "visual" | "image" | "video";
   token: string;
-  choose: (media: MediaReference) => void;
   close: () => void;
-}) {
+} & (
+  | { multiple?: false; choose: (media: MediaReference) => void }
+  | {
+      multiple: true;
+      maxSelection: number;
+      choose: (media: SlideMedia[]) => void;
+    }
+);
+export function MediaPicker(props: PickerProps) {
+  const { token, close } = props;
+  const kind = props.multiple ? "all" : (props.kind ?? "visual");
   const [folder, setFolder] = useState<string | null>(null),
     [listing, setListing] = useState<Listing>({
       folders: [],
@@ -31,7 +45,8 @@ export function MediaPicker({
     [error, setError] = useState(""),
     [name, setName] = useState(""),
     [newFolder, setNewFolder] = useState(false),
-    [selected, setSelected] = useState<Asset | null>(null);
+    [selected, setSelected] = useState(() => new Set<string>());
+  const anchor = useRef<string | null>(null);
   const requestId = useRef(0),
     upload = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -56,7 +71,8 @@ export function MediaPicker({
     const id = ++requestId.current;
     setLoading(true);
     setError("");
-    setSelected(null);
+    setSelected(new Set());
+    anchor.current = null;
     try {
       const next = await request(
         `?kind=${kind}${folder ? `&folderId=${folder}` : ""}`,
@@ -126,8 +142,83 @@ export function MediaPicker({
       if (upload.current) upload.current.value = "";
     }
   }
+  const assetIds = listing.assets.map(({ id }) => id);
+  const selection = listing.assets.filter(({ id }) => selected.has(id));
+  const overLimit = props.multiple && selection.length > props.maxSelection;
+  function select(id: string, shift: boolean) {
+    const extend = Boolean(props.multiple && shift);
+    const from = anchor.current;
+    setSelected((current) =>
+      selectMedia(assetIds, current, id, from, extend, Boolean(props.multiple)),
+    );
+    if (!extend || !from) anchor.current = id;
+  }
+  async function confirm(clicked?: Asset) {
+    if (busy || loading) return;
+    const chosen = clicked
+      ? listing.assets.filter(
+          ({ id }) => id === clicked.id || (props.multiple && selected.has(id)),
+        )
+      : selection;
+    if (!chosen.length) return;
+    if (!props.multiple) {
+      const { id, kind } = chosen[0];
+      if (kind !== "pdf") props.choose({ id, kind });
+      return;
+    }
+    setBusy(true);
+    setError("");
+    const additions: SlideMedia[] = [];
+    try {
+      for (const { id, kind, name } of chosen) {
+        if (kind === "pdf") {
+          let pages: number;
+          try {
+            const { withSlidePdf } = await import("./pdf-slide");
+            pages = await withSlidePdf(mediaUrl({ id }), (pdf) => pdf.numPages);
+          } catch {
+            throw new Error(
+              tr(
+                "Could not read {v0}. Choose a valid PDF without a password.",
+                { v0: name },
+              ),
+            );
+          }
+          if (additions.length + pages > props.maxSelection)
+            throw new Error(
+              tr(
+                "This service item can fit {v0} more slides. Select fewer files or a shorter PDF.",
+                { v0: props.maxSelection },
+              ),
+            );
+          for (let page = 1; page <= pages; page++)
+            additions.push({ id, kind, page });
+        } else additions.push({ id, kind });
+        if (additions.length > props.maxSelection)
+          throw new Error(
+            tr(
+              "This service item can fit {v0} more slides. Select fewer files or a shorter PDF.",
+              { v0: props.maxSelection },
+            ),
+          );
+      }
+      props.choose(additions);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <Modal title={tr("Choose image or video")} close={close} busy={busy}>
+    <Modal
+      title={
+        props.multiple
+          ? tr("Choose images, videos or PDFs")
+          : tr("Choose image or video")
+      }
+      close={close}
+      busy={busy}
+    >
       <div className="media-toolbar">
         <MediaBreadcrumbs
           folders={listing.breadcrumbs}
@@ -152,11 +243,13 @@ export function MediaPicker({
           hidden
           multiple
           accept={
-            kind === "image"
-              ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg"
-              : kind === "video"
-                ? "video/mp4,video/webm"
-                : "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm"
+            kind === "all"
+              ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm,application/pdf,.pdf"
+              : kind === "image"
+                ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg"
+                : kind === "video"
+                  ? "video/mp4,video/webm"
+                  : "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm"
           }
           onChange={(e) => void uploadFiles(e.target.files)}
         />
@@ -179,9 +272,11 @@ export function MediaPicker({
       {error && (
         <p role="alert">
           {error}{" "}
-          <button disabled={busy} onClick={() => void load()}>
-            {tr("Try again")}
-          </button>
+          {!selection.length && (
+            <button disabled={busy} onClick={() => void load()}>
+              {tr("Try again")}
+            </button>
+          )}
         </p>
       )}
       <div className="media-browser" aria-busy={loading || busy}>
@@ -206,45 +301,63 @@ export function MediaPicker({
             {listing.assets.map((asset) => (
               <button
                 key={asset.id}
-                className={`media-asset ${selected?.id === asset.id ? "selected" : ""}`}
-                aria-pressed={selected?.id === asset.id}
+                className={`media-asset ${selected.has(asset.id) ? "selected" : ""}`}
+                aria-pressed={selected.has(asset.id)}
                 disabled={busy}
-                onClick={() => setSelected(asset)}
+                onClick={(event) => {
+                  if (event.detail < 2) select(asset.id, event.shiftKey);
+                }}
+                onDoubleClick={() => void confirm(asset)}
               >
                 <MediaThumbnail media={asset} />
                 <strong>{asset.name}</strong>
                 <small>
-                  {asset.kind === "video" ? tr("Video") : tr("Image")} ·{" "}
-                  {(asset.bytes / 1024 / 1024).toFixed(1)} {tr("MB")}
+                  {asset.kind === "video"
+                    ? tr("Video")
+                    : asset.kind === "pdf"
+                      ? tr("PDF")
+                      : tr("Image")}{" "}
+                  · {(asset.bytes / 1024 / 1024).toFixed(1)} {tr("MB")}
                 </small>
               </button>
             ))}
             {!listing.folders.length && !listing.assets.length && (
-              <p>
-                {tr(
-                  "This folder is empty. Upload an image or video to get started.",
-                )}
-              </p>
+              <p>{tr("This folder has no matching media.")}</p>
             )}
           </>
         )}
       </div>
       <p className="media-help">
-        {tr(
-          "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB; other files up to 100 MB",
-        )}
+        {props.multiple
+          ? tr(
+              "PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB; other files up to 100 MB",
+            )
+          : tr(
+              "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB; other files up to 100 MB",
+            )}
       </p>
+      {props.multiple && overLimit && (
+        <p className="media-help" role="status">
+          {tr("Select up to {v0} files to fit in this service item.", {
+            v0: props.maxSelection,
+          })}
+        </p>
+      )}
       <div className="media-actions">
         <button onClick={close} disabled={busy}>
           {tr("Cancel")}
         </button>
         <button
-          disabled={!selected || busy || loading}
-          onClick={() =>
-            selected && choose({ id: selected.id, kind: selected.kind })
-          }
+          disabled={!selection.length || overLimit || busy || loading}
+          onClick={() => void confirm()}
         >
-          {tr("Use selected media")}
+          {props.multiple
+            ? selection.some(({ kind }) => kind === "pdf")
+              ? tr("Add selected media")
+              : selection.length > 1
+                ? tr("Add {v0} slides", { v0: selection.length })
+                : tr("Add slide")
+            : tr("Use selected media")}
         </button>
       </div>
     </Modal>
