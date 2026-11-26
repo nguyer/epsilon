@@ -24,6 +24,7 @@ import {
   type MediaItem,
 } from "./media-selection";
 import { readMediaDrop } from "./media-drop-upload";
+import { validateMediaUpload, type MediaUploadSettings } from "./media-upload";
 import { MediaBreadcrumbs } from "./MediaBreadcrumbs";
 import { MediaThumbnail } from "./MediaThumbnail";
 import "./people.css";
@@ -279,13 +280,14 @@ export function MediaLibrary() {
       return row.id;
     }
     // Validate sizes before creating directories or starting a partially completed upload.
-    for (const { file } of files) {
-      if (file.size > 100 * 1024 * 1024)
-        throw new Error(tr("{v0} is larger than 100 MB.", { v0: file.name }));
-      if (/\.svg$/i.test(file.name) && file.size > 5 * 1024 * 1024)
-        throw new Error(
-          tr("{v0} is larger than the 5 MB SVG limit.", { v0: file.name }),
-        );
+    if (files.length) {
+      const { mediaUploadLimitMb } = await api<MediaUploadSettings>(
+        "/media/upload-limit",
+      );
+      validateMediaUpload(
+        files.map(({ file }) => file),
+        mediaUploadLimitMb,
+      );
     }
     for (const path of paths) await ensure(path);
     for (const [index, { file, path }] of files.entries()) {
@@ -610,9 +612,10 @@ export function MediaLibrary() {
             )}
             <MediaDrop
               id="current-folder"
-              disabled={true}
+              disabled={disabled || view === "trash"}
+              internal={false}
               className="media-file-list"
-              external={undefined}
+              external={(e) => externalDrop(e, folder)}
             >
               <div className="media-list-drop-area" aria-busy={disabled}>
                 {loading ? null : view === "trash" ? (

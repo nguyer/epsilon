@@ -1,0 +1,2 @@
+ALTER TABLE "system_settings" ADD COLUMN "media_upload_limit_mb" integer DEFAULT 100 NOT NULL;--> statement-breakpoint
+ALTER TABLE "system_settings" ADD CONSTRAINT "system_media_upload_limit_range" CHECK ("system_settings"."media_upload_limit_mb" between 1 and 2047);

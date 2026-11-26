@@ -395,8 +395,13 @@ export const systemSettings = pgTable(
       .$type<"en" | "es">()
       .notNull()
       .default("en"),
+    mediaUploadLimitMb: integer("media_upload_limit_mb").notNull().default(100),
   },
   (t) => [
+    check(
+      "system_media_upload_limit_range",
+      sql`${t.mediaUploadLimitMb} between 1 and 2047`,
+    ),
     check("system_settings_singleton", sql`${t.id} = 'church'`),
     check(
       "system_language_supported",

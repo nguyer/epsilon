@@ -114,7 +114,7 @@ test(
           themeId: theme.id,
           overrides: {
             foreground: "#ff0000",
-            backgroundTransition: "fade",
+            backgroundTransition: "fade-through",
             backgroundTransitionMs: 1100,
           },
         },
@@ -125,7 +125,7 @@ test(
       assert.equal(room.items[0].style.linesPerSlide, 3);
       assert.equal(room.items[0].style.contentTransition, "fade");
       assert.equal(room.items[0].style.contentTransitionMs, 750);
-      assert.equal(room.items[0].style.backgroundTransition, "fade");
+      assert.equal(room.items[0].style.backgroundTransition, "fade-through");
       assert.equal(room.items[0].style.backgroundTransitionMs, 1100);
       assert.equal(room.items[1].theme, undefined);
       assert.equal(room.items[2].theme.themeId, churchDefaultThemeId);

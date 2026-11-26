@@ -325,12 +325,14 @@ export function SlideBackground({
   media,
   color,
   playing,
-  fadeMs = 300,
+  fadeMs,
+  sequential,
 }: {
   media?: MediaReference;
   color: string;
   playing: boolean;
-  fadeMs?: number;
+  fadeMs: number;
+  sequential: boolean;
 }) {
   const key = media
     ? `media:${media.id}:${media.kind === "image" ? color : ""}`
@@ -344,11 +346,11 @@ export function SlideBackground({
     setLayers((current) =>
       requestBackground(
         current,
-        { key, color, media, fadeMs, visible: !playing || !media },
+        { key, color, media, fadeMs, sequential, visible: !playing || !media },
         playing,
       ),
     );
-  }, [key, color, playing, fadeMs]);
+  }, [key, color, playing, fadeMs, sequential]);
   const incoming = layers.at(-1);
   useEffect(() => {
     if (layers.length < 2 || !incoming?.visible) return;
@@ -362,33 +364,47 @@ export function SlideBackground({
     );
     return () => clearTimeout(timeout);
   }, [incoming?.key, incoming?.visible, incoming?.fadeMs, layers.length]);
+  const fading = layers.length > 1 && incoming?.visible && !!incoming.fadeMs;
+  const duration = incoming?.fadeMs ?? 0;
+  const delay = incoming?.sequential ? duration / 2 : 0;
   return (
     <div className="slide-backgrounds" aria-hidden={!playing}>
-      {layers.map((layer) => (
-        <div
-          key={layer.key}
-          className={`slide-background-layer ${layers.length > 1 && layer.key === incoming?.key && layer.visible && layer.fadeMs ? "background-reveal" : ""}`}
-          style={{
-            background: layer.media?.kind === "video" ? "#000" : layer.color,
-            opacity: layer.visible ? 1 : 0,
-            animationDuration: `${layer.fadeMs ?? 0}ms`,
-          }}
-        >
-          {layer.media && (
-            <MediaLayer
-              media={layer.media}
-              background
-              playing={playing}
-              silent
-              onReady={() => {
-                setLayers((current) =>
-                  revealBackground(current, layer.key, target.current),
-                );
-              }}
-            />
-          )}
-        </div>
-      ))}
+      {layers.map((layer) => {
+        const entering = layer.key === incoming?.key;
+        const animation = fading
+          ? entering
+            ? "background-reveal"
+            : incoming?.sequential
+              ? "background-exit"
+              : ""
+          : "";
+        return (
+          <div
+            key={layer.key}
+            className={`slide-background-layer ${animation}`}
+            style={{
+              background: layer.media?.kind === "video" ? "#000" : layer.color,
+              opacity: layer.visible ? 1 : 0,
+              animationDuration: `${duration - delay}ms`,
+              animationDelay: entering && delay ? `${delay}ms` : undefined,
+            }}
+          >
+            {layer.media && (
+              <MediaLayer
+                media={layer.media}
+                background
+                playing={playing}
+                silent
+                onReady={() => {
+                  setLayers((current) =>
+                    revealBackground(current, layer.key, target.current),
+                  );
+                }}
+              />
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

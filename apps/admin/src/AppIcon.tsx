@@ -24,6 +24,7 @@ const paths: Record<string, string> = {
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
   grip: "M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01",
   print: "M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6ZM17 12h.01",
+  lyricsSheet: "M5 3h10l4 4v14H5ZM15 3v5h4M8 11h8M8 14h8M8 17h6",
   archive: "M3 4h18v5H3ZM5 9v12h14V9M9 13h6",
   restore: "M3 4h18v5H3ZM5 9v12h14V9M12 18v-6m-3 3 3-3 3 3",
   reload: "M4 9C6 1 17 1 20 10M20 4V10H14M20 15C18 23 7 23 4 14M4 20V14H10",

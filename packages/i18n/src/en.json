@@ -182,6 +182,11 @@
   "Service actions": "Service actions",
   "New service from template": "New service from template",
   "Duplicate service": "Duplicate service",
+  "Condense repeated lines and sections": "Condense repeated lines and sections",
+  "Include section headers": "Include section headers",
+  "Font size (pt)": "Font size (pt)",
+  "Number of columns": "Number of columns",
+  "Print lyrics sheet": "Print lyrics sheet",
   "Print order of service": "Print order of service",
   "Restore {v0}": "Restore {v0}",
   "Archive {v0}": "Archive {v0}",
@@ -632,6 +637,8 @@
   "Background transition time": "Background transition time",
   "Max lines per slide": "Max lines per slide",
   "Cut": "Cut",
+  "Crossfade": "Crossfade",
+  "Fade out then in": "Fade out then in",
   "Fade": "Fade",
   "Lines per slide": "Lines per slide",
   "Lyrics and order come from ChordPro.": "Lyrics and order come from ChordPro.",
@@ -1036,5 +1043,9 @@
   "{v0}, app menu": "{v0}, app menu",
   "Slides is disconnected.": "Slides is disconnected.",
   "The slide change was not acknowledged.": "The slide change was not acknowledged.",
-  "Choose a service before sending a slide live.": "Choose a service before sending a slide live."
+  "Choose a service before sending a slide live.": "Choose a service before sending a slide live.",
+  "Media upload limit per file (MB)": "Media upload limit per file (MB)",
+  "{v0} exceeds the upload limit of {v1} MB.": "{v0} exceeds the upload limit of {v1} MB.",
+  "PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB": "PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB",
+  "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB": "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB"
 }

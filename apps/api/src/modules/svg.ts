@@ -9,8 +9,9 @@ export function looksLikeSvg(bytes: Buffer) {
 }
 export const svgPolicy =
   "sandbox; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+export const svgMaxBytes = 5 * 1024 * 1024;
 export function prepareSvg(bytes: Buffer) {
-  if (bytes.length > 5 * 1024 * 1024)
+  if (bytes.length > svgMaxBytes)
     throw fail("SVG files must be 5 MB or smaller.");
   let text: string;
   try {

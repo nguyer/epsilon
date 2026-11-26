@@ -11,6 +11,11 @@ import {
 } from "./offline-presentation";
 import { useLocalOutputs, useLocalScreen } from "./local-outputs";
 import {
+  outputControlKey,
+  useOutputKeyboard,
+  useOutputNavigation,
+} from "./output-keyboard";
+import {
   readThemeReturn,
   themeReturnItem,
   type ThemeReturn,
@@ -108,6 +113,7 @@ function SlidePlaceholders({ grid = false }: { grid?: boolean }) {
 }
 export function AudienceScreen({ serviceId }: { serviceId: string }) {
   useKeepAwake("slides");
+  useOutputKeyboard(serviceId);
   const [output, setOutput] = useState<OutputState>(),
     [connected, setConnected] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -844,6 +850,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       setCuePending(false);
     }
   }
+  const [controlKey] = useState(outputControlKey);
+  useOutputNavigation(serviceId, controlKey, navigate);
   function navigate(direction: Direction) {
     if (
       editing ||
@@ -1472,7 +1480,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     {showOutputs && (
                       <a
                         className="audience-popout"
-                        href={`/slides/services/${serviceId}/audience`}
+                        href={`/slides/services/${serviceId}/audience#controls=${controlKey}`}
                         target="_blank"
                         rel="noreferrer"
                         aria-label={tr("Open live view")}
@@ -1497,7 +1505,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     {showOutputs && (
                       <a
                         className="audience-popout"
-                        href={`/slides/services/${serviceId}/confidence`}
+                        href={`/slides/services/${serviceId}/confidence#controls=${controlKey}`}
                         target="_blank"
                         rel="noreferrer"
                         aria-label={tr("Open confidence monitor")}

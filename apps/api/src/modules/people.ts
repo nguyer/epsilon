@@ -1,3 +1,7 @@
+import {
+  getMediaUploadSettings,
+  mediaUploadSettings,
+} from "./media-upload-settings.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   systemSettings,
@@ -188,6 +192,19 @@ export async function people(
       .object({ defaultLanguage: languageChoice })
       .strict()
       .parse(req.body);
+    await db
+      .insert(systemSettings)
+      .values({ id: "church", ...data })
+      .onConflictDoUpdate({ target: systemSettings.id, set: data });
+    return data;
+  });
+  app.get("/api/settings/media", async (req) => {
+    await admin(req);
+    return getMediaUploadSettings(db);
+  });
+  app.put("/api/settings/media", async (req) => {
+    await admin(req);
+    const data = mediaUploadSettings.parse(req.body);
     await db
       .insert(systemSettings)
       .values({ id: "church", ...data })

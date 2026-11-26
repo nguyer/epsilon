@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile, stat, mkdir } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, stat, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -84,21 +84,40 @@ test(
           "base64",
         ),
         boundary = "test-media-boundary";
-      const upload = await app.inject({
-        method: "POST",
-        url: `/api/media/assets?folderId=${child.id}`,
-        headers: {
-          authorization: `Bearer ${token}`,
-          "content-type": `multipart/form-data; boundary=${boundary}`,
-        },
-        payload: Buffer.concat([
-          Buffer.from(
-            `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="Background.png"\r\nContent-Type: image/png\r\n\r\n`,
-          ),
-          png,
-          Buffer.from(`\r\n--${boundary}--\r\n`),
-        ]),
+      const uploadImage = (file: Buffer) =>
+        app!.inject({
+          method: "POST",
+          url: `/api/media/assets?folderId=${child.id}`,
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": `multipart/form-data; boundary=${boundary}`,
+          },
+          payload: Buffer.concat([
+            Buffer.from(
+              `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="Background.png"\r\nContent-Type: image/png\r\n\r\n`,
+            ),
+            file,
+            Buffer.from(`\r\n--${boundary}--\r\n`),
+          ]),
+        });
+      assert.deepEqual(await ok("GET", "/api/settings/media"), {
+        mediaUploadLimitMb: 100,
       });
+      assert.equal(
+        (await call("PUT", "/api/settings/media", { mediaUploadLimitMb: 2048 }))
+          .statusCode,
+        400,
+      );
+      await ok("PUT", "/api/settings/media", { mediaUploadLimitMb: 1 });
+      const max = 1024 * 1024;
+      const imageAtLimit = Buffer.alloc(max);
+      png.copy(imageAtLimit);
+      const tooLarge = await uploadImage(
+        Buffer.concat([imageAtLimit, Buffer.alloc(1)]),
+      );
+      assert.equal(tooLarge.statusCode, 413, tooLarge.body);
+      assert.deepEqual(await readdir(join(directory, "projection")), []);
+      const upload = await uploadImage(imageAtLimit);
       assert.equal(upload.statusCode, 201, upload.body);
       const fileId = upload.json().id;
       const batch = [
@@ -206,7 +225,7 @@ test(
           .backgroundMedia.id,
         asset.id,
       );
-      assert.deepEqual((await app.inject(content)).rawPayload, png);
+      assert.ok((await app.inject(content)).rawPayload.equals(imageAtLimit));
       await ok("DELETE", `/api/media/assets/${asset.id}`);
       assert.equal(
         (await ok("GET", `/api/media?folderId=${target.id}`)).assets.length,
@@ -281,6 +300,23 @@ test(
           password: "test-password-long",
         })
       ).token;
+      assert.deepEqual(
+        await ok("GET", "/api/media/upload-limit", undefined, limited),
+        {
+          mediaUploadLimitMb: 1,
+        },
+      );
+      assert.equal(
+        (
+          await call(
+            "PUT",
+            "/api/settings/media",
+            { mediaUploadLimitMb: 10 },
+            limited,
+          )
+        ).statusCode,
+        403,
+      );
       await ok("DELETE", `/api/songs/${song.id}`);
       assert.equal(
         (await ok("GET", "/api/media/trash", undefined, limited)).items.some(

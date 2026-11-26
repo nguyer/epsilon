@@ -1,3 +1,4 @@
+import { validateMediaUpload, type MediaUploadSettings } from "../media-upload";
 import { t as tr, localizeMessage } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -117,16 +118,11 @@ export function MediaPicker(props: PickerProps) {
     setBusy(true);
     setError("");
     try {
-      for (const file of Array.from(files)) {
-        if (file.size > 100 * 1024 * 1024)
-          throw new Error(tr("{v0} is larger than 100 MB.", { v0: file.name }));
-        if (
-          (file.type === "image/svg+xml" || /\.svg$/i.test(file.name)) &&
-          file.size > 5 * 1024 * 1024
-        )
-          throw new Error(
-            tr("{v0} is larger than the 5 MB SVG limit.", { v0: file.name }),
-          );
+      const batch = Array.from(files);
+      const { mediaUploadLimitMb }: MediaUploadSettings =
+        await request("/upload-limit");
+      validateMediaUpload(batch, mediaUploadLimitMb);
+      for (const file of batch) {
         const data = new FormData();
         data.append("file", file);
         await request(`/assets${folder ? `?folderId=${folder}` : ""}`, {
@@ -329,12 +325,8 @@ export function MediaPicker(props: PickerProps) {
       </div>
       <p className="media-help">
         {props.multiple
-          ? tr(
-              "PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB; other files up to 100 MB",
-            )
-          : tr(
-              "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB; other files up to 100 MB",
-            )}
+          ? tr("PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB")
+          : tr("PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB")}
       </p>
       {props.multiple && overLimit && (
         <p className="media-help" role="status">

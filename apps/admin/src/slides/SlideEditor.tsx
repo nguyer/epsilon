@@ -860,12 +860,16 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                     >
                       {transitionTypes.map((type) => (
                         <option value={type} key={type}>
-                          {type === "cut" ? tr("Cut") : tr("Fade")}
+                          {type === "cut"
+                            ? tr("Cut")
+                            : type === "fade"
+                              ? tr("Crossfade")
+                              : tr("Fade out then in")}
                         </option>
                       ))}
                     </select>
                   </label>
-                  {current[key] === "fade" && (
+                  {current[key] !== "cut" && (
                     <NumericSlider
                       label={
                         part === "content"

@@ -278,3 +278,25 @@ test("existing custom song line limits persist and new settings inherit without 
   );
   assert.equal(preserveLegacyLineLimit(binding, { linesPerSlide: 4 }), binding);
 });
+
+test("a fade through transparency can be saved independently for content and backgrounds", () => {
+  const theme = themeAppearanceInput.parse({
+    contentTransition: "fade-through",
+    contentTransitionMs: 900,
+    backgroundTransition: "fade",
+  });
+  const item = themeBindingInput.parse({
+    themeId: null,
+    overrides: {
+      backgroundTransition: "fade-through",
+      backgroundTransitionMs: 1300,
+    },
+  });
+  const style = resolveThemeStyle(defaultStyle, item, theme);
+  assert.equal(style.contentTransition, "fade-through");
+  assert.equal(style.contentTransitionMs, 900);
+  assert.equal(style.backgroundTransition, "fade-through");
+  assert.equal(style.backgroundTransitionMs, 1300);
+  assert.equal(defaultStyle.contentTransition, "fade-through");
+  assert.equal(defaultStyle.backgroundTransition, "fade");
+});

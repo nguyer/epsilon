@@ -9,6 +9,7 @@ export function MediaDrop({
   children,
   className = "",
   external,
+  internal = true,
 }: {
   id: string;
   target?: string;
@@ -16,11 +17,12 @@ export function MediaDrop({
   children: ReactNode;
   className?: string;
   external?: (event: DragEvent) => void;
+  internal?: boolean;
 }) {
   const [externalOver, setExternalOver] = useState(false);
   const { setNodeRef, isOver } = useDroppable({
     id,
-    disabled,
+    disabled: disabled || !internal,
     data: { target: target ?? id },
   });
   return (

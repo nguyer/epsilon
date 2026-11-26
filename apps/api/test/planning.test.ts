@@ -115,7 +115,12 @@ test(
         const arrangement = await app.inject({
           method: "POST",
           url: `/api/songs/${song.json().id}/arrangements`,
-          payload: { name: "Fixture arrangement", musicalKey: "G", bpm: 74 },
+          payload: {
+            name: "Fixture arrangement",
+            musicalKey: "G",
+            bpm: 74,
+            chart: `{title: Hidden chart title}\n[Verso]\nA[G]men ${title.at(-1)}\n[Interludio]\n[G] [C]\n{start_of_chorus}\n{comment: Sing together}\n[D]Alleluia\n{end_of_chorus}\n{start_of_chorus label="Coro final"}\n[D]Amén\n{end_of_chorus}\n{chorus: Repetición}`,
+          },
         });
         assert.equal(arrangement.statusCode, 201);
         arrangements.push(arrangement.json().id);
@@ -160,6 +165,21 @@ test(
           durationMinutes: 4,
         },
       });
+      const lyrics = await app.inject(`/api/services/${plan.id}/lyrics`);
+      assert.equal(lyrics.statusCode, 200);
+      assert.deepEqual(lyrics.json(), [
+        {
+          itemId: plan.items[1].id,
+          title: "Planner fixture hymn A",
+          stanzas: [
+            { heading: "Verso", text: "Amen A" },
+            { heading: "Interludio", text: "" },
+            { heading: "Chorus", text: "Alleluia" },
+            { heading: "Coro final", text: "Amén" },
+            { heading: "Repetición", text: "Amén" },
+          ],
+        },
+      ]);
       assert.equal(plan.items[1].songTitle, "Planner fixture hymn A");
       assert.equal(plan.items[1].musicalKey, "G");
       const songItem = plan.items[1].id;

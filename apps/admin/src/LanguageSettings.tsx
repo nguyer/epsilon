@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AccountProfile } from "./AccountProfile";
+import { MediaSettings } from "./MediaSettings";
 import { api } from "./api";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Sidebar, AppNavigation } from "./Sidebar";
@@ -111,6 +112,7 @@ export function LanguageSettings({ system }: { system: boolean }) {
               </p>
             )}
           </form>
+          {system && <MediaSettings />}
         </section>
       </div>
     </>

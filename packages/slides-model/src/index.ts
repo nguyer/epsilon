@@ -37,16 +37,16 @@ export const slideFonts = {
     family: 'ui-monospace, "Courier New", monospace',
   },
 } as const;
-export const transitionTypes = ["cut", "fade"] as const;
+export const transitionTypes = ["cut", "fade", "fade-through"] as const;
 const transitionType = z.enum(transitionTypes);
 const transitionMs = z.number().int().min(0).max(5000);
 const styleSchema = z
   .object({
     linesPerSlide: z.number().int().min(1).max(8).default(4),
-    contentTransition: transitionType.default("cut"),
-    contentTransitionMs: transitionMs.default(300),
+    contentTransition: transitionType.default("fade-through"),
+    contentTransitionMs: transitionMs.default(500),
     backgroundTransition: transitionType.default("fade"),
-    backgroundTransitionMs: transitionMs.default(300),
+    backgroundTransitionMs: transitionMs.default(1000),
     fontSize: z.number().int().min(24).max(100).default(56),
     font: z
       .enum([
@@ -236,18 +236,38 @@ export type LyricLine = {
   boundary: boolean;
   chords?: ChordAt[];
 };
+function sectionLabel(argument: string | undefined) {
+  if (!argument) return undefined;
+  const attribute =
+    /^label\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|(\S+))$/i.exec(
+      argument,
+    );
+  const label = attribute
+    ? (attribute[1] ?? attribute[2] ?? attribute[3])
+    : argument;
+  return label
+    .replace(/\\([n"'\\])/g, (_, character) =>
+      character === "n" ? "\n" : character,
+    )
+    .trim();
+}
+
 export function lyricLines(chart: string): {
   lines: LyricLine[];
+  sectionHeaders: Record<number, string>;
   warnings: string[];
 } {
   const candidates: LyricLine[] = [],
     groups: number[] = [],
+    headings = new Map<number, string>(),
     warnings: string[] = [];
   let section = "Lyrics",
     boundary = true,
     ignored = "",
+    environment = "",
     group = 0,
     chorus: LyricLine[] = [],
+    chorusHeading: string | undefined,
     chorusStart = -1;
   const aliases: Record<string, string> = {
     soc: "start_of_chorus",
@@ -277,13 +297,20 @@ export function lyricLines(chart: string): {
   const finishChorus = () => {
     if (chorusStart >= 0) {
       chorus = candidates.slice(chorusStart);
+      chorusHeading = headings.get(groups[chorusStart]);
       chorusStart = -1;
     }
   };
-  const begin = (label: string, isChorus = false) => {
+  const begin = (
+    label: string,
+    isChorus = false,
+    heading: string | null = label,
+  ) => {
     finishChorus();
     group++;
+    if (heading) headings.set(group, heading);
     section = label;
+    environment = "";
     boundary = true;
     if (isChorus) chorusStart = candidates.length;
   };
@@ -294,21 +321,29 @@ export function lyricLines(chart: string): {
       continue;
     }
     if (raw.startsWith("#")) continue;
-    const directive = /^\{([^:}]+)(?::\s*(.*))?\}$/.exec(raw);
+    const directive = /^\{\s*([^\s:}]+)(?:(?:\s*:\s*|\s+)(.*?))?\s*\}$/.exec(
+      raw,
+    );
     if (directive) {
       let name = directive[1].trim().toLowerCase();
       name = aliases[name] ?? name;
       if (name.startsWith("start_of_")) {
         const kind = name.slice(9);
+        const label = kind.replaceAll("_", " ");
+        const explicitLabel = sectionLabel(directive[2]);
         begin(
-          directive[2] || kind.replaceAll("_", " "),
+          explicitLabel || label,
           ["chorus", "coro"].includes(kind),
+          explicitLabel || label.charAt(0).toUpperCase() + label.slice(1),
         );
-        if (["tab", "grid", "abc", "ly", "svg"].includes(kind)) ignored = kind;
+        environment = kind;
+        if (["tab", "grid", "abc", "ly", "svg", "textblock"].includes(kind))
+          ignored = kind;
         continue;
       }
       if (name.startsWith("end_of_")) {
         if (["end_of_chorus", "end_of_coro"].includes(name)) finishChorus();
+        environment = "";
         ignored = "";
         boundary = true;
         group++;
@@ -319,12 +354,14 @@ export function lyricLines(chart: string): {
         finishChorus();
         group++;
         boundary = true;
-        if (chorus.length)
+        if (chorus.length) {
+          const heading = sectionLabel(directive[2]) || chorusHeading;
+          if (heading) headings.set(group, heading);
           for (const line of chorus) {
             boundary = boundary || line.boundary;
             add(line.text, line.section, line.chords);
           }
-        else warnings.push("A chorus repeat has no preceding chorus block.");
+        } else warnings.push("A chorus repeat has no preceding chorus block.");
         boundary = true;
         group++;
         continue;
@@ -334,7 +371,16 @@ export function lyricLines(chart: string): {
           name,
         )
       ) {
-        begin(directive[2] || section);
+        if (environment) {
+          boundary = true;
+          continue;
+        }
+        const label = directive[2]?.trim();
+        begin(
+          directive[2] || section,
+          false,
+          label && header.test(`[${label}]`) ? label : null,
+        );
         continue;
       }
       if (
@@ -396,6 +442,7 @@ export function lyricLines(chart: string): {
   // inside a section containing lyrics stay out of the audience lyrics.
   const lyricalGroups = new Set(groups.filter((g, i) => !!candidates[i].text));
   const lines: LyricLine[] = [];
+  const sectionHeaders: Record<number, string> = {};
   let previousGroup = -1,
     pendingBoundary = false;
   for (const [i, line] of candidates.entries()) {
@@ -405,6 +452,8 @@ export function lyricLines(chart: string): {
       continue;
     }
     const newGroup = previousGroup !== groups[i];
+    const heading = newGroup ? headings.get(groups[i]) : undefined;
+    if (heading) sectionHeaders[lines.length] = heading;
     lines.push({
       ...line,
       index: lines.length,
@@ -418,7 +467,7 @@ export function lyricLines(chart: string): {
     warnings.push(
       "No lyrics found in this arrangement's ChordPro chart. Update the chart in the music library.",
     );
-  return { lines, warnings: [...new Set(warnings)] };
+  return { lines, sectionHeaders, warnings: [...new Set(warnings)] };
 }
 export function lyricSlides(lines: LyricLine[], style: SlideStyle) {
   const result: {

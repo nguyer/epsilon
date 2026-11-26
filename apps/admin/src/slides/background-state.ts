@@ -5,6 +5,7 @@ export type BackgroundLayer = {
   media?: MediaReference;
   visible: boolean;
   fadeMs?: number;
+  sequential?: boolean;
 };
 export function requestBackground(
   current: BackgroundLayer[],

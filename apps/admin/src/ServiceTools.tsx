@@ -1,4 +1,4 @@
-import { t as tr } from "./i18n";
+import { getLanguage, t as tr } from "./i18n";
 import { localDate } from "./slides/service-groups";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -7,6 +7,11 @@ import { api } from "./api";
 import { AppIcon } from "./AppIcon";
 import { canAccess, useCurrentUser } from "./auth";
 import { Modal } from "./slides/Modal";
+import { condenseLyrics, type LyricStanza } from "./print-lyrics";
+type SongLyrics = { itemId: string; title: string; stanzas: LyricStanza[] };
+const lyricFontSizes = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24];
+const lyricColumnCounts = [1, 2, 3, 4];
+
 export function ServiceTools({
   plan,
   readOnly,
@@ -23,7 +28,11 @@ export function ServiceTools({
   error?: string;
 }) {
   const [duplicating, setDuplicating] = useState(false),
-    [printing, setPrinting] = useState(false),
+    [printing, setPrinting] = useState<"order" | SongLyrics[] | null>(null),
+    [condensed, setCondensed] = useState(false),
+    [showHeadings, setShowHeadings] = useState(false),
+    [fontSize, setFontSize] = useState(10.5),
+    [columns, setColumns] = useState(2),
     [title, setTitle] = useState(plan.title),
     [date, setDate] = useState(() => {
       if (plan.isTemplate) return localDate();
@@ -35,6 +44,18 @@ export function ServiceTools({
     });
   const current = useCurrentUser(),
     kind = plan.isTemplate ? tr("template") : tr("service");
+  const printable =
+    printing === "order" ? (
+      <PrintableOrder plan={plan} />
+    ) : printing ? (
+      <PrintableLyrics
+        songs={printing}
+        condensed={condensed}
+        showHeadings={showHeadings}
+        fontSize={fontSize}
+        columns={columns}
+      />
+    ) : null;
   return (
     <div
       className="service-pane-actions"
@@ -68,10 +89,33 @@ export function ServiceTools({
         title={tr("Print order of service")}
         aria-label={tr("Print order of service")}
         disabled={busy}
-        onClick={() => setPrinting(true)}
+        onClick={() => setPrinting("order")}
       >
         <AppIcon name="print" />
       </button>
+      {!plan.isTemplate && (
+        <button
+          type="button"
+          className="secondary"
+          title={tr("Print lyrics sheet")}
+          aria-label={tr("Print lyrics sheet")}
+          disabled={
+            busy ||
+            !plan.items.some(
+              (item) => item.kind === "song" && item.arrangementId,
+            )
+          }
+          onClick={() =>
+            void act(async () =>
+              setPrinting(
+                await api<SongLyrics[]>(`/services/${plan.id}/lyrics`),
+              ),
+            )
+          }
+        >
+          <AppIcon name="lyricsSheet" />
+        </button>
+      )}
       {!readOnly && !plan.isTemplate && (
         <button
           type="button"
@@ -194,23 +238,73 @@ export function ServiceTools({
           </form>
         </Modal>
       )}
-      {printing && (
+      {printable && (
         <>
           <Modal
-            title={tr("Print order of service")}
-            close={() => setPrinting(false)}
+            title={
+              printing === "order"
+                ? tr("Print order of service")
+                : tr("Print lyrics sheet")
+            }
+            close={() => setPrinting(null)}
           >
             <div className="print-controls">
+              {Array.isArray(printing) && (
+                <div className="print-lyrics-options">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={condensed}
+                      onChange={(e) => setCondensed(e.target.checked)}
+                    />
+                    {tr("Condense repeated lines and sections")}
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={showHeadings}
+                      onChange={(e) => setShowHeadings(e.target.checked)}
+                    />
+                    {tr("Include section headers")}
+                  </label>
+                  <div className="print-lyrics-layout">
+                    <label>
+                      {tr("Font size (pt)")}
+                      <select
+                        value={fontSize}
+                        onChange={(e) => setFontSize(Number(e.target.value))}
+                      >
+                        {lyricFontSizes.map((size) => (
+                          <option key={size} value={size}>
+                            {size.toLocaleString(getLanguage())}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {tr("Number of columns")}
+                      <select
+                        value={columns}
+                        onChange={(e) => setColumns(Number(e.target.value))}
+                      >
+                        {lyricColumnCounts.map((count) => (
+                          <option key={count} value={count}>
+                            {count}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              )}
               <button onClick={() => window.print()}>
                 {tr("Print / Save PDF")}
               </button>
             </div>
-            <PrintableOrder plan={plan} />
+            {printable}
           </Modal>
           {createPortal(
-            <section className="service-print">
-              <PrintableOrder plan={plan} />
-            </section>,
+            <section className="service-print">{printable}</section>,
             document.body,
           )}
         </>
@@ -218,6 +312,43 @@ export function ServiceTools({
     </div>
   );
 }
+function PrintableLyrics({
+  songs,
+  condensed,
+  showHeadings,
+  fontSize,
+  columns,
+}: {
+  songs: SongLyrics[];
+  condensed: boolean;
+  showHeadings: boolean;
+  fontSize: number;
+  columns: number;
+}) {
+  return (
+    <article
+      className="print-lyrics"
+      style={{ fontSize: `${fontSize}pt`, columnCount: columns }}
+    >
+      {songs.map(({ itemId, title, stanzas }) => {
+        const withLyrics = stanzas.filter(({ text }) => text.trim());
+        const lyrics = condensed ? condenseLyrics(withLyrics) : withLyrics;
+        return (
+          <section key={itemId}>
+            <h2>{title}</h2>
+            {lyrics.map(({ text, heading }, i) => (
+              <div key={i}>
+                {showHeadings && heading && <h3>{heading}</h3>}
+                {text && <p>{text}</p>}
+              </div>
+            ))}
+          </section>
+        );
+      })}
+    </article>
+  );
+}
+
 export function PrintableOrder({ plan }: { plan: ServiceDetail }) {
   let elapsed = 0;
   return (

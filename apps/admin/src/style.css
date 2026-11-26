@@ -489,7 +489,63 @@ article {
   margin: 0.3rem 0;
   font-size: 1.1rem;
 }
+.print-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.print-lyrics-options {
+  display: grid;
+  gap: 6px;
+}
+.print-lyrics-options > label {
+  margin: 0;
+}
+.print-lyrics-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.print-lyrics-layout > label {
+  margin: 0;
+}
+.print-lyrics {
+  border: 0;
+  box-shadow: none;
+  column-gap: 1.4rem;
+  background: white;
+  color: #111;
+  line-height: 1.25;
+  padding: 1rem;
+}
+.print-lyrics h2 {
+  margin: 0 0 0.3em;
+  font-size: 1.15em;
+  break-after: avoid;
+}
+.print-lyrics h3 {
+  margin: 0 0 0.15em;
+  font-size: 1em;
+  white-space: pre-line;
+  break-after: avoid;
+}
+.print-lyrics section + section {
+  margin-top: 1em;
+}
+.print-lyrics p {
+  margin: 0 0 0.45em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  orphans: 2;
+  widows: 2;
+}
 @media print {
+  .print-lyrics {
+    padding: 0;
+    column-gap: 8mm;
+  }
   body * {
     visibility: hidden;
   }

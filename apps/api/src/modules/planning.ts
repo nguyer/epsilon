@@ -1,6 +1,6 @@
 import { copyStaffing, staffingSummaries } from "./scheduling.js";
 import { randomUUID } from "node:crypto";
-import { songRecordKey } from "@church/slides-model";
+import { lyricLines, songRecordKey } from "@church/slides-model";
 import type { FastifyInstance } from "fastify";
 import type { Database } from "@church/database";
 import {
@@ -267,6 +267,56 @@ export async function planning(app: FastifyInstance, db: Database) {
   });
   app.get<{ Params: { id: string } }>("/api/services/:id", async (req) =>
     detail(db, id.parse(req.params.id)),
+  );
+  app.get<{ Params: { id: string } }>(
+    "/api/services/:id/lyrics",
+    async (req) => {
+      const rows = await db
+        .select({
+          itemId: serviceItems.id,
+          title: songs.title,
+          chart: arrangements.chart,
+        })
+        .from(services)
+        .leftJoin(
+          serviceItems,
+          and(
+            eq(serviceItems.serviceId, services.id),
+            eq(serviceItems.kind, "song"),
+          ),
+        )
+        .leftJoin(arrangements, eq(serviceItems.arrangementId, arrangements.id))
+        .leftJoin(songs, eq(arrangements.songId, songs.id))
+        .where(
+          and(
+            eq(services.id, id.parse(req.params.id)),
+            eq(services.isTemplate, false),
+          ),
+        )
+        .orderBy(asc(serviceItems.position));
+      if (!rows.length) throw new RequestError(404, "Service not found");
+      return rows.flatMap(({ itemId, title, chart }) => {
+        if (!itemId || !title) return [];
+        const stanzas: { heading?: string; lines: string[] }[] = [];
+        const { lines, sectionHeaders } = lyricLines(chart ?? "");
+        for (const { text, boundary, index } of lines) {
+          const heading = sectionHeaders[index];
+          if (!text && !heading) continue;
+          if (boundary || !stanzas.length) stanzas.push({ heading, lines: [] });
+          if (text) stanzas.at(-1)!.lines.push(text);
+        }
+        return [
+          {
+            itemId,
+            title,
+            stanzas: stanzas.map(({ heading, lines }) => ({
+              heading,
+              text: lines.join("\n"),
+            })),
+          },
+        ];
+      });
+    },
   );
   app.put<{ Params: { id: string } }>("/api/services/:id", async (req) => {
     const serviceId = id.parse(req.params.id),

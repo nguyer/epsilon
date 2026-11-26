@@ -6,6 +6,7 @@ import { confidenceLayout } from "./confidence-layout";
 import { SlidesIcon } from "./SlidesIcon";
 import { openSlidesChannel } from "./channel";
 import { useLocalScreen } from "./local-outputs";
+import { useOutputKeyboard } from "./output-keyboard";
 import { useClockNow, formatClock, elapsedTime } from "./Clock";
 import "./slides.css";
 import "./confidence.css";
@@ -79,6 +80,7 @@ export function ConfidenceCanvas({
 }
 export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
   useKeepAwake("slides");
+  useOutputKeyboard(serviceId);
   const [output, setOutput] = useState(emptyConfidence),
     [connected, setConnected] = useState(false),
     [screenError, setScreenError] = useState("");

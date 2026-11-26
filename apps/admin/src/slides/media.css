@@ -190,8 +190,12 @@
 .background-reveal {
   animation: background-reveal ease both;
 }
+.background-exit {
+  animation: slide-content-exit ease both;
+}
 @media (prefers-reduced-motion: reduce) {
-  .background-reveal {
+  .background-reveal,
+  .background-exit {
     animation: none;
   }
 }

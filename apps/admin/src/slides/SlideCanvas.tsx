@@ -73,12 +73,15 @@ export function SlideCanvas(props: SlideCanvasProps) {
     from: ContentFrame;
     to: string;
     duration: number;
+    sequential: boolean;
     ready: boolean;
   } | null>(null);
+  const contentTransition =
+    style.contentTransition ?? defaultStyle.contentTransition;
   const duration =
-    style.contentTransition === "fade"
-      ? (style.contentTransitionMs ?? defaultStyle.contentTransitionMs)
-      : 0;
+    contentTransition === "cut"
+      ? 0
+      : (style.contentTransitionMs ?? defaultStyle.contentTransitionMs);
 
   useLayoutEffect(() => {
     const outgoing = previous.current;
@@ -101,11 +104,22 @@ export function SlideCanvas(props: SlideCanvasProps) {
               from,
               to: key,
               duration,
+              sequential: contentTransition === "fade-through",
               ready: !media || primed.current === key,
             };
       });
     }
-  }, [blank, key, style, text, media, duration, cueKey, editable]);
+  }, [
+    blank,
+    key,
+    style,
+    text,
+    media,
+    duration,
+    contentTransition,
+    cueKey,
+    editable,
+  ]);
   useEffect(() => {
     if (!fade?.ready) return;
     const timer = setTimeout(() => {
@@ -114,11 +128,15 @@ export function SlideCanvas(props: SlideCanvasProps) {
     return () => clearTimeout(timer);
   }, [fade]);
 
+  const backgroundTransition =
+    style.backgroundTransition ?? defaultStyle.backgroundTransition;
   const backgroundMs =
-    (style.backgroundTransition ?? defaultStyle.backgroundTransition) === "fade"
-      ? (style.backgroundTransitionMs ?? defaultStyle.backgroundTransitionMs)
-      : 0;
+    backgroundTransition === "cut"
+      ? 0
+      : (style.backgroundTransitionMs ?? defaultStyle.backgroundTransitionMs);
   const activeFade = !blank && fade?.to === key ? fade : null;
+  const delay = activeFade?.sequential ? activeFade.duration / 2 : 0;
+  const phaseDuration = activeFade ? activeFade.duration - delay : undefined;
   return (
     <div
       className={`slide-canvas ${editable ? "slide-canvas-editable" : ""}`}
@@ -127,6 +145,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
       style={{
         background:
           blank ||
+          backgroundTransition === "fade-through" ||
           media?.kind === "video" ||
           style.backgroundMedia?.kind === "video"
             ? "#000000"
@@ -141,6 +160,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
           color={media?.kind === "video" ? "#000" : style.background}
           playing={playMedia}
           fadeMs={backgroundMs}
+          sequential={backgroundTransition === "fade-through"}
         />
       )}
       {activeFade && (
@@ -155,7 +175,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
           mutedMedia
           outgoing
           fadeClass={activeFade.ready ? "slide-content-exiting" : undefined}
-          duration={activeFade.duration}
+          duration={phaseDuration}
         />
       )}
       {!blank && (
@@ -169,7 +189,8 @@ export function SlideCanvas(props: SlideCanvasProps) {
                 : "slide-content-waiting"
               : undefined
           }
-          duration={activeFade?.duration}
+          duration={phaseDuration}
+          delay={delay}
           ready={() => {
             primed.current = key;
             setFade((current) =>
@@ -196,11 +217,13 @@ function SlideContent({
   outgoing = false,
   fadeClass,
   duration,
+  delay,
   ready,
 }: SlideCanvasProps & {
   outgoing?: boolean;
   fadeClass?: string;
   duration?: number;
+  delay?: number;
   ready?: () => void;
 }) {
   const font = slideFont(style);
@@ -296,6 +319,7 @@ function SlideContent({
         color: style.foreground,
         textAlign: style.align,
         animationDuration: duration === undefined ? undefined : `${duration}ms`,
+        animationDelay: delay ? `${delay}ms` : undefined,
       }}
     >
       {media?.kind === "pdf" && pdfSource && (

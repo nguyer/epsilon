@@ -93,6 +93,22 @@ test("lyrics only hides chord rows while retaining lyrics, headings and instruct
   assert.notEqual(lyrics.signature, normal.signature);
 });
 
+test("lyrics-only mode strips padding inserted between chords inside a word", () => {
+  const chart = "{soc}\n[Am7]Ama[G]zing grace\n{eoc}\n{chorus}";
+  const normal = parseChart(chart).filter(({ kind }) => kind === "line");
+  const lyrics = parseChart(chart, 0, "", true).filter(
+    ({ kind }) => kind === "line",
+  );
+  assert.ok(normal.every(({ text }) => text !== "Amazing grace"));
+  assert.deepEqual(
+    lyrics.map(({ text, chords }) => [text, chords]),
+    [
+      ["Amazing grace", ""],
+      ["Amazing grace", ""],
+    ],
+  );
+});
+
 test("compact column spacing fits three readable columns on a tablet landscape page", () => {
   const layout = layoutChart(
     Array(36).fill("[C]Sing together").join("\n"),

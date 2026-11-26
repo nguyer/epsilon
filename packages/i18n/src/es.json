@@ -182,6 +182,11 @@
   "Service actions": "Acciones del servicio",
   "New service from template": "Nuevo servicio a partir de plantilla",
   "Duplicate service": "Duplicar servicio",
+  "Condense repeated lines and sections": "Abreviar líneas y secciones repetidas",
+  "Include section headers": "Incluir encabezados de sección",
+  "Font size (pt)": "Tamaño de letra (pt)",
+  "Number of columns": "Número de columnas",
+  "Print lyrics sheet": "Imprimir hoja de letras",
   "Print order of service": "Imprimir orden del servicio",
   "Restore {v0}": "Restaurar {v0}",
   "Archive {v0}": "Archivar {v0}",
@@ -632,6 +637,8 @@
   "Background transition time": "Duración de la transición del fondo",
   "Max lines per slide": "Máximo de líneas por diapositiva",
   "Cut": "Corte",
+  "Crossfade": "Fundido cruzado",
+  "Fade out then in": "Fundido de salida y entrada",
   "Fade": "Fundido",
   "Lines per slide": "Líneas por diapositiva",
   "Lyrics and order come from ChordPro.": "La letra y el orden provienen de ChordPro.",
@@ -1036,5 +1043,9 @@
   "{v0}, app menu": "{v0}, menú de aplicaciones",
   "Slides is disconnected.": "Slides está desconectado.",
   "The slide change was not acknowledged.": "No se recibió confirmación del cambio de diapositiva.",
-  "Choose a service before sending a slide live.": "Selecciona un servicio antes de mostrar una diapositiva en vivo."
+  "Choose a service before sending a slide live.": "Selecciona un servicio antes de mostrar una diapositiva en vivo.",
+  "Media upload limit per file (MB)": "Límite de carga por archivo multimedia (MB)",
+  "{v0} exceeds the upload limit of {v1} MB.": "{v0} supera el límite de carga de {v1} MB.",
+  "PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB": "PNG, JPEG, GIF, WebP, SVG, MP4, WebM o PDF · SVG de hasta 5 MB",
+  "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB": "PNG, JPEG, GIF, WebP, SVG, MP4 o WebM · SVG de hasta 5 MB"
 }

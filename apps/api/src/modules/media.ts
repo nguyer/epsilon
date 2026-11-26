@@ -1,5 +1,6 @@
 import { createVideoThumbnails } from "./video-thumbnails.js";
-import { looksLikeSvg, prepareSvg, svgPolicy } from "./svg.js";
+import { looksLikeSvg, prepareSvg, svgMaxBytes, svgPolicy } from "./svg.js";
+import { getMediaUploadSettings } from "./media-upload-settings.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { mediaAssets, mediaFolders, type Database } from "@church/database";
 import { eq, isNull, asc, and, sql } from "drizzle-orm";
@@ -138,6 +139,11 @@ export async function mediaLibrary(
       .where(and(eq(mediaFolders.id, id), isNull(mediaFolders.deletedAt)));
     if (!row) throw fail(404, "Folder not found.");
   }
+  app.get("/api/media/upload-limit", async (req, reply) => {
+    await operator(req);
+    reply.header("Cache-Control", "no-store");
+    return getMediaUploadSettings(db);
+  });
   app.get("/api/media", async (req) => {
     await operator(req);
     const query = folderQuery.parse(req.query);
@@ -244,7 +250,13 @@ export async function mediaLibrary(
       .strict()
       .parse(req.query);
     await folder(folderId);
-    const file = await req.file();
+    const { mediaUploadLimitMb } = await getMediaUploadSettings(db);
+    const limit = mediaUploadLimitMb * 1024 * 1024;
+    const file = await req.file({
+      // Busboy marks a file truncated as soon as it reaches the parser limit.
+      limits: { fileSize: limit + 1 },
+      throwFileSizeLimit: false,
+    });
     if (!file) throw fail(400, "Choose an image, video or PDF to upload.");
     if (file.mimetype.startsWith("audio/")) {
       file.file.resume();
@@ -271,14 +283,16 @@ export async function mediaLibrary(
         }),
         createWriteStream(path, { flags: "wx" }),
       );
-      if (file.file.truncated)
-        throw fail(413, "Files must be 100 MB or smaller.");
+      if (file.file.truncated || bytes > limit)
+        throw fail(413, "File exceeds the upload size limit.");
       let type = mediaType(prefix);
       if (
         type?.mime === "image/svg+xml" ||
         (!type &&
           (file.mimetype === "image/svg+xml" || /\.svg$/i.test(file.filename)))
       ) {
+        if (bytes > svgMaxBytes)
+          throw fail(415, "SVG files must be 5 MB or smaller.");
         const cleaned = prepareSvg(await readFile(path));
         await writeFile(path, cleaned);
         bytes = cleaned.length;
