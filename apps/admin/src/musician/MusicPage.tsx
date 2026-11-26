@@ -9,6 +9,7 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { AnnotationLayer, type AnnotationOptions } from "./AnnotationLayer";
 import { ChartContent } from "./ChartContent";
 import { ChartNoteDocument } from "./chart-note-store";
+import type { SavedService } from "../offline/store";
 import { chartIdentity } from "./annotations";
 import { useChartAction } from "./ChartControls";
 import {
@@ -133,6 +134,7 @@ function Sheet({
 /** One native scrolling surface spans every page and song in the service. */
 export function MusicPage({
   userId,
+  offlineSnapshot,
   songs,
   selection,
   motion,
@@ -141,6 +143,7 @@ export function MusicPage({
   annotationActions,
 }: {
   userId: string;
+  offlineSnapshot?: SavedService | null;
   songs: ReaderSong[];
   selection: ReaderSelection;
   motion: ReaderMotion;
@@ -152,6 +155,12 @@ export function MusicPage({
     () => new Map<string, ChartNoteDocument>(),
     [userId],
   );
+  const wasOffline = useRef(!!offlineSnapshot);
+  useEffect(() => {
+    if (wasOffline.current && !offlineSnapshot)
+      for (const notes of documents.values()) notes.refresh();
+    wasOffline.current = !!offlineSnapshot;
+  }, [documents, offlineSnapshot]);
   function annotationDocument(song: ReaderSong) {
     if (!song.arrangementId) return;
     const key = song.resourceId
@@ -160,7 +169,20 @@ export function MusicPage({
     const id = song.arrangementId + ":" + key;
     let notes = documents.get(id);
     if (!notes) {
-      notes = new ChartNoteDocument(userId, song.arrangementId, key);
+      const cached = offlineSnapshot?.annotations?.[id];
+      notes = new ChartNoteDocument(
+        userId,
+        song.arrangementId,
+        key,
+        cached && offlineSnapshot
+          ? {
+              records: cached,
+              savedAt:
+                offlineSnapshot.annotationsCapturedAt ??
+                Date.parse(offlineSnapshot.savedAt),
+            }
+          : undefined,
+      );
       documents.set(id, notes);
     }
     return notes;

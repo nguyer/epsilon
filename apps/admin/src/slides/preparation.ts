@@ -1,11 +1,16 @@
 import { createContext, useEffect, useRef, useState } from "react";
 import {
   mediaUrl,
+  mediaThumbnailUrl,
   resolvedFontWeight,
   type SlideMedia,
   type SlideResources,
   type SlideStyle,
 } from "@church/slides-model";
+
+import { cachedAsset, cachedAssetRecord } from "./asset-store.js";
+import { thumbnailDataUrl } from "./media-cache";
+import { assetLease } from "./asset-lease";
 
 const fontFiles = import.meta.glob<string>(
   // Exclude latin-ext: those files omit the standard Latin glyphs.
@@ -32,13 +37,54 @@ function frameMedia(frame?: Frame) {
   return [
     frame.media?.kind === "video" ? undefined : frame.style.backgroundMedia,
     frame.media,
-  ]
-    .filter((value): value is SlideMedia => !!value)
-    .map(mediaUrl);
+  ].filter((value): value is SlideMedia => !!value);
 }
 
 type Asset = { url: string; kind: "font" | "media"; urgent: boolean };
-type ReadyAsset = { source: string; release?: () => void };
+export type ReadyAsset = {
+  source?: string;
+  localSource?: string;
+  networkSource?: string;
+  loadLocal?: () => Promise<string | undefined>;
+  release?: () => void;
+  retain?: () => () => void;
+};
+type AssetResult = {
+  url: string;
+  blob?: Blob;
+  stored?: boolean;
+  video?: boolean;
+  version?: string;
+};
+
+function cachedVideoSource(url: string, version?: string): ReadyAsset {
+  const renderedUrl =
+    url +
+    "?slides-cache=1" +
+    (version ? "&v=" + encodeURIComponent(version) : "");
+  let fallback: Promise<string | undefined> | undefined;
+  let objectUrl: string | undefined;
+  let released = false;
+  return {
+    source: renderedUrl,
+    networkSource: url,
+    loadLocal() {
+      fallback ??= cachedAssetRecord(url)
+        .then((entry) => {
+          if (released || !entry?.blob.size || entry.version !== version)
+            return;
+          objectUrl = URL.createObjectURL(entry.blob);
+          return objectUrl;
+        })
+        .catch(() => undefined);
+      return fallback;
+    },
+    release() {
+      released = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    },
+  };
+}
 type ReadyAssets = ReadonlyMap<string, ReadyAsset>;
 export const PresentationAssets = createContext<ReadyAssets | null>(null);
 
@@ -46,6 +92,9 @@ export function usePresentationMedia(
   resources: SlideResources,
   frame?: Frame,
   centerStyle?: SlideStyle,
+  cacheOnly = false,
+  paused = false,
+  streamUncached = false,
 ) {
   const frameFont = frame && slideFont(frame.style);
   const centerFont = centerStyle && slideFont(centerStyle);
@@ -56,10 +105,16 @@ export function usePresentationMedia(
   }
   add(frameFont, "font", true);
   add(centerFont, "font", true);
-  for (const url of currentMedia) add(url, "media", true);
+  for (const media of currentMedia) add(mediaUrl(media), "media", true);
+  for (const media of currentMedia) {
+    if (media.kind === "video") add(mediaThumbnailUrl(media), "media");
+  }
   for (const item of resources) {
     add(slideFont(item.style), "font");
-    for (const media of item.media) add(mediaUrl(media), "media");
+    for (const media of item.media) {
+      add(mediaUrl(media), "media");
+      if (media.kind === "video") add(mediaThumbnailUrl(media), "media");
+    }
   }
   const manifest = JSON.stringify([...assets.values()]);
   const [ready, setReady] = useState<ReadyAssets>(() => new Map());
@@ -67,20 +122,40 @@ export function usePresentationMedia(
   const worker = useRef<Worker | null>(null);
   const owned = useRef(new Map<string, ReadyAsset>());
   const wanted = useRef(new Map<string, Asset>());
-  async function receive(url: string, blob?: Blob) {
+  function canReceive(url: string, downloaded: boolean) {
+    const existing = owned.current.get(url);
+    return (
+      !existing ||
+      (downloaded &&
+        !existing.localSource &&
+        !existing.loadLocal &&
+        existing.source === url)
+    );
+  }
+  async function receive({ url, blob, stored, video, version }: AssetResult) {
     const asset = wanted.current.get(url);
-    if (!asset || owned.current.has(url)) return;
+    const ranged = !!stored && !!video && !blob;
+    const downloaded = ranged || !!blob;
+    if (!asset || !canReceive(url, downloaded)) return;
     let entry: ReadyAsset = { source: url };
-    if (blob && asset.kind === "media") {
-      if (
-        blob.type.startsWith("video/") &&
-        navigator.serviceWorker?.controller
-      ) {
-        entry = { source: url + "?slides-cache=1" };
-      } else {
-        const source = URL.createObjectURL(blob);
-        entry = { source, release: () => URL.revokeObjectURL(source) };
-      }
+    if (ranged) {
+      entry = cachedVideoSource(url, version);
+    } else if (
+      blob &&
+      url.endsWith("/thumbnail") &&
+      blob.type.startsWith("image/")
+    ) {
+      // A still can outlive the active service. Its URL must survive releasing media.
+      const still = await thumbnailDataUrl(blob).catch(() => undefined);
+      if (still) entry = { source: still, localSource: still };
+    } else if (blob && asset.kind === "media") {
+      const localSource = URL.createObjectURL(blob);
+      entry = {
+        source: localSource,
+        localSource,
+        networkSource: url,
+        release: () => URL.revokeObjectURL(localSource),
+      };
     } else if (blob) {
       const face = [...fonts.entries()].find(([, value]) => value === url)?.[0];
       if (face) {
@@ -121,16 +196,25 @@ export function usePresentationMedia(
           .catch(() => {});
       }
     }
-    if (!wanted.current.has(url) || owned.current.has(url)) {
+    if (!wanted.current.has(url) || !canReceive(url, downloaded)) {
       entry.release?.();
       return;
     }
-    owned.current.set(url, entry);
+    owned.current.set(
+      url,
+      entry.release ? { ...entry, ...assetLease(entry.release) } : entry,
+    );
     setReady(new Map(owned.current));
   }
+  function useCachedAsset(url: string) {
+    void cachedAsset(url)
+      .catch(() => undefined)
+      .then((blob) => receive({ url, blob, stored: !!blob }));
+  }
   useEffect(() => {
+    if (paused) return;
     function fallback() {
-      for (const url of wanted.current.keys()) void receive(url);
+      for (const url of wanted.current.keys()) useCachedAsset(url);
     }
     try {
       const instance = new Worker(
@@ -144,7 +228,7 @@ export function usePresentationMedia(
           setPartial((current) =>
             current?.url === data.url ? undefined : current,
           );
-          void receive(data.url, data.blob);
+          void receive(data);
         }
       };
       instance.onerror = () => {
@@ -162,8 +246,9 @@ export function usePresentationMedia(
       for (const entry of owned.current.values()) entry.release?.();
       owned.current.clear();
     };
-  }, []);
+  }, [paused]);
   useEffect(() => {
+    if (paused) return;
     const list = JSON.parse(manifest) as Asset[];
     wanted.current = new Map(list.map((asset) => [asset.url, asset]));
     for (const [url, entry] of owned.current) {
@@ -173,15 +258,38 @@ export function usePresentationMedia(
       }
     }
     setReady(new Map(owned.current));
-    if (worker.current) worker.current.postMessage(list);
-    else for (const { url } of list) void receive(url);
-  }, [manifest]);
+    if (worker.current)
+      worker.current.postMessage(
+        list.map((asset) => ({
+          ...asset,
+          cacheOnly,
+          rangePlayback: !!navigator.serviceWorker?.controller,
+          streamUncached,
+        })),
+      );
+    else for (const { url } of list) useCachedAsset(url);
+  }, [manifest, cacheOnly, paused, streamUncached]);
   return {
-    ready,
+    stop() {
+      worker.current?.terminate();
+      worker.current = null;
+    },
+    ready: cacheOnly
+      ? new Map(
+          [...ready].map(([url, asset]) => [
+            url,
+            assets.get(url)?.kind !== "media"
+              ? asset
+              : asset.localSource || asset.loadLocal
+                ? { ...asset, networkSource: undefined }
+                : { source: undefined },
+          ]),
+        )
+      : ready,
     centerReady: !centerFont || ready.has(centerFont),
     frameReady:
       (!frameFont || ready.has(frameFont)) &&
-      currentMedia.every((url) => ready.has(url)),
+      currentMedia.every((media) => ready.has(mediaUrl(media))),
     done: [...assets.keys()].filter((url) => ready.has(url)).length,
     total: assets.size,
     partial:

@@ -103,6 +103,7 @@
 }
 .slide-canvas .media-play {
   position: absolute;
+  pointer-events: auto;
   inset: auto auto 12px 12px;
   z-index: 2;
 }

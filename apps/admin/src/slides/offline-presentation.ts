@@ -1,0 +1,175 @@
+import {
+  confidenceForSlide,
+  defaultStyle,
+  mediaThumbnailUrl,
+  mediaUrl,
+  slideResources,
+  type OutputState,
+  type Room,
+} from "@church/slides-model";
+import type { ServicePlan } from "@church/planning-model";
+import { clearPresentationMedia } from "./asset-store.js";
+
+export const emptyOutput: OutputState = {
+  itemId: null,
+  slideId: null,
+  text: "",
+  style: defaultStyle,
+  blank: true,
+};
+
+export function localCue(
+  room: Room,
+  previous: OutputState,
+  cue: { blank: boolean } | { itemId: string; slideId: string },
+): OutputState | null {
+  if (room.service.isTemplate) return null;
+  if ("blank" in cue) return { ...previous, blank: cue.blank };
+  const item = room.items.find(({ id }) => id === cue.itemId);
+  const slide = item?.slides.find(({ id }) => id === cue.slideId);
+  if (!item || !slide) return null;
+  return {
+    itemId: item.id,
+    slideId: slide.id,
+    text: slide.text,
+    media: slide.media,
+    style: item.style,
+    blank: false,
+    confidence: confidenceForSlide(room.items, item.id, slide.id, previous),
+  };
+}
+
+type SavedPresentation = {
+  key: string;
+  user: string;
+  plan: ServicePlan;
+  room: Room;
+  accessed: number;
+};
+const retention = 14 * 24 * 60 * 60 * 1000;
+
+export class OfflinePresentations {
+  private opening?: Promise<IDBDatabase>;
+
+  constructor(
+    private factory = globalThis.indexedDB,
+    private now = Date.now,
+  ) {}
+
+  private open() {
+    if (!this.factory)
+      return Promise.reject(new Error("IndexedDB is unavailable"));
+    this.opening ??= new Promise<IDBDatabase>((resolve, reject) => {
+      const request = this.factory.open("epsilon-slides-presentations", 1);
+      request.onupgradeneeded = () => {
+        const store = request.result.createObjectStore("presentations", {
+          keyPath: "key",
+        });
+        store.createIndex("user", "user");
+        store.createIndex("accessed", "accessed");
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return this.opening;
+  }
+
+  private async run<T>(work: (store: IDBObjectStore) => () => T): Promise<T> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("presentations", "readwrite");
+      const result = work(tx.objectStore("presentations"));
+      tx.oncomplete = () => resolve(result());
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+
+  list(user: string): Promise<ServicePlan[]> {
+    const cutoff = this.now() - retention;
+    return this.run((store) => {
+      const stale = store
+        .index("accessed")
+        .openCursor(IDBKeyRange.upperBound(cutoff));
+      stale.onsuccess = () => {
+        if (!stale.result) return;
+        stale.result.delete();
+        stale.result.continue();
+      };
+      const plans: ServicePlan[] = [];
+      const cursor = store.index("user").openCursor(user);
+      cursor.onsuccess = () => {
+        if (!cursor.result) return;
+        const entry: SavedPresentation = cursor.result.value;
+        if (entry.accessed > cutoff) plans.push(entry.plan);
+        cursor.result.continue();
+      };
+      return () => plans;
+    });
+  }
+
+  get(user: string, id: string): Promise<Room | null> {
+    return this.run((store) => {
+      const request = store.get(user + ":" + id);
+      let room: Room | null = null;
+      request.onsuccess = () => {
+        const entry: SavedPresentation | undefined = request.result;
+        if (!entry) return;
+        if (entry.accessed <= this.now() - retention) {
+          store.delete(entry.key);
+          return;
+        }
+        room = entry.room;
+        store.put({ ...entry, accessed: this.now() });
+      };
+      return () => room;
+    });
+  }
+
+  async clear(user: string) {
+    const retained = await this.run((store) => {
+      const media = new Set<string>();
+      const cursor = store.openCursor();
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (!row) return;
+        const entry: SavedPresentation = row.value;
+        if (entry.user === user) row.delete();
+        else {
+          const live = entry.room.live.data as OutputState | null;
+          const resources = slideResources(entry.room.items).flatMap(
+            (item) => item.media,
+          );
+          for (const asset of [
+            ...resources,
+            live?.media,
+            live?.style.backgroundMedia,
+          ]) {
+            if (!asset) continue;
+            media.add(mediaUrl(asset));
+            if (asset.kind === "video") media.add(mediaThumbnailUrl(asset));
+          }
+        }
+        row.continue();
+      };
+      return () => media;
+    });
+    await clearPresentationMedia(retained);
+  }
+
+  put(user: string, plan: ServicePlan, room: Room) {
+    if (plan.id !== room.service.id || room.service.isTemplate)
+      return Promise.resolve();
+    const key = user + ":" + plan.id;
+    return this.run((store) => {
+      store.put({
+        key,
+        user,
+        plan,
+        room: { ...room, peers: [] },
+        accessed: this.now(),
+      });
+      return () => {};
+    });
+  }
+}
+export const offlinePresentations = new OfflinePresentations();

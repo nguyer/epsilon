@@ -1,17 +1,16 @@
 import { t as tr } from "../i18n";
 import type { ServiceDetail, ServiceType } from "@church/planning-model";
-import type { Song } from "@church/music-model";
 import {
-  offlineServices,
-  offlineChanged,
-  savedServiceKey,
-  type SavedService,
-} from "./store";
+  storedChartMark,
+  type Song,
+  type StoredChartMark,
+} from "@church/music-model";
+import { chartIdentity } from "../musician/annotations";
+import { offlineServices, savedServiceKey, type SavedService } from "./store";
 export async function downloadService(
   user: string,
   id: string,
   signal: AbortSignal,
-  progress: (done: number, total: number) => void,
   request: typeof fetch = fetch,
   store = offlineServices,
 ) {
@@ -25,20 +24,35 @@ export async function downloadService(
       );
     return response.json();
   };
-  const [service, preferences, catalog] = await Promise.all([
+  const annotationsCapturedAt = Date.now();
+  const previous = await store.get(user, id, false).catch(() => null);
+  const [service, catalog] = await Promise.all([
     json<ServiceDetail>(`/services/${id}`),
-    json<Record<string, number>>(`/chart-preferences/services/${id}`),
     json<{ types: ServiceType[] }>("/service-types"),
   ]);
   const songs: Record<string, Song> = {},
-    pdfs: Record<string, Blob> = {};
+    pdfs: Record<string, Blob> = {},
+    annotations: Record<string, StoredChartMark[]> = {};
+  async function notes(arrangement: string, document: string) {
+    const key = arrangement + ":" + document;
+    if (Object.hasOwn(annotations, key)) return;
+    annotations[key] = storedChartMark
+      .array()
+      .parse(
+        await json<unknown>(
+          "/chart-preferences/annotations/" +
+            arrangement +
+            "/" +
+            encodeURIComponent(document),
+        ),
+      );
+  }
   const ids = [
     ...new Set(
       service.items.flatMap((item) => (item.songId ? [item.songId] : [])),
     ),
   ];
-  progress(0, ids.length + 1);
-  for (const [index, songId] of ids.entries()) {
+  for (const songId of ids) {
     const song = await json<Song>(`/songs/${songId}`);
     const arrangements = song.arrangements.filter((a) =>
       service.items.some((item) => item.arrangementId === a.id),
@@ -49,11 +63,18 @@ export async function downloadService(
       trashedArrangements: [],
       arrangements: arrangements.map((a) => ({ ...a, trashedResources: [] })),
     };
-    for (const arrangement of arrangements)
+    for (const arrangement of arrangements) {
+      await notes(arrangement.id, "chart:" + chartIdentity(arrangement.chart));
       for (const resource of arrangement.resources.filter(
         (r) => r.kind === "pdf",
       )) {
+        await notes(arrangement.id, "pdf:" + resource.id);
         if (pdfs[resource.id]) continue;
+        const cached = previous?.pdfs[resource.id];
+        if (cached && cached.size === resource.bytes) {
+          pdfs[resource.id] = cached;
+          continue;
+        }
         const response = await request(`/api/resources/${resource.id}`, {
           signal,
         });
@@ -72,10 +93,29 @@ export async function downloadService(
           );
         pdfs[resource.id] = blob;
       }
-    progress(index + 1, ids.length + 1);
+    }
   }
   // Avoid marking a mixed revision complete if someone changed the service mid-download.
-  const latest = await json<ServiceDetail>(`/services/${id}`);
+  const acknowledged: Record<string, number> = {};
+  for (const [item, value] of Object.entries(
+    previous?.pendingPreferences ?? {},
+  )) {
+    if (!service.items.some(({ id }) => id === item)) continue;
+    const response = await request(
+      "/api/chart-preferences/services/" + id + "/items/" + item,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ capo: value }),
+        signal,
+      },
+    );
+    if (response.ok) acknowledged[item] = value;
+  }
+  const [latest, preferences] = await Promise.all([
+    json<ServiceDetail>("/services/" + id),
+    json<Record<string, number>>("/chart-preferences/services/" + id),
+  ]);
   if (latest.revision !== service.revision)
     throw new Error(
       tr("The service changed during download. Please try again."),
@@ -91,11 +131,10 @@ export async function downloadService(
     preferences,
     types: catalog.types,
     pdfs,
+    annotations,
+    annotationsCapturedAt,
   };
   // One transaction publishes the new complete copy; a failed download preserves the old one.
-  await store.put(record);
-  await store.get(user, id);
-  progress(ids.length + 1, ids.length + 1);
-  offlineChanged();
+  await store.put(record, acknowledged);
   return record;
 }

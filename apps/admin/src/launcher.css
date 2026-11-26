@@ -54,7 +54,8 @@
   border-radius: 3px;
   font-size: 13px;
 }
-.app-launcher-links a:hover:not(:where([data-input-modality="touch"] *)),
+.app-launcher-links
+  a:any-link:hover:not(:where([data-input-modality="touch"] *)),
 .app-launcher-links
   a:focus-visible:not(:where([data-input-modality="touch"] *)) {
   background: var(--cue-fill, #fff0c9);

@@ -532,7 +532,7 @@ docker compose --env-file .env.images -f compose.images.yaml up -d --force-recre
 This option requires an image containing this change. It does not disable Docker's
 own health-status tracking or PostgreSQL background activity.
 
-## Offline Charts PWA — first increment
+## Offline Charts PWA
 
 Charts can now launch without a server connection after preparation on the same
 device and origin. Use **trusted HTTPS** (including a correctly configured HTTPS
@@ -542,42 +542,37 @@ Use a production build, not Vite's development server.
 
 1. Open εpsilon in Safari over HTTPS and sign in while connected.
 2. On iPad, use **Share → Add to Home Screen**, then open the installed app and
-   sign in there if necessary. Prepare downloads in that installed app; do not
+   sign in there if necessary. Open services in that installed app; do not
    assume Safari and the Home Screen installation share storage or login state.
-3. Open Charts, choose a service, and press **Download service offline** above its
-   order of service. This action is available even with Enable tracks unchecked.
-4. Wait for **Ready offline · Charts and PDFs**. The app shell, chosen arrangements,
-   ChordPro source, service order, initial transpose settings and every PDF belonging
-   to those arrangements are verified before reporting readiness. No stems or
-   practice audio are fetched by this action.
-5. Close the app, enable airplane mode, then reopen it. The offline homepage links
-   to Charts; downloaded services appear in the service selector. Direct bookmarked
-   `/charts/services/<id>` and `/charts/settings` routes also launch offline.
+3. Open a service in Charts while connected. A background worker saves its order,
+   arrangements, ChordPro charts, PDFs, annotations and transpose preferences.
+4. Under **Charts Settings → Offline services**, check that the app can launch offline
+   and the service is listed as **Saved for offline use** before disconnecting.
+5. Close the app, enable airplane mode, then reopen it. The homepage keeps Charts
+   and Slides available offline and hides assignment cards. Cached services appear
+   in the service selector. Bookmarked service and settings routes also open offline.
 
-The service copy is explicit: reconnecting does not silently replace an open
-downloaded service. Select the service again online to read the live version, or
-use **Update downloaded service** to replace its saved copy. Download updates are
-published in one IndexedDB transaction; cancellation, storage failure and incomplete
-PDF downloads preserve the previous complete copy. Downloads belong to the signed-in
-account. Signing out locks offline access immediately; an offline logout is completed
+Opening a service online refreshes its IndexedDB copy. The refresh is published
+in one transaction, so a failed update preserves the previous complete copy.
+Opening a service online or offline renews its two-week retention period. Charts
+purges expired copies when it checks the cache. Cached services belong to the
+signed-in account. Signing out locks offline access immediately; an offline logout is completed
 against the server on the next connection. A reachable server's 401/403 always takes
 precedence over the remembered account. Offline access has no time expiry, as intended
-for this increment; permissions are checked again on reconnect/foreground or via
-**Reconnect**. Other apps require a connection.
+for this increment. Charts checks permissions again when the app returns to the
+foreground and resumes the live service when the server is reachable. Other apps
+require a connection unless they support offline use.
 
-Charts settings lists saved services, estimated chart/PDF storage usage, and controls
-to remove one service or all of the current account's service downloads. Existing
-audio-download controls remain separate. The app requests persistent storage where
-supported, but iPadOS can still evict website data or users can clear it. Readiness
+Charts settings lists cached services and their estimated storage usage. Audio
+download controls remain separate. iPadOS can evict website data, and users can
+clear it in device settings. Readiness
 is verified again when opening a downloaded service; incomplete data is not treated
 as ready. Changing hostname, protocol, port, browser or installation can create a
 different storage area and requires signing in/downloading again.
 
-This increment supports offline ChordPro/PDF reading, page turns, existing local
-annotations and pedal page controls. Offline transpose changes are saved with the
-device's service copy. **Offline preference synchronization and full offline audio
-playback are not part of this increment**; the playback bar is hidden for offline
-copies even if tracks are enabled. Existing online playback and audio downloads
+Offline Charts supports ChordPro and PDF reading, annotation, transpose, and pedal
+page controls. Offline transpose edits are sent to the server when Charts next
+refreshes that service online. The playback bar remains hidden for offline copies. Existing online playback and audio downloads
 continue to work normally. Offline layout/UI settings remain device preferences.
 
 The service worker precaches only built application files (including lazy chunks,
@@ -595,6 +590,20 @@ closing every app window, enabling airplane mode, reopening the Home Screen app 
 turning through both ChordPro and PDF songs in a saved service. Browser shell launch
 was also checked locally with the server stopped; iPad storage and installation
 behavior requires device testing.
+
+## Offline Slides
+
+Open a service in Slides while connected and leave it open until the presentation
+download progress bar disappears. Slides keeps the service order and deck in
+IndexedDB and uses the existing presentation cache for fonts, images, videos and
+PDFs. When offline, the Services list offers presentations previously opened by
+the signed-in account. Opening a saved service renews its two-week retention period.
+
+Use the controller arrows, keyboard, slide tiles and blackout as usual. The
+audience and confidence popouts follow in the same browser and storage context.
+Local cues stay on the device. When the server reconnects, Slides resumes the
+server's live output. Editing and collaboration require the server. Cold offline
+launch uses the production PWA served over HTTPS.
 
 ## Audio boundary regression
 

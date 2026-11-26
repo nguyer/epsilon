@@ -1,11 +1,15 @@
 import { t as tr } from "../i18n";
 import type { ServiceDetail, ServiceType } from "@church/planning-model";
-import type { Song } from "@church/music-model";
+import type { Song, StoredChartMark } from "@church/music-model";
 export type SavedService = {
   key: string;
   version: 1;
   user: string;
   savedAt: string;
+  accessedAt?: number;
+  annotations?: Record<string, StoredChartMark[]>;
+  annotationsCapturedAt?: number;
+  pendingPreferences?: Record<string, number>;
   service: ServiceDetail;
   songs: Record<string, Song>;
   preferences: Record<string, number>;
@@ -39,11 +43,18 @@ export function verifyService(record: SavedService) {
   }
   return record;
 }
+const retention = 14 * 24 * 60 * 60 * 1000;
+const lastAccess = (record: SavedService) =>
+  record.accessedAt ?? Date.parse(record.savedAt);
+function expired(record: SavedService, now: number) {
+  return !(lastAccess(record) > now - retention);
+}
 export class OfflineServiceStore {
   private opening: Promise<IDBDatabase> | null = null;
   constructor(
     private factory: IDBFactory | undefined = globalThis.indexedDB,
     private name = "epsilon-charts-offline-v1",
+    private now = Date.now,
   ) {}
   private open() {
     if (!this.opening)
@@ -86,34 +97,93 @@ export class OfflineServiceStore {
   }
   async list(user: string): Promise<SavedService[]> {
     const db = await this.open();
+    const cutoff = this.now();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction("services", "readonly");
-      const request = tx.objectStore("services").index("user").getAll(user);
-      tx.oncomplete = () => resolve(request.result);
-      tx.onabort = tx.onerror = () => reject(tx.error);
-    });
-  }
-  async get(user: string, id: string): Promise<SavedService | null> {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction("services", "readonly");
-      const request = tx.objectStore("services").get(savedServiceKey(user, id));
-      tx.oncomplete = () => {
-        try {
-          resolve(request.result ? verifyService(request.result) : null);
-        } catch (error) {
-          reject(error);
-        }
+      const tx = db.transaction("services", "readwrite");
+      const records: SavedService[] = [];
+      const request = tx.objectStore("services").openCursor();
+      request.onsuccess = () => {
+        const row = request.result;
+        if (!row) return;
+        const record: SavedService = row.value;
+        if (expired(record, cutoff)) row.delete();
+        else if (record.user === user) records.push(record);
+        row.continue();
       };
+      tx.oncomplete = () => resolve(records);
       tx.onabort = tx.onerror = () => reject(tx.error);
     });
   }
-  async put(record: SavedService) {
+  async get(
+    user: string,
+    id: string,
+    touch = true,
+  ): Promise<SavedService | null> {
+    let result: SavedService | null = null;
+    await this.update(savedServiceKey(user, id), (record) => {
+      if (record && !expired(record, this.now())) {
+        result = touch ? { ...record, accessedAt: this.now() } : record;
+        return touch ? result : undefined;
+      }
+      return record ? null : undefined;
+    });
+    return result && verifyService(result);
+  }
+  async put(record: SavedService, acknowledged: Record<string, number> = {}) {
     verifyService(record);
+    await this.update(record.key, (previous) => {
+      const pending = Object.fromEntries(
+        Object.entries(previous?.pendingPreferences ?? {}).filter(
+          ([id, value]) =>
+            acknowledged[id] !== value &&
+            record.service.items.some((item) => item.id === id),
+        ),
+      );
+      return {
+        ...record,
+        accessedAt: Math.max(
+          record.accessedAt ?? this.now(),
+          previous ? lastAccess(previous) : 0,
+        ),
+        preferences: { ...record.preferences, ...pending },
+        pendingPreferences: pending,
+      };
+    });
+  }
+  async updatePreference(
+    user: string,
+    service: string,
+    item: string,
+    value: number,
+    pending: boolean,
+  ) {
+    await this.update(savedServiceKey(user, service), (record) => {
+      if (!record || expired(record, this.now())) return undefined;
+      const edits = { ...record.pendingPreferences };
+      if (pending) edits[item] = value;
+      else delete edits[item];
+      return {
+        ...record,
+        accessedAt: this.now(),
+        preferences: { ...record.preferences, [item]: value },
+        pendingPreferences: edits,
+      };
+    });
+  }
+  private async update(
+    key: string,
+    change: (record?: SavedService) => SavedService | null | undefined,
+  ) {
     const db = await this.open();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction("services", "readwrite");
-      tx.objectStore("services").put(record);
+      const store = tx.objectStore("services");
+      const get = store.get(key);
+      get.onsuccess = () => {
+        const next = change(get.result);
+        if (next === null) store.delete(key);
+        else if (next) store.put(next);
+      };
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () =>
         reject(
@@ -121,9 +191,10 @@ export class OfflineServiceStore {
         );
     });
   }
-  async remove(user: string, id?: string) {
+  async remove(user: string, id?: string, keepPending = false) {
     const db = await this.open();
-    await new Promise<void>((resolve, reject) => {
+    return new Promise<number>((resolve, reject) => {
+      let retained = 0;
       const tx = db.transaction("services", "readwrite"),
         store = tx.objectStore("services");
       if (id) store.delete(savedServiceKey(user, id));
@@ -131,18 +202,29 @@ export class OfflineServiceStore {
         const cursor = store.index("user").openCursor(user);
         cursor.onsuccess = () => {
           const row = cursor.result;
-          if (row) {
-            row.delete();
-            row.continue();
-          }
+          if (!row) return;
+          const record: SavedService = row.value;
+          if (
+            keepPending &&
+            Object.keys(record.pendingPreferences ?? {}).length
+          )
+            retained++;
+          else row.delete();
+          row.continue();
         };
       }
-      tx.oncomplete = () => resolve();
+      tx.oncomplete = () => resolve(retained);
       tx.onabort = tx.onerror = () => reject(tx.error);
     });
   }
 }
 export const offlineServices = new OfflineServiceStore();
 export const offlineChanges = new EventTarget();
+export async function clearCachedChartServices(user: string) {
+  offlineChanges.dispatchEvent(new Event("clear"));
+  const retained = await offlineServices.remove(user, undefined, true);
+  offlineChanged();
+  return retained;
+}
 export const offlineChanged = () =>
   offlineChanges.dispatchEvent(new Event("change"));

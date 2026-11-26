@@ -1,8 +1,13 @@
 import { t as tr } from "./i18n";
 import { AppIcon } from "./AppIcon";
-import { useCurrentUser, canAccess } from "./auth";
+import { useCurrentUser, useOfflineSession, canAccess } from "./auth";
 import { useId, useState, type MouseEvent } from "react";
-import { apps, appHref } from "./routes";
+import {
+  apps,
+  appLinkProps,
+  offlineLinkTarget,
+  openOfflineRoute,
+} from "./routes";
 import { useToolbarPopout } from "./useToolbarPopout";
 import "./launcher.css";
 export function AppLauncher({
@@ -15,6 +20,8 @@ export function AppLauncher({
   beforeLeave?: () => Promise<boolean>;
 }) {
   const user = useCurrentUser();
+  const offline = useOfflineSession();
+  const systemSettings = appLinkProps("/settings", offline);
   const { open, close, hostProps, triggerProps } = useToolbarPopout();
   const [leaving, setLeaving] = useState(false);
   const menuId = useId();
@@ -23,8 +30,9 @@ export function AppLauncher({
       e.preventDefault();
       return;
     }
+    const localPath = offlineLinkTarget(e, offline);
     if (
-      beforeLeave &&
+      (beforeLeave || localPath) &&
       !e.ctrlKey &&
       !e.metaKey &&
       !e.shiftKey &&
@@ -33,8 +41,13 @@ export function AppLauncher({
       e.preventDefault();
       setLeaving(true);
       try {
-        if (await beforeLeave()) location.assign(path);
-        else close();
+        if (beforeLeave && !(await beforeLeave())) {
+          close();
+          return;
+        }
+        close();
+        if (localPath) openOfflineRoute(localPath);
+        else location.assign(path);
       } finally {
         setLeaving(false);
       }
@@ -75,30 +88,39 @@ export function AppLauncher({
         <div>
           {apps
             .filter((app) => canAccess(user, app.path.slice(1)))
-            .map((app) => (
-              <a
-                key={app.path}
-                href={appHref(app.path)}
-                aria-current={
-                  location.pathname.startsWith(app.path) ? "page" : undefined
-                }
-                aria-disabled={leaving}
-                onClick={(e) => void openPath(e, appHref(app.path))}
-              >
-                <AppIcon name={app.icon} />
-                <span>{app.name}</span>
-              </a>
-            ))}
+            .map((app) => {
+              const link = appLinkProps(app.path, offline);
+              return (
+                <a
+                  key={app.path}
+                  {...link}
+                  aria-current={
+                    location.pathname.startsWith(app.path) ? "page" : undefined
+                  }
+                  aria-disabled={link["aria-disabled"] || leaving}
+                  onClick={
+                    link.href ? (e) => void openPath(e, link.href) : undefined
+                  }
+                >
+                  <AppIcon name={app.icon} />
+                  <span>{app.name}</span>
+                </a>
+              );
+            })}
         </div>
         {user?.userType === "Admin" && (
           <a
             className="system-settings-link"
-            href="/settings"
+            {...systemSettings}
             aria-current={
               location.pathname === "/settings" ? "page" : undefined
             }
-            aria-disabled={leaving}
-            onClick={(e) => void openPath(e, "/settings")}
+            aria-disabled={systemSettings["aria-disabled"] || leaving}
+            onClick={
+              systemSettings.href
+                ? (e) => void openPath(e, "/settings")
+                : undefined
+            }
           >
             <AppIcon name="settings" />
             <span>{tr("System settings")}</span>

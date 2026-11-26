@@ -11,9 +11,11 @@ export function requestBackground(
   animate: boolean,
 ) {
   if (current.at(-1)?.key === next.key) return current;
-  return animate
-    ? [...current.filter((layer) => layer.visible).slice(-1), next]
-    : [next];
+  if (!animate) return [next];
+  const visible = current.filter((layer) => layer.visible).at(-1);
+  if (!visible) return [{ ...next, visible: true }];
+  if (visible.key === next.key) return [visible];
+  return [visible, next];
 }
 export function revealBackground(
   current: BackgroundLayer[],

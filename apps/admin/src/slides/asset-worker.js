@@ -1,9 +1,11 @@
-import { cachedAsset, prune, transaction } from "./asset-store.js";
+import { cachedAssetRecord, prune, transaction } from "./asset-store.js";
 
 let queue = [];
 let active;
 let running = false;
 const delivered = new Set();
+const missing = new Set();
+let cacheOnly = false;
 let lastPrune = 0;
 
 async function pump() {
@@ -22,75 +24,113 @@ async function pump() {
         timeout = setTimeout(() => controller.abort(), 60_000);
       }
       refreshTimeout();
-      async function load() {
-        let blob = await cachedAsset(url).catch(() => undefined);
+      async function readCached() {
+        const entry = await cachedAssetRecord(url, 60_000).catch(
+          () => undefined,
+        );
         controller.signal.throwIfAborted();
-        if (!blob) {
-          const response = await fetch(url, {
-            credentials: "omit",
-            priority: urgent ? "high" : "low",
-            signal: controller.signal,
-          });
-          const type = response.headers.get("Content-Type") ?? "";
-          if (
-            !response.ok ||
-            response.status !== 200 ||
-            response.redirected ||
-            !(kind === "font"
-              ? /^(font\/|application\/(font|octet-stream))/i.test(type)
-              : /^(image\/|video\/|application\/pdf(?:;|$))/i.test(type))
-          ) {
-            await response.body?.cancel();
-            throw new Error("Invalid presentation asset");
-          }
-          const length = Number(response.headers.get("Content-Length"));
-          let bytes = 0;
-          let lastReport = 0;
-          if (response.body && typeof TransformStream !== "undefined") {
-            const stream = response.body.pipeThrough(
-              new TransformStream({
-                transform(chunk, streamController) {
-                  refreshTimeout();
-                  bytes += chunk.byteLength;
-                  const now = Date.now();
-                  if (length > 0 && now - lastReport >= 150) {
-                    lastReport = now;
-                    self.postMessage({
-                      url,
-                      fraction: Math.min(bytes / length, 0.99),
-                    });
-                  }
-                  streamController.enqueue(chunk);
-                },
-              }),
-            );
-            blob = await new Response(stream, {
-              headers: { "Content-Type": type },
-            }).blob();
-          } else blob = await response.blob();
-          controller.signal.throwIfAborted();
-          // Quota or private browsing can prevent persistence. Playback can
-          // still use the downloaded resource in this window.
-          await transaction((store) => {
-            store.put({ url, blob, accessed: Date.now() });
-          }).catch(() => {});
+        if (!entry?.blob.size) return;
+        const video = entry.blob.type.startsWith("video/");
+        return {
+          blob: video && asset.rangePlayback ? undefined : entry.blob,
+          stored: true,
+          video,
+          version: entry.version,
+        };
+      }
+      async function download() {
+        if (cacheOnly || self.navigator?.onLine === false)
+          throw new Error("Presentation asset is not cached");
+        let blob, stored, version, video;
+        const response = await fetch(url, {
+          credentials: "omit",
+          priority: urgent ? "high" : "low",
+          signal: controller.signal,
+        });
+        const type = response.headers.get("Content-Type") ?? "";
+        if (
+          !response.ok ||
+          response.status !== 200 ||
+          response.redirected ||
+          !(kind === "font"
+            ? /^(font\/|application\/(font|octet-stream))/i.test(type)
+            : /^(image\/|video\/|application\/pdf(?:;|$))/i.test(type))
+        ) {
+          await response.body?.cancel();
+          throw new Error("Invalid presentation asset");
         }
-        return blob;
+        video = type.startsWith("video/");
+        const length = Number(response.headers.get("Content-Length"));
+        let bytes = 0;
+        let lastReport = 0;
+        if (response.body && typeof TransformStream !== "undefined") {
+          const stream = response.body.pipeThrough(
+            new TransformStream({
+              transform(chunk, streamController) {
+                refreshTimeout();
+                bytes += chunk.byteLength;
+                const now = Date.now();
+                if (length > 0 && now - lastReport >= 150) {
+                  lastReport = now;
+                  self.postMessage({
+                    url,
+                    fraction: Math.min(bytes / length, 0.99),
+                  });
+                }
+                streamController.enqueue(chunk);
+              },
+            }),
+          );
+          blob = await new Response(stream, {
+            headers: { "Content-Type": type },
+          }).blob();
+        } else blob = await response.blob();
+        controller.signal.throwIfAborted();
+        if (
+          !blob.size ||
+          (length &&
+            !response.headers.has("Content-Encoding") &&
+            blob.size !== length)
+        )
+          throw new Error("Incomplete presentation asset");
+        if (video)
+          version =
+            Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+        // Quota or private browsing can prevent persistence. Playback can
+        // still use the downloaded resource in this window.
+        stored = !!(await transaction((store) => {
+          store.put({ url, blob, version, accessed: Date.now() });
+          return () => true;
+        }).catch(() => false));
+        return {
+          blob: stored && video && asset.rangePlayback ? undefined : blob,
+          stored,
+          video,
+          version,
+        };
       }
       try {
-        // A controller and its popout may discover the same cold asset together.
-        // Check IndexedDB under an origin-wide lock when the browser supports it.
-        const blob =
-          typeof navigator !== "undefined" && navigator.locks
-            ? await navigator.locks.request(
-                "epsilon-slide:" + url,
-                { signal: controller.signal },
-                load,
-              )
-            : await load();
+        // Cached reads are independent of another window's download.
+        let result = await readCached();
+        if (!result) {
+          if (asset.streamUncached && kind === "media") {
+            // Let the output's native media element stream any online cache miss.
+            result = {};
+          } else {
+            result =
+              typeof navigator !== "undefined" && navigator.locks
+                ? await navigator.locks.request(
+                    "epsilon-slide:" + url,
+                    { signal: controller.signal },
+                    async () => (await readCached()) ?? download(),
+                  )
+                : await download();
+          }
+        }
         if (queue.some((entry) => entry.url === url)) {
           delivered.add(url);
-          self.postMessage({ url, blob });
+          missing.delete(url);
+          self.postMessage({ url, ...result });
         }
       } catch {
         if (
@@ -99,12 +139,19 @@ async function pump() {
         )
           continue;
         const pending = queue.find((entry) => entry.url === url);
-        if (pending && attempts === 0 && !pending.urgent) {
+        if (
+          pending &&
+          attempts === 0 &&
+          !pending.urgent &&
+          !cacheOnly &&
+          self.navigator?.onLine !== false
+        ) {
           pending.attempts = 1;
           queue = [...queue.filter((entry) => entry.url !== url), pending];
           continue;
         }
         delivered.add(url);
+        missing.add(url);
         self.postMessage({ url });
       } finally {
         clearTimeout(timeout);
@@ -118,12 +165,25 @@ async function pump() {
 
 self.onmessage = ({ data }) => {
   if (!Array.isArray(data)) return;
+  const wasOffline = cacheOnly;
+  cacheOnly = data.some((asset) => asset.cacheOnly);
+  if (wasOffline && !cacheOnly)
+    for (const url of missing) delivered.delete(url);
   queue = data;
   const urls = new Set(queue.map(({ url }) => url));
-  for (const url of delivered) if (!urls.has(url)) delivered.delete(url);
+  for (const url of delivered)
+    if (!urls.has(url)) {
+      delivered.delete(url);
+      missing.delete(url);
+    }
   const first = queue.find(({ url }) => !delivered.has(url));
   const activeAsset = active && queue.find(({ url }) => url === active.url);
-  if (active && (!activeAsset || (first?.urgent && !activeAsset.urgent))) {
+  if (
+    active &&
+    (!activeAsset ||
+      (first?.urgent && !activeAsset.urgent) ||
+      (!wasOffline && cacheOnly))
+  ) {
     active.controller.abort("reprioritized");
     self.postMessage({ url: active.url, fraction: 0 });
   }

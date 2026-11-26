@@ -1,5 +1,6 @@
 import { t as tr } from "../i18n";
 import type { KeepAwakeSetting } from "../useKeepAwake";
+import { ClearCachedServicesButton } from "../offline/ClearCachedServicesButton";
 import type { Appearance } from "./appearance";
 export function SlidesSettings({
   keepAwake,
@@ -8,13 +9,15 @@ export function SlidesSettings({
   change,
   back,
   saved,
+  clearCachedServices,
 }: {
   keepAwake: KeepAwakeSetting;
-  themes: () => void;
+  themes?: () => void;
   appearance: Appearance;
   change: (value: Appearance) => void;
   back: () => void;
   saved: boolean;
+  clearCachedServices: () => Promise<void>;
 }) {
   return (
     <section className="slides-settings" aria-labelledby="settings-title">
@@ -23,7 +26,9 @@ export function SlidesSettings({
       </button>
       <p className="settings-eyebrow">{tr("SLIDES / SETTINGS")}</p>
       <h1 id="settings-title">{tr("Settings")}</h1>
-      <button onClick={themes}>{tr("Slide themes")}</button>
+      <button onClick={themes} disabled={!themes}>
+        {tr("Slide themes")}
+      </button>
       <fieldset className="appearance-settings">
         <legend>{tr("Appearance")}</legend>
         <p>{tr("Choose the control surface that works best in your room.")}</p>
@@ -71,6 +76,10 @@ export function SlidesSettings({
           {tr("Keep screen awake")}
         </label>
         {keepAwake.message && <p role="status">{keepAwake.message}</p>}
+      </fieldset>
+      <fieldset className="appearance-settings">
+        <legend>{tr("Offline services")}</legend>
+        <ClearCachedServicesButton clear={clearCachedServices} />
       </fieldset>
       <p role="status">
         {saved

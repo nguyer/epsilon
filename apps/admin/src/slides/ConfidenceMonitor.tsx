@@ -5,6 +5,7 @@ import { type ConfidenceState } from "@church/slides-model";
 import { confidenceLayout } from "./confidence-layout";
 import { SlidesIcon } from "./SlidesIcon";
 import { openSlidesChannel } from "./channel";
+import { useLocalScreen } from "./local-outputs";
 import { useClockNow, formatClock, elapsedTime } from "./Clock";
 import "./slides.css";
 import "./confidence.css";
@@ -93,9 +94,12 @@ export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
     });
     return () => channel.close();
   }, [serviceId]);
+  const { frame: local } = useLocalScreen(serviceId, "confidence");
   return (
     <div className="confidence-screen" ref={host}>
-      <ConfidenceCanvas output={output} />
+      <ConfidenceCanvas
+        output={local && (local.active || !connected) ? local.output : output}
+      />
       <div className="screen-actions">
         <button
           className="audience-fullscreen"
@@ -116,7 +120,7 @@ export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
           <SlidesIcon name="fullscreen" />
         </button>
         {screenError && <span role="status">{screenError}</span>}
-        {!connected && (
+        {!connected && !local?.active && (
           <span>{tr("Connection lost · holding last slide")}</span>
         )}
       </div>

@@ -1,21 +1,36 @@
 // Safari expects a conventional HTTP byte-range response for video playback.
 async function presentationVideo(request, url) {
   const key = url.pathname;
-  const blob = await cachedAsset(key, 60_000);
-  if (!blob?.type.startsWith("video/")) return;
+  const cached = await cachedAssetRecord(key, 60_000);
+  const blob = cached?.blob;
+  const version = url.searchParams.get("v");
+  if (
+    !blob?.size ||
+    !blob.type.startsWith("video/") ||
+    (version && version !== cached.version)
+  )
+    return;
   const headers = new Headers({
     "Content-Type": blob.type,
     "Accept-Ranges": "bytes",
     "Cache-Control": "no-store",
   });
+  const etag = cached.version ? '"' + cached.version + '"' : undefined;
+  if (etag) headers.set("ETag", etag);
   const range = request.headers.get("Range");
-  if (!range) {
+  const ifRange = request.headers.get("If-Range");
+  const match = range && /^bytes=(\d*)-(\d*)$/i.exec(range);
+  // No validator is stored for the synthetic URL. A conditional range or
+  // unsupported range syntax can still use the complete local representation.
+  if (
+    request.method === "HEAD" ||
+    (ifRange !== null && ifRange !== etag) ||
+    !match ||
+    (!match[1] && !match[2])
+  ) {
     headers.set("Content-Length", String(blob.size));
-    return new Response(blob, { headers });
+    return new Response(request.method === "HEAD" ? null : blob, { headers });
   }
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(range);
-  if (!match || (!match[1] && !match[2]) || request.headers.has("If-Range"))
-    return;
   const start = match[1]
     ? Number(match[1])
     : Math.max(0, blob.size - Number(match[2]));
@@ -34,15 +49,15 @@ async function presentationVideo(request, url) {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (
-    event.request.method !== "GET" ||
+    !["GET", "HEAD"].includes(event.request.method) ||
     url.origin !== self.location.origin ||
-    url.search !== "?slides-cache=1" ||
+    url.searchParams.get("slides-cache") !== "1" ||
     !/^\/api\/media\/assets\/[\da-f-]{36}\/content$/i.test(url.pathname)
   )
     return;
   event.respondWith(
     (async () =>
       (await presentationVideo(event.request, url).catch(() => undefined)) ??
-      fetch(event.request))(),
+      new Response(null, { status: 404 }))(),
   );
 });

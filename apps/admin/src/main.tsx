@@ -6,21 +6,30 @@ import { MediaLibrary } from "./MediaLibrary";
 import { LoadingShell } from "./LoadingShell";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Home } from "./Home";
-import { AuthGate, useOfflineSession } from "./auth";
+import { AuthGate, useOfflineSession, useCurrentUser, canAccess } from "./auth";
 import { People } from "./People";
-import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
+import React, {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./platform.css";
 import { api } from "./api";
-import { canonicalRoute } from "./routes";
+import { canonicalRoute, offlineNavigationEvent } from "./routes";
+const loadCharts = () => import("./musician/MusicianView");
+const loadSlides = () => import("./slides/SlidesApp");
 const MusicianView = lazy(() =>
-  import("./musician/MusicianView").then((module) => ({
+  loadCharts().then((module) => ({
     default: module.MusicianView,
   })),
 );
 const SlidesApp = lazy(() =>
-  import("./slides/SlidesApp").then((m) => ({ default: m.SlidesApp })),
+  loadSlides().then((m) => ({ default: m.SlidesApp })),
 );
 const ConfidenceScreen = lazy(() =>
   import("./slides/ConfidenceMonitor").then((module) => ({
@@ -28,7 +37,7 @@ const ConfidenceScreen = lazy(() =>
   })),
 );
 const AudienceScreen = lazy(() =>
-  import("./slides/SlidesApp").then((m) => ({ default: m.AudienceScreen })),
+  loadSlides().then((m) => ({ default: m.AudienceScreen })),
 );
 import { ServicePlanner } from "./ServicePlanner";
 import { SongsLibrary, type SongsLibraryHandle } from "./SongsLibrary";
@@ -96,7 +105,7 @@ const canonical = canonicalRoute(new URL(location.href));
 if (canonical !== location.pathname + location.search)
   history.replaceState(null, "", canonical);
 function Root() {
-  if (location.pathname === "/") return <Home />;
+  if (location.pathname === "/") return <HomeRoute />;
   if (location.pathname === "/people") return <People />;
   if (location.pathname === "/settings" || location.pathname === "/account")
     return <LanguageSettings system={location.pathname === "/settings"} />;
@@ -117,14 +126,52 @@ function Root() {
     );
   return <App />;
 }
+function HomeRoute() {
+  const user = useCurrentUser();
+  const offline = useOfflineSession();
+  const charts = canAccess(user, "charts");
+  const slides = canAccess(user, "slides");
+  useEffect(() => {
+    if (offline) return;
+    if (charts) void loadCharts().catch(() => {});
+    if (slides) void loadSlides().catch(() => {});
+  }, [offline, charts, slides]);
+  return <Home />;
+}
+
+function subscribeToNavigation(listener: () => void) {
+  window.addEventListener(offlineNavigationEvent, listener);
+  window.addEventListener("popstate", listener);
+  return () => {
+    window.removeEventListener(offlineNavigationEvent, listener);
+    window.removeEventListener("popstate", listener);
+  };
+}
+
+function Application() {
+  const path = useSyncExternalStore(
+    subscribeToNavigation,
+    () => location.pathname,
+  );
+  return (
+    <AuthGate>
+      <LanguageBoundary>
+        {() => <Root key={path.split("/")[1]} />}
+      </LanguageBoundary>
+    </AuthGate>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <AuthGate>
-      <LanguageBoundary>{() => <Root />}</LanguageBoundary>
-    </AuthGate>
+    <Application />
   </React.StrictMode>,
 );
 
-void registerOfflineShell()?.catch(() => {
-  /* Offline settings report installation failures. */
-});
+function prepareOfflineShell() {
+  void registerOfflineShell()?.catch(() => {
+    /* Offline settings report installation failures. */
+  });
+}
+window.addEventListener("online", prepareOfflineShell);
+prepareOfflineShell();

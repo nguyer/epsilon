@@ -11,8 +11,8 @@ import {
 import { flushSync } from "react-dom";
 import { SidebarResizePolicy } from "./sidebar-resize";
 import { AppIcon } from "./AppIcon";
-import { useCurrentUser, canAccess } from "./auth";
-import { apps, appHref } from "./routes";
+import { useCurrentUser, useOfflineSession, canAccess } from "./auth";
+import { apps, appLinkProps, followOfflineLink } from "./routes";
 import "./sidebar.css";
 const Context = createContext<ReturnType<typeof useStateModel> | null>(null);
 function useStateModel() {
@@ -186,12 +186,17 @@ export function SidebarBack({ onClick }: { onClick: () => void }) {
 }
 export function AppNavigation() {
   const user = useCurrentUser();
+  const offline = useOfflineSession();
   return (
     <nav className="sidebar-app-navigation" aria-label={tr("Apps")}>
       {apps
         .filter((app) => canAccess(user, app.path.slice(1)))
         .map((app) => (
-          <a key={app.path} href={appHref(app.path)}>
+          <a
+            key={app.path}
+            {...appLinkProps(app.path, offline)}
+            onClick={(event) => followOfflineLink(event, offline)}
+          >
             <AppIcon name={app.icon} />
             {app.name}
           </a>

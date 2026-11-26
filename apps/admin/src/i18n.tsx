@@ -57,6 +57,7 @@ export const localizeMessage = (message: string) =>
 // Re-render the application when the locale changes, preserving editor and playback state.
 export function LanguageBoundary({ children }: { children: () => ReactNode }) {
   const locale = useLanguage();
-  useEffect(setDocumentLanguage, [locale]);
+  const app = location.pathname.split("/")[1];
+  useEffect(setDocumentLanguage, [locale, app]);
   return children();
 }

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IDBFactory } from "fake-indexeddb";
 import { OfflineServiceStore, verifyService } from "../src/offline/store";
+import { chartIdentity } from "../src/musician/annotations";
 import { downloadService } from "../src/offline/download";
 import {
   verifyOfflineAccount,
@@ -54,6 +55,8 @@ function fixture(
 ) {
   const calls: string[] = [];
   let serviceReads = 0;
+  let capo = 2;
+  const pdfId = options.badPdf || options.interrupt ? "pdf-new" : "pdf-a";
   const request = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push(url);
@@ -66,10 +69,53 @@ function fixture(
       });
     }
     if (url === "/api/chart-preferences/services/service-a")
-      return Response.json({ "item-a": 2 });
+      return Response.json({ "item-a": capo });
+    if (url === "/api/chart-preferences/services/service-a/items/item-a") {
+      assert.equal(init?.method, "PATCH");
+      capo = JSON.parse(String(init?.body)).capo;
+      return Response.json({ capo });
+    }
     if (url === "/api/service-types") return Response.json({ types: [] });
-    if (url === "/api/songs/song-a") return Response.json(song);
-    if (url === "/api/resources/pdf-a") {
+    if (url === "/api/songs/song-a")
+      return Response.json({
+        ...song,
+        arrangements: song.arrangements.map((arrangement) => ({
+          ...arrangement,
+          resources: arrangement.resources.map((resource) =>
+            resource.kind === "pdf" ? { ...resource, id: pdfId } : resource,
+          ),
+        })),
+      });
+    if (url.startsWith("/api/chart-preferences/annotations/")) {
+      const doc = decodeURIComponent(url.split("/").at(-1)!);
+      assert.ok(
+        doc === "chart:" + chartIdentity(song.arrangements[0].chart) ||
+          doc === "pdf:" + pdfId,
+      );
+      return Response.json([
+        {
+          id: "275daf9b-54c7-47b3-8de1-5676ed72fd16",
+          mark: {
+            kind: "text",
+            at: [0.25, 0.25],
+            text: "Watch the lead",
+            color: "#123456",
+          },
+          anchor: doc.startsWith("pdf:")
+            ? { kind: "pdf", page: 0 }
+            : {
+                kind: "chart",
+                row: 0,
+                column: 0,
+                origin: [0, 0],
+                width: 100,
+                height: 25,
+                font: 16,
+              },
+        },
+      ]);
+    }
+    if (url === "/api/resources/" + pdfId) {
       if (options.interrupt) {
         options.interrupt.abort();
         options.interrupt.signal.throwIfAborted();
@@ -88,7 +134,6 @@ test("complete charts/PDF downloads survive cold reopening, exclude audio, and a
     "alice",
     "service-a",
     new AbortController().signal,
-    () => {},
     request,
     store,
   );
@@ -98,6 +143,13 @@ test("complete charts/PDF downloads survive cold reopening, exclude audio, and a
   assert.equal(saved.songs["song-a"].arrangements.length, 1);
   assert.equal(saved.songs["song-a"].arrangements[0].chart, "[C]Sing together");
   assert.equal(saved.preferences["item-a"], 2);
+  assert.equal(saved.annotations?.["arr-a:pdf:pdf-a"][0].anchor.kind, "pdf");
+  assert.equal(
+    saved.annotations?.[
+      "arr-a:chart:" + chartIdentity(song.arrangements[0].chart)
+    ][0].anchor.kind,
+    "chart",
+  );
   assert.equal(await saved.pdfs["pdf-a"].text(), await pdf.text());
   assert.ok(!calls.some((url) => url.includes("stem-a")));
   assert.equal(await reopened.get("bob", "service-a"), null);
@@ -114,7 +166,6 @@ test("cancelled, incomplete, changing-service and quota-failed updates preserve 
     "alice",
     "service-a",
     new AbortController().signal,
-    () => {},
     fixture().request,
     store,
   );
@@ -129,7 +180,6 @@ test("cancelled, incomplete, changing-service and quota-failed updates preserve 
         "alice",
         "service-a",
         signal,
-        () => {},
         fixture(options).request,
         store,
       ),
@@ -149,7 +199,6 @@ test("cancelled, incomplete, changing-service and quota-failed updates preserve 
       "alice",
       "service-a",
       new AbortController().signal,
-      () => {},
       fixture().request,
       new FullStore(factory, "atomic-test"),
     ),
@@ -167,7 +216,6 @@ test("clearing one service preserves the other service and unavailable storage n
     "alice",
     "service-a",
     new AbortController().signal,
-    () => {},
     fixture().request,
     store,
   );
@@ -184,7 +232,56 @@ test("clearing one service preserves the other service and unavailable storage n
     /unavailable/,
   );
 });
-test("offline identity remembers only account details, requires Charts access, and locks on sign-out", () => {
+test("cache refresh reuses PDFs and synchronizes pending transpose preferences", async () => {
+  const store = new OfflineServiceStore(new IDBFactory(), "refresh-test");
+  const signal = new AbortController().signal;
+  await downloadService("alice", "service-a", signal, fixture().request, store);
+  await store.updatePreference("alice", "service-a", "item-a", 7, true);
+  const { request, calls } = fixture();
+  await downloadService("alice", "service-a", signal, request, store);
+  assert.ok(!calls.includes("/api/resources/pdf-a"));
+  assert.ok(
+    calls.includes("/api/chart-preferences/services/service-a/items/item-a"),
+  );
+  const saved = await store.get("alice", "service-a");
+  assert.equal(saved?.preferences["item-a"], 7);
+  assert.deepEqual(saved?.pendingPreferences, {});
+});
+
+test("opening a service extends retention and listing does not", async () => {
+  const day = 86400000;
+  let now = Date.now();
+  const store = new OfflineServiceStore(
+    new IDBFactory(),
+    "retention-test",
+    () => now,
+  );
+  const signal = new AbortController().signal;
+  const first = await downloadService(
+    "alice",
+    "service-a",
+    signal,
+    fixture().request,
+    store,
+  );
+  await store.put({
+    ...first,
+    key: "alice:service-b",
+    service: { ...first.service, id: "service-b" },
+  });
+  now += 13 * day;
+  assert.equal((await store.list("alice")).length, 2);
+  assert.ok(await store.get("alice", "service-a"));
+  now += 2 * day;
+  assert.deepEqual(
+    (await store.list("alice")).map((record) => record.service.id),
+    ["service-a"],
+  );
+  now += 12 * day;
+  assert.equal(await store.get("alice", "service-a"), null);
+});
+
+test("offline identity restores the home screen without granting access to Charts", () => {
   const values = new Map<string, string>();
   const storage = {
     getItem: (key: string) => values.get(key) ?? null,
@@ -210,7 +307,34 @@ test("offline identity remembers only account details, requires Charts access, a
   forgetAccount(storage);
   assert.equal(readOfflineAccount(storage), null);
   rememberAccount(storage, { ...user, appAccess: ["songs"] });
-  assert.equal(readOfflineAccount(storage), null);
+  assert.equal(readOfflineAccount(storage)?.id, "alice");
+  assert.throws(() => verifyOfflineAccount(storage, "alice"), /not saved/);
   values.set(offlineAccountKey, "invalid");
   assert.equal(readOfflineAccount(storage), null);
+});
+
+test("clearing cached Charts services keeps unsynced transpose edits and other users' services", async () => {
+  const store = new OfflineServiceStore(new IDBFactory(), "clear-pending-test");
+  const saved = await downloadService(
+    "alice",
+    "service-a",
+    new AbortController().signal,
+    fixture().request,
+    store,
+  );
+  await store.put({
+    ...saved,
+    key: "alice:service-b",
+    service: { ...saved.service, id: "service-b" },
+  });
+  await store.put({ ...saved, key: "bob:service-a", user: "bob" });
+  await store.updatePreference("alice", "service-a", "item-a", 4, true);
+
+  assert.equal(await store.remove("alice", undefined, true), 1);
+  assert.equal(await store.get("alice", "service-b"), null);
+  assert.equal(
+    (await store.get("alice", "service-a"))?.pendingPreferences?.["item-a"],
+    4,
+  );
+  assert.ok(await store.get("bob", "service-a"));
 });

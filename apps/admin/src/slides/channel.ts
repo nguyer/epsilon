@@ -85,6 +85,7 @@ export function openSlidesChannel(
     subscription: Subscription;
     event: (event: SlideEvent) => void;
     status: (connected: boolean) => void;
+    unreachable?: () => void;
     error: (message: string) => void;
   },
   environment?: {
@@ -229,7 +230,10 @@ export function openSlidesChannel(
       }
     };
     current.onerror = () => {
-      if (!stopped && socket === current) options.status(false);
+      if (!stopped && socket === current) {
+        options.status(false);
+        options.unreachable?.();
+      }
     };
     current.onclose = (event) => {
       if (stopped || socket !== current) return;
@@ -244,6 +248,7 @@ export function openSlidesChannel(
         );
         return;
       }
+      options.unreachable?.();
       // Retry only a broken connection. There is no scheduled application refresh.
       retry = env.schedule(
         connect,

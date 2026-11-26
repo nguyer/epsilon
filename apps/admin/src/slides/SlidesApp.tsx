@@ -3,7 +3,13 @@ import { initialFrame, payload } from "./editor-state";
 import { chartChangedWarning } from "@church/slides-model";
 import { AppBrand, AccountToolbar } from "../AppHeader";
 import { AppIcon } from "../AppIcon";
-import { useCurrentUser, canAccess } from "../auth";
+import { useCurrentUser, useOfflineSession, canAccess } from "../auth";
+import {
+  emptyOutput,
+  localCue,
+  offlinePresentations,
+} from "./offline-presentation";
+import { useLocalOutputs, useLocalScreen } from "./local-outputs";
 import {
   readThemeReturn,
   themeReturnItem,
@@ -13,7 +19,7 @@ import { SlideThemes, mergeThemeCatalog } from "./SlideThemes";
 import type { ThemeCatalog } from "@church/slides-model";
 import { ConfidenceCanvas } from "./ConfidenceMonitor";
 import { PresentationAssets, usePresentationMedia } from "./preparation";
-import { slideResources, type SlideResources } from "@church/slides-model";
+import { slideResources } from "@church/slides-model";
 import { WallClock } from "./Clock";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -24,7 +30,7 @@ import {
   type OutputState,
   type RecordState,
 } from "@church/slides-model";
-import type { ServicePlan } from "@church/planning-model";
+import type { ServicePlan, ServiceType } from "@church/planning-model";
 import { openSlidesChannel, applyLive, applySnapshot } from "./channel";
 import "./slides.css";
 import "./appearance.css";
@@ -43,6 +49,7 @@ import type { ServiceItemInput } from "@church/planning-model";
 import { SlideCanvas } from "./SlideCanvas";
 import { SlideEditor, type SlideEditorHandle } from "./SlideEditor";
 import { moveSlide, arrowDirection, type Direction } from "./navigation";
+const offlineServiceTypes: ServiceType[] = [];
 type Session = { token: string; name: string };
 async function request<T>(
   path: string,
@@ -72,13 +79,6 @@ async function request<T>(
     );
   return data;
 }
-const emptyOutput: OutputState = {
-  itemId: null,
-  slideId: null,
-  text: "",
-  style: defaultStyle,
-  blank: true,
-};
 function useReadyOutput(
   output: OutputState,
   ready: boolean,
@@ -108,8 +108,7 @@ function SlidePlaceholders({ grid = false }: { grid?: boolean }) {
 }
 export function AudienceScreen({ serviceId }: { serviceId: string }) {
   useKeepAwake("slides");
-  const [resources, setResources] = useState<SlideResources>([]);
-  const [output, setOutput] = useState(emptyOutput),
+  const [output, setOutput] = useState<OutputState>(),
     [connected, setConnected] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -121,16 +120,25 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
         if (event.type === "output") {
           setOutput(event.output);
         }
-        if (event.type === "resources") setResources(event.resources);
       },
     });
     return () => channel.close();
   }, [serviceId]);
+  const { frame: local, bootstrap } = useLocalScreen(serviceId, "audience");
+  const frame =
+    local && (local.active || !connected)
+      ? local.output
+      : (output ?? bootstrap ?? emptyOutput);
+  // The controller prepares the full presentation. The output only needs the current frame.
   const preparation = usePresentationMedia(
-    resources,
-    output.blank ? undefined : output,
+    [],
+    frame.blank ? undefined : frame,
+    undefined,
+    !!local?.active || !navigator.onLine,
+    false,
+    true,
   );
-  const displayed = useReadyOutput(output, preparation.frameReady, serviceId);
+  const displayed = useReadyOutput(frame, preparation.frameReady, serviceId);
   return (
     <div className="audience-screen" ref={host}>
       <PresentationAssets.Provider value={preparation.ready}>
@@ -145,7 +153,7 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
         >
           <SlidesIcon name="fullscreen" />
         </button>
-        {!connected && (
+        {!connected && !local?.active && (
           <span>{tr("Connection lost · holding last slide")}</span>
         )}
       </div>
@@ -154,8 +162,11 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
 }
 export function SlidesApp({ exit }: { exit: () => void }) {
   const currentUser = useCurrentUser();
+  const userId = currentUser!.id;
+  const offline = useOfflineSession();
   const canPlan = canAccess(currentUser, "plans");
-  const [session, setSession] = useState<Session | null>(() => {
+  const session = useMemo<Session | null>(() => {
+    if (offline) return null;
     try {
       return JSON.parse(
         sessionStorage.getItem("church.slides.session") || "null",
@@ -163,7 +174,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     } catch {
       return null;
     }
-  });
+  }, [currentUser, offline]);
+  const token = session?.token;
   const exportAbort = useRef<AbortController | null>(null);
   const [exportProgress, setExportProgress] = useState<{
     done: number;
@@ -218,14 +230,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     exportAbort.current?.abort();
     setExportProgress(null);
   }
-  const [services, setServices] = useState<ServicePlan[]>([]),
+  const [liveServices, setServices] = useState<ServicePlan[]>([]),
     [serviceId, setServiceId] = useState(
       () =>
         routeId("slides") ||
         readThemeReturn(new URL(location.href))?.serviceId ||
         "",
     ),
-    [room, setRoom] = useState<Room | null>(null),
+    [serverRoom, setRoom] = useState<Room | null>(null),
     [itemId, setItemId] = useState(
       () =>
         new URLSearchParams(location.search).get("item") ??
@@ -244,11 +256,29 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     [connected, setConnected] = useState(false),
     [busy, setBusy] = useState(false);
   const [catalogReady, setCatalogReady] = useState(false);
+  const [transportLost, setTransportLost] = useState(false);
+  const [savedServices, setSavedServices] = useState<ServicePlan[]>([]);
+  const [savedRoom, setSavedRoom] = useState<Room | null>(null);
+  const [cacheReady, setCacheReady] = useState(false);
+  const [localFrame, setLocalFrame] = useState<{
+    serviceId: string;
+    output: OutputState;
+  } | null>(null);
+  const localMode = offline || (!connected && transportLost);
+  const services = localMode ? savedServices : liveServices;
+  const room =
+    serverRoom?.service.id === serviceId
+      ? serverRoom
+      : localMode && savedRoom?.service.id === serviceId
+        ? savedRoom
+        : null;
+  const canPresent =
+    !!room && !room.service.isTemplate && (connected || localMode);
   const returnToItem = useRef<ThemeReturn | null>(
     readThemeReturn(new URL(location.href)),
   );
-  const [themes, setThemes] = useState(() =>
-    location.pathname.startsWith("/slides/themes"),
+  const [themes, setThemes] = useState(
+    () => !offline && location.pathname.startsWith("/slides/themes"),
   );
   const [themeCatalog, setThemeCatalog] = useState<ThemeCatalog | null>(null);
   const updateThemes = (next: ThemeCatalog) =>
@@ -256,6 +286,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   const [settings, setSettings] = useState(() =>
     location.pathname.endsWith("/settings"),
   );
+  const [cachePaused, setCachePaused] = useState(false);
+  const clearingCache = useRef(false);
+  useEffect(() => {
+    if (!settings) {
+      clearingCache.current = false;
+      setCachePaused(false);
+    }
+  }, [settings]);
   const [acknowledgingWarning, setAcknowledgingWarning] = useState(false);
   const sidebar = useSidebar();
   const [sidebarItems, setSidebarItems] = useState(() =>
@@ -323,17 +361,25 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   );
 
   useEffect(() => {
-    if (!session) return;
+    if (!token) {
+      setConnected(false);
+      if (offline) setTransportLost(true);
+      return;
+    }
     setConnected(false);
     const connection = openSlidesChannel({
       subscription: {
         role: "controller",
         serviceId: serviceId || null,
-        token: session.token,
+        token,
         clientId: clientId.current,
       },
       status: setConnected,
-      error: setError,
+      unreachable: () => setTransportLost(true),
+      error: (message) => {
+        setTransportLost(false);
+        setError(message);
+      },
       event: (event) => {
         if (event.type === "snapshot") {
           if ((event.room?.service.id ?? "") !== selectedService.current)
@@ -341,6 +387,19 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           if (event.themes) updateThemes(event.themes);
           setServices(event.services);
           setCatalogReady(true);
+          setError("");
+          setTransportLost(false);
+          setLocalFrame(null);
+          if (event.room && !clearingCache.current) {
+            const presentation = event.room;
+            const plan = event.services.find(
+              ({ id }) => id === presentation.service.id,
+            );
+            if (plan)
+              void offlinePresentations
+                .put(userId, plan, presentation)
+                .catch(() => {});
+          }
           if (event.room && preferLiveOnEntry.current) {
             preferLiveOnEntry.current = false;
             const selection = serviceEntry(event.room);
@@ -365,12 +424,53 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       connection.close();
       if (channel.current === connection) channel.current = null;
     };
-  }, [session]);
+  }, [token, userId, offline]);
   useEffect(() => {
     channel.current?.selectService(serviceId || null);
-  }, [session, serviceId]);
+  }, [token, serviceId]);
+  useEffect(() => {
+    if (!localMode) return;
+    let active = true;
+    setCacheReady(false);
+    void Promise.all([
+      offlinePresentations.list(userId),
+      serviceId ? offlinePresentations.get(userId, serviceId) : null,
+    ])
+      .then(([available, cached]) => {
+        if (!active) return;
+        setSavedServices(available);
+        setSavedRoom(cached);
+        if (!cached) return;
+        if (preferLiveOnEntry.current) {
+          preferLiveOnEntry.current = false;
+          const selection = serviceEntry(cached);
+          setItemId(selection.itemId);
+          setPreview(selection.preview);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setSavedServices([]);
+        setSavedRoom(null);
+      })
+      .finally(() => {
+        if (active) setCacheReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [localMode, userId, serviceId]);
   const item = room?.items.find((i) => i.id === itemId) ?? room?.items[0];
-  const live = (room?.live.data as OutputState | null) ?? emptyOutput;
+  const live =
+    localMode && localFrame?.serviceId === serviceId
+      ? localFrame.output
+      : ((room?.live.data as OutputState | null) ?? emptyOutput);
+  useLocalOutputs(
+    serviceId,
+    localMode && canPresent,
+    live,
+    connected && canPresent,
+  );
   const slides = item?.slides ?? [];
   const chosen = slides[Math.min(preview, slides.length - 1)];
   useEffect(() => {
@@ -472,6 +572,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     setSidebarItems(true);
     setDirections([]);
     setRemoteCue(null);
+    setLocalFrame(null);
+    setSavedRoom(null);
+    setCacheReady(false);
     armed.current = null;
     selectedService.current = id;
     preferLiveOnEntry.current = true;
@@ -648,9 +751,20 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     presentationResources,
     hasLiveFrame ? (live.blank ? undefined : live) : firstPresentationFrame,
     item?.style,
+    localMode,
+    cachePaused,
   );
+  async function clearCachedServices() {
+    clearingCache.current = true;
+    preparation.stop();
+    setCachePaused(true);
+    await offlinePresentations.clear(userId);
+    setSavedServices([]);
+    setSavedRoom(null);
+  }
   const displayed = useReadyOutput(live, preparation.frameReady, serviceId);
-  const roomLoading = !!serviceId && room?.service.id !== serviceId && !error;
+  const roomLoading =
+    !!serviceId && !room && !error && (!localMode || !cacheReady);
   const canOpenOutputs =
     !!room && room.service.id === serviceId && preparation.frameReady;
   const [previewService, setPreviewService] = useState("");
@@ -660,7 +774,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   const showOutputs =
     canOpenOutputs ||
     (room?.service.id === serviceId && previewService === serviceId);
-  const showProgress = preparation.done < preparation.total;
+  const showProgress = !localMode && preparation.done < preparation.total;
+  const connectionLabel = !serviceId
+    ? tr("Choose a service")
+    : connected
+      ? tr("Connected")
+      : localMode && canPresent
+        ? tr("Presenting on this device")
+        : tr("Reconnecting; live controls paused");
   function edit() {
     if (!item) return;
     setError("");
@@ -673,13 +794,24 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     selection?: { item: DeckItem; slideId: string },
   ) {
     if (
-      !session ||
       !room ||
-      !connected ||
+      !canPresent ||
       sending.current ||
       (blank === undefined && (!selection || editing))
     )
       return false;
+    if (localMode) {
+      const next = localCue(
+        room,
+        live,
+        blank !== undefined
+          ? { blank }
+          : { itemId: selection!.item.id, slideId: selection!.slideId },
+      );
+      if (!next) return false;
+      setLocalFrame({ serviceId, output: next });
+      return true;
+    }
     const socket = channel.current;
     if (!socket) return false;
     sending.current = true;
@@ -713,10 +845,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       settings ||
       themes ||
       planDialog ||
-      !session ||
       !room ||
       !item ||
-      !connected ||
+      !canPresent ||
       busy ||
       room.service.isTemplate
     )
@@ -730,10 +861,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       settings ||
       themes ||
       planDialog ||
-      !session ||
       !room ||
       !item ||
-      !connected ||
+      !canPresent ||
       room.service.id !== serviceId
     ) {
       setDirections([]);
@@ -792,7 +922,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     room,
     item,
     chosen,
-    connected,
+    canPresent,
+    localMode,
+    live,
     busy,
     serviceId,
   ]);
@@ -808,8 +940,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         editing || settings || themes || planDialog,
         typing,
       );
-      if (!direction || !session || !room || !item || !connected || busy)
-        return;
+      if (!direction || !canPresent || !item || busy) return;
       event.preventDefault();
       navigate(direction);
     }
@@ -820,14 +951,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     room,
     item,
     chosen,
-    connected,
+    canPresent,
     busy,
     editing,
     settings,
     themes,
     planDialog,
   ]);
-  if (!session)
+  if (!session && !offline)
     return (
       <div className="slides-app" data-appearance={appearance}>
         <p className="content">{tr("Please sign in again to continue.")}</p>
@@ -867,20 +998,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             <span
               className={`toolbar-connection ${connected ? "connected" : "disconnected"}`}
               role="status"
-              aria-label={
-                serviceId
-                  ? connected
-                    ? tr("Connected")
-                    : tr("Reconnecting; live controls paused")
-                  : tr("Choose a service")
-              }
-              title={
-                serviceId
-                  ? connected
-                    ? tr("Connected")
-                    : tr("Reconnecting; live controls paused")
-                  : tr("Choose a service")
-              }
+              aria-label={connectionLabel}
+              title={connectionLabel}
             >
               ●
             </span>
@@ -1013,7 +1132,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           ref={themeEditor}
           catalog={themeCatalog}
           update={updateThemes}
-          token={session.token}
+          token={token ?? ""}
           connected={connected}
           returnTo={returnToItem.current}
           back={finishThemes}
@@ -1023,21 +1142,27 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           <Sidebar>
             <ServiceSelector
               services={services}
+              serviceTypes={localMode ? offlineServiceTypes : undefined}
               selected={serviceId}
               choose={(id) => void chooseService(id)}
               disabled={busy}
             />
           </Sidebar>
           <SlidesSettings
-            themes={() => {
-              setSettings(false);
-              setThemes(true);
-              writeRoute("/slides/themes");
-            }}
+            themes={
+              connected
+                ? () => {
+                    setSettings(false);
+                    setThemes(true);
+                    writeRoute("/slides/themes");
+                  }
+                : undefined
+            }
             keepAwake={keepAwake}
             appearance={appearance}
             change={changeAppearance}
             saved={appearanceSaved}
+            clearCachedServices={clearCachedServices}
             back={() => setSettings(false)}
           />
         </div>
@@ -1048,18 +1173,31 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               {error}
             </p>
           )}
+          {localMode && cacheReady && serviceId && !room && (
+            <p role="status">
+              {tr(
+                "Open this presentation while connected before using it offline.",
+              )}
+            </p>
+          )}
+          {localMode && cacheReady && !serviceId && !savedServices.length && (
+            <p role="status">
+              {tr("No presentations are available offline yet.")}
+            </p>
+          )}
           <div className="slides-layout shared-slides-layout">
             <Sidebar>
               <SidebarLevels
                 showItems={sidebarItems}
                 services={
-                  !catalogReady && !error ? (
+                  !(localMode ? cacheReady : catalogReady) && !error ? (
                     <div className="slides-order">
                       <SlidePlaceholders />
                     </div>
                   ) : (
                     <ServiceSelector
                       services={services}
+                      serviceTypes={localMode ? offlineServiceTypes : undefined}
                       selected={serviceId}
                       choose={(id) => void chooseService(id)}
                       disabled={busy}
@@ -1153,7 +1291,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                       }
                     });
                   }}
-                  mediaToken={session!.token}
+                  mediaToken={token ?? ""}
                   sidebar={formatSidebar}
                   presence={setEditorPresence}
                   done={() => {
@@ -1199,7 +1337,12 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                   <div className="editor-toolbar">
                     <h2>{item?.title ?? tr("Slides")}</h2>
                     <button
-                      disabled={!item || busy || !!room?.service.archivedAt}
+                      disabled={
+                        !item ||
+                        !connected ||
+                        busy ||
+                        !!room?.service.archivedAt
+                      }
                       className="secondary slide-edit-button"
                       onClick={edit}
                     >
@@ -1258,7 +1401,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                             setPreview(n);
                           }}
                           onDoubleClick={() => {
-                            if (editing || busy || !connected || !item) return;
+                            if (editing || busy || !canPresent || !item) return;
                             armed.current = null;
                             setDirections([]);
                             setPreview(n);
@@ -1369,9 +1512,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                   </div>
                   <button
                     disabled={
-                      busy ||
-                      !connected ||
-                      (live.blank && !live.text && !live.media)
+                      busy || !canPresent || (live.blank && !live.itemId)
                     }
                     className="secondary"
                     onClick={() => void take(!live.blank)}
@@ -1387,12 +1528,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     <button
                       aria-label={tr("Previous slide")}
                       title={tr("Previous slide")}
-                      disabled={
-                        !item ||
-                        busy ||
-                        !connected ||
-                        !!room?.service.isTemplate
-                      }
+                      disabled={!item || busy || !canPresent}
                       onClick={() => navigate(-1)}
                     >
                       <svg
@@ -1406,12 +1542,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     <button
                       aria-label={tr("Next slide")}
                       title={tr("Next slide")}
-                      disabled={
-                        !item ||
-                        busy ||
-                        !connected ||
-                        !!room?.service.isTemplate
-                      }
+                      disabled={!item || busy || !canPresent}
                       onClick={() => navigate(1)}
                     >
                       <svg

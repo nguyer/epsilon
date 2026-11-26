@@ -88,7 +88,27 @@ function offlineShell(): Plugin {
           readFile(new URL("./src/" + path, import.meta.url), "utf8"),
         ),
       );
-      const source = [shell, store.replace(/^export /gm, ""), video].join("\n");
+      const messageKey =
+        "Could not verify the offline app. Reconnect and reopen εpsilon.";
+      const offlineText = Object.fromEntries(
+        await Promise.all(
+          ["en", "es"].map(async (locale) => {
+            const catalog = JSON.parse(
+              await readFile(
+                new URL(
+                  "../../packages/i18n/src/" + locale + ".json",
+                  import.meta.url,
+                ),
+                "utf8",
+              ),
+            );
+            return [locale, catalog[messageKey]];
+          }),
+        ),
+      );
+      const source = [shell, store.replace(/^export /gm, ""), video]
+        .join("\n")
+        .replace("__EPSILON_OFFLINE_TEXT__", JSON.stringify(offlineText));
       const hash = createHash("sha256").update(source);
       for (const name of files) {
         const entry = bundle[name];
@@ -111,13 +131,7 @@ function offlineShell(): Plugin {
           )
           .replace(
             "__EPSILON_FILES__",
-            JSON.stringify(
-              files
-                .filter(
-                  (path) => !/^assets\/barlow-latin-.*\.woff2?$/.test(path),
-                )
-                .map((path) => "/" + path),
-            ),
+            JSON.stringify(files.map((path) => "/" + path)),
           ),
       });
     },

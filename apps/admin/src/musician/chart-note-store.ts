@@ -8,6 +8,7 @@ type Cache = {
   records: StoredChartMark[];
   pending: Pending[];
   migrated: string[];
+  syncedAt?: number;
 };
 
 export class ChartNoteDocument {
@@ -17,10 +18,16 @@ export class ChartNoteDocument {
   private listeners = new Set<() => void>();
   private syncing = false;
   private syncAgain = false;
+  private syncedAt = 0;
   private cacheKey: string;
   private path: string;
 
-  constructor(userId: string, arrangementId: string, document: string) {
+  constructor(
+    userId: string,
+    arrangementId: string,
+    document: string,
+    offline?: { records: StoredChartMark[]; savedAt: number },
+  ) {
     this.cacheKey = [
       "epsilon.chart-notes.v2",
       userId,
@@ -39,9 +46,14 @@ export class ChartNoteDocument {
         this.notes.records = storedChartMark.array().parse(value.records);
         this.pending = new Map(value.pending);
         this.migrated = new Set(value.migrated);
+        this.syncedAt = value.syncedAt ?? 0;
       }
     } catch {
       this.notes.error = tr("Saved annotations could not be read.");
+    }
+    if (offline && offline.savedAt >= this.syncedAt) {
+      this.notes.records = this.mergePending(offline.records);
+      this.syncedAt = offline.savedAt;
     }
   }
 
@@ -103,6 +115,7 @@ export class ChartNoteDocument {
           records: this.notes.records,
           pending: [...this.pending],
           migrated: [...this.migrated],
+          syncedAt: this.syncedAt,
         }),
       );
     } catch {
@@ -119,9 +132,22 @@ export class ChartNoteDocument {
     void this.sync();
   };
 
+  private mergePending(server: StoredChartMark[]) {
+    const records = new Map(server.map((entry) => [entry.id, entry]));
+    for (const [id, entry] of this.pending) {
+      if (entry) records.set(id, entry);
+      else records.delete(id);
+    }
+    return [...records.values()];
+  }
+
   private syncWhenVisible = () => {
-    if (document.visibilityState === "visible") void this.sync();
+    if (document.visibilityState === "visible") this.refresh();
   };
+
+  refresh() {
+    if (this.listeners.size) void this.sync();
+  }
 
   private sync = async () => {
     if (!navigator.onLine) return;
@@ -154,12 +180,8 @@ export class ChartNoteDocument {
           undefined,
           AbortSignal.timeout(10000),
         );
-        const records = new Map(server.map((entry) => [entry.id, entry]));
-        for (const [id, entry] of this.pending) {
-          if (entry) records.set(id, entry);
-          else records.delete(id);
-        }
-        this.update([...records.values()], "");
+        this.syncedAt = Date.now();
+        this.update(this.mergePending(server), "");
         this.persist();
       } while (this.syncAgain);
     } catch {

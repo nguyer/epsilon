@@ -12,18 +12,78 @@ import {
   useRef,
   useState,
 } from "react";
-import { PresentationAssets } from "./preparation";
-import { mediaUrl, type MediaReference } from "@church/slides-model";
-import { posters, acquireVideo, releaseVideo } from "./media-cache";
-export function usePoster(media: MediaReference, enabled = true) {
+import { PresentationAssets, type ReadyAsset } from "./preparation";
+import {
+  mediaUrl,
+  mediaThumbnailUrl,
+  type MediaReference,
+} from "@church/slides-model";
+import {
+  posters,
+  videoStills,
+  acquireVideo,
+  releaseVideo,
+} from "./media-cache";
+function usePresentationAsset(url: string, keep: boolean) {
+  const prepared = useContext(PresentationAssets);
+  const retained = useRef<{ url: string; asset: ReadyAsset } | undefined>(
+    undefined,
+  );
+  const preparedAsset = prepared?.get(url);
+  const asset = preparedAsset?.source
+    ? preparedAsset
+    : keep && retained.current?.url === url
+      ? retained.current.asset
+      : preparedAsset;
+
+  useLayoutEffect(() => {
+    if (!keep || !asset) {
+      retained.current = undefined;
+      return;
+    }
+    retained.current = { url, asset };
+    return asset.retain?.();
+  }, [keep, url, asset?.source, asset?.retain]);
+
+  return asset;
+}
+
+function usePoster(
+  media: MediaReference,
+  enabled: boolean,
+  failed: readonly string[],
+  keep: boolean,
+  videoAsset: ReadyAsset | undefined,
+) {
+  const prepared = useContext(PresentationAssets);
+  const thumbnail = usePresentationAsset(mediaThumbnailUrl(media), keep);
+  const cached =
+    thumbnail?.localSource && !failed.includes(thumbnail.localSource)
+      ? thumbnail.localSource
+      : undefined;
+  const localVideo =
+    videoAsset?.localSource ??
+    (videoAsset?.loadLocal ? videoAsset.source : undefined);
+  const loadLocal = videoAsset?.loadLocal;
   const [poster, setPoster] = useState<{ id: string; url: string } | null>(
     null,
   );
   useEffect(() => {
-    if (media.kind !== "video" || !enabled) return;
+    if (media.kind !== "video" || !enabled || cached) return;
+    const pending = localVideo
+      ? videoStills
+          .get({ ...media, source: localVideo })
+          .catch(async (error) => {
+            const fallback = await loadLocal?.();
+            if (!fallback) throw error;
+            return videoStills.get({ ...media, source: fallback });
+          })
+      : prepared === null || thumbnail?.source
+        ? posters.get(media)
+        : undefined;
+    if (!pending) return;
     let active = true;
-    void posters
-      .get(media)
+    void pending
       .then((url) => {
         if (active) setPoster({ id: media.id, url });
       })
@@ -31,8 +91,20 @@ export function usePoster(media: MediaReference, enabled = true) {
     return () => {
       active = false;
     };
-  }, [media.id, media.kind, enabled]);
-  return poster?.id === media.id ? poster.url : undefined;
+  }, [
+    media.id,
+    media.kind,
+    enabled,
+    cached,
+    localVideo,
+    loadLocal,
+    prepared === null,
+    thumbnail?.source,
+  ]);
+  const generated = poster?.id === media.id ? poster.url : undefined;
+  return (
+    cached ?? (generated && !failed.includes(generated) ? generated : undefined)
+  );
 }
 export function MediaLayer({
   media,
@@ -49,34 +121,103 @@ export function MediaLayer({
 }) {
   const prepared = useContext(PresentationAssets);
   const original = mediaUrl(media);
-  const preferred =
-    prepared?.get(original)?.source ??
-    (prepared === null ? original : undefined);
-  const [failedSource, setFailedSource] = useState<string>();
-  const [errorSource, setErrorSource] = useState<string>();
-  const source = preferred && failedSource === preferred ? original : preferred;
-  const error = !!source && errorSource === source;
-  const video = useRef<HTMLVideoElement>(null),
-    [blocked, setBlocked] = useState(false),
-    poster = usePoster(media, !playing && !!source);
+  const keepBackground = background && playing;
+  const asset = usePresentationAsset(original, keepBackground);
+  const [failures, setFailures] = useState<{
+    asset: string;
+    sources: string[];
+  }>();
+  const playbackKey = asset?.source ?? original;
+  const failedSources = failures?.asset === playbackKey ? failures.sources : [];
+  const [localFallback, setLocalFallback] = useState<{
+    key: string;
+    source?: string;
+  }>();
+  const loadLocal = asset?.loadLocal;
+  const tryLocal =
+    !!loadLocal && !!asset?.source && failedSources.includes(asset.source);
+  const fallback =
+    localFallback?.key === playbackKey ? localFallback : undefined;
+  const fallbackPending = tryLocal && !fallback;
+  useEffect(() => {
+    if (!tryLocal || !loadLocal) return;
+    let active = true;
+    void loadLocal().then((source) => {
+      if (active) setLocalFallback({ key: playbackKey, source });
+    });
+    return () => {
+      active = false;
+    };
+  }, [tryLocal, loadLocal, playbackKey]);
+  const sources =
+    prepared === null
+      ? [original]
+      : [
+          asset?.source,
+          asset?.localSource,
+          fallback?.source,
+          fallbackPending ? undefined : asset?.networkSource,
+        ];
+  const source = sources.find((url) => url && !failedSources.includes(url));
+  const error = !source && !fallbackPending && failedSources.length > 0;
+  const [failedPoster, setFailedPoster] = useState<{
+    id: string;
+    urls: string[];
+  }>();
+  const [videoFrame, setVideoFrame] = useState<string>();
+  const video = useRef<HTMLVideoElement>(null);
+  const [blocked, setBlocked] = useState(false);
+  const showStill =
+    media.kind === "video" &&
+    (!playing || (background && (!source || videoFrame !== source)));
+  const poster = usePoster(
+    media,
+    showStill,
+    failedPoster?.id === media.id ? failedPoster.urls : [],
+    keepBackground,
+    asset,
+  );
+  const [loadedPoster, setLoadedPoster] = useState<string>();
+  const resolved = !!asset;
   const videoHost = useRef<HTMLSpanElement>(null);
   const ready = useRef(onReady);
   ready.current = onReady;
   useLayoutEffect(() => {
     if (media.kind !== "video" || !playing || !source || !videoHost.current)
       return;
+    let active = true;
     const node = acquireVideo(media, background, source);
     video.current = node;
     node.className = `slide-media ${background ? "" : "media-content"}`;
     node.muted = background || silent;
     node.loop = background;
-    node.onloadeddata = () => ready.current?.();
-    node.onplaying = () => ready.current?.();
+    node.style.opacity = background && node.readyState < 2 ? "0" : "";
+    const frameReady = () => {
+      node.style.opacity = "";
+      setVideoFrame(source);
+      ready.current?.();
+    };
+    node.onloadeddata = frameReady;
+    node.onplaying = frameReady;
     node.onerror = failed;
     videoHost.current.appendChild(node);
     if (node.error) failed();
-    if (node.readyState >= 2) ready.current?.();
+    if (node.readyState >= 2) frameReady();
+    setBlocked(false);
+    void node.play().catch((reason: DOMException) => {
+      if (!active) return;
+      if (reason.name === "NotSupportedError" || node.error) failed();
+      else if (reason.name === "NotAllowedError") setBlocked(true);
+    });
+    const retryLocal =
+      loadLocal && source === asset?.source
+        ? window.setTimeout(() => {
+            if (node.readyState < 2 && !node.error) failed();
+          }, 5000)
+        : undefined;
     return () => {
+      active = false;
+      window.clearTimeout(retryLocal);
       node.onloadeddata = null;
       node.onplaying = null;
       node.onerror = null;
@@ -84,57 +225,77 @@ export function MediaLayer({
       video.current = null;
       releaseVideo(media, node, background, source);
     };
-  }, [media.id, media.kind, playing, background, silent, source]);
-  useEffect(() => {
-    const node = video.current;
-    if (!node) return;
-    let active = true;
-    setBlocked(false);
-    if (playing)
-      void node.play().catch((reason: DOMException) => {
-        if (!active) return;
-        if (reason.name === "NotSupportedError") failed();
-        else if (reason.name === "NotAllowedError") setBlocked(true);
-      });
-    else node.pause();
-    return () => {
-      active = false;
-      node.pause();
-    };
-  }, [playing, media.id, background, silent, source]);
+  }, [
+    media.id,
+    media.kind,
+    playing,
+    background,
+    silent,
+    source,
+    asset?.source,
+    loadLocal,
+    playbackKey,
+  ]);
   const className = `slide-media ${background ? "" : "media-content"}`;
   function failed() {
-    if (source !== original) {
-      setFailedSource(source);
-      return;
-    }
-    setErrorSource(source);
-    ready.current?.();
+    if (!source) return;
+    setVideoFrame(undefined);
+    setFailures((previous) => {
+      const list = previous?.asset === playbackKey ? previous.sources : [];
+      return list.includes(source)
+        ? previous
+        : { asset: playbackKey, sources: [...list, source] };
+    });
   }
+  useEffect(() => {
+    if (!playing || (poster && loadedPoster !== poster)) return;
+    if (
+      (!source && !fallbackPending && (error || resolved)) ||
+      (blocked && poster)
+    )
+      ready.current?.();
+  }, [
+    playing,
+    source,
+    fallbackPending,
+    error,
+    resolved,
+    blocked,
+    poster,
+    loadedPoster,
+  ]);
   return (
     <>
-      {media.kind === "image" ? (
-        source && (
-          <img
-            className={className}
-            src={source}
-            alt=""
-            onLoad={() => ready.current?.()}
-            onError={failed}
-          />
-        )
-      ) : !playing ? (
-        <>
-          {poster && (
-            <img
-              className={className}
-              src={poster}
-              alt=""
-              onLoad={() => ready.current?.()}
-            />
-          )}
-        </>
-      ) : (
+      {media.kind === "image" && source && (
+        <img
+          className={className}
+          src={source}
+          alt=""
+          onLoad={() => ready.current?.()}
+          onError={failed}
+        />
+      )}
+      {showStill && poster && (
+        <img
+          className={className}
+          src={poster}
+          alt=""
+          onLoad={() => {
+            setLoadedPoster(poster);
+            if (!playing) ready.current?.();
+          }}
+          onError={() =>
+            setFailedPoster((previous) => ({
+              id: media.id,
+              urls: [
+                ...(previous?.id === media.id ? previous.urls : []),
+                poster,
+              ],
+            }))
+          }
+        />
+      )}
+      {media.kind === "video" && playing && (
         <span ref={videoHost} style={{ display: "contents" }} />
       )}
       {error && (
@@ -194,7 +355,7 @@ export function SlideBackground({
     return () => clearTimeout(timeout);
   }, [incoming?.key, incoming?.visible, layers.length]);
   return (
-    <div className="slide-backgrounds" aria-hidden="true">
+    <div className="slide-backgrounds" aria-hidden={!playing}>
       {layers.map((layer) => (
         <div
           key={layer.key}

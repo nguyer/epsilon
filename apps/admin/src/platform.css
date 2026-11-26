@@ -546,3 +546,9 @@
   :is(button, input, select, textarea, a, [tabindex]):focus {
   outline: none;
 }
+
+:is(.home-apps, .sidebar-app-navigation, .app-launcher-links)
+  a[aria-disabled="true"]:not([href]) {
+  opacity: 0.55;
+  filter: grayscale(1);
+}

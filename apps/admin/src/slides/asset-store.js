@@ -39,10 +39,10 @@ export function prune() {
   });
 }
 
-export function cachedAsset(url, touchInterval = 0) {
+export function cachedAssetRecord(url, touchInterval = 0) {
   return transaction((store) => {
     const request = store.get(url);
-    let blob;
+    let cached;
     request.onsuccess = () => {
       const entry = request.result;
       if (!entry) return;
@@ -51,10 +51,49 @@ export function cachedAsset(url, touchInterval = 0) {
         store.delete(url);
         return;
       }
-      blob = entry.blob;
+      cached = entry;
       if (now - entry.accessed >= touchInterval)
         store.put({ ...entry, accessed: now });
     };
-    return () => blob;
+    return () => cached;
+  });
+}
+
+export async function cachedAsset(url, touchInterval = 0) {
+  return (await cachedAssetRecord(url, touchInterval))?.blob;
+}
+
+export function clearPresentationMedia(retained) {
+  return transaction((store) => {
+    const cursor = store.openKeyCursor();
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (!row) return;
+      const url = row.primaryKey;
+      if (
+        typeof url === "string" &&
+        url.startsWith("/api/media/assets/") &&
+        !retained.has(url)
+      )
+        store.delete(url);
+      row.continue();
+    };
+  });
+}
+
+export function storeGeneratedThumbnail(url, videoUrl, blob) {
+  return transaction((store) => {
+    const video = store.getKey(videoUrl);
+    video.onsuccess = () => {
+      if (!video.result) return;
+      const request = store.get(url);
+      request.onsuccess = () => {
+        if (
+          !request.result?.blob?.size ||
+          Date.now() - request.result.accessed >= lifetime
+        )
+          store.put({ url, blob, accessed: Date.now() });
+      };
+    };
   });
 }

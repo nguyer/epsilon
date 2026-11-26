@@ -1,6 +1,6 @@
 import { t as tr, localizeMessage } from "./i18n";
 import { getLanguage, setLanguage, useLanguage } from "./i18n";
-import { appHref } from "./routes";
+import { appHref, supportsOfflineRoute, followOfflineLink } from "./routes";
 import {
   pendingLogoutKey,
   offlineAccountKey,
@@ -89,13 +89,14 @@ export async function signOut() {
 }
 export function AuthGate({ children }: { children: ReactNode }) {
   useLanguage();
+  const path = location.pathname.split("/")[1] || "";
   const [chartsLightMode] = useBrowserBoolean(chartsLightModeKey, false);
   useEffect(() => {
     if (location.pathname.split("/")[1] === "charts")
       document.documentElement.dataset.bootAppearance = chartsLightMode
         ? "light"
         : "dark";
-  }, [chartsLightMode]);
+  }, [chartsLightMode, path]);
   useEffect(
     () =>
       trackInputModality(document, (value) => {
@@ -126,8 +127,24 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
     let active = true,
       checking = false;
+    let retry: number | undefined;
+    const scheduleRetry = () => {
+      if (
+        !active ||
+        retry !== undefined ||
+        !navigator.onLine ||
+        document.visibilityState !== "visible"
+      )
+        return;
+      retry = window.setTimeout(() => {
+        retry = undefined;
+        void check();
+      }, 5000);
+    };
     const check = async () => {
       if (checking) return;
+      window.clearTimeout(retry);
+      retry = undefined;
       checking = true;
       let accessRejected = false;
       try {
@@ -152,8 +169,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
         });
         if (!active) return;
         if (res.ok) {
-          const u = await res.json();
+          const u = await res.json().catch(() => null);
           if (!active) return;
+          // A proxy can return a status page instead of a session during an outage.
+          if (!u || typeof u.id !== "string" || typeof u.token !== "string")
+            throw new TypeError(tr("The server is unavailable."));
           setLanguage(u.language, u.defaultLanguage);
           setAudioCacheUser(u.id);
           setUser(u);
@@ -203,6 +223,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           setUser(saved);
           setOffline(true);
           setError("");
+          scheduleRetry();
         } else
           setError(
             tr(
@@ -214,7 +235,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
         if (active) setLoaded(true);
       }
     };
-    const disconnected = () => setOffline(true);
+    const disconnected = () => {
+      setOffline(true);
+      scheduleRetry();
+    };
     const visible = () => {
       if (document.visibilityState === "visible" && navigator.onLine)
         void check();
@@ -222,6 +246,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
     void check();
     const accountChanged = (event: StorageEvent) => {
       if (event.key === offlineAccountKey && event.newValue === null) {
+        window.clearTimeout(retry);
+        retry = undefined;
         setUser(null);
         setOffline(false);
         setAudioCacheUser(null);
@@ -235,6 +261,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", visible);
     return () => {
       active = false;
+      window.clearTimeout(retry);
       window.removeEventListener("storage", accountChanged);
       window.removeEventListener(reconnectEvent, check);
       window.removeEventListener("online", check);
@@ -322,7 +349,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
         </main>
       </div>
     );
-  const path = location.pathname.split("/")[1] || "";
   const allowed =
     path === "" ||
     path === "account" ||
@@ -330,7 +356,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return (
     <Auth.Provider value={user}>
       <OfflineSession.Provider value={offline}>
-        <SidebarProvider>
+        <SidebarProvider key={path}>
           <div
             key={user.id}
             className="platform-app"
@@ -338,15 +364,34 @@ export function AuthGate({ children }: { children: ReactNode }) {
               path === "charts" && !chartsLightMode ? "dark" : "light"
             }
           >
-            {offline && path !== "charts" ? (
+            {offline && !supportsOfflineRoute("/" + path) ? (
               <main className="content">
                 <h1>{tr("εpsilon is offline")}</h1>
                 <p>
                   {tr(
-                    "Downloaded services are available in Charts. Connect to use the other apps.",
+                    "You can open saved services in Charts or Slides while offline.",
                   )}
                 </p>
-                <a href={appHref("/charts")}>{tr("Open Charts")}</a>
+                {canAccess(user, "charts") && (
+                  <p>
+                    <a
+                      href={appHref("/charts")}
+                      onClick={(event) => followOfflineLink(event, offline)}
+                    >
+                      {tr("Open Charts")}
+                    </a>
+                  </p>
+                )}
+                {canAccess(user, "slides") && (
+                  <p>
+                    <a
+                      href={appHref("/slides")}
+                      onClick={(event) => followOfflineLink(event, offline)}
+                    >
+                      {tr("Open Slides")}
+                    </a>
+                  </p>
+                )}
               </main>
             ) : allowed ? (
               children

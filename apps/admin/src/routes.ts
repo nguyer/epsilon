@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import { t as tr } from "./i18n";
 export const apps = [
   {
@@ -43,6 +44,52 @@ export const apps = [
     icon: "user",
   },
 ] as const;
+export function supportsOfflineRoute(path: string) {
+  return path === "/" || /^\/(charts|slides)(?:\/|$)/.test(path);
+}
+
+export function appLinkProps(path: string, offline: boolean) {
+  return offline && !supportsOfflineRoute(path)
+    ? { role: "link", "aria-disabled": true as const }
+    : { href: appHref(path) };
+}
+
+export const offlineNavigationEvent = "epsilon-offline-navigation";
+
+export function offlineLinkTarget(
+  event: MouseEvent<HTMLAnchorElement>,
+  offline: boolean,
+) {
+  return offline &&
+    !event.defaultPrevented &&
+    event.button === 0 &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    !event.altKey &&
+    event.currentTarget.origin === location.origin &&
+    supportsOfflineRoute(event.currentTarget.pathname)
+    ? event.currentTarget.pathname +
+        event.currentTarget.search +
+        event.currentTarget.hash
+    : null;
+}
+
+export function openOfflineRoute(path: string) {
+  history.pushState(null, "", path);
+  window.dispatchEvent(new Event(offlineNavigationEvent));
+}
+
+export function followOfflineLink(
+  event: MouseEvent<HTMLAnchorElement>,
+  offline: boolean,
+) {
+  const path = offlineLinkTarget(event, offline);
+  if (!path) return;
+  event.preventDefault();
+  openOfflineRoute(path);
+}
+
 export function routeId(
   section: string,
   part: "services" | "songs" = "services",
@@ -105,6 +152,7 @@ export function appHref(path: string) {
   return path;
 }
 export function canonicalRoute(url: URL) {
+  if (url.pathname === "/index.html") return "/" + url.search;
   for (const [oldPath, newPath] of [
     ["/planning", "/plans"],
     ["/music-stand", "/charts"],

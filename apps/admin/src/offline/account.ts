@@ -29,8 +29,7 @@ export function readOfflineAccount(
       typeof u.name !== "string" ||
       !["User", "Admin"].includes(u.userType) ||
       !Array.isArray(u.appAccess) ||
-      !u.appAccess.every((app: unknown) => typeof app === "string") ||
-      !canAccess(u, "charts")
+      !u.appAccess.every((app: unknown) => typeof app === "string")
     )
       return null;
     return {
@@ -71,7 +70,8 @@ export function verifyOfflineAccount(
   storage: Pick<Storage, "getItem">,
   user: string,
 ) {
-  if (readOfflineAccount(storage)?.id !== user)
+  const account = readOfflineAccount(storage);
+  if (account?.id !== user || !canAccess(account, "charts"))
     throw new Error(
       tr(
         "Offline account access is not saved. Allow website storage and sign in again before downloading.",

@@ -1,5 +1,12 @@
 import { t as tr } from "../i18n";
 let watchingController = false;
+function prepareShellFiles() {
+  reportShellFiles();
+  if (navigator.onLine)
+    navigator.serviceWorker.controller?.postMessage({
+      type: "PREPARE_OFFLINE_SHELL",
+    });
+}
 function reportShellFiles() {
   const files = [
     ...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>(
@@ -25,6 +32,7 @@ function reportShellFiles() {
     });
 }
 let registration: Promise<ServiceWorkerRegistration> | undefined;
+let checkedUpdateAt = 0;
 export function registerOfflineShell() {
   if (
     !window.isSecureContext ||
@@ -37,22 +45,31 @@ export function registerOfflineShell() {
     watchingController = true;
     navigator.serviceWorker.addEventListener(
       "controllerchange",
-      reportShellFiles,
+      prepareShellFiles,
     );
-    window.addEventListener("pageshow", reportShellFiles);
+    window.addEventListener("pageshow", prepareShellFiles);
     window.addEventListener("focus", reportShellFiles);
   }
   registration ??= navigator.serviceWorker
     .register("/sw.js", { updateViaCache: "none" })
-    .then((result) => {
-      reportShellFiles();
-      return result;
-    })
     .catch((error) => {
       registration = undefined;
       throw error;
     });
-  return registration;
+  return registration.then((result) => {
+    prepareShellFiles();
+    if (
+      result.active &&
+      !result.installing &&
+      Date.now() - checkedUpdateAt >= 30_000
+    ) {
+      checkedUpdateAt = Date.now();
+      void result.update().catch(() => {
+        // The installed worker continues serving the current cache.
+      });
+    }
+    return result;
+  });
 }
 export async function verifyOfflineShell() {
   if (!window.isSecureContext)

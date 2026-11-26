@@ -5,6 +5,70 @@ const urls = new Set(
   FILES.map((path) => new URL(path, self.location.origin).href),
 );
 const clientFiles = new Map();
+const availabilityText = __EPSILON_OFFLINE_TEXT__;
+const shellFiles = FILES.filter((path) => path !== "/index.html").concat(
+  "/index.html",
+);
+let preparation;
+function matchShellFile(cache, request) {
+  // These are versioned, same-origin static files, never user-specific responses.
+  return cache.match(request, { ignoreVary: true });
+}
+async function populateShell(cache, files) {
+  // Avoid starting hundreds of requests at once on a mobile connection.
+  for (let start = 0; start < files.length; start += 12) {
+    await cache.addAll(
+      files
+        .slice(start, start + 12)
+        .map((path) => new Request(path, { cache: "reload" })),
+    );
+  }
+}
+async function missingShellFiles(cache) {
+  const present = await Promise.all(
+    shellFiles.map((path) => matchShellFile(cache, path)),
+  );
+  return shellFiles.filter((_, index) => !present[index]);
+}
+function repairShell() {
+  if (self.navigator?.onLine === false) return Promise.resolve();
+  preparation ??= (async () => {
+    const cache = await caches.open(CACHE);
+    const missing = await missingShellFiles(cache);
+    await populateShell(cache, missing);
+  })()
+    .catch(() => {
+      // The existing files are still usable; retry at the next online launch.
+    })
+    .finally(() => {
+      preparation = undefined;
+    });
+  return preparation;
+}
+async function previouslyCached(request) {
+  for (const name of (await caches.keys()).reverse()) {
+    if (name === CACHE || !name.startsWith("epsilon-shell-")) continue;
+    const match = await matchShellFile(await caches.open(name), request);
+    if (match) return match;
+  }
+}
+function offlinePage() {
+  const locale = self.navigator?.language?.startsWith("es") ? "es" : "en";
+  return new Response(
+    '<!doctype html><html lang="' +
+      locale +
+      '"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>εpsilon</title><body><main><h1>εpsilon</h1><p>' +
+      availabilityText[locale] +
+      "</p></main></body></html>",
+    {
+      status: 503,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    },
+  );
+}
 async function pruneUnusedShells() {
   const clients = await self.clients.matchAll({
     type: "window",
@@ -38,9 +102,7 @@ self.addEventListener("install", (event) => {
     (async () => {
       try {
         const cache = await caches.open(CACHE);
-        await cache.addAll(
-          FILES.map((path) => new Request(path, { cache: "reload" })),
-        );
+        await populateShell(cache, shellFiles);
         // Activate only after the entire new shell is available. Open pages keep
         // running their existing code and can still fetch their older assets.
         await self.skipWaiting();
@@ -86,17 +148,58 @@ self.addEventListener("message", (event) => {
     event.waitUntil(pruneUnusedShells());
     return;
   }
+  if (event.data?.type === "PREPARE_OFFLINE_SHELL") {
+    event.waitUntil(repairShell());
+    return;
+  }
   if (event.data?.type !== "VERIFY_OFFLINE_SHELL" || !event.ports[0]) return;
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      const complete = (
-        await Promise.all(FILES.map((path) => cache.match(path)))
-      ).every(Boolean);
+      await repairShell();
+      const complete = (await missingShellFiles(cache)).length === 0;
       event.ports[0].postMessage({ ready: complete, version: CACHE });
     })(),
   );
 });
+async function freshHome(request) {
+  const controller = new AbortController();
+  let timer;
+  try {
+    return await Promise.race([
+      fetch(request, {
+        cache: "no-cache",
+        redirect: "error",
+        signal: controller.signal,
+      }).then(async (response) => {
+        if (
+          !response.ok ||
+          response.redirected ||
+          !/^text\/html(?:;|$)/i.test(
+            response.headers.get("Content-Type") ?? "",
+          )
+        )
+          return undefined;
+        // Keep the timeout in effect until the HTML itself has arrived.
+        const html = await response.clone().text();
+        return html.includes('id="root"') &&
+          html.includes('name="application-name" content="εpsilon"')
+          ? response
+          : undefined;
+      }),
+      new Promise((resolve) => {
+        timer = setTimeout(() => {
+          resolve(undefined);
+          controller.abort();
+        }, 1500);
+      }),
+    ]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 self.addEventListener("fetch", (event) => {
   const request = event.request,
     url = new URL(request.url);
@@ -106,36 +209,32 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/api/")
   )
     return;
+  const home = url.pathname === "/" || url.pathname === "/index.html";
   const navigation =
-    request.mode === "navigate" &&
-    (url.pathname === "/" || /^\/charts(?:\/|$)/.test(url.pathname));
+    (request.mode === "navigate" || request.destination === "document") &&
+    (home || /^\/(?:charts|slides|music-stand)(?:\/|$)/.test(url.pathname));
   const appAsset = url.pathname.startsWith("/assets/");
   if (!navigation && !urls.has(url.href) && !appAsset) return;
   event.respondWith(
     (async () => {
-      const cache = await caches.open(CACHE);
-      // The dashboard must pick up new builds while open Charts instances keep
-      // their versioned offline shell. Never cache a partial new build here.
-      if (navigation && url.pathname === "/") {
-        try {
-          const response = await fetch(request, {
-            cache: "no-cache",
-            signal: AbortSignal.timeout(3000),
-          });
-          if (response.ok) return response;
-        } catch {}
+      const cacheKey = navigation ? "/index.html" : request;
+      let cached;
+      try {
+        const cache = await caches.open(CACHE);
+        cached = await matchShellFile(cache, cacheKey);
+        if (!cached && (appAsset || navigation))
+          cached = await previouslyCached(cacheKey);
+      } catch {
+        // Storage can be temporarily unavailable when a Home Screen app wakes up.
       }
-      const cached = await cache.match(navigation ? "/index.html" : request);
-      if (cached) return cached;
-      if (appAsset) {
-        // An open page can request a lazy chunk or font from its previous build.
-        for (const name of await caches.keys()) {
-          if (!name.startsWith("epsilon-shell-") || name === CACHE) continue;
-          const previous = await (await caches.open(name)).match(request);
-          if (previous) return previous;
+      if (navigation) {
+        if ((home || !cached) && self.navigator?.onLine !== false) {
+          const latest = await freshHome(request);
+          if (latest) return latest;
         }
+        return cached ?? offlinePage();
       }
-      return fetch(request);
+      return cached ?? fetch(request);
     })(),
   );
 });

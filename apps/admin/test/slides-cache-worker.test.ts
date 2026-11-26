@@ -29,8 +29,9 @@ test("the Slides worker downloads in priority order, reuses hits and expires by 
         onmessage: (event: { data: unknown }) => {
           void event;
         },
-        postMessage(message: { url: string; blob?: Blob }) {
+        postMessage(message: { url: string; blob?: Blob; stored?: boolean }) {
           assert.ok(message.blob);
+          assert.equal(message.stored, true);
           delivered.push(message.url);
           if (delivered.length === urls.length) resolve(delivered);
         },
@@ -102,6 +103,7 @@ test("cached slide videos answer Safari's range probe without using the network"
         url: path,
         blob: new Blob(["abcdef"], { type: "video/mp4" }),
         accessed: Date.now(),
+        version: "video-v2",
       },
       fetch: () => assert.fail("Cache hit went to the network"),
       self: {
@@ -114,12 +116,28 @@ test("cached slide videos answer Safari's range probe without using the network"
     },
   );
   await seed;
-  function request(range: string) {
+  function request(
+    range: string,
+    method = "GET",
+    ifRange?: string,
+    target = path,
+    version?: string,
+  ) {
     return new Promise<Response>((resolve) =>
       onFetch({
-        request: new Request(origin + path + "?slides-cache=1", {
-          headers: { Range: range },
-        }),
+        request: new Request(
+          origin +
+            target +
+            "?slides-cache=1" +
+            (version ? "&v=" + version : ""),
+          {
+            method,
+            headers: {
+              Range: range,
+              ...(ifRange ? { "If-Range": ifRange } : {}),
+            },
+          },
+        ),
         respondWith: resolve,
       }),
     );
@@ -133,4 +151,164 @@ test("cached slide videos answer Safari's range probe without using the network"
   const suffix = await request("bytes=-2");
   assert.equal(await suffix.text(), "ef");
   assert.equal((await request("bytes=9-")).status, 416);
+  const head = await request("bytes=0-1", "HEAD");
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("Content-Length"), "6");
+  assert.equal(await head.text(), "");
+  const conditional = await request("bytes=0-1", "GET", '"old-etag"');
+  assert.equal(conditional.status, 200);
+  assert.equal(await conditional.text(), "abcdef");
+  const refreshed = await request(
+    "bytes=0-1",
+    "GET",
+    '"video-v2"',
+    path,
+    "video-v2",
+  );
+  assert.equal(refreshed.status, 206);
+  assert.equal(await refreshed.text(), "ab");
+  assert.equal(
+    (await request("bytes=0-1", "GET", undefined, path, "video-v1")).status,
+    404,
+  );
+  const miss = await request(
+    "bytes=0-1",
+    "GET",
+    undefined,
+    path.replace("11111111", "22222222"),
+  );
+  assert.equal(miss.status, 404);
+});
+
+test("the Slides worker verifies video byte counts and returns a version without cloning cached videos", async () => {
+  const indexedDB = new IDBFactory();
+  const requests: string[] = [];
+  type Result = {
+    url: string;
+    version?: string;
+    blob?: Blob;
+    stored?: boolean;
+    video?: boolean;
+  };
+  async function run(cacheOnly: boolean, length: number) {
+    return new Promise<Result>((resolve) => {
+      const self = {
+        onmessage: (_event: { data: unknown }) => {},
+        postMessage: resolve,
+      };
+      runInNewContext(worker, {
+        self,
+        indexedDB,
+        IDBKeyRange,
+        Response,
+        AbortController,
+        setTimeout,
+        clearTimeout,
+        fetch(url: string) {
+          requests.push(url);
+          return new Response("video", {
+            headers: {
+              "Content-Type": "video/mp4",
+              "Content-Length": String(length),
+            },
+          });
+        },
+      });
+      self.onmessage({
+        data: [
+          {
+            url: current,
+            kind: "media",
+            urgent: true,
+            rangePlayback: true,
+            cacheOnly,
+          },
+        ],
+      });
+    });
+  }
+
+  assert.deepEqual(Object.keys(await run(false, 6)), ["url"]);
+  assert.deepEqual(Object.keys(await run(true, 5)), ["url"]);
+  const stored = await run(false, 5);
+  assert.equal(stored.stored, true);
+  assert.equal(stored.video, true);
+  assert.ok(stored.version);
+  assert.equal(stored.blob, undefined);
+  const reopened = await run(true, 5);
+  assert.equal(reopened.version, stored.version);
+  assert.equal(reopened.blob, undefined);
+  assert.deepEqual(requests, [current, current]);
+});
+
+test("generated thumbnail bytes survive service switches without replacing an existing thumbnail", async () => {
+  const indexedDB = new IDBFactory();
+  const data = await runInNewContext(
+    store +
+      `
+      (async () => {
+        const url = "/api/media/assets/test/thumbnail";
+        const videoUrl = "/api/media/assets/test/content";
+        await storeGeneratedThumbnail(url, videoUrl, new Blob(["orphan"], { type: "image/jpeg" }));
+        if (await cachedAsset(url)) throw new Error("Generated thumbnail was saved without its video");
+        await transaction((store) => {
+          store.put({ url: videoUrl, blob: new Blob(["video"]), accessed: Date.now() });
+        });
+        await storeGeneratedThumbnail(url, videoUrl, new Blob(["first still"], { type: "image/jpeg" }));
+        await storeGeneratedThumbnail(url, videoUrl, new Blob(["second still"], { type: "image/jpeg" }));
+        return await (await cachedAsset(url)).text();
+      })()
+    `,
+    { indexedDB, IDBKeyRange, Blob, Date },
+  );
+  assert.equal(data, "first still");
+});
+
+test("popouts read cached media without a download lock and leave misses to native playback", async () => {
+  const indexedDB = new IDBFactory();
+  const context = { indexedDB, IDBKeyRange, Blob, Date };
+  await runInNewContext(
+    store +
+      `transaction((store) => {
+      store.put({ url: "/current.mp4", blob: new Blob(["video"], { type: "video/mp4" }), accessed: Date.now(), version: "cached" });
+    })`,
+    context,
+  );
+  type Message = { url: string; stored?: boolean; version?: string };
+  const results = await new Promise<Message[]>((resolve) => {
+    const delivered: Message[] = [];
+    const self = {
+      onmessage: (_event: { data: unknown }) => {},
+      postMessage(message: Message) {
+        delivered.push(message);
+        if (delivered.length === 2) resolve(delivered);
+      },
+    };
+    runInNewContext(worker, {
+      ...context,
+      self,
+      Response,
+      AbortController,
+      setTimeout,
+      clearTimeout,
+      navigator: {
+        locks: {
+          request: () => assert.fail("The popout tried a download lock"),
+        },
+      },
+      fetch: () => assert.fail("The popout downloaded a file before playback"),
+    });
+    self.onmessage({
+      data: [current, later].map((url) => ({
+        url,
+        kind: "media",
+        streamUncached: true,
+        rangePlayback: true,
+      })),
+    });
+  });
+  assert.equal(results[0].stored, true);
+  assert.equal(results[0].version, "cached");
+  assert.deepEqual(Object.keys(results[1]), ["url"]);
+  assert.equal(results[1].url, later);
 });
