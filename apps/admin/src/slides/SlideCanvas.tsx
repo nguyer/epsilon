@@ -27,6 +27,7 @@ import {
 import { PresentationAssets, slideFont } from "./preparation";
 import {
   defaultStyle,
+  type OutputState,
   type SlideMedia,
   type SlideStyle,
 } from "@church/slides-model";
@@ -46,6 +47,7 @@ type SlideCanvasProps = {
   text: string;
   style: SlideStyle;
   blank?: boolean;
+  blackoutTransition?: OutputState["blackoutTransition"];
   label: string;
   editable?: boolean;
   onChange?: (text: string) => void;
@@ -53,6 +55,7 @@ type SlideCanvasProps = {
 };
 type ContentFrame = Pick<SlideCanvasProps, "media" | "text" | "style"> & {
   key: string;
+  blank: boolean;
 };
 
 export function SlideCanvas(props: SlideCanvasProps) {
@@ -61,12 +64,14 @@ export function SlideCanvas(props: SlideCanvasProps) {
     style,
     media,
     blank = false,
+    blackoutTransition,
     label,
     editable = false,
     playMedia = false,
     cueKey,
   } = props;
-  const key = cueKey ?? "current";
+  const key = blank ? "blackout" : (cueKey ?? "current");
+  const transitions = blackoutTransition ?? style;
   const previous = useRef<ContentFrame | undefined>(undefined);
   const primed = useRef<string | undefined>(undefined);
   const [fade, setFade] = useState<{
@@ -77,19 +82,17 @@ export function SlideCanvas(props: SlideCanvasProps) {
     ready: boolean;
   } | null>(null);
   const contentTransition =
-    style.contentTransition ?? defaultStyle.contentTransition;
+    transitions.contentTransition ?? defaultStyle.contentTransition;
   const duration =
     contentTransition === "cut"
       ? 0
-      : (style.contentTransitionMs ?? defaultStyle.contentTransitionMs);
+      : (transitions.contentTransitionMs ?? defaultStyle.contentTransitionMs);
 
   useLayoutEffect(() => {
     const outgoing = previous.current;
-    previous.current = blank ? undefined : { key, style, text, media };
-    if (blank) {
-      primed.current = undefined;
-      setFade(null);
-    } else if (outgoing && outgoing.key !== key) {
+    previous.current = { key, style, text, media, blank };
+    if (blank) primed.current = undefined;
+    if (outgoing && outgoing.key !== key) {
       const animate =
         cueKey &&
         !editable &&
@@ -104,8 +107,9 @@ export function SlideCanvas(props: SlideCanvasProps) {
               from,
               to: key,
               duration,
-              sequential: contentTransition === "fade-through",
-              ready: !media || primed.current === key,
+              sequential:
+                contentTransition === "fade-through" && !from.blank && !blank,
+              ready: blank || !media || primed.current === key,
             };
       });
     }
@@ -129,12 +133,13 @@ export function SlideCanvas(props: SlideCanvasProps) {
   }, [fade]);
 
   const backgroundTransition =
-    style.backgroundTransition ?? defaultStyle.backgroundTransition;
+    transitions.backgroundTransition ?? defaultStyle.backgroundTransition;
   const backgroundMs =
     backgroundTransition === "cut"
       ? 0
-      : (style.backgroundTransitionMs ?? defaultStyle.backgroundTransitionMs);
-  const activeFade = !blank && fade?.to === key ? fade : null;
+      : (transitions.backgroundTransitionMs ??
+        defaultStyle.backgroundTransitionMs);
+  const activeFade = fade?.to === key ? fade : null;
   const delay = activeFade?.sequential ? activeFade.duration / 2 : 0;
   const phaseDuration = activeFade ? activeFade.duration - delay : undefined;
   return (
@@ -154,16 +159,17 @@ export function SlideCanvas(props: SlideCanvasProps) {
         textAlign: style.align,
       }}
     >
-      {!blank && (
-        <SlideBackground
-          media={media?.kind === "video" ? undefined : style.backgroundMedia}
-          color={media?.kind === "video" ? "#000" : style.background}
-          playing={playMedia}
-          fadeMs={backgroundMs}
-          sequential={backgroundTransition === "fade-through"}
-        />
-      )}
-      {activeFade && (
+      <SlideBackground
+        media={
+          blank || media?.kind === "video" ? undefined : style.backgroundMedia
+        }
+        color={blank || media?.kind === "video" ? "#000000" : style.background}
+        playing={playMedia}
+        fadeMs={backgroundMs}
+        sequential={backgroundTransition === "fade-through"}
+        blackout={blank}
+      />
+      {activeFade && !activeFade.from.blank && (
         <SlideContent
           key={activeFade.from.key}
           {...props}

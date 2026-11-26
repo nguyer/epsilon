@@ -15,8 +15,12 @@
   inset: 2% 2% 14%;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  overflow: hidden auto;
   line-height: 1;
+}
+.confidence-lines {
+  flex: none;
+  margin-block: auto;
 }
 .confidence-current {
   display: flex;
@@ -31,17 +35,6 @@
 }
 .confidence-chords {
   color: rgb(255, 133, 27);
-  position: relative;
-  height: 1em;
-  white-space: pre;
-}
-.confidence-chords > span {
-  position: absolute;
-  top: 0;
-  line-height: 1;
-}
-.confidence-chords > span > span {
-  font-size: 1em;
 }
 .confidence-lyrics {
   color: #fff;

@@ -57,37 +57,20 @@ export function confidenceLayout(
   height: number,
 ) {
   const scale = Math.min(width / 1280, height / 720);
-  const source = output.lines.map(confidenceRows);
-  let font = 96 * scale;
-  function layout() {
-    const columns = Math.max(1, Math.floor((width * 0.96) / (font * 0.61)));
-    const rows = source.flatMap((row) => wrapConfidenceRow(row, columns));
-    const next =
-      output.nextLine || output.nextChords?.length
-        ? wrapConfidenceRow(
-            confidenceRows({
-              text: output.nextLine,
-              chords: output.nextChords ?? [],
-            }),
-            columns,
-          )
-        : [];
-    const units =
-      rows.reduce(
-        (sum, row) => sum + (row.chords && row.text ? 2 : 1) + 0.04,
-        0,
-      ) +
-      next.reduce(
-        (sum, row) => sum + (row.chords && row.text ? 2 : 1) + 0.04,
-        0,
-      ) +
-      (next.length ? 0.25 : 0);
-    return { rows, next, units };
-  }
-  let fitted = layout();
-  while (font > scale && fitted.units * font > height * 0.84) {
-    font = Math.max(scale, font - scale);
-    fitted = layout();
-  }
-  return { ...fitted, font };
+  const font = Math.max(1, 56 * scale);
+  const columns = Math.max(1, Math.floor((width * 0.96) / (font * 0.61)));
+  const rows = output.lines.flatMap((line) =>
+    wrapConfidenceRow(confidenceRows(line), columns),
+  );
+  const next =
+    output.nextLine || output.nextChords?.length
+      ? wrapConfidenceRow(
+          confidenceRows({
+            text: output.nextLine,
+            chords: output.nextChords ?? [],
+          }),
+          columns,
+        )
+      : [];
+  return { rows, next, font };
 }

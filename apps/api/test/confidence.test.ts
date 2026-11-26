@@ -64,7 +64,7 @@ test(
         name: "Original",
         musicalKey: "C",
         chart:
-          "{sov:Verse}\n[C]We [G]sing\n[F]Together\n{eov}\n{soc:Chorus}\n[Am]Always\n{eoc}",
+          "{sov:Verse}\n[C] We [G]sing\n[F]Together\n{eov}\n{soc:Chorus}\n[Am]Always\n{eoc}",
       });
       let plan = await call("POST", "/api/services", {
         title: "Confidence fixture",
@@ -112,11 +112,12 @@ test(
       assert.deepEqual(firstEvent.output.nextChords, [
         { column: 0, chord: "Am" },
       ]);
+      assert.equal(first.data.text.startsWith("We sing"), true);
       assert.deepEqual(firstEvent.output.lines[0], {
-        text: "We sing",
+        text: " We sing",
         chords: [
           { column: 0, chord: "C" },
-          { column: 3, chord: "G" },
+          { column: 4, chord: "G" },
         ],
       });
       // Editing only the next cue's chords must push an update at the same live revision.
@@ -159,7 +160,12 @@ test(
         revision: 1,
         sourceHash: prayer.sourceHash,
         data: {
-          style: prayer.style,
+          style: {
+            ...prayer.style,
+            contentTransition: "cut",
+            backgroundTransition: "fade-through",
+            backgroundTransitionMs: 1800,
+          },
           slides: [{ id: randomUUID(), text: "Updated prayer cue" }],
         },
       });
@@ -169,10 +175,22 @@ test(
       assert.equal(cueUpdate.output.itemStartedAt, started);
 
       stageMessage = once(stage.socket, "message");
-      await call("PUT", base + "/live", {
+      const blanked = await call("PUT", base + "/live", {
         revision: second.revision,
         blank: true,
+        itemId: prayer.id,
       });
+      assert.equal(blanked.data.slideId, second.data.slideId);
+      assert.deepEqual(blanked.data.style, second.data.style);
+      assert.equal(blanked.data.blackoutTransition.contentTransition, "cut");
+      assert.equal(
+        blanked.data.blackoutTransition.backgroundTransition,
+        "fade-through",
+      );
+      assert.equal(
+        blanked.data.blackoutTransition.backgroundTransitionMs,
+        1800,
+      );
       const blackout = JSON.parse(String((await stageMessage)[0]));
       assert.equal(blackout.output.lines[0].text, "Always");
       assert.equal(blackout.output.itemStartedAt, started);
@@ -190,6 +208,21 @@ test(
       const publicOutput = await call("GET", `/api/slides/output/${serviceId}`);
       assert.equal("confidence" in publicOutput.output, false);
       assert.equal(publicOutput.output.text, "Always");
+      assert.deepEqual(
+        publicOutput.output.blackoutTransition,
+        blanked.data.blackoutTransition,
+      );
+      const restored = await call("PUT", base + "/live", {
+        revision: blanked.revision,
+        blank: false,
+        itemId: prayer.id,
+      });
+      assert.equal(restored.data.blank, false);
+      assert.equal(restored.data.slideId, second.data.slideId);
+      assert.deepEqual(
+        restored.data.blackoutTransition,
+        blanked.data.blackoutTransition,
+      );
       const closed = once(reconnected.socket, "close");
       reconnected.socket.send(
         JSON.stringify({ type: "select-service", serviceId }),

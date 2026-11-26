@@ -21,7 +21,11 @@ export function ConfidenceCanvas({
   output?: ConfidenceState;
 }) {
   const host = useRef<HTMLDivElement>(null),
+    content = useRef<HTMLDivElement>(null),
     now = useClockNow();
+  useLayoutEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [output.lines, output.nextLine, output.nextChords]);
   const [size, setSize] = useState({ width: 1280, height: 720 });
   useLayoutEffect(() => {
     if (!host.current) return;
@@ -47,19 +51,25 @@ export function ConfidenceCanvas({
       role="img"
       aria-label={tr("Confidence monitor")}
     >
-      <div className="confidence-content" style={{ fontSize: font }}>
-        <div className="confidence-current">
-          {rows.map((line, index) => (
-            <ConfidenceRow key={index} line={line} />
-          ))}
-        </div>
-        {next.length > 0 && (
-          <div className="confidence-next">
-            {next.map((line, index) => (
+      <div
+        ref={content}
+        className="confidence-content"
+        style={{ fontSize: font }}
+      >
+        <div className="confidence-lines">
+          <div className="confidence-current">
+            {rows.map((line, index) => (
               <ConfidenceRow key={index} line={line} />
             ))}
           </div>
-        )}
+          {next.length > 0 && (
+            <div className="confidence-next">
+              {next.map((line, index) => (
+                <ConfidenceRow key={index} line={line} />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
       <div className="confidence-times" style={{ fontSize: 48 * scale }}>
         <time
@@ -133,20 +143,7 @@ export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
 function ConfidenceRow({ line }: { line: { text: string; chords: string } }) {
   return (
     <div className="confidence-line">
-      {line.chords && (
-        <div className="confidence-chords" aria-label={line.chords.trim()}>
-          {Array.from(line.chords.matchAll(/\S+/gu), (match) => (
-            <span
-              key={match.index}
-              style={{
-                left: `${Array.from(line.chords.slice(0, match.index)).length * 0.602}em`,
-              }}
-            >
-              <span>{match[0]}</span>
-            </span>
-          ))}
-        </div>
-      )}
+      {line.chords && <pre className="confidence-chords">{line.chords}</pre>}
       {(line.text || !line.chords) && (
         <pre className="confidence-lyrics">{line.text || " "}</pre>
       )}

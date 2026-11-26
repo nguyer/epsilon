@@ -12,13 +12,14 @@ import {
   type DeckItem,
   type OutputState,
 } from "@church/slides-model";
+import { parseChart } from "../src/musician/chord-chart";
 import { elapsedTime } from "../src/slides/Clock";
 import {
   confidenceLayout,
   wrapConfidenceRow,
 } from "../src/slides/confidence-layout";
 
-test("confidence wrapping preserves chord anchors and enlarges long lines without clipping", () => {
+test("confidence wraps chord anchors at a consistent size for a given screen", () => {
   assert.deepEqual(
     wrapConfidenceRow(
       confidenceRows(chordLine("[C]We sing [G/B]together")),
@@ -38,9 +39,15 @@ test("confidence wrapping preserves chord anchors and enlarges long lines withou
     itemStartedAt: null,
   };
   const layout = confidenceLayout(output, 1280, 720);
-  assert.ok(layout.font >= 50, `Room-readable font: ${layout.font}`);
+  const short = { ...output, lines: [chordLine("[C]Sing")], nextLine: "" };
+  const dense = {
+    ...output,
+    lines: Array.from({ length: 8 }, () => output.lines[0]),
+  };
+  assert.equal(layout.font, confidenceLayout(short, 1280, 720).font);
+  assert.equal(layout.font, confidenceLayout(dense, 1280, 720).font);
+  assert.equal(confidenceLayout(short, 640, 360).font, layout.font / 2);
   assert.ok(layout.rows.length > 2);
-  assert.ok(layout.units * layout.font <= 720 * 0.84);
   for (const row of [...layout.rows, ...layout.next]) {
     assert.ok(
       Math.max(Array.from(row.text).length, Array.from(row.chords).length) *
@@ -205,7 +212,6 @@ test("Spanish headers create sections and instrumental sections project one blan
   assert.equal(instrumental.nextChords?.[0].chord, "F");
   const layout = confidenceLayout(cue, 1280, 720);
   assert.ok(layout.next[0].chords.includes("G/B"));
-  assert.ok(layout.units * layout.font <= 720 * 0.84);
   assert.equal(lyricLines("[Verso]\n[C] [G]\n[C]Letra").lines.length, 1);
 });
 test("upcoming chords retain Unicode lyric anchors across slides and service items", () => {
@@ -236,7 +242,6 @@ test("upcoming chords retain Unicode lyric anchors across slides and service ite
   ]);
   const layout = confidenceLayout(output, 1280, 720);
   assert.equal(layout.next[0].chords.indexOf("D/F#"), 6);
-  assert.ok(layout.units * layout.font <= 720 * 0.84);
   const other = { ...item, id: "other" },
     across = confidenceForSlide(
       [item, other],
@@ -249,4 +254,32 @@ test("upcoming chords retain Unicode lyric anchors across slides and service ite
   const chorus = lyricLines("[Coro]\n[C]Canta\n[Verso]\n[G]Verso\n{chorus}");
   assert.equal(chorus.lines.at(-1)?.text, "Canta");
   assert.equal(chorus.lines.at(-1)?.chords?.[0].chord, "C");
+});
+
+test("Confidence and Charts share pickup spacing for the current and upcoming lyrics", () => {
+  const chart = "[F#m7] Amazing [C]grace\n[G/B]   How [Am]sweet";
+  const lines = lyricLines(chart).lines;
+  const item = {
+    id: "song",
+    kind: "song",
+    lines,
+    slides: lyricSlides(lines, { ...defaultStyle, linesPerSlide: 1 }),
+  } as DeckItem;
+  const [first, second] = item.slides;
+  assert.equal(first.text, "Amazing grace");
+  assert.equal(second.text, "How sweet");
+  const output = confidenceForSlide([item], item.id, first.id, {
+    itemId: null,
+    slideId: null,
+    blank: true,
+    style: defaultStyle,
+    text: "",
+  });
+  const layout = confidenceLayout(output, 1280, 720);
+  assert.deepEqual(
+    [...layout.rows, ...layout.next],
+    parseChart(chart).map(({ text, chords }) => ({ text, chords })),
+  );
+  assert.equal(layout.rows[0].text, "    Amazing grace");
+  assert.equal(layout.next[0].text, "   How sweet");
 });

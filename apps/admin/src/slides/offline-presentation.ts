@@ -1,4 +1,5 @@
 import {
+  blackoutOutput,
   confidenceForSlide,
   defaultStyle,
   mediaThumbnailUrl,
@@ -21,10 +22,11 @@ export const emptyOutput: OutputState = {
 export function localCue(
   room: Room,
   previous: OutputState,
-  cue: { blank: boolean } | { itemId: string; slideId: string },
+  cue:
+    { blank: boolean; itemId?: string } | { itemId: string; slideId: string },
 ): OutputState | null {
   if (room.service.isTemplate) return null;
-  if ("blank" in cue) return { ...previous, blank: cue.blank };
+  if ("blank" in cue) return blackoutOutput(room.items, previous, cue);
   const item = room.items.find(({ id }) => id === cue.itemId);
   const slide = item?.slides.find(({ id }) => id === cue.slideId);
   if (!item || !slide) return null;

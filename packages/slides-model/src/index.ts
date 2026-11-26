@@ -235,6 +235,7 @@ export type LyricLine = {
   index: number;
   boundary: boolean;
   chords?: ChordAt[];
+  pickupSpacing?: number;
 };
 function sectionLabel(argument: string | undefined) {
   if (!argument) return undefined;
@@ -283,13 +284,15 @@ export function lyricLines(chart: string): {
   };
   const header =
     /^\[(intro|verse|verso|estrofa|chorus|coro|bridge|puente|outro|interlude|interludio|pre[- ]?(?:chorus|coro)|refrain|refrán|estribillo|instrumental|tag|ending|final|solo)(?:\s+(?:\d+|[ivx]+))?\]$/iu;
-  const add = (text: string, label = section, chords: ChordAt[] = []) => {
+  const add = (
+    line: Pick<LyricLine, "text" | "chords" | "pickupSpacing">,
+    label = section,
+  ) => {
     candidates.push({
-      text,
+      ...line,
       section: label,
       index: candidates.length,
       boundary,
-      chords,
     });
     groups.push(group);
     boundary = false;
@@ -359,7 +362,7 @@ export function lyricLines(chart: string): {
           if (heading) headings.set(group, heading);
           for (const line of chorus) {
             boundary = boundary || line.boundary;
-            add(line.text, line.section, line.chords);
+            add(line, line.section);
           }
         } else warnings.push("A chorus repeat has no preceding chorus block.");
         boundary = true;
@@ -432,11 +435,18 @@ export function lyricLines(chart: string): {
       begin(label, /^(?:chorus|coro)(?:\s|$)/iu.test(label));
       continue;
     }
-    const line = chordLine(raw),
-      notationOnly =
-        !!line.chords.length && /^[\s|:/\\.,\-–—()0-9*%]*$/u.test(line.text);
-    if (line.text || line.chords.length)
-      add(notationOnly ? "" : line.text, section, line.chords);
+    const line = chordLine(raw);
+    const text = line.text.trimStart();
+    const notationOnly =
+      !!line.chords.length && /^[\s|:/\\.,\-–—()0-9*%]*$/u.test(text);
+    if (text || line.chords.length)
+      add({
+        text: notationOnly ? "" : text,
+        chords: line.chords,
+        pickupSpacing: !notationOnly
+          ? line.text.length - text.length || undefined
+          : undefined,
+      });
   }
   // A chord-only section is one instrumental slide. Chord-only spacer lines
   // inside a section containing lyrics stay out of the audience lyrics.
@@ -562,8 +572,41 @@ export type OutputState = {
   text: string;
   style: SlideStyle;
   blank: boolean;
+  blackoutTransition?: Pick<
+    SlideStyle,
+    | "contentTransition"
+    | "contentTransitionMs"
+    | "backgroundTransition"
+    | "backgroundTransitionMs"
+  >;
   confidence?: ConfidenceState;
 };
+
+export function blackoutOutput(
+  items: DeckItem[],
+  previous: OutputState,
+  cue: { blank: boolean; itemId?: string },
+): OutputState {
+  const style =
+    items.find(({ id }) => id === (cue.itemId ?? previous.itemId))?.style ??
+    previous.style;
+  const {
+    contentTransition,
+    contentTransitionMs,
+    backgroundTransition,
+    backgroundTransitionMs,
+  } = style;
+  return {
+    ...previous,
+    blank: cue.blank,
+    blackoutTransition: {
+      contentTransition,
+      contentTransitionMs,
+      backgroundTransition,
+      backgroundTransitionMs,
+    },
+  };
+}
 export type Room = {
   service: {
     isTemplate?: boolean;
@@ -585,10 +628,7 @@ export type Room = {
 };
 
 /** Chord columns count visible characters after ChordPro tokens/markup are removed. */
-export function chordLine(
-  raw: string,
-  { preservePickupSpacing = false } = {},
-): ConfidenceLine {
+export function chordLine(raw: string): ConfidenceLine {
   let text = "",
     cursor = 0;
   const chords: ChordAt[] = [];
@@ -605,9 +645,7 @@ export function chordLine(
   const leading = text.trim()
     ? Array.from(text).length - Array.from(text.trimStart()).length
     : 0;
-  const trim = preservePickupSpacing
-    ? Math.min(leading, chords[0]?.column ?? leading)
-    : leading;
+  const trim = Math.min(leading, chords[0]?.column ?? leading);
   return {
     text: " ".repeat(leading - trim) + text.trim(),
     chords: chords.map((c) => ({
@@ -651,6 +689,12 @@ export function confidenceRows(line: ConfidenceLine) {
   }
   return { text: text.trimEnd(), chords: chords.trimEnd() };
 }
+function confidenceLyric(line: LyricLine): ConfidenceLine {
+  return {
+    text: " ".repeat(line.pickupSpacing ?? 0) + line.text,
+    chords: line.chords ?? [],
+  };
+}
 export function nextConfidenceCue(
   items: DeckItem[],
   itemId: string | null,
@@ -670,7 +714,7 @@ export function nextConfidenceCue(
       ? nextItem.lines[next.start]
       : undefined;
   return source
-    ? { text: source.text, chords: source.chords ?? [] }
+    ? confidenceLyric(source)
     : { text: next.text.split("\n")[0] ?? "", chords: [] };
 }
 export function nextConfidenceLine(
@@ -695,17 +739,16 @@ export function confidenceForSlide(
 
   const started =
     previous.itemId === itemId ? previous.confidence?.itemStartedAt : null;
+  const next = nextConfidenceCue(items, itemId, slideId);
   return {
     lines:
       item.kind === "song" &&
       slide.start !== undefined &&
       slide.end !== undefined
-        ? item.lines
-            .slice(slide.start, slide.end + 1)
-            .map((line) => ({ text: line.text, chords: line.chords ?? [] }))
+        ? item.lines.slice(slide.start, slide.end + 1).map(confidenceLyric)
         : slide.text.split("\n").map((text) => ({ text, chords: [] })),
-    nextLine: nextConfidenceCue(items, itemId, slideId).text,
-    nextChords: nextConfidenceCue(items, itemId, slideId).chords,
+    nextLine: next.text,
+    nextChords: next.chords,
     itemStartedAt:
       started && Number.isFinite(Date.parse(started)) ? started : now,
   };

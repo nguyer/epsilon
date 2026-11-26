@@ -39,6 +39,7 @@ import {
   preserveLegacyLineLimit,
   type ThemeBinding,
   type ThemeAppearance,
+  blackoutOutput,
   confidenceForSlide,
   nextConfidenceLine,
   nextConfidenceCue,
@@ -489,7 +490,11 @@ export async function slides(
       );
     let output: OutputState =
       (current.live.data as OutputState | null) ?? blank;
-    if (input.blank !== undefined) output = { ...output, blank: input.blank };
+    if (input.blank !== undefined)
+      output = blackoutOutput(current.items, output, {
+        blank: input.blank,
+        itemId: input.itemId,
+      });
     else {
       const item = current.items.find((i) => i.id === input.itemId),
         slide = item?.slides.find((s) => s.id === input.slideId);

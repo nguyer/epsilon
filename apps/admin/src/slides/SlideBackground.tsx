@@ -338,30 +338,42 @@ export function SlideBackground({
   playing,
   fadeMs,
   sequential,
+  blackout,
 }: {
   media?: MediaReference;
   color: string;
   playing: boolean;
   fadeMs: number;
   sequential: boolean;
+  blackout: boolean;
 }) {
-  const key = media
-    ? `media:${media.id}:${media.kind === "image" ? color : ""}`
-    : `color:${color}`;
+  const key = blackout
+    ? "blackout"
+    : media
+      ? `media:${media.id}:${media.kind === "image" ? color : ""}`
+      : `color:${color}`;
   const target = useRef(key);
   target.current = key;
   const [layers, setLayers] = useState<BackgroundLayer[]>([
-    { key, color, media, visible: true },
+    { key, color, media, blackout, visible: true },
   ]);
   useLayoutEffect(() => {
     setLayers((current) =>
       requestBackground(
         current,
-        { key, color, media, fadeMs, sequential, visible: !playing || !media },
+        {
+          key,
+          color,
+          media,
+          fadeMs,
+          sequential,
+          blackout,
+          visible: !playing || !media,
+        },
         playing,
       ),
     );
-  }, [key, color, playing, fadeMs, sequential]);
+  }, [key, color, playing, fadeMs, sequential, blackout]);
   const incoming = layers.at(-1);
   useEffect(() => {
     if (layers.length < 2 || !incoming?.visible) return;
@@ -377,7 +389,9 @@ export function SlideBackground({
   }, [incoming?.key, incoming?.visible, incoming?.fadeMs, layers.length]);
   const fading = layers.length > 1 && incoming?.visible && !!incoming.fadeMs;
   const duration = incoming?.fadeMs ?? 0;
-  const delay = incoming?.sequential ? duration / 2 : 0;
+  const fadeThrough =
+    incoming?.sequential && layers.every((layer) => !layer.blackout);
+  const delay = fadeThrough ? duration / 2 : 0;
   return (
     <div className="slide-backgrounds" aria-hidden={!playing}>
       {layers.map((layer) => {
@@ -385,7 +399,7 @@ export function SlideBackground({
         const animation = fading
           ? entering
             ? "background-reveal"
-            : incoming?.sequential
+            : fadeThrough
               ? "background-exit"
               : ""
           : "";

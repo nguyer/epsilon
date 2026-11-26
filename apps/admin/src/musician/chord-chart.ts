@@ -97,12 +97,8 @@ export function parseChart(
     const paired = tab
       ? { text: original, chords: "" }
       : lyricsOnly
-        ? { text: chordLine(original).text, chords: "" }
-        : confidenceRows(
-            chordLine(capoLine(original, capo, key), {
-              preservePickupSpacing: true,
-            }),
-          );
+        ? { text: chordLine(original).text.trimStart(), chords: "" }
+        : confidenceRows(chordLine(capoLine(original, capo, key)));
     rows.push({ kind: "line", ...paired });
   }
   while (rows.at(-1)?.kind === "space") rows.pop();

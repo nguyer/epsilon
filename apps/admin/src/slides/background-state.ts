@@ -6,6 +6,7 @@ export type BackgroundLayer = {
   visible: boolean;
   fadeMs?: number;
   sequential?: boolean;
+  blackout?: boolean;
 };
 export function requestBackground(
   current: BackgroundLayer[],

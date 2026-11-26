@@ -816,7 +816,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         room,
         live,
         blank !== undefined
-          ? { blank }
+          ? { blank, itemId: item?.id }
           : { itemId: selection!.item.id, slideId: selection!.slideId },
       );
       if (!next) return false;
@@ -831,7 +831,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     try {
       const next = await socket.takeLive(
         blank !== undefined
-          ? { revision: room.live.revision, blank }
+          ? { revision: room.live.revision, blank, itemId: item?.id }
           : {
               revision: room.live.revision,
               itemId: selection!.item.id,
