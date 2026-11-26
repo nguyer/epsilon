@@ -4,7 +4,7 @@ import {
   mediaThumbnailUrl,
   type MediaReference,
 } from "@church/slides-model";
-import { storeGeneratedThumbnail } from "./asset-store.js";
+import { cachedAsset, storeGeneratedThumbnail } from "./asset-store.js";
 
 export function thumbnailDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -60,10 +60,18 @@ export function createPosterCache<
     },
   };
 }
+export const cachedPosters = createPosterCache(async (media) => {
+  // A still already on disk must not wait behind a media download.
+  const blob = await cachedAsset(mediaThumbnailUrl(media), 60_000);
+  if (!blob?.size || !blob.type.startsWith("image/"))
+    throw new Error(tr("Video preview unavailable"));
+  return thumbnailDataUrl(blob);
+});
+
 function videoPoster(media: MediaReference): Promise<string> {
+  const url = mediaThumbnailUrl(media);
   return new Promise((resolve, reject) => {
-    const image = new Image(),
-      url = mediaThumbnailUrl(media);
+    const image = new Image();
     const finish = (success: boolean) => {
       clearTimeout(timeout);
       image.onload = null;

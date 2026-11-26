@@ -19,6 +19,7 @@ import {
   type MediaReference,
 } from "@church/slides-model";
 import {
+  cachedPosters,
   posters,
   videoStills,
   acquireVideo,
@@ -29,7 +30,7 @@ export function usePresentationAsset(url: string, keep: boolean) {
   const retained = useRef<{ url: string; asset: ReadyAsset } | undefined>(
     undefined,
   );
-  const preparedAsset = prepared?.get(url);
+  const preparedAsset = prepared?.ready.get(url);
   const asset = preparedAsset?.source
     ? preparedAsset
     : keep && retained.current?.url === url
@@ -55,7 +56,7 @@ function usePoster(
   keep: boolean,
   videoAsset: ReadyAsset | undefined,
 ) {
-  const prepared = useContext(PresentationAssets);
+  const cacheOnly = useContext(PresentationAssets)?.cacheOnly ?? false;
   const thumbnail = usePresentationAsset(mediaThumbnailUrl(media), keep);
   const cached =
     thumbnail?.localSource && !failed.includes(thumbnail.localSource)
@@ -70,24 +71,29 @@ function usePoster(
   );
   useEffect(() => {
     if (media.kind !== "video" || !enabled || cached) return;
-    const pending = localVideo
-      ? videoStills
-          .get({ ...media, source: localVideo })
-          .catch(async (error) => {
-            const fallback = await loadLocal?.();
-            if (!fallback) throw error;
-            return videoStills.get({ ...media, source: fallback });
-          })
-      : prepared === null || thumbnail?.source
-        ? posters.get(media)
-        : undefined;
-    if (!pending) return;
     let active = true;
-    void pending
-      .then((url) => {
-        if (active) setPoster({ id: media.id, url });
-      })
-      .catch(() => {});
+    async function load() {
+      let url = await cachedPosters.get(media).catch(() => undefined);
+      if (!active) return;
+      if ((!url || failed.includes(url)) && !cacheOnly && navigator.onLine) {
+        url = await posters.get(media).catch(() => undefined);
+        if (!active) return;
+      }
+      if ((!url || failed.includes(url)) && localVideo) {
+        url = await videoStills
+          .get({ ...media, source: localVideo })
+          .catch(async () => {
+            if (!active) return;
+            const fallback = await loadLocal?.();
+            if (fallback && active)
+              return videoStills.get({ ...media, source: fallback });
+          })
+          .catch(() => undefined);
+      }
+      if (active && url && !failed.includes(url))
+        setPoster({ id: media.id, url });
+    }
+    void load();
     return () => {
       active = false;
     };
@@ -98,14 +104,19 @@ function usePoster(
     cached,
     localVideo,
     loadLocal,
-    prepared === null,
-    thumbnail?.source,
+    cacheOnly,
+    failed,
   ]);
-  const generated = poster?.id === media.id ? poster.url : undefined;
+  const generated =
+    poster?.id === media.id && (!cacheOnly || poster.url.startsWith("data:"))
+      ? poster.url
+      : undefined;
   return (
     cached ?? (generated && !failed.includes(generated) ? generated : undefined)
   );
 }
+const noFailedPosters: readonly string[] = [];
+
 export function MediaLayer({
   media,
   background,
@@ -173,7 +184,7 @@ export function MediaLayer({
   const poster = usePoster(
     media,
     showStill,
-    failedPoster?.id === media.id ? failedPoster.urls : [],
+    failedPoster?.id === media.id ? failedPoster.urls : noFailedPosters,
     keepBackground,
     asset,
   );

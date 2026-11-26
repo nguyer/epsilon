@@ -86,7 +86,10 @@ function cachedVideoSource(url: string, version?: string): ReadyAsset {
   };
 }
 type ReadyAssets = ReadonlyMap<string, ReadyAsset>;
-export const PresentationAssets = createContext<ReadyAssets | null>(null);
+export const PresentationAssets = createContext<{
+  ready: ReadyAssets;
+  cacheOnly: boolean;
+} | null>(null);
 
 export function usePresentationMedia(
   resources: SlideResources,
@@ -274,18 +277,21 @@ export function usePresentationMedia(
       worker.current?.terminate();
       worker.current = null;
     },
-    ready: cacheOnly
-      ? new Map(
-          [...ready].map(([url, asset]) => [
-            url,
-            assets.get(url)?.kind !== "media"
-              ? asset
-              : asset.localSource || asset.loadLocal
-                ? { ...asset, networkSource: undefined }
-                : { source: undefined },
-          ]),
-        )
-      : ready,
+    assets: {
+      cacheOnly,
+      ready: cacheOnly
+        ? new Map(
+            [...ready].map(([url, asset]) => [
+              url,
+              assets.get(url)?.kind !== "media"
+                ? asset
+                : asset.localSource || asset.loadLocal
+                  ? { ...asset, networkSource: undefined }
+                  : { source: undefined },
+            ]),
+          )
+        : ready,
+    },
     centerReady: !centerFont || ready.has(centerFont),
     frameReady:
       (!frameFont || ready.has(frameFont)) &&

@@ -147,7 +147,7 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
   const displayed = useReadyOutput(frame, preparation.frameReady, serviceId);
   return (
     <div className="audience-screen" ref={host}>
-      <PresentationAssets.Provider value={preparation.ready}>
+      <PresentationAssets.Provider value={preparation.assets}>
         <SlideCanvas
           {...displayed}
           cueKey={`${displayed.itemId}:${displayed.slideId}`}
@@ -1413,7 +1413,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                           }}
                         >
                           <PresentationAssets.Provider
-                            value={preparation.ready}
+                            value={preparation.assets}
                           >
                             <SlideCanvas
                               media={slide.media}
@@ -1468,7 +1468,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                 <>
                   <h2 className="live-label">{tr("Live view")}</h2>
                   <div className="live-preview">
-                    <PresentationAssets.Provider value={preparation.ready}>
+                    <PresentationAssets.Provider value={preparation.assets}>
                       <SlideCanvas
                         {...displayed}
                         cueKey={`${displayed.itemId}:${displayed.slideId}`}
