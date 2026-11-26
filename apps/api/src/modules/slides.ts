@@ -36,6 +36,7 @@ import {
   songRecordKey,
   themeBindingInput,
   resolveThemeStyle,
+  preserveLegacyLineLimit,
   type ThemeBinding,
   type ThemeAppearance,
   confidenceForSlide,
@@ -191,6 +192,8 @@ export async function slides(
           themeId: serviceThemeId,
           useServiceTypeDefault: true,
         };
+      if (binding && item.kind === "song")
+        binding = preserveLegacyLineLimit(binding, config?.style);
       const theme = binding
         ? catalog.themes.find(
             (theme) => theme.id === (binding.themeId ?? churchDefaultThemeId),

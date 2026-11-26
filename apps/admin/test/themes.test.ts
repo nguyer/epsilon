@@ -5,6 +5,9 @@ import {
   defaultStyle,
   themeAppearance,
   resolveThemeStyle,
+  preserveLegacyLineLimit,
+  lyricSlides,
+  lyricLines,
   themeChanges,
   themeBindingInput,
   themeAppearanceInput,
@@ -15,6 +18,10 @@ test("themes inherit appearance, preserve lyric structure and allow explicit sol
   const base = themeAppearance({
     ...defaultStyle,
     font: "georgia",
+    linesPerSlide: 1,
+    contentTransition: "fade",
+    contentTransitionMs: 750,
+    backgroundTransition: "cut",
     foreground: "#aabbcc",
     backgroundMedia: {
       id: "00000000-0000-4000-8000-000000000001",
@@ -30,7 +37,10 @@ test("themes inherit appearance, preserve lyric structure and allow explicit sol
   assert.equal(resolved.font, "georgia");
   assert.equal(resolved.foreground, "#ff0000");
   assert.equal(resolved.backgroundMedia, undefined);
-  assert.equal(resolved.linesPerSlide, 2);
+  assert.equal(resolved.linesPerSlide, 1);
+  assert.equal(resolved.contentTransition, "fade");
+  assert.equal(resolved.contentTransitionMs, 750);
+  assert.equal(resolved.backgroundTransition, "cut");
   assert.deepEqual(resolved.breaks, [3]);
   assert.deepEqual(
     themeChanges(local, { ...local, fontSize: 70, breaks: [5] }),
@@ -43,7 +53,7 @@ test("themes inherit appearance, preserve lyric structure and allow explicit sol
   );
   assert.equal(
     themeAppearanceInput.safeParse({ ...base, linesPerSlide: 4 }).success,
-    false,
+    true,
   );
   assert.equal(
     themeBindingInput.safeParse({
@@ -211,4 +221,60 @@ test("no-wrap fitting survives theme serialization, inheritance and item overrid
     resolveThemeStyle(defaultStyle, override, appearance).shrinkWithoutWrapping,
     false,
   );
+});
+
+test("song limits and transition settings can be overridden independently", () => {
+  const theme = themeAppearance({
+    ...defaultStyle,
+    linesPerSlide: 2,
+    contentTransition: "fade",
+    contentTransitionMs: 800,
+    backgroundTransitionMs: 260,
+  });
+  const binding = themeBindingInput.parse({
+    themeId: churchDefaultThemeId,
+    overrides: { linesPerSlide: 1, backgroundTransitionMs: 1200 },
+  });
+  const lines = lyricLines("One\nTwo\nThree\nFour").lines;
+  assert.equal(
+    lyricSlides(lines, resolveThemeStyle(defaultStyle, binding, theme)).length,
+    4,
+  );
+  const reset = resolveThemeStyle(
+    defaultStyle,
+    { ...binding, overrides: {} },
+    theme,
+  );
+  assert.equal(lyricSlides(lines, reset).length, 2);
+  assert.deepEqual(
+    themeChanges(defaultStyle, {
+      ...defaultStyle,
+      contentTransitionMs: 220,
+      linesPerSlide: 3,
+    }),
+    { contentTransitionMs: 220, linesPerSlide: 3 },
+  );
+  assert.equal(
+    themeBindingInput.safeParse({
+      themeId: null,
+      overrides: { contentTransitionMs: 6000 },
+    }).success,
+    false,
+  );
+});
+
+test("existing custom song line limits persist and new settings inherit without an explicit override", () => {
+  const binding = themeBindingInput.parse({ themeId: null, overrides: {} });
+  const theme = themeAppearance({ ...defaultStyle, linesPerSlide: 5 });
+  const legacy = preserveLegacyLineLimit(binding, { linesPerSlide: 2 });
+  const current = preserveLegacyLineLimit(binding, {
+    ...defaultStyle,
+    linesPerSlide: 2,
+  });
+  assert.equal(resolveThemeStyle(defaultStyle, legacy, theme).linesPerSlide, 2);
+  assert.equal(
+    resolveThemeStyle(defaultStyle, current, theme).linesPerSlide,
+    5,
+  );
+  assert.equal(preserveLegacyLineLimit(binding, { linesPerSlide: 4 }), binding);
 });

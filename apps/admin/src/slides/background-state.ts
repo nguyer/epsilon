@@ -4,6 +4,7 @@ export type BackgroundLayer = {
   color: string;
   media?: MediaReference;
   visible: boolean;
+  fadeMs?: number;
 };
 export function requestBackground(
   current: BackgroundLayer[],
@@ -23,6 +24,7 @@ export function revealBackground(
   targetKey: string,
 ) {
   if (readyKey !== targetKey) return current;
+  if (current.at(-1)?.visible) return current;
   return current.map((layer) =>
     layer.key === readyKey ? { ...layer, visible: true } : layer,
   );

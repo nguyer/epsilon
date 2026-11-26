@@ -142,7 +142,12 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
   return (
     <div className="audience-screen" ref={host}>
       <PresentationAssets.Provider value={preparation.ready}>
-        <SlideCanvas {...displayed} label={tr("Audience output")} playMedia />
+        <SlideCanvas
+          {...displayed}
+          cueKey={`${displayed.itemId}:${displayed.slideId}`}
+          label={tr("Audience output")}
+          playMedia
+        />
       </PresentationAssets.Provider>
       <div className="screen-actions">
         <button
@@ -1149,15 +1154,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             />
           </Sidebar>
           <SlidesSettings
-            themes={
-              connected
-                ? () => {
-                    setSettings(false);
-                    setThemes(true);
-                    writeRoute("/slides/themes");
-                  }
-                : undefined
-            }
             keepAwake={keepAwake}
             appearance={appearance}
             change={changeAppearance}
@@ -1273,7 +1269,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                   removed={!room?.items.some((i) => i.id === editingItem.id)}
                   connected={connected}
                   themeCatalog={themeCatalog ?? undefined}
-                  manageThemes={() => {
+                  manageThemes={(themeId) => {
                     const context = {
                       serviceId,
                       itemId: editingItem?.id ?? item?.id ?? "",
@@ -1283,7 +1279,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                       if (ok) {
                         returnToItem.current = context;
                         setThemes(true);
-                        writeRoute("/slides/themes", {
+                        writeRoute(`/slides/themes/${themeId}`, {
                           returnService: context.serviceId,
                           returnItem: context.itemId,
                           returnSlide: context.slide,
@@ -1467,6 +1463,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                     <PresentationAssets.Provider value={preparation.ready}>
                       <SlideCanvas
                         {...displayed}
+                        cueKey={`${displayed.itemId}:${displayed.slideId}`}
                         label={tr("Current audience slide")}
                         playMedia
                         mutedMedia

@@ -88,9 +88,6 @@
 .slide-canvas .slide-media.media-content {
   object-fit: contain;
 }
-.slide-canvas > .slide-text {
-  z-index: 1;
-}
 .slide-canvas .media-error {
   position: absolute;
   left: 10px;
@@ -144,10 +141,37 @@
 .slide-background-layer {
   position: absolute;
   inset: 0;
-  transition: opacity 300ms ease;
 }
-.slide-canvas > .slide-text {
+.slide-content-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.slide-canvas-editable .slide-text-layout > [contenteditable] {
+  pointer-events: auto;
+}
+.slide-content-layer > .slide-text {
   z-index: 2;
+}
+.slide-content-waiting {
+  opacity: 0;
+  pointer-events: none;
+}
+.slide-content-entering {
+  animation: background-reveal ease both;
+}
+.slide-content-exiting {
+  animation: slide-content-exit ease both;
+  pointer-events: none;
+}
+@keyframes slide-content-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .slide-background-layer {
@@ -164,7 +188,7 @@
   }
 }
 .background-reveal {
-  animation: background-reveal 300ms ease both;
+  animation: background-reveal ease both;
 }
 @media (prefers-reduced-motion: reduce) {
   .background-reveal {
@@ -177,7 +201,7 @@
   height: 32px;
 }
 
-.slide-canvas > .slide-media.media-content {
+.slide-content-layer > .slide-media.media-content {
   z-index: 1;
   background: transparent;
 }

@@ -89,7 +89,7 @@
   overflow: hidden;
   border-radius: 4px;
 }
-.slide-canvas > div {
+.slide-content-layer > .slide-text {
   position: absolute;
   inset: 8%;
   white-space: pre-wrap;

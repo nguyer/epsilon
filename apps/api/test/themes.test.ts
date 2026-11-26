@@ -66,6 +66,10 @@ test(
           ...defaultStyle,
           font: "georgia",
           foreground: "#abcdef",
+          linesPerSlide: 3,
+          contentTransition: "fade",
+          contentTransitionMs: 750,
+          backgroundTransition: "cut",
         });
       const theme = await call("POST", "/api/slides/themes", {
         name: "Worship lyrics",
@@ -106,11 +110,23 @@ test(
         0,
         0,
         { ...defaultStyle, linesPerSlide: 2, breaks: [1] },
-        { themeId: theme.id, overrides: { foreground: "#ff0000" } },
+        {
+          themeId: theme.id,
+          overrides: {
+            foreground: "#ff0000",
+            backgroundTransition: "fade",
+            backgroundTransitionMs: 1100,
+          },
+        },
       );
       await write(1, 0, { ...defaultStyle, font: "verdana" });
       let room = await call("GET", path);
       assert.equal(room.items[0].style.font, "georgia");
+      assert.equal(room.items[0].style.linesPerSlide, 3);
+      assert.equal(room.items[0].style.contentTransition, "fade");
+      assert.equal(room.items[0].style.contentTransitionMs, 750);
+      assert.equal(room.items[0].style.backgroundTransition, "fade");
+      assert.equal(room.items[0].style.backgroundTransitionMs, 1100);
       assert.equal(room.items[1].theme, undefined);
       assert.equal(room.items[2].theme.themeId, churchDefaultThemeId);
       await call("PUT", `${path}/live`, {

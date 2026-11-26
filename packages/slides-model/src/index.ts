@@ -37,9 +37,16 @@ export const slideFonts = {
     family: 'ui-monospace, "Courier New", monospace',
   },
 } as const;
+export const transitionTypes = ["cut", "fade"] as const;
+const transitionType = z.enum(transitionTypes);
+const transitionMs = z.number().int().min(0).max(5000);
 const styleSchema = z
   .object({
     linesPerSlide: z.number().int().min(1).max(8).default(4),
+    contentTransition: transitionType.default("cut"),
+    contentTransitionMs: transitionMs.default(300),
+    backgroundTransition: transitionType.default("fade"),
+    backgroundTransitionMs: transitionMs.default(300),
     fontSize: z.number().int().min(24).max(100).default(56),
     font: z
       .enum([
@@ -113,9 +120,7 @@ export const fontWeights = [
   { value: 800, label: "Extra Bold" },
   { value: 900, label: "Black" },
 ];
-export const themeAppearanceInput = styleSchema
-  .omit({ linesPerSlide: true, breaks: true })
-  .strict();
+export const themeAppearanceInput = styleSchema.omit({ breaks: true }).strict();
 export type ThemeAppearance = z.infer<typeof themeAppearanceInput>;
 export const appearanceKeys = Object.keys(
   themeAppearanceInput.shape,
@@ -169,11 +174,29 @@ export type ThemeCatalog = {
   revision: number;
 };
 export function themeAppearance(style: SlideStyle): ThemeAppearance {
-  return themeAppearanceInput.parse(styleWithoutLayout(style));
+  const { breaks, ...appearance } = style;
+  return themeAppearanceInput.parse(appearance);
 }
-function styleWithoutLayout(style: SlideStyle) {
-  const { linesPerSlide, breaks, ...appearance } = style;
-  return appearance;
+export function preserveLegacyLineLimit(
+  binding: ThemeBinding,
+  storedStyle: Partial<SlideStyle> | undefined,
+): ThemeBinding {
+  const limit = storedStyle?.linesPerSlide;
+  // Earlier theme-linked songs stored this setting directly on the item.
+  if (
+    storedStyle?.contentTransition !== undefined ||
+    binding.overrides.linesPerSlide !== undefined ||
+    limit === undefined ||
+    limit === defaultStyle.linesPerSlide
+  )
+    return binding;
+  const legacy = styleSchema.shape.linesPerSlide.safeParse(limit);
+  return legacy.success
+    ? {
+        ...binding,
+        overrides: { ...binding.overrides, linesPerSlide: legacy.data },
+      }
+    : binding;
 }
 export function resolveThemeStyle(
   local: SlideStyle,
@@ -184,7 +207,6 @@ export function resolveThemeStyle(
   if (appearance.backgroundMedia === null) delete appearance.backgroundMedia;
   return styleInput.parse({
     ...appearance,
-    linesPerSlide: local.linesPerSlide,
     breaks: local.breaks,
   });
 }

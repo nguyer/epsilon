@@ -4,7 +4,6 @@ import { ClearCachedServicesButton } from "../offline/ClearCachedServicesButton"
 import type { Appearance } from "./appearance";
 export function SlidesSettings({
   keepAwake,
-  themes,
   appearance,
   change,
   back,
@@ -12,7 +11,6 @@ export function SlidesSettings({
   clearCachedServices,
 }: {
   keepAwake: KeepAwakeSetting;
-  themes?: () => void;
   appearance: Appearance;
   change: (value: Appearance) => void;
   back: () => void;
@@ -26,9 +24,6 @@ export function SlidesSettings({
       </button>
       <p className="settings-eyebrow">{tr("SLIDES / SETTINGS")}</p>
       <h1 id="settings-title">{tr("Settings")}</h1>
-      <button onClick={themes} disabled={!themes}>
-        {tr("Slide themes")}
-      </button>
       <fieldset className="appearance-settings">
         <legend>{tr("Appearance")}</legend>
         <p>{tr("Choose the control surface that works best in your room.")}</p>

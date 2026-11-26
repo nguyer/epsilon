@@ -24,7 +24,7 @@ import {
   acquireVideo,
   releaseVideo,
 } from "./media-cache";
-function usePresentationAsset(url: string, keep: boolean) {
+export function usePresentationAsset(url: string, keep: boolean) {
   const prepared = useContext(PresentationAssets);
   const retained = useRef<{ url: string; asset: ReadyAsset } | undefined>(
     undefined,
@@ -121,7 +121,7 @@ export function MediaLayer({
 }) {
   const prepared = useContext(PresentationAssets);
   const original = mediaUrl(media);
-  const keepBackground = background && playing;
+  const keepBackground = playing;
   const asset = usePresentationAsset(original, keepBackground);
   const [failures, setFailures] = useState<{
     asset: string;
@@ -230,12 +230,14 @@ export function MediaLayer({
     media.kind,
     playing,
     background,
-    silent,
     source,
     asset?.source,
     loadLocal,
     playbackKey,
   ]);
+  useLayoutEffect(() => {
+    if (video.current) video.current.muted = background || silent;
+  }, [background, silent]);
   const className = `slide-media ${background ? "" : "media-content"}`;
   function failed() {
     if (!source) return;
@@ -323,10 +325,12 @@ export function SlideBackground({
   media,
   color,
   playing,
+  fadeMs = 300,
 }: {
   media?: MediaReference;
   color: string;
   playing: boolean;
+  fadeMs?: number;
 }) {
   const key = media
     ? `media:${media.id}:${media.kind === "image" ? color : ""}`
@@ -340,29 +344,34 @@ export function SlideBackground({
     setLayers((current) =>
       requestBackground(
         current,
-        { key, color, media, visible: !playing || !media },
+        { key, color, media, fadeMs, visible: !playing || !media },
         playing,
       ),
     );
-  }, [key, color, playing]);
+  }, [key, color, playing, fadeMs]);
   const incoming = layers.at(-1);
   useEffect(() => {
     if (layers.length < 2 || !incoming?.visible) return;
+    const duration = window.matchMedia("(prefers-reduced-motion: reduce)")
+      .matches
+      ? 0
+      : (incoming.fadeMs ?? 0);
     const timeout = setTimeout(
       () => setLayers((current) => finishBackground(current, incoming.key)),
-      350,
+      duration ? duration + 50 : 0,
     );
     return () => clearTimeout(timeout);
-  }, [incoming?.key, incoming?.visible, layers.length]);
+  }, [incoming?.key, incoming?.visible, incoming?.fadeMs, layers.length]);
   return (
     <div className="slide-backgrounds" aria-hidden={!playing}>
       {layers.map((layer) => (
         <div
           key={layer.key}
-          className={`slide-background-layer ${layers.length > 1 && layer.key === incoming?.key && layer.visible ? "background-reveal" : ""}`}
+          className={`slide-background-layer ${layers.length > 1 && layer.key === incoming?.key && layer.visible && layer.fadeMs ? "background-reveal" : ""}`}
           style={{
             background: layer.media?.kind === "video" ? "#000" : layer.color,
             opacity: layer.visible ? 1 : 0,
+            animationDuration: `${layer.fadeMs ?? 0}ms`,
           }}
         >
           {layer.media && (

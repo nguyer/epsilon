@@ -3,6 +3,7 @@ import { itemThemeId, itemThemeBinding } from "./theme-catalog";
 import { markThemeControls, themeFieldLabel } from "./theme-controls";
 import {
   themeChanges,
+  transitionTypes,
   maxCustomSlides,
   resolveThemeStyle,
   type ThemeCatalog,
@@ -63,7 +64,7 @@ export type SlideEditorHandle = { flush: () => Promise<boolean> };
 type Props = {
   themeMode?: boolean;
   themeCatalog?: ThemeCatalog;
-  manageThemes?: () => void;
+  manageThemes?: (themeId: string) => void;
   mediaToken: string;
   item: DeckItem;
   removed: boolean;
@@ -457,7 +458,23 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               </select>
             </label>
             {manageThemes && (
-              <button onClick={manageThemes}>{tr("Manage themes")}</button>
+              <button
+                onClick={() => {
+                  const selected = itemThemeId(
+                    frame.document.theme,
+                    themeCatalog,
+                    item.serviceDefaultThemeId,
+                  );
+                  manageThemes(
+                    selected === "custom"
+                      ? (item.serviceDefaultThemeId ??
+                          themeCatalog.defaultThemeId)
+                      : selected,
+                  );
+                }}
+              >
+                {tr("Manage themes")}
+              </button>
             )}
             {frame.document.theme && (
               <p className="muted">
@@ -812,58 +829,122 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             )}
           </div>
         </details>
-        {!themeMode && base.kind === "song" && (
-          <details className="format-section">
-            <summary>{tr("Slide breaks")}</summary>
-            <div className="format-section-body">
-              {base.kind === "song" && (
-                <label>
-                  {tr("Lines per slide")}
-                  <select
-                    value={frame.document.style.linesPerSlide}
-                    onChange={(e) =>
-                      style({
-                        ...frame.document.style,
-                        linesPerSlide: Number(e.target.value),
-                      })
-                    }
-                  >
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                      <option key={n}>{n}</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <p>{tr("Lyrics and order come from ChordPro.")}</p>
-              <div className="lyric-breaks">
-                {base.lines.map((line) => (
-                  <label key={line.index}>
-                    <input
-                      type="checkbox"
-                      disabled={line.index === 0 || line.boundary}
-                      checked={
-                        line.index === 0 ||
-                        line.boundary ||
-                        frame.document.style.breaks.includes(line.index)
-                      }
-                      onChange={(e) =>
+        <details className="format-section">
+          <summary>{tr("Transitions")}</summary>
+          <div className="format-section-body">
+            {(["content", "background"] as const).map((part) => {
+              const key =
+                part === "content"
+                  ? "contentTransition"
+                  : "backgroundTransition";
+              const timeKey =
+                part === "content"
+                  ? "contentTransitionMs"
+                  : "backgroundTransitionMs";
+              const current = frame.document.style;
+              return (
+                <div className="slide-transition-field" key={part}>
+                  <label>
+                    {part === "content"
+                      ? tr("Content transition")
+                      : tr("Background transition")}
+                    <select
+                      value={current[key]}
+                      onChange={(event) =>
                         style({
-                          ...frame.document.style,
-                          breaks: e.target.checked
-                            ? [...frame.document.style.breaks, line.index]
-                            : frame.document.style.breaks.filter(
-                                (n) => n !== line.index,
-                              ),
+                          ...current,
+                          [key]: event.target
+                            .value as (typeof current)[typeof key],
+                        })
+                      }
+                    >
+                      {transitionTypes.map((type) => (
+                        <option value={type} key={type}>
+                          {type === "cut" ? tr("Cut") : tr("Fade")}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {current[key] === "fade" && (
+                    <NumericSlider
+                      label={
+                        part === "content"
+                          ? tr("Content transition time")
+                          : tr("Background transition time")
+                      }
+                      value={current[timeKey] / 1000}
+                      min={0}
+                      max={5}
+                      step={0.1}
+                      precision={2}
+                      unit="s"
+                      change={(value) =>
+                        style({
+                          ...current,
+                          [timeKey]: Math.round(value * 1000),
                         })
                       }
                     />
-                    <span>
-                      <small>{line.section}</small>
-                      {line.text}
-                    </span>
-                  </label>
-                ))}
-              </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </details>
+        {(themeMode || base.kind === "song") && (
+          <details className="format-section">
+            <summary>{tr("Slide breaks")}</summary>
+            <div className="format-section-body">
+              <label>
+                {tr("Max lines per slide")}
+                <select
+                  value={frame.document.style.linesPerSlide}
+                  onChange={(e) =>
+                    style({
+                      ...frame.document.style,
+                      linesPerSlide: Number(e.target.value),
+                    })
+                  }
+                >
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+                </select>
+              </label>
+              {!themeMode && (
+                <>
+                  <p>{tr("Lyrics and order come from ChordPro.")}</p>
+                  <div className="lyric-breaks">
+                    {base.lines.map((line) => (
+                      <label key={line.index}>
+                        <input
+                          type="checkbox"
+                          disabled={line.index === 0 || line.boundary}
+                          checked={
+                            line.index === 0 ||
+                            line.boundary ||
+                            frame.document.style.breaks.includes(line.index)
+                          }
+                          onChange={(e) =>
+                            style({
+                              ...frame.document.style,
+                              breaks: e.target.checked
+                                ? [...frame.document.style.breaks, line.index]
+                                : frame.document.style.breaks.filter(
+                                    (n) => n !== line.index,
+                                  ),
+                            })
+                          }
+                        />
+                        <span>
+                          <small>{line.section}</small>
+                          {line.text}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           </details>
         )}

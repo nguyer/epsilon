@@ -17,25 +17,29 @@ import "@fontsource/barlow/latin-800.css";
 import "@fontsource/barlow/latin-800-italic.css";
 import "@fontsource/barlow/latin-900.css";
 import "@fontsource/barlow/latin-900-italic.css";
-import { useContext, useLayoutEffect, useEffect, useRef } from "react";
+import {
+  useContext,
+  useLayoutEffect,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { PresentationAssets, slideFont } from "./preparation";
-import { type SlideMedia, type SlideStyle } from "@church/slides-model";
-import { MediaLayer, SlideBackground } from "./SlideBackground";
+import {
+  defaultStyle,
+  type SlideMedia,
+  type SlideStyle,
+} from "@church/slides-model";
+import {
+  MediaLayer,
+  SlideBackground,
+  usePresentationAsset,
+} from "./SlideBackground";
 import { PdfSlide } from "./PdfSlide";
 import { mediaUrl } from "@church/slides-model";
 import { textAppearance } from "./text-style";
 import "./media.css";
-export function SlideCanvas({
-  text,
-  style,
-  blank = false,
-  label,
-  editable = false,
-  onChange,
-  media,
-  playMedia = false,
-  mutedMedia = false,
-}: {
+type SlideCanvasProps = {
   media?: SlideMedia;
   playMedia?: boolean;
   mutedMedia?: boolean;
@@ -45,14 +49,173 @@ export function SlideCanvas({
   label: string;
   editable?: boolean;
   onChange?: (text: string) => void;
+  cueKey?: string;
+};
+type ContentFrame = Pick<SlideCanvasProps, "media" | "text" | "style"> & {
+  key: string;
+};
+
+export function SlideCanvas(props: SlideCanvasProps) {
+  const {
+    text,
+    style,
+    media,
+    blank = false,
+    label,
+    editable = false,
+    playMedia = false,
+    cueKey,
+  } = props;
+  const key = cueKey ?? "current";
+  const previous = useRef<ContentFrame | undefined>(undefined);
+  const primed = useRef<string | undefined>(undefined);
+  const [fade, setFade] = useState<{
+    from: ContentFrame;
+    to: string;
+    duration: number;
+    ready: boolean;
+  } | null>(null);
+  const duration =
+    style.contentTransition === "fade"
+      ? (style.contentTransitionMs ?? defaultStyle.contentTransitionMs)
+      : 0;
+
+  useLayoutEffect(() => {
+    const outgoing = previous.current;
+    previous.current = blank ? undefined : { key, style, text, media };
+    if (blank) {
+      primed.current = undefined;
+      setFade(null);
+    } else if (outgoing && outgoing.key !== key) {
+      const animate =
+        cueKey &&
+        !editable &&
+        duration > 0 &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      setFade((current) => {
+        if (!animate) return null;
+        const from = current && !current.ready ? current.from : outgoing;
+        return from.key === key
+          ? null
+          : {
+              from,
+              to: key,
+              duration,
+              ready: !media || primed.current === key,
+            };
+      });
+    }
+  }, [blank, key, style, text, media, duration, cueKey, editable]);
+  useEffect(() => {
+    if (!fade?.ready) return;
+    const timer = setTimeout(() => {
+      setFade((current) => (current === fade ? null : current));
+    }, fade.duration + 50);
+    return () => clearTimeout(timer);
+  }, [fade]);
+
+  const backgroundMs =
+    (style.backgroundTransition ?? defaultStyle.backgroundTransition) === "fade"
+      ? (style.backgroundTransitionMs ?? defaultStyle.backgroundTransitionMs)
+      : 0;
+  const activeFade = !blank && fade?.to === key ? fade : null;
+  return (
+    <div
+      className={`slide-canvas ${editable ? "slide-canvas-editable" : ""}`}
+      role={editable ? "group" : "img"}
+      aria-label={label}
+      style={{
+        background:
+          blank ||
+          media?.kind === "video" ||
+          style.backgroundMedia?.kind === "video"
+            ? "#000000"
+            : style.background,
+        color: style.foreground,
+        textAlign: style.align,
+      }}
+    >
+      {!blank && (
+        <SlideBackground
+          media={media?.kind === "video" ? undefined : style.backgroundMedia}
+          color={media?.kind === "video" ? "#000" : style.background}
+          playing={playMedia}
+          fadeMs={backgroundMs}
+        />
+      )}
+      {activeFade && (
+        <SlideContent
+          key={activeFade.from.key}
+          {...props}
+          media={activeFade.from.media}
+          text={activeFade.from.text}
+          style={activeFade.from.style}
+          editable={false}
+          blank={false}
+          mutedMedia
+          outgoing
+          fadeClass={activeFade.ready ? "slide-content-exiting" : undefined}
+          duration={activeFade.duration}
+        />
+      )}
+      {!blank && (
+        <SlideContent
+          key={key}
+          {...props}
+          fadeClass={
+            activeFade
+              ? activeFade.ready
+                ? "slide-content-entering"
+                : "slide-content-waiting"
+              : undefined
+          }
+          duration={activeFade?.duration}
+          ready={() => {
+            primed.current = key;
+            setFade((current) =>
+              current?.to === key && !current.ready
+                ? { ...current, ready: true }
+                : current,
+            );
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function SlideContent({
+  text,
+  style,
+  editable = false,
+  onChange,
+  media,
+  playMedia = false,
+  mutedMedia = false,
+  cueKey,
+  outgoing = false,
+  fadeClass,
+  duration,
+  ready,
+}: SlideCanvasProps & {
+  outgoing?: boolean;
+  fadeClass?: string;
+  duration?: number;
+  ready?: () => void;
 }) {
-  const prepared = useContext(PresentationAssets);
   const font = slideFont(style);
   const pdfUrl = media?.kind === "pdf" ? mediaUrl(media) : undefined;
+  const pdf = usePresentationAsset(pdfUrl ?? "", !!cueKey);
+  const fontAsset = usePresentationAsset(font ?? "", !!cueKey);
+  const prepared = useContext(PresentationAssets);
   const pdfSource =
-    pdfUrl &&
-    (prepared?.get(pdfUrl)?.source ?? (prepared === null ? pdfUrl : undefined));
-  const fontFamily = font && prepared?.get(font)?.source;
+    pdfUrl && (pdf?.source ?? (prepared === null ? pdfUrl : undefined));
+  const fontFamily = fontAsset?.source;
+  const reportReady = useRef(ready);
+  reportReady.current = ready;
+  useEffect(() => {
+    if (pdfUrl && !pdfSource && pdf) reportReady.current?.();
+  }, [pdfUrl, pdfSource, pdf?.source]);
   const box = useRef<HTMLDivElement>(null),
     content = useRef<HTMLSpanElement>(null),
     textLayout = useRef<HTMLDivElement>(null),
@@ -98,7 +261,6 @@ export function SlideCanvas({
     };
   }, [
     text,
-    blank,
     style.fontSize,
     style.font,
     fontFamily,
@@ -123,44 +285,38 @@ export function SlideCanvas({
       onChange?.(raw.slice(0, 2000));
     }
   }
-  const hasText = !blank && text.trim().length > 0;
+  const hasText = text.trim().length > 0;
   return (
     <div
       ref={box}
-      className={`slide-canvas ${editable ? "slide-canvas-editable" : ""}`}
-      role={editable ? "group" : "img"}
-      aria-label={label}
+      className={`slide-content-layer ${fadeClass ?? ""}`}
+      inert={outgoing}
+      aria-hidden={outgoing || undefined}
       style={{
-        background:
-          blank ||
-          media?.kind === "video" ||
-          style.backgroundMedia?.kind === "video"
-            ? "#000000"
-            : style.background,
         color: style.foreground,
         textAlign: style.align,
+        animationDuration: duration === undefined ? undefined : `${duration}ms`,
       }}
     >
-      {!blank && (
-        <SlideBackground
-          media={media?.kind === "video" ? undefined : style.backgroundMedia}
-          color={media?.kind === "video" ? "#000" : style.background}
-          playing={playMedia}
+      {media?.kind === "pdf" && pdfSource && (
+        <PdfSlide
+          source={pdfSource}
+          page={media.page}
+          large={playMedia}
+          onReady={ready}
         />
       )}
-      {!blank && media?.kind === "pdf" && pdfSource && (
-        <PdfSlide source={pdfSource} page={media.page} large={playMedia} />
-      )}
-      {!blank && media && media.kind !== "pdf" && (
+      {media && media.kind !== "pdf" && (
         <MediaLayer
           key={media.id}
           media={media}
           background={false}
           playing={playMedia}
           silent={mutedMedia}
+          onReady={ready}
         />
       )}
-      {!blank && (hasText || editable) && (
+      {(hasText || editable) && (
         <div className="slide-text" ref={textViewport}>
           <div
             ref={textLayout}
@@ -213,7 +369,7 @@ export function SlideCanvas({
                   : undefined
               }
             >
-              {editable ? undefined : blank ? "" : text}
+              {editable ? undefined : text}
             </span>
           </div>
         </div>

@@ -5,13 +5,17 @@ export function PdfSlide({
   source,
   page,
   large,
+  onReady,
 }: {
   source: string;
   page: number;
   large: boolean;
+  onReady?: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [failed, setFailed] = useState(false);
+  const ready = useRef(onReady);
+  ready.current = onReady;
   useEffect(() => {
     setFailed(false);
     const controller = new AbortController();
@@ -25,9 +29,13 @@ export function PdfSlide({
         canvas.width = pageCanvas.width;
         canvas.height = pageCanvas.height;
         canvas.getContext("2d")?.drawImage(pageCanvas, 0, 0);
+        ready.current?.();
       })
       .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!controller.signal.aborted) {
+          setFailed(true);
+          ready.current?.();
+        }
       });
     return () => controller.abort();
   }, [source, page, large]);

@@ -54,6 +54,7 @@ export const SlideThemes = forwardRef<
     [sidebar, setSidebar] = useState<HTMLDivElement | null>(null);
   const theme =
     catalog?.themes.find((theme) => theme.id === selected) ??
+    catalog?.themes.find((theme) => theme.id === catalog.defaultThemeId) ??
     catalog?.themes[0];
   useEffect(() => {
     writeRoute(theme ? `/slides/themes/${theme.id}` : "/slides/themes", {
@@ -202,16 +203,6 @@ export const SlideThemes = forwardRef<
       <Sidebar>
         <aside className="theme-list">
           <div className="theme-list-heading">
-            <button
-              disabled={busy}
-              onClick={() =>
-                void leave().then((ok) => {
-                  if (ok) back();
-                })
-              }
-            >
-              {returnTo ? tr("← Back to item editor") : tr("← Back to Slides")}
-            </button>
             <h2>{tr("Slide themes")}</h2>
           </div>
           <div className="theme-list-rows">
