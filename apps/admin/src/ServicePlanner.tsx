@@ -510,6 +510,22 @@ export function ServicePlanner({
                                 <button
                                   type="button"
                                   className="secondary"
+                                  disabled={busy || plan.items.length >= 200}
+                                  aria-label={tr("Duplicate item")}
+                                  title={tr("Duplicate item")}
+                                  onClick={() =>
+                                    void change(
+                                      `${root}/items/${item.id}/duplicate`,
+                                      "POST",
+                                      { revision: plan.revision },
+                                    )
+                                  }
+                                >
+                                  <AppIcon name="copy" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="secondary"
                                   disabled={busy}
                                   aria-label={tr("Remove item")}
                                   title={tr("Remove item")}

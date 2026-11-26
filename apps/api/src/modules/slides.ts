@@ -3,6 +3,7 @@ import type { peopleAuth } from "./people.js";
 import { registerThemes, themeCatalog } from "./slide-themes.js";
 import {
   addServiceItem,
+  duplicateServiceItem,
   removeServiceItem,
   reorderServiceItems,
 } from "./planning.js";
@@ -382,6 +383,20 @@ export async function slides(
       const id = uuid.parse(req.params.id),
         data = itemMutationInput.parse(req.body);
       await addServiceItem(db, id, data.revision, data.item);
+      return reply.code(201).send(await room(id));
+    },
+  );
+  app.post<{ Params: { id: string; itemId: string } }>(
+    "/api/slides/services/:id/plan-items/:itemId/duplicate",
+    async (req, reply) => {
+      await operator(req);
+      const id = uuid.parse(req.params.id);
+      const itemId = uuid.parse(req.params.itemId);
+      const { revision } = z
+        .object({ revision: revisionInput })
+        .strict()
+        .parse(req.body);
+      await duplicateServiceItem(db, id, revision, itemId);
       return reply.code(201).send(await room(id));
     },
   );

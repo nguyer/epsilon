@@ -646,7 +646,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     try {
       if (before && !(await before()))
         throw new Error(
-          tr("Finish saving slide edits before removing this item."),
+          tr("Finish saving slide edits before changing the service."),
         );
       const next = await request<Room>(
         `/services/${id}/${path}`,
@@ -720,6 +720,40 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     setAdding(null);
     setPlanDialog(false);
   }
+  async function duplicateItem(itemId: string) {
+    if (!room || !canPlan || busy || room.service.archivedAt) return;
+    try {
+      await changePlan(
+        room.service.id,
+        `plan-items/${itemId}/duplicate`,
+        "POST",
+        { revision: room.service.revision },
+        () => editor.current?.flush() ?? Promise.resolve(true),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  function openDelete(itemId: string) {
+    const target = room?.items.find((entry) => entry.id === itemId);
+    if (
+      !room ||
+      !target ||
+      !canPlan ||
+      busy ||
+      !connected ||
+      room.service.archivedAt
+    )
+      return;
+    setDeleteError("");
+    setDeleting({
+      id: room.service.id,
+      itemId: target.id,
+      title: target.title,
+      revision: room.service.revision,
+    });
+    setPlanDialog(true);
+  }
   async function deleteItem() {
     if (!deleting) return;
     setDeleteError("");
@@ -732,14 +766,18 @@ export function SlidesApp({ exit }: { exit: () => void }) {
         { revision: deleting.revision },
         () => editor.current?.flush() ?? Promise.resolve(true),
       );
-      setEditing(false);
-      setEditingItem(null);
-      setEditorPresence("");
-      setItemId(
-        next.items[Math.max(0, Math.min(index, next.items.length - 1))]?.id ??
-          "",
-      );
-      setPreview(0);
+      if (editingItem?.id === deleting.itemId) {
+        setEditing(false);
+        setEditingItem(null);
+        setEditorPresence("");
+      }
+      if (item?.id === deleting.itemId) {
+        setItemId(
+          next.items[Math.max(0, Math.min(index, next.items.length - 1))]?.id ??
+            "",
+        );
+        setPreview(0);
+      }
       setDeleting(null);
       setPlanDialog(false);
     } catch (e) {
@@ -946,7 +984,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       const element = event.target instanceof HTMLElement ? event.target : null;
       const typing =
         !!element?.closest(
-          "dialog, input, textarea, select, [role=textbox], .app-launcher",
+          "dialog, input, textarea, select, [role=textbox], .app-launcher, .order-item-menu",
         ) || !!element?.isContentEditable;
       const direction = arrowDirection(
         event,
@@ -1234,6 +1272,8 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                       sidebar?.closeSmall();
                     }}
                     add={() => void openAdd()}
+                    duplicate={(id) => void duplicateItem(id)}
+                    remove={openDelete}
                     reorder={(itemIds, revision) => {
                       if (!room) return;
                       const service = room.service.id;
@@ -1304,17 +1344,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
                   removeDisabled={
                     !canPlan || busy || !connected || !!room?.service.archivedAt
                   }
-                  removeItem={() => {
-                    if (!room || !editingItem) return;
-                    setDeleteError("");
-                    setDeleting({
-                      id: room.service.id,
-                      itemId: editingItem.id,
-                      title: editingItem.title,
-                      revision: room.service.revision,
-                    });
-                    setPlanDialog(true);
-                  }}
+                  removeItem={() => editingItem && openDelete(editingItem.id)}
 
                   discard={() => {
                     setEditing(false);

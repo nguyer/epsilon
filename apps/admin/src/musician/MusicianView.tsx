@@ -50,6 +50,9 @@ import {
   arrangementAudio,
 } from "./ServiceAudioCache";
 import { prepareAudioBeginning } from "../audio/preparation";
+import { audioCache } from "../audio/range-cache";
+import type { SavedAudio } from "../audio/device-store";
+import { serviceAudioSaved } from "./offline-status";
 import { RehearsalPlayer } from "../RehearsalPlayer";
 import { ChartsPlayback } from "./charts-playback";
 import { StopPreviousTrack } from "./StopPreviousTrack";
@@ -172,7 +175,27 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     playback.snapshot,
     playback.snapshot,
   );
-  const playbackEnabled = tracksEnabled && !offline && !snapshot;
+  const cacheOnly = offline || !!snapshot;
+  const playbackEnabled = tracksEnabled;
+  const [savedAudio, setSavedAudio] = useState<SavedAudio[]>([]);
+  useEffect(() => {
+    if (!tracksEnabled) return;
+    let active = true;
+    const refresh = () => {
+      void audioCache
+        .status()
+        .then(({ files }) => {
+          if (active) setSavedAudio(files);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    audioCache.changes.addEventListener("change", refresh);
+    return () => {
+      active = false;
+      audioCache.changes.removeEventListener("change", refresh);
+    };
+  }, [tracksEnabled, user.id]);
   useLayoutEffect(() => () => playback.select(null), [playback]);
   useLayoutEffect(() => {
     playback.select(
@@ -534,9 +557,20 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     nextItem?.songId,
     nextItem?.arrangementId,
   ]);
-  const hasStems = arrangement?.resources.some((r) => r.kind === "stem"),
-    practices =
-      arrangement?.resources.filter((r) => r.kind === "practice") ?? [];
+  const stems = arrangement?.resources.filter((r) => r.kind === "stem") ?? [];
+  const hasStems = cacheOnly
+    ? serviceAudioSaved(stems, savedAudio)
+    : stems.length > 0;
+  const practices =
+    arrangement?.resources.filter(
+      (r) =>
+        r.kind === "practice" &&
+        (!cacheOnly || serviceAudioSaved([r], savedAudio)),
+    ) ?? [];
+  const activeAudioMode =
+    hasStems && (audioMode === "stems" || !practices.length)
+      ? "stems"
+      : "practice";
   const [practiceId, setPracticeId] = useState("");
   const selectedPractice =
     practices.find((r) => r.id === practiceId) ?? practices[0];
@@ -583,11 +617,11 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     ? {
         ...arrangement,
         resources:
-          audioMode === "practice"
-            ? arrangement.resources.filter(
-                (r) => r.kind !== "practice" || r.id === selectedPractice?.id,
-              )
-            : arrangement.resources,
+          activeAudioMode === "practice"
+            ? selectedPractice
+              ? [selectedPractice]
+              : []
+            : stems,
       }
     : undefined;
   return (
@@ -727,6 +761,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   <ServiceAudioCache
                     key={`audio-download:${plan.id}`}
                     resources={offlineResources}
+                    arrangementIds={queue.flatMap((entry) =>
+                      entry.arrangementId ? [entry.arrangementId] : [],
+                    )}
                     enabled={tracksEnabled}
                     visible={!!sidebar?.open && sidebarItems}
                   />
@@ -997,7 +1034,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   <label className="audio-choice">
                     {tr("Audio")}
                     <select
-                      value={audioMode}
+                      value={activeAudioMode}
                       onChange={(e) =>
                         setAudioMode(e.target.value as "stems" | "practice")
                       }
@@ -1007,7 +1044,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                     </select>
                   </label>
                 )}
-                {audioMode === "practice" && practices.length > 1 && (
+                {activeAudioMode === "practice" && practices.length > 1 && (
                   <label className="audio-choice">
                     {tr("Practice track")}
                     <select
@@ -1023,7 +1060,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   </label>
                 )}
                 <RehearsalPlayer
-                  key={`${item.id}:${audioMode}:${audioMode === "practice" ? selectedPractice?.id : ""}`}
+                  key={`${item.id}:${activeAudioMode}:${activeAudioMode === "practice" ? selectedPractice?.id : ""}`}
                   arrangement={audioArrangement}
                   onPrepared={() => setPreparedItem(item.id)}
                   beforeLoad={transition.whenIdle}
@@ -1045,7 +1082,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   close={() => sidebar?.setOpen(true)}
                   dock
                   autoLoad
-                  audioMode={audioMode}
+                  audioMode={activeAudioMode}
+                  cacheOnly={cacheOnly}
                 />
               </footer>
             )}

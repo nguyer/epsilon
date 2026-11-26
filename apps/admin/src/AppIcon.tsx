@@ -1,4 +1,5 @@
 const paths: Record<string, string> = {
+  more: "M5 12h.01M12 12h.01M19 12h.01",
   hamburger: "M4 6h16M4 12h16M4 18h16",
   back: "m14 5-7 7 7 7M7 12h14",
   transpose: "M8 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4",

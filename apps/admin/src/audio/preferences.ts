@@ -121,15 +121,61 @@ async function request<T>(
     );
   return data;
 }
+const defaultsKey = (userId: string) => `epsilon.audio.defaults:${userId}`;
+const arrangementKey = (userId: string, id: string) =>
+  `epsilon.audio.mix:${userId}:${id}`;
+
+function readCached(key: string): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null");
+  } catch {
+    return null;
+  }
+}
+function writeCached(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* Audio can play without a stored mix. */
+  }
+}
+function cachedArrangement(userId: string, arrangementId: string) {
+  const cached = arrangementAudioInput.safeParse(
+    readCached(arrangementKey(userId, arrangementId)),
+  );
+  return cached.success ? cached.data : arrangementAudioInput.parse({});
+}
+export function changeOfflineMix(
+  userId: string,
+  arrangementId: string,
+  patch: ArrangementAudioPatch,
+) {
+  const mix = cachedArrangement(userId, arrangementId);
+  if ("resourceId" in patch) {
+    const { resourceId, route, ...changes } = patch;
+    const track = { ...mix.tracks[resourceId], ...changes };
+    if (route === null) delete track.route;
+    else if (route !== undefined) track.route = route;
+    mix.tracks[resourceId] = track;
+  } else Object.assign(mix, patch);
+  writeCached(arrangementKey(userId, arrangementId), mix);
+}
+
 const writers = new Map<string, PreferenceWriter>();
 export function preferenceWriter(userId: string, arrangementId: string) {
   const key = `${userId}:${arrangementId}`;
   let writer = writers.get(key);
   if (!writer) {
     const auth = token();
-    writer = new PreferenceWriter((patch) =>
-      request(`/arrangements/${arrangementId}`, "PATCH", patch, auth),
-    );
+    writer = new PreferenceWriter(async (patch) => {
+      const mix = await request<ArrangementAudioPreferences>(
+        `/arrangements/${arrangementId}`,
+        "PATCH",
+        patch,
+        auth,
+      );
+      writeCached(arrangementKey(userId, arrangementId), mix);
+    });
     writers.set(key, writer);
   }
   return writer;
@@ -138,7 +184,18 @@ export async function loadAudioPreferences(
   userId: string,
   arrangementId: string,
   signal: AbortSignal,
+  cacheOnly = false,
 ) {
+  if (cacheOnly) {
+    signal.throwIfAborted();
+    const defaults = partRoutingInput.safeParse(
+      readCached(defaultsKey(userId)),
+    );
+    return {
+      defaults: defaults.success ? defaults.data : {},
+      arrangement: cachedArrangement(userId, arrangementId),
+    };
+  }
   if (!(await preferenceWriter(userId, arrangementId).flush()))
     throw new Error(
       tr(
@@ -155,10 +212,13 @@ export async function loadAudioPreferences(
       signal,
     ),
   ]);
-  return {
+  const preferences = {
     defaults: partRoutingInput.parse(defaults.routes),
     arrangement: arrangementAudioInput.parse(arrangement),
   };
+  writeCached(defaultsKey(userId), preferences.defaults);
+  writeCached(arrangementKey(userId, arrangementId), preferences.arrangement);
+  return preferences;
 }
 export const loadPartRoutes = () => request<{ routes: PartRouting }>("");
 export const savePartRoute = (part: string, route: unknown) =>

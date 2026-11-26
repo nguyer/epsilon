@@ -10,7 +10,7 @@ import {
   songs,
   slideRecords,
 } from "@church/database";
-import { eq, and, asc, desc, isNull, isNotNull } from "drizzle-orm";
+import { eq, and, asc, desc, gt, isNull, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   serviceInput,
@@ -112,29 +112,34 @@ async function validateItem(tx: Tx, serviceId: string, item: ServiceItemInput) {
     );
   await checkArrangement(tx, item);
 }
+async function copyItem(
+  tx: Tx,
+  source: typeof serviceItems.$inferSelect,
+  serviceId: string,
+  position = source.position,
+) {
+  const id = randomUUID();
+  await tx.insert(serviceItems).values({ ...source, id, serviceId, position });
+  const [record] = await tx
+    .select()
+    .from(slideRecords)
+    .where(eq(slideRecords.key, `item:${source.id}`));
+  if (record)
+    await tx.insert(slideRecords).values({
+      ...record,
+      key: `item:${id}`,
+      revision: 1,
+      updatedAt: new Date(),
+    });
+}
+
 async function copyItems(tx: Tx, sourceId: string, targetId: string) {
   const items = await tx
     .select()
     .from(serviceItems)
     .where(eq(serviceItems.serviceId, sourceId))
     .orderBy(asc(serviceItems.position));
-  for (const old of items) {
-    const itemId = randomUUID();
-    await tx
-      .insert(serviceItems)
-      .values({ ...old, id: itemId, serviceId: targetId });
-    const [record] = await tx
-      .select()
-      .from(slideRecords)
-      .where(eq(slideRecords.key, `item:${old.id}`));
-    if (record)
-      await tx.insert(slideRecords).values({
-        ...record,
-        key: `item:${itemId}`,
-        revision: 1,
-        updatedAt: new Date(),
-      });
-  }
+  for (const item of items) await copyItem(tx, item, targetId);
   await copyStaffing(tx, sourceId, targetId);
 }
 export async function planning(app: FastifyInstance, db: Database) {
@@ -406,6 +411,22 @@ export async function planning(app: FastifyInstance, db: Database) {
       });
     },
   );
+  app.post<{ Params: { id: string; itemId: string } }>(
+    "/api/services/:id/items/:itemId/duplicate",
+    async (req, reply) => {
+      const { revision } = z
+        .object({ revision: revisionInput })
+        .strict()
+        .parse(req.body);
+      const result = await duplicateServiceItem(
+        db,
+        id.parse(req.params.id),
+        revision,
+        id.parse(req.params.itemId),
+      );
+      return reply.code(201).send(result);
+    },
+  );
   app.delete<{ Params: { id: string; itemId: string } }>(
     "/api/services/:id/items/:itemId",
     async (req) => {
@@ -479,6 +500,34 @@ export async function addServiceItem(
     await tx
       .insert(serviceItems)
       .values({ ...item, serviceId, position: rows.length });
+  });
+}
+
+export async function duplicateServiceItem(
+  db: Database,
+  serviceId: string,
+  revision: number,
+  itemId: string,
+) {
+  return serviceMutations(db)(serviceId, revision, async (tx) => {
+    const items = await tx
+      .select()
+      .from(serviceItems)
+      .where(eq(serviceItems.serviceId, serviceId));
+    const source = items.find((row) => row.id === itemId);
+    if (!source) throw new RequestError(404, "Service item not found");
+    if (items.length >= 200)
+      throw new RequestError(400, "A service can contain up to 200 items");
+    await tx
+      .update(serviceItems)
+      .set({ position: sql`${serviceItems.position} + 1` })
+      .where(
+        and(
+          eq(serviceItems.serviceId, serviceId),
+          gt(serviceItems.position, source.position),
+        ),
+      );
+    await copyItem(tx, source, serviceId, source.position + 1);
   });
 }
 

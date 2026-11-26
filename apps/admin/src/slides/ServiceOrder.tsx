@@ -1,6 +1,7 @@
 import { t as tr } from "../i18n";
 import type { ReactNode } from "react";
-import { useRef } from "react";
+import { useId, useRef } from "react";
+import { AppIcon } from "../AppIcon";
 import {
   DndContext,
   MouseSensor,
@@ -26,52 +27,121 @@ function OrderRow({
   item,
   selected,
   disabled,
+  canDuplicate,
   choose,
+  duplicate,
+  remove,
 }: {
   item: DeckItem;
   selected: boolean;
   disabled: boolean;
+  canDuplicate: boolean;
   choose: () => void;
+  duplicate: () => void;
+  remove: () => void;
 }) {
+  const menuId = useId();
+  const menu = useRef<HTMLDivElement>(null);
   const {
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
   } = useSortable({ id: item.id, disabled });
   return (
-    <SidebarRow
+    <div
       ref={setNodeRef}
-      {...attributes}
-      {...listeners}
-      style={{
-        transform: CSS.Translate.toString(transform),
-        transition,
-        touchAction: "pan-y",
-      }}
-      className={isDragging ? "order-item-dragging" : ""}
-      selected={selected}
-      title={item.title}
-      icon={
-        <span
-          role="img"
-          aria-label={tr(
-            item.kind.charAt(0).toUpperCase() + item.kind.slice(1),
-          )}
-          title={tr(item.kind.charAt(0).toUpperCase() + item.kind.slice(1))}
-        >
-          <SlidesIcon name={item.kind} />
-        </span>
-      }
-      detail={
-        item.slides.length
-          ? tr("{v0} slides", { v0: item.slides.length })
-          : tr("Divider · no slides")
-      }
-      onClick={choose}
-    />
+      className={`order-item-row ${isDragging ? "order-item-dragging" : ""}`}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+    >
+      <SidebarRow
+        ref={setActivatorNodeRef}
+        {...attributes}
+        {...listeners}
+        style={{
+          touchAction: "pan-y",
+          paddingInlineEnd: disabled ? undefined : 48,
+        }}
+        selected={selected}
+        title={item.title}
+        icon={
+          <span
+            role="img"
+            aria-label={tr(
+              item.kind.charAt(0).toUpperCase() + item.kind.slice(1),
+            )}
+            title={tr(item.kind.charAt(0).toUpperCase() + item.kind.slice(1))}
+          >
+            <SlidesIcon name={item.kind} />
+          </span>
+        }
+        detail={
+          item.slides.length
+            ? tr("{v0} slides", { v0: item.slides.length })
+            : tr("Divider · no slides")
+        }
+        onClick={choose}
+      />
+      {!disabled && (
+        <>
+          <button
+            type="button"
+            className="secondary order-item-more"
+            title={tr("Actions for {v0}", { v0: item.title })}
+            aria-label={tr("Actions for {v0}", { v0: item.title })}
+            popoverTarget={menuId}
+            onClick={(event) => {
+              const panel = menu.current;
+              if (!panel) return;
+              const bounds = event.currentTarget.getBoundingClientRect();
+              const above = window.innerHeight - bounds.bottom < 100;
+              panel.style.right = `${Math.max(4, window.innerWidth - bounds.right)}px`;
+              panel.style.top = above ? "" : `${bounds.bottom + 4}px`;
+              panel.style.bottom = above
+                ? `${window.innerHeight - bounds.top + 4}px`
+                : "";
+            }}
+          >
+            <AppIcon name="more" />
+          </button>
+          <div
+            id={menuId}
+            ref={menu}
+            popover="auto"
+            className="order-item-menu"
+            role="group"
+            aria-label={tr("Actions for {v0}", { v0: item.title })}
+          >
+            <button
+              type="button"
+              className="secondary"
+              disabled={!canDuplicate}
+              onClick={() => {
+                menu.current?.hidePopover();
+                duplicate();
+              }}
+            >
+              <AppIcon name="copy" />
+              {tr("Duplicate")}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                menu.current?.hidePopover();
+                remove();
+              }}
+            >
+              <AppIcon name="trash" />
+              {tr("Delete")}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 export function ServiceOrder({
@@ -80,6 +150,8 @@ export function ServiceOrder({
   canEdit,
   choose,
   add,
+  duplicate,
+  remove,
   reorder,
   sidebarToggle,
   loading,
@@ -93,6 +165,8 @@ export function ServiceOrder({
   placeholder?: ReactNode;
   choose: (id: string) => void;
   add: () => void;
+  duplicate: (id: string) => void;
+  remove: (id: string) => void;
   reorder: (ids: string[], revision: number) => void;
 }) {
   const sensors = useSensors(
@@ -145,7 +219,10 @@ export function ServiceOrder({
               item={item}
               selected={selected === item.id}
               disabled={!canEdit}
+              canDuplicate={room.items.length < 200}
               choose={() => choose(item.id)}
+              duplicate={() => duplicate(item.id)}
+              remove={() => remove(item.id)}
             />
           ))}
         </SortableContext>

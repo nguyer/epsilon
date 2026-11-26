@@ -7,7 +7,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { type Arrangement, type PartRouting } from "@church/music-model";
+import {
+  type Arrangement,
+  type ArrangementAudioPatch,
+  type PartRouting,
+} from "@church/music-model";
 import { RehearsalEngine, type OutputRoute } from "./audio/engine";
 import { watchAudioOutputs } from "./audio/output-devices";
 import { useChartAction } from "./musician/ChartControls";
@@ -20,6 +24,7 @@ import { RouteOptions } from "./AudioPartRouting";
 import {
   preferenceWriter,
   loadAudioPreferences,
+  changeOfflineMix,
   type SaveState,
 } from "./audio/preferences";
 import {
@@ -44,6 +49,7 @@ export function RehearsalPlayer({
   dock = false,
   autoLoad = false,
   audioMode = "stems",
+  cacheOnly = false,
   onPrepared,
   beforeLoad,
   createPlayer,
@@ -56,6 +62,7 @@ export function RehearsalPlayer({
   dock?: boolean;
   autoLoad?: boolean;
   audioMode?: "stems" | "practice";
+  cacheOnly?: boolean;
   onPrepared?: () => void;
   beforeLoad?: (signal: AbortSignal) => Promise<void>;
   createPlayer?: () => RehearsalEngine;
@@ -71,12 +78,20 @@ export function RehearsalPlayer({
   const [preferenceStatus, setPreferenceStatus] = useState<SaveState>("saved"),
     [defaultRoutes, setDefaultRoutes] = useState<PartRouting>({});
   useEffect(() => {
+    if (cacheOnly) {
+      setPreferenceStatus("saved");
+      return;
+    }
     const unsubscribe = writer.subscribe(setPreferenceStatus);
     return () => {
       unsubscribe();
       void writer.flush();
     };
-  }, [writer]);
+  }, [writer, cacheOnly]);
+  function saveMix(patch: ArrangementAudioPatch) {
+    if (cacheOnly && user) changeOfflineMix(user.id, arrangement.id, patch);
+    else writer.enqueue(patch);
+  }
   const stems = arrangement.resources
     .filter((r) => r.kind === (audioMode === "practice" ? "practice" : "stem"))
     .slice(0, audioMode === "practice" ? 1 : undefined);
@@ -215,7 +230,8 @@ export function RehearsalPlayer({
       controller.signal.throwIfAborted();
       if (!user)
         throw new Error(tr("Sign in before loading audio preferences."));
-      const refreshed = restore ? await reconnectPreferences(restore) : null;
+      const refreshed =
+        restore && !cacheOnly ? await reconnectPreferences(restore) : restore;
       controller.signal.throwIfAborted();
       const reuse = previous?.refreshOutputChannels() ?? false;
       if (!reuse) previous?.dispose();
@@ -232,7 +248,12 @@ export function RehearsalPlayer({
             }),
         refreshed
           ? Promise.resolve(refreshed)
-          : loadAudioPreferences(user.id, arrangement.id, controller.signal),
+          : loadAudioPreferences(
+              user.id,
+              arrangement.id,
+              controller.signal,
+              cacheOnly,
+            ),
       ]);
       controller.signal.throwIfAborted();
       if (current !== generation.current) return;
@@ -354,7 +375,7 @@ export function RehearsalPlayer({
     engine.current?.setTrack(id, volume, muted);
     const previous = mix[id] ?? { volume: 1, muted: false };
     if (previous.volume !== volume || previous.muted !== muted)
-      writer.enqueue({
+      saveMix({
         resourceId: id,
         ...(previous.volume !== volume ? { volume } : {}),
         ...(previous.muted !== muted ? { muted } : {}),
@@ -376,7 +397,7 @@ export function RehearsalPlayer({
     try {
       engine.current?.setPreferredRoute(id, preferred);
       setRoutes((previous) => ({ ...previous, [id]: value }));
-      writer.enqueue({
+      saveMix({
         resourceId: id,
         route: value === "default" ? null : preferred,
       });
@@ -509,7 +530,7 @@ export function RehearsalPlayer({
                   onChange={(volume) => {
                     setMaster(volume);
                     engine.current?.setMaster(masterMuted ? 0 : volume);
-                    writer.enqueue({ master: volume });
+                    saveMix({ master: volume });
                   }}
                 />
                 <button
@@ -529,7 +550,7 @@ export function RehearsalPlayer({
                   onClick={() => {
                     setMasterMuted(!masterMuted);
                     engine.current?.setMaster(masterMuted ? master : 0);
-                    writer.enqueue({ masterMuted: !masterMuted });
+                    saveMix({ masterMuted: !masterMuted });
                   }}
                 >
                   {tr("MUTE")}

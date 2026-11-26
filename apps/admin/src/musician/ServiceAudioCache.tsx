@@ -2,6 +2,8 @@ import { t as tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Resource, Arrangement } from "@church/music-model";
 import { audioCache } from "../audio/range-cache";
+import { loadAudioPreferences } from "../audio/preferences";
+import { useCurrentUser } from "../auth";
 import { serviceAudioSaved, storageSize } from "./offline-status";
 export const arrangementAudio = (arrangement: Arrangement) => {
   const stems = arrangement.resources.filter(
@@ -15,13 +17,16 @@ export const arrangementAudio = (arrangement: Arrangement) => {
 };
 export function ServiceAudioCache({
   resources,
+  arrangementIds,
   enabled,
   visible,
 }: {
   resources: Resource[] | null;
+  arrangementIds: string[];
   enabled: boolean;
   visible: boolean;
 }) {
+  const user = useCurrentUser();
   const controller = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false),
     [saved, setSaved] = useState(false),
@@ -58,9 +63,29 @@ export function ServiceAudioCache({
       } else {
         if (!enabled) return;
         await navigator.storage?.persist?.().catch(() => false);
+        const mixes = [...new Set(arrangementIds)];
+        const mixSignal = AbortSignal.any([
+          abort.signal,
+          AbortSignal.timeout(5000),
+        ]);
+        async function cacheMixes() {
+          if (!user) return;
+          for (
+            let id = mixes.shift();
+            id && !mixSignal.aborted;
+            id = mixes.shift()
+          )
+            await loadAudioPreferences(user.id, id, mixSignal).catch(() => {});
+        }
+        const warmMixes = Promise.all([
+          cacheMixes(),
+          cacheMixes(),
+          cacheMixes(),
+        ]);
         await audioCache.save(resources, abort.signal, (done, total) =>
           setProgress(total ? done / total : 0),
         );
+        await warmMixes;
         setSaved(true);
       }
     } catch (e) {

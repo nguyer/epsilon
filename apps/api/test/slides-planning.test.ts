@@ -176,6 +176,62 @@ test(
         ).statusCode,
         409,
       );
+      const slides = [{ id: randomUUID(), text: "Welcome slides" }];
+      const welcomeStyle = { ...room.items[0].style, background: "#123456" };
+      res = await call("PUT", base + `/items/${welcomeId}`, {
+        revision: 0,
+        sourceHash: "",
+        data: { slides, style: welcomeStyle },
+      });
+      assert.equal(res.statusCode, 200, res.body);
+      const path = base + `/plan-items/${welcomeId}/duplicate`;
+      const revision = room.service.revision;
+      res = await call("POST", path, { revision });
+      assert.equal(res.statusCode, 201, res.body);
+      room = res.json();
+      const copy = room.items[1];
+      assert.notEqual(copy.id, welcomeId);
+      assert.deepEqual(copy.slides, room.items[0].slides);
+      assert.equal(copy.style.background, "#123456");
+      assert.equal(copy.record.revision, 1);
+      assert.equal(room.live.data.text, "Original lyric");
+      assert.equal((await call("POST", path, { revision })).statusCode, 409);
+      assert.equal(
+        (await call("POST", path, { revision: room.service.revision }, ""))
+          .statusCode,
+        401,
+      );
+
+      res = await call(
+        "POST",
+        `/api/services/${serviceId}/items/${welcomeId}/duplicate`,
+        {
+          revision: room.service.revision,
+        },
+      );
+      assert.equal(res.statusCode, 201, res.body);
+      plan = res.json();
+      assert.equal(plan.items.length, 3);
+      assert.deepEqual(
+        plan.items.map((item: any) => item.position),
+        [0, 1, 2],
+      );
+      assert.equal(plan.items[0].id, welcomeId);
+      assert.equal(plan.items[2].id, copy.id);
+      assert.equal(plan.items[1].notes, "Opening");
+      assert.equal(plan.items[1].durationMinutes, 3);
+      const planCopy = plan.items[1].id;
+      room = (await call("GET", base)).json();
+      assert.deepEqual(room.items[1].slides, copy.slides);
+      res = await call("DELETE", base + `/plan-items/${planCopy}`, {
+        revision: room.service.revision,
+      });
+      assert.equal(res.statusCode, 200, res.body);
+      room = res.json();
+      assert.deepEqual(
+        room.items.map((item: any) => item.id),
+        [welcomeId, copy.id],
+      );
       res = await call("POST", `/api/services/${serviceId}/archive`, {
         revision: room.service.revision,
         archived: true,
@@ -189,6 +245,10 @@ test(
             item: welcome,
           })
         ).statusCode,
+        409,
+      );
+      assert.equal(
+        (await call("POST", path, { revision: plan.revision })).statusCode,
         409,
       );
       await call("POST", "/api/slides/auth/logout");
