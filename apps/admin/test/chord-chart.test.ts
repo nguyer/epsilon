@@ -120,3 +120,22 @@ test("compact column spacing fits three readable columns on a tablet landscape p
   assert.equal(layout.pages.length, 1);
   assert.equal(layout.pages.flat(2).length, 36);
 });
+
+test("a spaced opening chord precedes lyrics in the rendered chart", () => {
+  const chart = "  [F#m7] Amazing [C]grace";
+  const [row] = layoutChart(chart, 850, 600).pages.flat(2);
+  assert.equal(row.text, "    Amazing grace");
+  assert.equal(row.chords?.indexOf("F#m7"), 0);
+  assert.equal(row.chords?.indexOf("C"), row.text.indexOf("grace"));
+  assert.equal(parseChart(chart, 0, "", true)[0].text, "Amazing grace");
+  assert.equal(parseChart("  [F#m7]Amazing grace")[0].text, "Amazing grace");
+});
+
+test("charts preserve explicit pickup gaps and align a chord attached to the first word", () => {
+  assert.deepEqual(parseChart("[C]    [G]Sing"), [
+    { kind: "line", text: "    Sing", chords: "C   G" },
+  ]);
+  assert.deepEqual(parseChart("[C]  [Am7] Sing"), [
+    { kind: "line", text: "     Sing", chords: "C Am7" },
+  ]);
+});

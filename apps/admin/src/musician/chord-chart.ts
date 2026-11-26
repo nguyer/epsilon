@@ -98,7 +98,11 @@ export function parseChart(
       ? { text: original, chords: "" }
       : lyricsOnly
         ? { text: chordLine(original).text, chords: "" }
-        : confidenceRows(chordLine(capoLine(original, capo, key)));
+        : confidenceRows(
+            chordLine(capoLine(original, capo, key), {
+              preservePickupSpacing: true,
+            }),
+          );
     rows.push({ kind: "line", ...paired });
   }
   while (rows.at(-1)?.kind === "space") rows.pop();

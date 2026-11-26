@@ -585,7 +585,10 @@ export type Room = {
 };
 
 /** Chord columns count visible characters after ChordPro tokens/markup are removed. */
-export function chordLine(raw: string): ConfidenceLine {
+export function chordLine(
+  raw: string,
+  { preservePickupSpacing = false } = {},
+): ConfidenceLine {
   let text = "",
     cursor = 0;
   const chords: ChordAt[] = [];
@@ -602,11 +605,14 @@ export function chordLine(raw: string): ConfidenceLine {
   const leading = text.trim()
     ? Array.from(text).length - Array.from(text.trimStart()).length
     : 0;
+  const trim = preservePickupSpacing
+    ? Math.min(leading, chords[0]?.column ?? leading)
+    : leading;
   return {
-    text: text.trim(),
+    text: " ".repeat(leading - trim) + text.trim(),
     chords: chords.map((c) => ({
       ...c,
-      column: Math.max(0, c.column - leading),
+      column: Math.max(0, c.column - trim),
     })),
   };
 }
@@ -622,19 +628,26 @@ export function confidenceRows(line: ConfidenceLine) {
   }
   const positions = [...groups.keys()].sort((a, b) => a - b);
   if (!positions.length) return { text: line.text, chords: "" };
+  const firstLyric = line.text.search(/\S/u);
   let text = chars.slice(0, positions[0]).join(""),
     chords = " ".repeat(positions[0]);
   for (const [index, column] of positions.entries()) {
-    const lyric = chars
-        .slice(column, positions[index + 1] ?? chars.length)
-        .join(""),
-      label = groups.get(column)!.join(" ");
+    const end = positions[index + 1] ?? chars.length;
+    const label = groups.get(column)!.join(" ");
+    const labelWidth = Array.from(label).length;
+    // Leave the entire pickup chord above blank space, even for long labels.
+    const pickupPadding =
+      column < firstLyric && firstLyric < end
+        ? Math.max(0, labelWidth - (firstLyric - column))
+        : 0;
+    const lyric = " ".repeat(pickupPadding) + chars.slice(column, end).join("");
+    const lyricWidth = end - column + pickupPadding;
     const width = Math.max(
-      Array.from(lyric).length,
-      Array.from(label).length + (index < positions.length - 1 ? 1 : 0),
+      lyricWidth,
+      labelWidth + (index < positions.length - 1 ? 1 : 0),
     );
-    text += lyric + " ".repeat(width - Array.from(lyric).length);
-    chords += label + " ".repeat(width - Array.from(label).length);
+    text += lyric + " ".repeat(width - lyricWidth);
+    chords += label + " ".repeat(width - labelWidth);
   }
   return { text: text.trimEnd(), chords: chords.trimEnd() };
 }
