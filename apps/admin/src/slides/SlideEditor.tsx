@@ -1149,6 +1149,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             {selected ? (
               <SlideCanvas
                 media={selected.media}
+                cueKey={selected.id}
                 text={selected.text}
                 style={frame.document.style}
                 playMedia

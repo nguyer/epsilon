@@ -3,11 +3,13 @@ import { t as tr } from "../i18n";
 
 export function PdfSlide({
   source,
+  fallbackSource,
   page,
   large,
   onReady,
 }: {
-  source: string;
+  source: string | Blob;
+  fallbackSource?: string;
   page: number;
   large: boolean;
   onReady?: () => void;
@@ -20,9 +22,17 @@ export function PdfSlide({
     setFailed(false);
     const controller = new AbortController();
     void import("./pdf-slide")
-      .then(({ renderSlidePdf }) =>
-        renderSlidePdf(source, page, large ? 1920 : 480, controller.signal),
-      )
+      .then(async ({ renderSlidePdf }) => {
+        const render = (input: string | Blob) =>
+          renderSlidePdf(input, page, large ? 1920 : 480, controller.signal);
+        try {
+          return await render(source);
+        } catch (error) {
+          controller.signal.throwIfAborted();
+          if (!fallbackSource) throw error;
+          return render(fallbackSource);
+        }
+      })
       .then((pageCanvas) => {
         const canvas = canvasRef.current;
         if (!canvas || controller.signal.aborted) return;
@@ -38,16 +48,20 @@ export function PdfSlide({
         }
       });
     return () => controller.abort();
-  }, [source, page, large]);
-  return failed ? (
-    <span className="media-error" role="status">
-      {tr("This PDF page could not be displayed.")}
-    </span>
-  ) : (
-    <canvas
-      ref={canvasRef}
-      className="slide-media pdf-slide-page"
-      aria-hidden="true"
-    />
+  }, [source, fallbackSource, page, large]);
+  return (
+    <>
+      {failed && (
+        <span className="media-error" role="status">
+          {tr("This PDF page could not be displayed.")}
+        </span>
+      )}
+      <canvas
+        ref={canvasRef}
+        className="slide-media pdf-slide-page"
+        aria-hidden="true"
+        hidden={failed}
+      />
+    </>
   );
 }

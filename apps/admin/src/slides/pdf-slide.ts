@@ -6,50 +6,56 @@ import {
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
+type PdfSource = string | Blob;
 const documents = new Map<
-  string,
+  PdfSource,
   {
-    task: ReturnType<typeof getDocument>;
+    task: Promise<ReturnType<typeof getDocument>>;
     readers: number;
   }
 >();
 
 export async function withSlidePdf<T>(
-  url: string,
+  source: PdfSource,
   use: (pdf: PDFDocumentProxy) => Promise<T> | T,
 ): Promise<T> {
-  let entry = documents.get(url);
+  let entry = documents.get(source);
   if (!entry) {
     entry = {
-      task: getDocument({
-        url,
-        cMapUrl: "/assets/pdfjs/cmaps/",
-        standardFontDataUrl: "/assets/pdfjs/standard_fonts/",
-        wasmUrl: "/assets/pdfjs/wasm/",
-        iccUrl: "/assets/pdfjs/iccs/",
-      }),
+      task: (async () =>
+        getDocument({
+          // Hand PDF.js the cached bytes directly. Its worker should not have
+          // to fetch a window-owned blob URL to reopen a saved presentation.
+          ...(typeof source === "string"
+            ? { url: source }
+            : { data: new Uint8Array(await source.arrayBuffer()) }),
+          cMapUrl: "/assets/pdfjs/cmaps/",
+          standardFontDataUrl: "/assets/pdfjs/standard_fonts/",
+          wasmUrl: "/assets/pdfjs/wasm/",
+          iccUrl: "/assets/pdfjs/iccs/",
+        }))(),
       readers: 0,
     };
-    documents.set(url, entry);
+    documents.set(source, entry);
   }
   entry.readers++;
   try {
-    return await use(await entry.task.promise);
+    return await use(await (await entry.task).promise);
   } finally {
     if (--entry.readers === 0) {
-      documents.delete(url);
-      void entry.task.destroy().catch(() => {});
+      documents.delete(source);
+      void entry.task.then((task) => task.destroy()).catch(() => {});
     }
   }
 }
 
 export async function renderSlidePdf(
-  url: string,
+  source: PdfSource,
   pageNumber: number,
   maxDimension: number,
   signal: AbortSignal,
 ) {
-  return withSlidePdf(url, async (pdf) => {
+  return withSlidePdf(source, async (pdf) => {
     signal.throwIfAborted();
     const page = await pdf.getPage(pageNumber);
     signal.throwIfAborted();

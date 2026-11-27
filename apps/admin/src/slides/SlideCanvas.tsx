@@ -72,8 +72,8 @@ export function SlideCanvas(props: SlideCanvasProps) {
   } = props;
   const key = blank ? "blackout" : (cueKey ?? "current");
   const transitions = blackoutTransition ?? style;
-  const previous = useRef<ContentFrame | undefined>(undefined);
-  const primed = useRef<string | undefined>(undefined);
+  const frame = { key, style, text, media, blank };
+  const [previous, setPrevious] = useState<ContentFrame>(frame);
   const [fade, setFade] = useState<{
     from: ContentFrame;
     to: string;
@@ -88,42 +88,36 @@ export function SlideCanvas(props: SlideCanvasProps) {
       ? 0
       : (transitions.contentTransitionMs ?? defaultStyle.contentTransitionMs);
 
-  useLayoutEffect(() => {
-    const outgoing = previous.current;
-    previous.current = { key, style, text, media, blank };
-    if (blank) primed.current = undefined;
-    if (outgoing && outgoing.key !== key) {
-      const animate =
-        cueKey &&
-        !editable &&
-        duration > 0 &&
-        !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      setFade((current) => {
-        if (!animate) return null;
-        const from = current && !current.ready ? current.from : outgoing;
-        return from.key === key
-          ? null
-          : {
-              from,
-              to: key,
-              duration,
-              sequential:
-                contentTransition === "fade-through" && !from.blank && !blank,
-              ready: blank || !media || primed.current === key,
-            };
-      });
-    }
-  }, [
-    blank,
-    key,
-    style,
-    text,
-    media,
-    duration,
-    contentTransition,
-    cueKey,
-    editable,
-  ]);
+  if (previous.key !== key) {
+    // Keep the old keyed layer mounted in the same commit as the new cue.
+    // Capturing it after commit would reload its image or discard its PDF canvas.
+    const from = fade && !fade.ready ? fade.from : previous;
+    const animate =
+      cueKey &&
+      !editable &&
+      from.key !== key &&
+      duration > 0 &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setPrevious(frame);
+    setFade(
+      animate
+        ? {
+            from,
+            to: key,
+            duration,
+            sequential:
+              contentTransition === "fade-through" && !from.blank && !blank,
+            ready: blank || !media,
+          }
+        : null,
+    );
+  } else if (
+    previous.style !== style ||
+    previous.text !== text ||
+    previous.media !== media
+  ) {
+    setPrevious(frame);
+  }
   useEffect(() => {
     if (!fade?.ready) return;
     const timer = setTimeout(() => {
@@ -169,44 +163,47 @@ export function SlideCanvas(props: SlideCanvasProps) {
         sequential={backgroundTransition === "fade-through"}
         blackout={blank}
       />
-      {activeFade && !activeFade.from.blank && (
-        <SlideContent
-          key={activeFade.from.key}
-          {...props}
-          media={activeFade.from.media}
-          text={activeFade.from.text}
-          style={activeFade.from.style}
-          editable={false}
-          blank={false}
-          mutedMedia
-          outgoing
-          fadeClass={activeFade.ready ? "slide-content-exiting" : undefined}
-          duration={phaseDuration}
-        />
-      )}
-      {!blank && (
-        <SlideContent
-          key={key}
-          {...props}
-          fadeClass={
-            activeFade
-              ? activeFade.ready
-                ? "slide-content-entering"
-                : "slide-content-waiting"
-              : undefined
-          }
-          duration={phaseDuration}
-          delay={delay}
-          ready={() => {
-            primed.current = key;
-            setFade((current) =>
-              current?.to === key && !current.ready
-                ? { ...current, ready: true }
-                : current,
-            );
-          }}
-        />
-      )}
+      {[...(activeFade ? [activeFade.from] : []), frame]
+        .filter((layer) => !layer.blank)
+        .map((layer) => {
+          const outgoing = layer.key !== key;
+          return (
+            <SlideContent
+              key={layer.key}
+              {...props}
+              media={layer.media}
+              text={layer.text}
+              style={layer.style}
+              editable={!outgoing && editable}
+              mutedMedia={outgoing || props.mutedMedia}
+              outgoing={outgoing}
+              fadeClass={
+                outgoing
+                  ? activeFade?.ready
+                    ? "slide-content-exiting"
+                    : undefined
+                  : activeFade?.ready
+                    ? "slide-content-entering"
+                    : activeFade
+                      ? "slide-content-waiting"
+                      : undefined
+              }
+              duration={phaseDuration}
+              delay={outgoing ? undefined : delay}
+              ready={
+                outgoing
+                  ? undefined
+                  : () => {
+                      setFade((current) =>
+                        current?.to === key && !current.ready
+                          ? { ...current, ready: true }
+                          : current,
+                      );
+                    }
+              }
+            />
+          );
+        })}
     </div>
   );
 }
@@ -238,7 +235,9 @@ function SlideContent({
   const fontAsset = usePresentationAsset(font ?? "", !!cueKey);
   const prepared = useContext(PresentationAssets);
   const pdfSource =
-    pdfUrl && (pdf?.source ?? (prepared === null ? pdfUrl : undefined));
+    pdfUrl &&
+    (pdf?.pdfData ?? pdf?.source ?? (prepared === null ? pdfUrl : undefined));
+  const pdfFallback = pdf?.pdfData && !prepared?.cacheOnly ? pdfUrl : undefined;
   const fontFamily = fontAsset?.source;
   const reportReady = useRef(ready);
   reportReady.current = ready;
@@ -331,6 +330,7 @@ function SlideContent({
       {media?.kind === "pdf" && pdfSource && (
         <PdfSlide
           source={pdfSource}
+          fallbackSource={pdfFallback}
           page={media.page}
           large={playMedia}
           onReady={ready}

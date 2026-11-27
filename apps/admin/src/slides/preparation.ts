@@ -44,6 +44,7 @@ type Asset = { url: string; kind: "font" | "media"; urgent: boolean };
 export type ReadyAsset = {
   source?: string;
   localSource?: string;
+  pdfData?: Blob;
   networkSource?: string;
   loadLocal?: () => Promise<string | undefined>;
   release?: () => void;
@@ -131,6 +132,7 @@ export function usePresentationMedia(
       !existing ||
       (downloaded &&
         !existing.localSource &&
+        !existing.pdfData &&
         !existing.loadLocal &&
         existing.source === url)
     );
@@ -151,6 +153,8 @@ export function usePresentationMedia(
       // A still can outlive the active service. Its URL must survive releasing media.
       const still = await thumbnailDataUrl(blob).catch(() => undefined);
       if (still) entry = { source: still, localSource: still };
+    } else if (blob?.type.split(";")[0] === "application/pdf") {
+      entry = { source: url, pdfData: blob };
     } else if (blob && asset.kind === "media") {
       const localSource = URL.createObjectURL(blob);
       entry = {
@@ -285,7 +289,7 @@ export function usePresentationMedia(
               url,
               assets.get(url)?.kind !== "media"
                 ? asset
-                : asset.localSource || asset.loadLocal
+                : asset.localSource || asset.pdfData || asset.loadLocal
                   ? { ...asset, networkSource: undefined }
                   : { source: undefined },
             ]),
