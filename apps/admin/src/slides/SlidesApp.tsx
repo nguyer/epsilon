@@ -476,9 +476,9 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     localMode && localFrame?.serviceId === serviceId
       ? localFrame.output
       : ((room?.live.data as OutputState | null) ?? emptyOutput);
-  useLocalOutputs(
+  const publishLocalOutput = useLocalOutputs(
     serviceId,
-    localMode && canPresent,
+    localMode && canPresent && room?.service.id === serviceId,
     live,
     connected && canPresent,
   );
@@ -858,6 +858,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           : { itemId: selection!.item.id, slideId: selection!.slideId },
       );
       if (!next) return false;
+      publishLocalOutput(next);
       setLocalFrame({ serviceId, output: next });
       return true;
     }

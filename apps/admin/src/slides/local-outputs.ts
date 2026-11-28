@@ -6,9 +6,8 @@ import {
   type OutputState,
 } from "@church/slides-model";
 
-type Frame =
-  | { type: "audience"; output: OutputState }
-  | { type: "confidence"; output: ConfidenceState };
+type Outputs = { audience: OutputState; confidence: ConfidenceState };
+type Checkpoint = { revision: number; outputs: Outputs | null };
 
 function open(serviceId: string) {
   try {
@@ -18,58 +17,104 @@ function open(serviceId: string) {
   }
 }
 
+function checkpointKey(serviceId: string) {
+  return "epsilon.slides.output:" + serviceId;
+}
+
+function readCheckpoint(key: string): Checkpoint | undefined {
+  try {
+    const value = localStorage.getItem(key);
+    const checkpoint = value && (JSON.parse(value) as Checkpoint);
+    // A controller that was closed abruptly may have left a slide behind.
+    if (checkpoint && checkpoint.revision > Date.now() - 12 * 60 * 60 * 1000)
+      return checkpoint;
+  } catch {
+    // BroadcastChannel still works when storage is unavailable.
+  }
+}
+
 export function useLocalOutputs(
   serviceId: string,
   active: boolean,
   output: OutputState,
   canBootstrap = false,
 ) {
-  const channel = useRef<BroadcastChannel | null>(null);
+  const publisher = useRef<{
+    serviceId: string;
+    publish: (frame: OutputState) => void;
+  }>(null);
   const current = useRef(output);
   current.current = output;
-  function publish(bus: BroadcastChannel, frame: OutputState) {
-    bus.postMessage({
-      type: "audience",
-      output: audienceOutput(frame),
-    } satisfies Frame);
-    bus.postMessage({
-      type: "confidence",
-      output: confidenceOutput(frame),
-    } satisfies Frame);
-  }
   useEffect(() => {
     if (!serviceId || (!active && !canBootstrap)) return;
     const bus = open(serviceId);
-    if (!bus) return;
-    channel.current = bus;
-    bus.onmessage = ({ data }) => {
-      if (data?.type !== "hello") return;
-      if (active) publish(bus, current.current);
-      else if (data.screen === "audience")
-        bus.postMessage({
-          type: "audience-bootstrap",
-          output: audienceOutput(current.current),
-        });
-    };
+    const key = checkpointKey(serviceId);
+    let latest: Checkpoint | undefined;
+    let previous: OutputState | undefined;
+    function checkpoint(outputs: Outputs | null) {
+      latest = {
+        revision: Math.max(
+          Date.now(),
+          (latest?.revision ?? 0) + 1,
+          (readCheckpoint(key)?.revision ?? 0) + 1,
+        ),
+        outputs,
+      };
+      try {
+        localStorage.setItem(key, JSON.stringify(latest));
+      } catch {
+        // Keep sending live updates even when the snapshot cannot be stored.
+      }
+      bus?.postMessage({ type: "checkpoint", checkpoint: latest });
+    }
+    function publish(frame: OutputState) {
+      if (frame === previous) return;
+      previous = frame;
+      checkpoint({
+        audience: audienceOutput(frame),
+        confidence: confidenceOutput(frame),
+      });
+    }
+    if (active) publisher.current = { serviceId, publish };
+    if (bus)
+      bus.onmessage = ({ data }) => {
+        if (data?.type !== "hello") return;
+        if (active && latest)
+          bus.postMessage({ type: "checkpoint", checkpoint: latest });
+        else if (!active && data.screen === "audience")
+          bus.postMessage({
+            type: "audience-bootstrap",
+            output: audienceOutput(current.current),
+          });
+      };
     return () => {
-      if (active) bus.postMessage({ type: "release" });
-      bus.close();
-      channel.current = null;
+      publisher.current = null;
+      if (
+        active &&
+        latest &&
+        (readCheckpoint(key)?.revision ?? 0) <= latest.revision
+      )
+        checkpoint(null);
+      bus?.close();
     };
   }, [serviceId, active, canBootstrap]);
+  function publish(frame: OutputState) {
+    if (active && publisher.current?.serviceId === serviceId)
+      publisher.current.publish(frame);
+  }
   useEffect(() => {
-    if (active && channel.current) publish(channel.current, output);
-  }, [serviceId, active, output]);
+    publish(output);
+  }, [serviceId, active, canBootstrap, output]);
+  return publish;
 }
 
-export function useLocalScreen<T extends Frame["type"]>(
+export function useLocalScreen<T extends keyof Outputs>(
   serviceId: string,
   type: T,
 ) {
-  type ScreenFrame = Extract<Frame, { type: T }>;
   const [frame, setFrame] = useState<{
     serviceId: string;
-    output: ScreenFrame["output"];
+    output: Outputs[T];
     active: boolean;
   }>();
   const [bootstrap, setBootstrap] = useState<{
@@ -77,20 +122,53 @@ export function useLocalScreen<T extends Frame["type"]>(
     output: OutputState;
   }>();
   useEffect(() => {
+    if (!serviceId) return;
     const bus = open(serviceId);
-    if (!bus) return;
-    bus.onmessage = ({ data }) => {
-      if (type === "audience" && data?.type === "audience-bootstrap")
-        setBootstrap({ serviceId, output: data.output });
-      if (data?.type === type)
-        setFrame({ serviceId, output: data.output, active: true });
-      if (data?.type === "release")
-        setFrame((held) =>
-          held?.serviceId === serviceId ? { ...held, active: false } : held,
-        );
+    const key = checkpointKey(serviceId);
+    let revision = 0;
+    let active = false;
+    function receive(checkpoint: Checkpoint | undefined, confirmed: boolean) {
+      if (!checkpoint || checkpoint.revision < revision) return;
+      const nextActive = !!checkpoint.outputs && (confirmed || active);
+      if (checkpoint.revision === revision && (!nextActive || active)) return;
+      active = nextActive;
+      revision = checkpoint.revision;
+      const output = checkpoint.outputs?.[type];
+      setFrame((held) =>
+        output
+          ? { serviceId, output, active: nextActive }
+          : held?.serviceId === serviceId
+            ? { ...held, active: false }
+            : held,
+      );
+    }
+    function recover() {
+      receive(readCheckpoint(key), false);
+      bus?.postMessage({ type: "hello", screen: type });
+    }
+    function storage(event: StorageEvent) {
+      if (event.key === key) receive(readCheckpoint(key), true);
+    }
+    if (bus)
+      bus.onmessage = ({ data }) => {
+        if (type === "audience" && data?.type === "audience-bootstrap")
+          setBootstrap({ serviceId, output: data.output });
+        if (data?.type === "checkpoint") receive(data.checkpoint, true);
+      };
+    window.addEventListener("storage", storage);
+    window.addEventListener("pageshow", recover);
+    window.addEventListener("focus", recover);
+    document.addEventListener("visibilitychange", recover);
+    document.addEventListener("fullscreenchange", recover);
+    recover();
+    return () => {
+      window.removeEventListener("storage", storage);
+      window.removeEventListener("pageshow", recover);
+      window.removeEventListener("focus", recover);
+      document.removeEventListener("visibilitychange", recover);
+      document.removeEventListener("fullscreenchange", recover);
+      bus?.close();
     };
-    bus.postMessage({ type: "hello", screen: type });
-    return () => bus.close();
   }, [serviceId, type]);
   return {
     frame: frame?.serviceId === serviceId ? frame : undefined,
