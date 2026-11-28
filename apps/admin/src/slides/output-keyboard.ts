@@ -1,5 +1,10 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { arrowDirection, type Direction } from "./navigation";
+
+import { readOfflineAccount } from "../offline/account";
+import { offlinePresentations } from "./offline-presentation";
+import { navigateLocalOutput } from "./local-outputs";
+import type { Room } from "@church/slides-model";
 
 const keyPattern = /^[0-9a-f]{32}$/;
 
@@ -41,19 +46,36 @@ export function useOutputNavigation(
   }, [serviceId, key]);
 }
 
-export function useOutputKeyboard(serviceId: string) {
+export function useOutputKeyboard(
+  serviceId: string,
+  host: RefObject<HTMLDivElement | null>,
+) {
   useEffect(() => {
     // Only popouts opened from a controller receive its control key.
-    const key = new URLSearchParams(window.location.hash.slice(1)).get(
+    const control = new URLSearchParams(window.location.hash.slice(1)).get(
       "controls",
     );
-    if (
-      !key ||
-      !keyPattern.test(key) ||
+    if (!control || !keyPattern.test(control)) return;
+    const key = control;
+    const channel =
       typeof BroadcastChannel === "undefined"
-    )
-      return;
-    const channel = controlChannel(serviceId, key);
+        ? null
+        : controlChannel(serviceId, key);
+    let room: Room | null = null;
+    let userId: string | undefined;
+    let mounted = true;
+    try {
+      userId = readOfflineAccount(localStorage)?.id;
+    } catch {
+      // Online keyboard relay still works without local storage.
+    }
+    if (userId)
+      void offlinePresentations
+        .get(userId, serviceId)
+        .then((saved) => {
+          if (mounted) room = saved;
+        })
+        .catch(() => {});
     function keydown(event: KeyboardEvent) {
       const target = event.target instanceof HTMLElement ? event.target : null;
       const typing =
@@ -61,13 +83,32 @@ export function useOutputKeyboard(serviceId: string) {
         !!target?.isContentEditable;
       const direction = arrowDirection(event, false, typing);
       if (!direction) return;
+      if (room && navigateLocalOutput(serviceId, key, room, direction)) {
+        event.preventDefault();
+        return;
+      }
+      if (!channel) return;
       event.preventDefault();
       channel.postMessage(direction);
     }
-    window.addEventListener("keydown", keydown);
+    function focusFullscreen() {
+      const element = host.current;
+      if (
+        element &&
+        document.fullscreenElement === element &&
+        !element.contains(document.activeElement)
+      )
+        element.focus({ preventScroll: true });
+    }
+    document.addEventListener("fullscreenchange", focusFullscreen);
+    window.addEventListener("focus", focusFullscreen);
+    window.addEventListener("keydown", keydown, true);
     return () => {
-      window.removeEventListener("keydown", keydown);
-      channel.close();
+      mounted = false;
+      document.removeEventListener("fullscreenchange", focusFullscreen);
+      window.removeEventListener("focus", focusFullscreen);
+      window.removeEventListener("keydown", keydown, true);
+      channel?.close();
     };
-  }, [serviceId]);
+  }, [serviceId, host]);
 }

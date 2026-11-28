@@ -90,11 +90,11 @@ export function ConfidenceCanvas({
 }
 export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
   useKeepAwake("slides");
-  useOutputKeyboard(serviceId);
   const [output, setOutput] = useState(emptyConfidence),
     [connected, setConnected] = useState(false),
     [screenError, setScreenError] = useState("");
   const host = useRef<HTMLDivElement>(null);
+  useOutputKeyboard(serviceId, host);
   useEffect(() => {
     const channel = openSlidesChannel({
       subscription: { role: "confidence", serviceId },
@@ -108,7 +108,7 @@ export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
   }, [serviceId]);
   const { frame: local } = useLocalScreen(serviceId, "confidence");
   return (
-    <div className="confidence-screen" ref={host}>
+    <div className="confidence-screen" ref={host} tabIndex={-1}>
       <ConfidenceCanvas
         output={local && (local.active || !connected) ? local.output : output}
       />

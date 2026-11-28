@@ -14,6 +14,7 @@ import {
   localCue,
   OfflinePresentations,
 } from "../src/slides/offline-presentation";
+import { advanceOutput } from "../src/slides/local-outputs";
 import { cachedAsset } from "../src/slides/asset-store.js";
 import { offlineAccountKey, readOfflineAccount } from "../src/offline/account";
 
@@ -98,6 +99,33 @@ test("offline cues advance the output and confidence monitor without modifying s
     ),
     null,
   );
+});
+
+test("an offline output can cue and take the next service item without a controller", () => {
+  const secondItem = { ...room.items[0], id: "reading" };
+  const deck = { ...room, items: [...room.items, secondItem] };
+  const live = localCue(deck, emptyOutput, {
+    itemId: "item",
+    slideId: "next",
+  })!;
+  const selected = advanceOutput(
+    deck,
+    live,
+    { itemId: "item", slideId: "next", armed: null },
+    1,
+  );
+  assert.ok(selected);
+  assert.equal(selected.output, live);
+  assert.deepEqual(selected.cursor, {
+    itemId: "reading",
+    slideId: "first",
+    armed: 1,
+  });
+  const taken = advanceOutput(deck, selected.output, selected.cursor, 1);
+  assert.equal(taken?.output.itemId, "reading");
+  assert.equal(taken?.output.text, "Welcome");
+  assert.equal(taken?.output.confidence?.nextLine, "Good morning");
+  assert.equal(taken?.cursor.armed, null);
 });
 
 test("a Slides-only account can be restored offline", () => {

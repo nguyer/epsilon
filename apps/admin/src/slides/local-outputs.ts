@@ -4,10 +4,27 @@ import {
   confidenceOutput,
   type ConfidenceState,
   type OutputState,
+  type Room,
 } from "@church/slides-model";
+import { moveSlide, type Cursor, type Direction } from "./navigation";
+import { localCue } from "./offline-presentation";
+
+const localCheckpointEvent = "epsilon-slides-local-checkpoint";
 
 type Outputs = { audience: OutputState; confidence: ConfidenceState };
-type Checkpoint = { revision: number; outputs: Outputs | null };
+type Checkpoint = {
+  revision: number;
+  outputs: Outputs | null;
+  controller?: string;
+  cursor?: Cursor | null;
+};
+
+type LocalControls = {
+  key: string;
+  controller: string;
+  cursor: Cursor | null;
+  follow: (output: OutputState, cursor: Cursor) => void;
+};
 
 function open(serviceId: string) {
   try {
@@ -33,78 +50,243 @@ function readCheckpoint(key: string): Checkpoint | undefined {
   }
 }
 
+function controlStorageKey(serviceId: string, controlKey: string) {
+  return "epsilon.slides.controls:" + serviceId + ":" + controlKey;
+}
+
+function writeCheckpoint(
+  key: string,
+  bus: BroadcastChannel | null,
+  payload: Omit<Checkpoint, "revision">,
+  previous = 0,
+  requireStorage = false,
+) {
+  const checkpoint = {
+    revision: Math.max(
+      Date.now(),
+      previous + 1,
+      (readCheckpoint(key)?.revision ?? 0) + 1,
+    ),
+    ...payload,
+  };
+  try {
+    localStorage.setItem(key, JSON.stringify(checkpoint));
+  } catch {
+    if (requireStorage) return;
+    // The controller can still use BroadcastChannel without storage.
+  }
+  bus?.postMessage({ type: "checkpoint", checkpoint });
+  window.dispatchEvent(
+    new CustomEvent(localCheckpointEvent, { detail: { key, checkpoint } }),
+  );
+  return checkpoint;
+}
+
+function outputPair(frame: OutputState): Outputs {
+  return {
+    audience: audienceOutput(frame),
+    confidence: confidenceOutput(frame),
+  };
+}
+
+export function advanceOutput(
+  room: Room,
+  live: OutputState,
+  cursor: Cursor,
+  direction: Direction,
+) {
+  const next = moveSlide(room.items, cursor, direction);
+  if (!next) return;
+  const output =
+    next.show && next.slideId
+      ? localCue(room, live, { itemId: next.itemId, slideId: next.slideId })
+      : live;
+  if (!output) return;
+  const { itemId, slideId, armed } = next;
+  return { output, cursor: { itemId, slideId, armed } };
+}
+
+export function navigateLocalOutput(
+  serviceId: string,
+  controlKey: string,
+  room: Room,
+  direction: Direction,
+) {
+  if (room.service.id !== serviceId || room.service.isTemplate) return false;
+  const key = checkpointKey(serviceId);
+  const current = readCheckpoint(key);
+  if (!current?.outputs || !current.controller || !current.cursor) return false;
+  try {
+    if (
+      localStorage.getItem(controlStorageKey(serviceId, controlKey)) !==
+      current.controller
+    )
+      return false;
+  } catch {
+    return false;
+  }
+  const next = advanceOutput(
+    room,
+    {
+      ...current.outputs.audience,
+      confidence: current.outputs.confidence,
+    },
+    current.cursor,
+    direction,
+  );
+  if (!next) return true;
+  const bus = open(serviceId);
+  try {
+    return !!writeCheckpoint(
+      key,
+      bus,
+      {
+        outputs: outputPair(next.output),
+        controller: current.controller,
+        cursor: next.cursor,
+      },
+      current.revision,
+      true,
+    );
+  } finally {
+    bus?.close();
+  }
+}
+
+function sameCursor(a: Cursor | null | undefined, b: Cursor | null) {
+  return (
+    a?.itemId === b?.itemId &&
+    a?.slideId === b?.slideId &&
+    a?.armed === b?.armed
+  );
+}
+
 export function useLocalOutputs(
   serviceId: string,
   active: boolean,
   output: OutputState,
-  canBootstrap = false,
+  canBootstrap: boolean,
+  controls: LocalControls,
 ) {
   const publisher = useRef<{
     serviceId: string;
-    publish: (frame: OutputState) => void;
+    publish: (frame: OutputState, cursor: Cursor | null) => void;
   }>(null);
-  const current = useRef(output);
-  current.current = output;
+  const current = useRef({ output, controls });
+  current.current = { output, controls };
+  const { key: controlKey, controller } = controls;
   useEffect(() => {
     if (!serviceId || (!active && !canBootstrap)) return;
     const bus = open(serviceId);
     const key = checkpointKey(serviceId);
+    const permission = controlStorageKey(serviceId, controlKey);
     let latest: Checkpoint | undefined;
     let previous: OutputState | undefined;
-    function checkpoint(outputs: Outputs | null) {
-      latest = {
-        revision: Math.max(
-          Date.now(),
-          (latest?.revision ?? 0) + 1,
-          (readCheckpoint(key)?.revision ?? 0) + 1,
-        ),
-        outputs,
+    function follow(checkpoint: Checkpoint | undefined) {
+      if (
+        !active ||
+        checkpoint?.controller !== controller ||
+        !checkpoint.outputs ||
+        !checkpoint.cursor ||
+        checkpoint.revision <= (latest?.revision ?? 0)
+      )
+        return;
+      latest = checkpoint;
+      previous = {
+        ...checkpoint.outputs.audience,
+        confidence: checkpoint.outputs.confidence,
       };
-      try {
-        localStorage.setItem(key, JSON.stringify(latest));
-      } catch {
-        // Keep sending live updates even when the snapshot cannot be stored.
+      current.current.controls.follow(previous, checkpoint.cursor);
+    }
+    function recover() {
+      follow(readCheckpoint(key));
+    }
+    function storage(event: StorageEvent) {
+      if (event.key === key) recover();
+    }
+    function publish(frame: OutputState, cursor: Cursor | null) {
+      // A foreground output may have advanced while this tab was suspended.
+      const stored = readCheckpoint(key);
+      if (
+        latest &&
+        stored &&
+        stored.revision > latest.revision &&
+        stored.controller === controller &&
+        stored.cursor
+      ) {
+        follow(stored);
+        return;
       }
-      bus?.postMessage({ type: "checkpoint", checkpoint: latest });
-    }
-    function publish(frame: OutputState) {
-      if (frame === previous) return;
+      if (frame === previous && sameCursor(latest?.cursor, cursor)) return;
       previous = frame;
-      checkpoint({
-        audience: audienceOutput(frame),
-        confidence: confidenceOutput(frame),
-      });
+      latest = writeCheckpoint(
+        key,
+        bus,
+        { outputs: outputPair(frame), controller, cursor },
+        latest?.revision,
+      );
     }
-    if (active) publisher.current = { serviceId, publish };
+    if (active) {
+      publisher.current = { serviceId, publish };
+      try {
+        localStorage.setItem(permission, controller);
+      } catch {
+        // Output keyboard controls can fall back to relaying through this tab.
+      }
+      window.addEventListener("storage", storage);
+      window.addEventListener("focus", recover);
+      document.addEventListener("resume", recover);
+    }
     if (bus)
       bus.onmessage = ({ data }) => {
+        if (data?.type === "checkpoint") follow(data.checkpoint);
         if (data?.type !== "hello") return;
         if (active && latest)
           bus.postMessage({ type: "checkpoint", checkpoint: latest });
         else if (!active && data.screen === "audience")
           bus.postMessage({
             type: "audience-bootstrap",
-            output: audienceOutput(current.current),
+            output: audienceOutput(current.current.output),
           });
       };
     return () => {
       publisher.current = null;
-      if (
-        active &&
-        latest &&
-        (readCheckpoint(key)?.revision ?? 0) <= latest.revision
-      )
-        checkpoint(null);
+      if (active) {
+        window.removeEventListener("storage", storage);
+        window.removeEventListener("focus", recover);
+        document.removeEventListener("resume", recover);
+        try {
+          if (localStorage.getItem(permission) === controller)
+            localStorage.removeItem(permission);
+        } catch {
+          // Playback through BroadcastChannel still releases below.
+        }
+        const stored = readCheckpoint(key);
+        if (latest && (!stored || stored.controller === controller))
+          writeCheckpoint(key, bus, { outputs: null }, latest.revision);
+      }
       bus?.close();
     };
-  }, [serviceId, active, canBootstrap]);
-  function publish(frame: OutputState) {
+  }, [serviceId, active, canBootstrap, controlKey, controller]);
+  function publish(
+    frame: OutputState,
+    cursor = current.current.controls.cursor,
+  ) {
     if (active && publisher.current?.serviceId === serviceId)
-      publisher.current.publish(frame);
+      publisher.current.publish(frame, cursor);
   }
+  const { cursor } = controls;
   useEffect(() => {
     publish(output);
-  }, [serviceId, active, canBootstrap, output]);
+  }, [
+    serviceId,
+    active,
+    canBootstrap,
+    output,
+    cursor?.itemId,
+    cursor?.slideId,
+    cursor?.armed,
+  ]);
   return publish;
 }
 
@@ -155,6 +337,13 @@ export function useLocalScreen<T extends keyof Outputs>(
           setBootstrap({ serviceId, output: data.output });
         if (data?.type === "checkpoint") receive(data.checkpoint, true);
       };
+    function local(event: Event) {
+      const update = (
+        event as CustomEvent<{ key: string; checkpoint: Checkpoint }>
+      ).detail;
+      if (update.key === key) receive(update.checkpoint, true);
+    }
+    window.addEventListener(localCheckpointEvent, local);
     window.addEventListener("storage", storage);
     window.addEventListener("pageshow", recover);
     window.addEventListener("focus", recover);
@@ -162,6 +351,7 @@ export function useLocalScreen<T extends keyof Outputs>(
     document.addEventListener("fullscreenchange", recover);
     recover();
     return () => {
+      window.removeEventListener(localCheckpointEvent, local);
       window.removeEventListener("storage", storage);
       window.removeEventListener("pageshow", recover);
       window.removeEventListener("focus", recover);

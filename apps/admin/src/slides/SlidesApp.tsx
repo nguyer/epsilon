@@ -113,10 +113,10 @@ function SlidePlaceholders({ grid = false }: { grid?: boolean }) {
 }
 export function AudienceScreen({ serviceId }: { serviceId: string }) {
   useKeepAwake("slides");
-  useOutputKeyboard(serviceId);
   const [output, setOutput] = useState<OutputState>(),
     [connected, setConnected] = useState(false);
   const host = useRef<HTMLDivElement>(null);
+  useOutputKeyboard(serviceId, host);
   useEffect(() => {
     const channel = openSlidesChannel({
       subscription: { role: "audience", serviceId },
@@ -146,7 +146,7 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
   );
   const displayed = useReadyOutput(frame, preparation.frameReady, serviceId);
   return (
-    <div className="audience-screen" ref={host}>
+    <div className="audience-screen" ref={host} tabIndex={-1}>
       <PresentationAssets.Provider value={preparation.assets}>
         <SlideCanvas
           {...displayed}
@@ -476,14 +476,51 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     localMode && localFrame?.serviceId === serviceId
       ? localFrame.output
       : ((room?.live.data as OutputState | null) ?? emptyOutput);
+  const slides = item?.slides ?? [];
+  const chosen = slides[Math.min(preview, slides.length - 1)];
+  const [controlKey] = useState(outputControlKey);
+  const cursor =
+    item && !editing && !settings && !themes && !planDialog && !busy
+      ? {
+          itemId: item.id,
+          slideId: chosen?.id ?? null,
+          armed:
+            armed.current?.itemId === item.id &&
+            armed.current.slideId === (chosen?.id ?? null)
+              ? armed.current.direction
+              : null,
+        }
+      : null;
   const publishLocalOutput = useLocalOutputs(
     serviceId,
     localMode && canPresent && room?.service.id === serviceId,
     live,
     connected && canPresent,
+    {
+      key: controlKey,
+      controller: clientId.current,
+      cursor,
+      follow(output, nextCursor) {
+        const target = room?.items.find(({ id }) => id === nextCursor.itemId);
+        if (!target) return;
+        armed.current = nextCursor.armed
+          ? {
+              itemId: target.id,
+              slideId: nextCursor.slideId,
+              direction: nextCursor.armed,
+            }
+          : null;
+        setItemId(target.id);
+        setPreview(
+          Math.max(
+            0,
+            target.slides.findIndex(({ id }) => id === nextCursor.slideId),
+          ),
+        );
+        setLocalFrame({ serviceId, output });
+      },
+    },
   );
-  const slides = item?.slides ?? [];
-  const chosen = slides[Math.min(preview, slides.length - 1)];
   useEffect(() => {
     selectedTile.current?.scrollIntoView({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -858,7 +895,16 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           : { itemId: selection!.item.id, slideId: selection!.slideId },
       );
       if (!next) return false;
-      publishLocalOutput(next);
+      publishLocalOutput(
+        next,
+        selection && blank === undefined
+          ? {
+              itemId: selection.item.id,
+              slideId: selection.slideId,
+              armed: null,
+            }
+          : cursor,
+      );
       setLocalFrame({ serviceId, output: next });
       return true;
     }
@@ -889,7 +935,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       setCuePending(false);
     }
   }
-  const [controlKey] = useState(outputControlKey);
   useOutputNavigation(serviceId, controlKey, navigate);
   function navigate(direction: Direction) {
     if (
