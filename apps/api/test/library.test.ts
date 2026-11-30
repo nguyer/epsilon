@@ -149,6 +149,26 @@ test(
       const pdf = "%PDF-1.4\n%%EOF";
       const uploaded = await upload("pdf", "", "application/pdf", pdf);
       assert.equal(uploaded.statusCode, 201);
+      const catalog = await app.inject("/api/songs/charts");
+      assert.equal(catalog.statusCode, 200);
+      const listed = catalog
+        .json()
+        .find(({ id }: { id: string }) => id === songId);
+      assert.deepEqual(listed.arrangements, [
+        {
+          id: aid,
+          name: "Acoustic",
+          chart: true,
+          pdfs: [{ id: uploaded.json().id, name: "resource.pdf" }],
+        },
+        {
+          id: created.json().arrangements[0].id,
+          name: "Default",
+          chart: false,
+          pdfs: [],
+        },
+      ]);
+
       assert.equal(
         (await upload("stem", "self-recorded", "audio/wav", "RIFFtestWAVE"))
           .statusCode,

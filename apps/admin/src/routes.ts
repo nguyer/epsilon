@@ -96,7 +96,9 @@ export function routeId(
 ) {
   const pattern =
     part === "songs"
-      ? /^\/songs\/([0-9a-f-]{36})(?:\/|$)/
+      ? new RegExp(
+          `^/${section === "songs" ? "songs" : section + "/songs"}/([0-9a-f-]{36})(?:/|$)`,
+        )
       : new RegExp(`^/${section}/services/([0-9a-f-]{36})(?:/|$)`);
   return pattern.exec(location.pathname)?.[1] ?? "";
 }

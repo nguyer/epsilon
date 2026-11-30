@@ -251,6 +251,7 @@
   "Meter": "Meter",
   "Playback level adjustment (dB)": "Playback level adjustment (dB)",
   "Shared by everyone. 0 dB leaves this arrangement unchanged.": "Shared by everyone. 0 dB leaves this arrangement unchanged.",
+  "Chord chart": "Chord chart",
   "ChordPro chart": "ChordPro chart",
   "Save arrangement": "Save arrangement",
   "Resources": "Resources",
@@ -1050,5 +1051,14 @@
   "Media upload limit per file (MB)": "Media upload limit per file (MB)",
   "{v0} exceeds the upload limit of {v1} MB.": "{v0} exceeds the upload limit of {v1} MB.",
   "PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB": "PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB",
-  "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB": "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB"
+  "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB": "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB",
+  "Choose music for {v0}": "Choose music for {v0}",
+  "Choose music": "Choose music",
+  "Browse Charts": "Browse Charts",
+  "Connect to browse the song library.": "Connect to browse the song library.",
+  "Search songs": "Search songs",
+  "No songs found.": "No songs found.",
+  "This song has no available arrangement.": "This song has no available arrangement.",
+  "Choose a service or song from the sidebar.": "Choose a service or song from the sidebar.",
+  "{v0} · {v1}": "{v0} · {v1}"
 }

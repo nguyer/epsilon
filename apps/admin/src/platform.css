@@ -20,6 +20,7 @@
   --control: #151515;
   --line: #414141;
   --ink: #f3f3ef;
+  --selected-tab-ink: var(--ink);
   --muted: #aaa;
   --cue: #ffb900;
   --cue-fill: #2c2106;

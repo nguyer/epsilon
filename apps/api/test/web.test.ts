@@ -39,6 +39,7 @@ test("bookmarked app pages serve the frontend while missing APIs and files remai
       "/settings",
       "/account",
       "/charts/settings",
+      "/charts/songs/00000000-0000-4000-8000-000000000001?document=chart",
       "/plans/services/00000000-0000-4000-8000-000000000001",
       "/charts/services/00000000-0000-4000-8000-000000000001?page=2",
     ]) {

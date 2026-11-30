@@ -1,5 +1,4 @@
 const paths: Record<string, string> = {
-  more: "M5 12h.01M12 12h.01M19 12h.01",
   hamburger: "M4 6h16M4 12h16M4 18h16",
   back: "m14 5-7 7 7 7M7 12h14",
   transpose: "M8 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4",
@@ -55,7 +54,13 @@ export function AppIcon({ name }: { name: string }) {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {name === "settings" ? (
+      {name === "more" ? (
+        <g fill="currentColor" stroke="none">
+          <circle cx="5" cy="12" r="1.65" />
+          <circle cx="12" cy="12" r="1.65" />
+          <circle cx="19" cy="12" r="1.65" />
+        </g>
+      ) : name === "settings" ? (
         <>
           <path d="m9.5 3-.6 2.2-1.5.9-2.2-.6-2.5 4.3 1.6 1.6v1.8l-1.6 1.6 2.5 4.3 2.2-.6 1.5.9.6 2.2h5l.6-2.2 1.5-.9 2.2.6 2.5-4.3-1.6-1.6v-1.8l1.6-1.6-2.5-4.3-2.2.6-1.5-.9L14.5 3Z" />
           <circle cx="12" cy="12" r="3" />

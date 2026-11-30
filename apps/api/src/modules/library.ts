@@ -10,6 +10,7 @@ import {
   stemSource,
   stemPartInput,
   inferStemPart,
+  type ChartSongSummary,
 } from "@church/music-model";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -26,6 +27,53 @@ export async function library(
   db: Database,
   mediaDir: string,
 ) {
+  app.get("/api/songs/charts", async () => {
+    const rows = await db
+      .select({
+        song: { id: songs.id, title: songs.title, author: songs.author },
+        arrangement: { id: arrangements.id, name: arrangements.name },
+        chart: sql<boolean>`coalesce(${arrangements.chart} ~ '[^[:space:]]', false)`,
+        pdf: { id: resources.id, name: resources.name },
+      })
+      .from(songs)
+      .leftJoin(
+        arrangements,
+        and(eq(arrangements.songId, songs.id), isNull(arrangements.deletedAt)),
+      )
+      .leftJoin(
+        resources,
+        and(
+          eq(resources.arrangementId, arrangements.id),
+          eq(resources.kind, "pdf"),
+          isNull(resources.deletedAt),
+        ),
+      )
+      .where(isNull(songs.deletedAt))
+      .orderBy(
+        asc(songs.title),
+        asc(songs.id),
+        asc(arrangements.name),
+        asc(arrangements.id),
+        asc(resources.name),
+        asc(resources.id),
+      );
+    const catalog = new Map<string, ChartSongSummary>();
+    for (const { song, arrangement, chart, pdf } of rows) {
+      let entry = catalog.get(song.id);
+      if (!entry) {
+        entry = { ...song, arrangements: [] };
+        catalog.set(song.id, entry);
+      }
+      if (!arrangement) continue;
+      let group = entry.arrangements.at(-1);
+      if (group?.id !== arrangement.id) {
+        group = { ...arrangement, chart, pdfs: [] };
+        entry.arrangements.push(group);
+      }
+      if (pdf) group.pdfs.push(pdf);
+    }
+    return [...catalog.values()];
+  });
   app.get("/api/songs", async (req) => {
     const { trashed } = z
       .object({ trashed: z.enum(["true", "false"]).default("false") })

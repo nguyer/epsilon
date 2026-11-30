@@ -1,7 +1,7 @@
 import { t as tr } from "../i18n";
 import type { ReactNode } from "react";
-import { useId, useRef } from "react";
-import { AppIcon } from "../AppIcon";
+import { useRef } from "react";
+import { SidebarItemMenu } from "../SidebarItemMenu";
 import {
   DndContext,
   MouseSensor,
@@ -40,8 +40,6 @@ function OrderRow({
   duplicate: () => void;
   remove: () => void;
 }) {
-  const menuId = useId();
-  const menu = useRef<HTMLDivElement>(null);
   const {
     attributes,
     listeners,
@@ -54,17 +52,14 @@ function OrderRow({
   return (
     <div
       ref={setNodeRef}
-      className={`order-item-row ${isDragging ? "order-item-dragging" : ""}`}
+      className={`sidebar-item-row ${isDragging ? "order-item-dragging" : ""}`}
       style={{ transform: CSS.Translate.toString(transform), transition }}
     >
       <SidebarRow
         ref={setActivatorNodeRef}
         {...attributes}
         {...listeners}
-        style={{
-          touchAction: "pan-y",
-          paddingInlineEnd: disabled ? undefined : 48,
-        }}
+        style={{ touchAction: "pan-y" }}
         selected={selected}
         title={item.title}
         icon={
@@ -86,60 +81,24 @@ function OrderRow({
         onClick={choose}
       />
       {!disabled && (
-        <>
-          <button
-            type="button"
-            className="secondary order-item-more"
-            title={tr("Actions for {v0}", { v0: item.title })}
-            aria-label={tr("Actions for {v0}", { v0: item.title })}
-            popoverTarget={menuId}
-            onClick={(event) => {
-              const panel = menu.current;
-              if (!panel) return;
-              const bounds = event.currentTarget.getBoundingClientRect();
-              const above = window.innerHeight - bounds.bottom < 100;
-              panel.style.right = `${Math.max(4, window.innerWidth - bounds.right)}px`;
-              panel.style.top = above ? "" : `${bounds.bottom + 4}px`;
-              panel.style.bottom = above
-                ? `${window.innerHeight - bounds.top + 4}px`
-                : "";
-            }}
-          >
-            <AppIcon name="more" />
-          </button>
-          <div
-            id={menuId}
-            ref={menu}
-            popover="auto"
-            className="order-item-menu"
-            role="group"
-            aria-label={tr("Actions for {v0}", { v0: item.title })}
-          >
-            <button
-              type="button"
-              className="secondary"
-              disabled={!canDuplicate}
-              onClick={() => {
-                menu.current?.hidePopover();
-                duplicate();
-              }}
-            >
-              <AppIcon name="copy" />
-              {tr("Duplicate")}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                menu.current?.hidePopover();
-                remove();
-              }}
-            >
-              <AppIcon name="trash" />
-              {tr("Delete")}
-            </button>
-          </div>
-        </>
+        <SidebarItemMenu
+          label={tr("Actions for {v0}", { v0: item.title })}
+          actions={[
+            {
+              id: "duplicate",
+              label: tr("Duplicate"),
+              icon: "copy",
+              disabled: !canDuplicate,
+              choose: duplicate,
+            },
+            {
+              id: "delete",
+              label: tr("Delete"),
+              icon: "trash",
+              choose: remove,
+            },
+          ]}
+        />
       )}
     </div>
   );

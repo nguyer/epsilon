@@ -736,49 +736,6 @@
   border-radius: 3px;
   background: var(--control);
 }
-.order-item-row {
-  position: relative;
-}
-.slides-console .order-item-more {
-  position: absolute;
-  inset-inline-end: 8px;
-  inset-block-start: 50%;
-  translate: 0 -50%;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-}
-.slides-console .order-item-more svg,
-.slides-console .order-item-menu svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-}
-.slides-console .order-item-menu {
-  display: none;
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  min-width: 142px;
-  padding: 4px;
-  background: var(--panel);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  box-shadow: 0 6px 16px #0004;
-}
-.slides-console .order-item-menu:popover-open {
-  display: grid;
-  gap: 4px;
-}
-.slides-console .order-item-menu button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: start;
-}
 .order-item-dragging {
   position: relative;
   z-index: 3;

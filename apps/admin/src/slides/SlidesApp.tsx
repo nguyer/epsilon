@@ -1030,7 +1030,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       const element = event.target instanceof HTMLElement ? event.target : null;
       const typing =
         !!element?.closest(
-          "dialog, input, textarea, select, [role=textbox], .app-launcher, .order-item-menu",
+          "dialog, input, textarea, select, [role=textbox], .app-launcher, .sidebar-item-menu",
         ) || !!element?.isContentEditable;
       const direction = arrowDirection(
         event,

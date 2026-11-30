@@ -1,0 +1,58 @@
+.sidebar-item-row {
+  position: relative;
+}
+button.sidebar-item-more,
+.platform-app[data-appearance] button.sidebar-item-more {
+  min-height: 36px;
+  position: absolute;
+  inset-inline-end: 8px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+button.sidebar-item-more svg {
+  width: 22px;
+  height: 22px;
+}
+.sidebar-item-menu svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.sidebar-item-menu {
+  display: none;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 142px;
+  max-width: min(280px, calc(100vw - 8px));
+  overflow: auto;
+  padding: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 6px 16px #0004;
+}
+.sidebar-item-menu:popover-open {
+  display: grid;
+  gap: 4px;
+}
+.sidebar-item-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.responsive-shell
+  .app-sidebar
+  .sidebar-item-row:has(.sidebar-item-more)
+  > .slides-sidebar-row {
+  padding-inline-end: 52px;
+  min-height: 46px;
+}

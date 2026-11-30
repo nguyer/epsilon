@@ -251,6 +251,7 @@
   "Meter": "Compás",
   "Playback level adjustment (dB)": "Ajuste de nivel de reproducción (dB)",
   "Shared by everyone. 0 dB leaves this arrangement unchanged.": "Compartido por todos. 0 dB no modifica el nivel del arreglo.",
+  "Chord chart": "Cifrado de acordes",
   "ChordPro chart": "Cifrado ChordPro",
   "Save arrangement": "Guardar arreglo",
   "Resources": "Recursos",
@@ -1050,5 +1051,14 @@
   "Media upload limit per file (MB)": "Límite de carga por archivo multimedia (MB)",
   "{v0} exceeds the upload limit of {v1} MB.": "{v0} supera el límite de carga de {v1} MB.",
   "PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB": "PNG, JPEG, GIF, WebP, SVG, MP4, WebM o PDF · SVG de hasta 5 MB",
-  "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB": "PNG, JPEG, GIF, WebP, SVG, MP4 o WebM · SVG de hasta 5 MB"
+  "PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB": "PNG, JPEG, GIF, WebP, SVG, MP4 o WebM · SVG de hasta 5 MB",
+  "Choose music for {v0}": "Elegir la música de {v0}",
+  "Choose music": "Elegir música",
+  "Browse Charts": "Explorar partituras",
+  "Connect to browse the song library.": "Conéctate para explorar la biblioteca de canciones.",
+  "Search songs": "Buscar canciones",
+  "No songs found.": "No se encontraron canciones.",
+  "This song has no available arrangement.": "Esta canción no tiene un arreglo disponible.",
+  "Choose a service or song from the sidebar.": "Elige un servicio o una canción en la barra lateral.",
+  "{v0} · {v1}": "{v0} · {v1}"
 }

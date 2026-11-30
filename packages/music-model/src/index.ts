@@ -62,6 +62,16 @@ export type Song = SongInput & {
   deletedAt?: string | null;
 };
 
+export type ChartArrangementSummary = {
+  id: string;
+  name: string;
+  chart: boolean;
+  pdfs: Pick<Resource, "id" | "name">[];
+};
+export type ChartSongSummary = Pick<Song, "id" | "title" | "author"> & {
+  arrangements: ChartArrangementSummary[];
+};
+
 export const outputRouteInput = z.discriminatedUnion("kind", [
   z
     .object({
