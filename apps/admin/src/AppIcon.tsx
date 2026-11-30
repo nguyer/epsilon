@@ -1,5 +1,9 @@
 const paths: Record<string, string> = {
   hamburger: "M4 6h16M4 12h16M4 18h16",
+  display: "M3 4h18v13H3ZM8 21h8m-4-4v4",
+  audio: "M4 9h4l5-4v14l-5-4H4Z M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10",
+  pedal: "M10 3h4v3h3l2 4v10H5V10l2-4h3ZM8 12h8m-8 4h8",
+  chevronRight: "m9 6 6 6-6 6",
   back: "m14 5-7 7 7 7M7 12h14",
   transpose: "M8 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4",
   minus: "M5 12h14",

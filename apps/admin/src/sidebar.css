@@ -207,21 +207,6 @@
   min-width: 0;
   min-height: 0;
 }
-.charts-settings {
-  padding: 24px;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-.charts-settings > * {
-  max-width: 760px;
-}
-.charts-setting-check {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-}
 @media (max-width: 1100px) {
   .responsive-shell .slides-console .slides-layout.shared-slides-layout {
     grid-template-columns: var(--sidebar-width) minmax(0, 1fr) 230px;

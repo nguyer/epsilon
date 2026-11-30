@@ -46,8 +46,8 @@ export function AudioPartRouting() {
     };
   }, []);
   return (
-    <details className="audio-part-routing">
-      <summary>{tr("Default audio outputs")}</summary>
+    <section className="audio-part-routing">
+      <h2>{tr("Default audio outputs")}</h2>
       <p>
         {tr(
           "Saved to your account. Song overrides take priority. Unavailable outputs use Stereo 1–2.",
@@ -94,6 +94,6 @@ export function AudioPartRouting() {
         </p>
       )}
       {saved && <p role="status">{tr("Default outputs saved.")}</p>}
-    </details>
+    </section>
   );
 }

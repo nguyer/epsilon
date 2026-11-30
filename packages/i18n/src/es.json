@@ -439,6 +439,7 @@
   "Song not assigned": "Canción sin asignar",
   "No items in this service.": "No hay elementos en este servicio.",
   "Back to Charts": "Volver a Cifrados",
+  "Dark mode": "Modo oscuro",
   "Light mode": "Modo claro",
   "Keep screen awake": "Mantener la pantalla encendida",
   "Enable tracks": "Habilitar pistas",
@@ -1073,5 +1074,8 @@
   "Search fonts": "Buscar fuentes",
   "Loading fonts…": "Cargando fuentes…",
   "No matching fonts.": "No se encontraron fuentes.",
-  "Google Fonts is unavailable. Try again when connected.": "Google Fonts no está disponible. Vuelve a intentarlo cuando tengas conexión."
+  "Google Fonts is unavailable. Try again when connected.": "Google Fonts no está disponible. Vuelve a intentarlo cuando tengas conexión.",
+  "Display": "Pantalla",
+  "Offline cache": "Caché sin conexión",
+  "Back to settings": "Volver a Configuración"
 }

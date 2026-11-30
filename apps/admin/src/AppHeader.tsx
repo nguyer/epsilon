@@ -7,10 +7,12 @@ import { apps } from "./routes";
 export function AppBrand({
   app,
   title,
+  leading,
   beforeLeave,
 }: {
   app: string;
   title?: string;
+  leading?: ReactNode;
   beforeLeave?: () => Promise<boolean>;
 }) {
   const entry = apps.find((a) => a.path === "/" + app),
@@ -22,7 +24,7 @@ export function AppBrand({
           : (entry?.name ?? tr("System settings"));
   return (
     <div className="app-brand">
-      <SidebarToggle />
+      {leading ?? <SidebarToggle />}
       <AppLauncher
         name={title ?? name}
         beforeLeave={beforeLeave}

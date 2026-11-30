@@ -69,6 +69,8 @@ import type { ReaderSelection, ReaderSong } from "./reader-pages";
 import { MusicPage } from "./MusicPage";
 import { chartIdentity } from "./annotations";
 import "./musician.css";
+import { ChartsSettings } from "./ChartsSettings";
+import { useChartsSettingsNavigation } from "./charts-settings-navigation";
 import { routeId, writeRoute } from "../routes";
 function assignedSongs(items: ServiceDetail["items"]) {
   return items.filter(
@@ -186,14 +188,12 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     }),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
-    [settings, setSettings] = useState(() =>
-      location.pathname.endsWith("/settings"),
-    ),
     [sidebarItems, setSidebarItems] = useState(
       () =>
         !!routeId("charts") ||
         !!new URLSearchParams(location.search).get("service"),
     );
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
   const [documentChoices, setDocumentChoices] = useState<
       Record<string, string | null>
     >({}),
@@ -222,6 +222,19 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         : undefined,
     page: currentPage.current.page,
   });
+  const settingsNav = useChartsSettingsNavigation(sidebar?.small ?? false, () =>
+    requestAnimationFrame(() =>
+      settingsTrigger.current?.focus({ preventScroll: true }),
+    ),
+  );
+  const settings = settingsNav.open;
+  function openSettings() {
+    settingsNav.show({
+      service: plan?.id,
+      song: practice?.song.id,
+      ...routeSelection(),
+    });
+  }
   const playback = useMemo(() => new ChartsPlayback(), []);
   const previousTrack = useSyncExternalStore(
     playback.subscribe,
@@ -425,7 +438,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     const epoch = ++requestEpoch.current;
     transition.cancel();
     setLoading(false);
-    setSettings((previous) => restore && previous);
     setSidebarItems(false);
     setBrowse("songs");
     setError("");
@@ -612,7 +624,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       setReaderSelection(currentPage.current);
       if (!restore) writeRoute(`/charts/services/${id}`);
       setSidebarItems(true);
-      if (!restore) setSettings(false);
     } catch (e) {
       if (epoch !== requestEpoch.current) return;
       if (
@@ -800,7 +811,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   return (
     <div className="musician-app">
       <PedalCompatibilityInput />
-      <header className="musician-top">
+      <header className="musician-top" inert={settings} aria-hidden={settings}>
         <AppBrand app="charts" />
         <div>
           <small>{plan?.title ?? tr("Charts")}</small>
@@ -877,31 +888,14 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             className="secondary"
             aria-label={tr("Settings")}
             title={tr("Settings")}
-            aria-pressed={settings}
-            onClick={() => {
-              if (settings) {
-                setSettings(false);
-                writeRoute(chartPath, routeSelection());
-              } else {
-                setReaderSelection(
-                  currentPage.current.itemId
-                    ? currentPage.current
-                    : readerSelection,
-                );
-                setSettings(true);
-                writeRoute("/charts/settings", {
-                  service: plan?.id,
-                  song: practice?.song.id,
-                  ...routeSelection(),
-                });
-              }
-            }}
+            ref={settingsTrigger}
+            onClick={openSettings}
           >
             <AppIcon name="settings" />
           </button>
         </AccountToolbar>
       </header>
-      <div className="charts-layout">
+      <div className="charts-layout" inert={settings} aria-hidden={settings}>
         <Sidebar>
           <SidebarLevels
             showItems={sidebarItems}
@@ -929,7 +923,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                     choose={(id) => {
                       if (plan?.id === id) {
                         setSidebarItems(true);
-                        setSettings(false);
                         writeRoute(`/charts/services/${id}`, {
                           ...routeSelection(),
                         });
@@ -995,7 +988,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                           disabled={!entry.songId || !entry.arrangementId}
                           selected={item?.id === entry.id}
                           onClick={() => {
-                            setSettings(false);
                             navigate(rowIndex);
                             sidebar?.closeSmall();
                           }}
@@ -1006,7 +998,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                             arrangement={summarizeArrangement(arr)}
                             selected={readerSongs[rowIndex]?.resourceId}
                             choose={(resourceId) => {
-                              setSettings(false);
                               navigate(rowIndex, false, false, resourceId);
                               sidebar?.closeSmall();
                             }}
@@ -1042,97 +1033,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           />
         </Sidebar>
         <div className="charts-main">
-          {settings && (
-            <section className="charts-settings">
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setSettings(false);
-                  writeRoute(chartPath, routeSelection());
-                }}
-              >
-                {tr("Back to Charts")}
-              </button>
-              <h1>{tr("Settings")}</h1>
-              <label className="charts-setting-check">
-                <input
-                  type="checkbox"
-                  checked={lightMode}
-                  onChange={(event) => setLightMode(event.target.checked)}
-                />
-                {tr("Light mode")}
-              </label>
-              <label className="charts-setting-check">
-                <input
-                  type="checkbox"
-                  checked={keepAwake.enabled}
-                  onChange={(event) => keepAwake.change(event.target.checked)}
-                />
-                {tr("Keep screen awake")}
-              </label>
-              {keepAwake.message && <p role="status">{keepAwake.message}</p>}
-              <label className="charts-setting-check">
-                <input
-                  type="checkbox"
-                  checked={tracksEnabled}
-                  onChange={(event) => {
-                    setTracksEnabled(event.target.checked);
-                    setPreparedItem(null);
-                    setNextStatus("");
-                  }}
-                />
-                {tr("Enable tracks")}
-              </label>
-              <label className="charts-setting-check">
-                <input
-                  type="checkbox"
-                  checked={lyricsOnly}
-                  onChange={(event) => setLyricsOnly(event.target.checked)}
-                />
-                {tr("Lyrics only")}
-              </label>
-              <OfflineServiceSettings
-                cleared={async () => {
-                  const saved = snapshotRef.current;
-                  if (
-                    !saved ||
-                    (await offlineServices.get(
-                      user.id,
-                      saved.service.id,
-                      false,
-                    ))
-                  )
-                    return;
-                  snapshotRef.current = null;
-                  setSnapshot(null);
-                  setPlan(null);
-                  setSong(null);
-                  setNeighbors({});
-                  setSidebarItems(false);
-                  writeRoute("/charts/settings");
-                }}
-              />
-              <AudioDownloadSettings />
-              {nextStatus && <p className="muted">{nextStatus}</p>}
-              <PedalControls />
-              {tracksEnabled && !offline && !snapshot && <AudioPartRouting />}
-              <p className="muted">
-                {tr("Charts build {v0}", {
-                  v0: import.meta.env.DEV
-                    ? tr("Development build")
-                    : new URL(import.meta.url).pathname
-                        .split("/")
-                        .at(-1)
-                        ?.replace(/^MusicianView-|\.js$/g, ""),
-                })}
-              </p>
-            </section>
-          )}
-          <div
-            className="musician-workspace"
-            style={settings ? { display: "none" } : undefined}
-          >
+          <div className="musician-workspace">
             {error && (
               <p className="error" role="alert">
                 {error}
@@ -1257,7 +1158,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   beforePlay={() => playback.restartIfPlaying(item.id)}
                   previousTrack={
                     previousTrack
-                      ? { title: previousTrack.title, stop: playback.stopTail }
+                      ? {
+                          title: previousTrack.title,
+                          stop: playback.stopTail,
+                        }
                       : undefined
                   }
                   close={() => sidebar?.setOpen(true)}
@@ -1281,6 +1185,107 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             )}
         </div>
       </div>
+      <ChartsSettings
+        open={settings}
+        page={settingsNav.page}
+        detail={settingsNav.detail}
+        choose={settingsNav.choose}
+        back={settingsNav.back}
+        pages={{
+          display: (
+            <>
+              <label>
+                {tr("Appearance")}
+                <select
+                  value={lightMode ? "light" : "dark"}
+                  onChange={(event) =>
+                    setLightMode(event.target.value === "light")
+                  }
+                >
+                  <option value="dark">{tr("Dark mode")}</option>
+                  <option value="light">{tr("Light mode")}</option>
+                </select>
+              </label>
+              <label className="charts-setting-check">
+                <input
+                  type="checkbox"
+                  checked={keepAwake.enabled}
+                  onChange={(event) => keepAwake.change(event.target.checked)}
+                />
+                {tr("Keep screen awake")}
+              </label>
+              {keepAwake.message && <p role="status">{keepAwake.message}</p>}
+              <label className="charts-setting-check">
+                <input
+                  type="checkbox"
+                  checked={lyricsOnly}
+                  onChange={(event) => setLyricsOnly(event.target.checked)}
+                />
+                {tr("Lyrics only")}
+              </label>
+            </>
+          ),
+          audio: (
+            <>
+              <label className="charts-setting-check">
+                <input
+                  type="checkbox"
+                  checked={tracksEnabled}
+                  onChange={(event) => {
+                    setTracksEnabled(event.target.checked);
+                    setPreparedItem(null);
+                    setNextStatus("");
+                  }}
+                />
+                {tr("Enable tracks")}
+              </label>
+              {nextStatus && <p className="muted">{nextStatus}</p>}
+              {tracksEnabled && !offline && !snapshot && <AudioPartRouting />}
+            </>
+          ),
+          pedals: (
+            <PedalControls
+              visible={settings && (!sidebar?.small || settingsNav.detail)}
+            />
+          ),
+          offline: (
+            <>
+              <OfflineServiceSettings
+                cleared={async () => {
+                  const saved = snapshotRef.current;
+                  if (
+                    !saved ||
+                    (await offlineServices.get(
+                      user.id,
+                      saved.service.id,
+                      false,
+                    ))
+                  )
+                    return;
+                  snapshotRef.current = null;
+                  setSnapshot(null);
+                  setPlan(null);
+                  setSong(null);
+                  setNeighbors({});
+                  setSidebarItems(false);
+                  settingsNav.clearChart();
+                }}
+              />
+              <AudioDownloadSettings />
+              <p className="muted">
+                {tr("Charts build {v0}", {
+                  v0: import.meta.env.DEV
+                    ? tr("Development build")
+                    : new URL(import.meta.url).pathname
+                        .split("/")
+                        .at(-1)
+                        ?.replace(/^MusicianView-|\.js$/g, ""),
+                })}
+              </p>
+            </>
+          ),
+        }}
+      />
     </div>
   );
 }

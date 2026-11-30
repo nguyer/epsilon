@@ -439,6 +439,7 @@
   "Song not assigned": "Song not assigned",
   "No items in this service.": "No items in this service.",
   "Back to Charts": "Back to Charts",
+  "Dark mode": "Dark mode",
   "Light mode": "Light mode",
   "Keep screen awake": "Keep screen awake",
   "Enable tracks": "Enable tracks",
@@ -1073,5 +1074,8 @@
   "Search fonts": "Search fonts",
   "Loading fonts…": "Loading fonts…",
   "No matching fonts.": "No matching fonts.",
-  "Google Fonts is unavailable. Try again when connected.": "Google Fonts is unavailable. Try again when connected."
+  "Google Fonts is unavailable. Try again when connected.": "Google Fonts is unavailable. Try again when connected.",
+  "Display": "Display",
+  "Offline cache": "Offline cache",
+  "Back to settings": "Back to settings"
 }

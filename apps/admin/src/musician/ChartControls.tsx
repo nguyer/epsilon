@@ -412,8 +412,7 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
   }, [visible]);
   const midiAvailable = !!navigator.requestMIDIAccess;
   return (
-    <details className="pedal-settings">
-      <summary>{tr("Foot pedals")}</summary>
+    <div className="pedal-settings">
       <p className="pedal-help">
         {tr(
           "Pair AirTurn in keyboard mode (Mode 2 on iPad). Up/Down, Left/Right and Page Up/Down turn pages. Use Learn to assign any pedal to an action.",
@@ -560,6 +559,6 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
           "Mappings are saved for your account on this browser. MIDI learns Note, CC (value 64 or above), and Program Change messages. Presses act once; releases are ignored.",
         )}
       </p>
-    </details>
+    </div>
   );
 }

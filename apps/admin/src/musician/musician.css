@@ -698,10 +698,6 @@
   margin-top: 20px;
   padding-top: 16px;
 }
-.audio-part-routing > summary {
-  cursor: pointer;
-  font-weight: 600;
-}
 .audio-part-routing p {
   font-size: 12px;
   line-height: 1.5;
@@ -709,8 +705,6 @@
 .part-routing-list {
   display: grid;
   gap: 10px;
-  max-height: 45vh;
-  overflow: auto;
 }
 .part-routing-list label {
   display: grid;
@@ -1284,15 +1278,6 @@
   z-index: 2;
 }
 
-.pedal-settings {
-  border-top: 1px solid var(--line);
-  margin-top: 16px;
-  padding: 16px 0;
-}
-.pedal-settings summary {
-  cursor: pointer;
-  font-weight: 700;
-}
 .musician-app .pedal-help {
   font-size: 12px;
   line-height: 1.5;
