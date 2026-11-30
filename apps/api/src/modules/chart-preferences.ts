@@ -1,6 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import {
   chartItemPreferences,
+  chartArrangementPreferences,
+  songs,
   chartAnnotations,
   arrangements,
   resources,
@@ -8,10 +10,11 @@ import {
   services,
   type Database,
 } from "@church/database";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import {
   chartAnnotationDocument,
   chartAnnotationPatch,
+  chartArrangementChoicePatch,
 } from "@church/music-model";
 import { z } from "zod";
 import type { peopleAuth } from "./people.js";
@@ -21,6 +24,91 @@ export async function chartPreferences(
   db: Database,
   auth: ReturnType<typeof peopleAuth>,
 ) {
+  const arrangementPath = "/api/chart-preferences/arrangements";
+  app.get(arrangementPath, async (req, reply) => {
+    const user = await auth.requireApps(req, "charts");
+    const rows = await db
+      .select({
+        arrangementId: chartArrangementPreferences.arrangementId,
+        document: chartArrangementPreferences.document,
+        track: chartArrangementPreferences.track,
+      })
+      .from(chartArrangementPreferences)
+      .where(eq(chartArrangementPreferences.userId, user.id));
+    return reply
+      .header("Cache-Control", "private, no-store")
+      .send(
+        Object.fromEntries(
+          rows.map(({ arrangementId, document, track }) => [
+            arrangementId,
+            { document: document ?? undefined, track: track ?? undefined },
+          ]),
+        ),
+      );
+  });
+  app.patch<{ Params: { arrangementId: string } }>(
+    arrangementPath + "/:arrangementId",
+    async (req, reply) => {
+      const user = await auth.requireApps(req, "charts");
+      const arrangementId = id.parse(req.params.arrangementId);
+      const patch = chartArrangementChoicePatch.parse(req.body);
+      const [arrangement] = await db
+        .select({ chart: arrangements.chart })
+        .from(arrangements)
+        .innerJoin(songs, eq(songs.id, arrangements.songId))
+        .where(
+          and(
+            eq(arrangements.id, arrangementId),
+            isNull(arrangements.deletedAt),
+            isNull(songs.deletedAt),
+          ),
+        );
+      if (!arrangement)
+        return reply
+          .code(404)
+          .send({ message: "Arrangement or chart not found." });
+      const selected = await db
+        .select({ id: resources.id, kind: resources.kind })
+        .from(resources)
+        .where(
+          and(
+            eq(resources.arrangementId, arrangementId),
+            isNull(resources.deletedAt),
+          ),
+        );
+      const { document, track } = patch;
+      if (
+        (document === "chart" && !arrangement.chart.trim()) ||
+        (document &&
+          document !== "chart" &&
+          !selected.some(
+            (file) => file.kind === "pdf" && file.id === document,
+          )) ||
+        (track === "multitrack" &&
+          !selected.some((file) => file.kind === "stem")) ||
+        (track &&
+          track !== "multitrack" &&
+          !selected.some(
+            (file) => file.kind === "practice" && file.id === track,
+          ))
+      )
+        return reply.code(404).send({
+          message: "The selected chart or track is no longer available.",
+        });
+      await db
+        .insert(chartArrangementPreferences)
+        .values({ userId: user.id, arrangementId, ...patch })
+        .onConflictDoUpdate({
+          target: [
+            chartArrangementPreferences.userId,
+            chartArrangementPreferences.arrangementId,
+          ],
+          set: patch,
+        });
+      return patch;
+    },
+  );
+
   const annotationPath =
     "/api/chart-preferences/annotations/:arrangementId/:document";
   const annotationParams = z.object({

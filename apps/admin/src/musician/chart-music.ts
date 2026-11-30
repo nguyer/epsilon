@@ -57,3 +57,13 @@ export function musicResource(
     return null;
   return pdfs[0]?.id ?? null;
 }
+
+export function selectTrack(
+  hasStems: boolean,
+  practices: readonly { id: string }[],
+  choice?: string,
+) {
+  if (choice === "multitrack" && hasStems) return choice;
+  if (choice && practices.some(({ id }) => id === choice)) return choice;
+  return hasStems ? "multitrack" : practices[0]?.id;
+}

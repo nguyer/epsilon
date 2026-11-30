@@ -305,7 +305,9 @@
 }
 .platform-app[data-appearance="dark"]
   .musician-app
-  :is(button, button.secondary):not(:where(.people-tabs *)) {
+  :is(button, button.secondary):not(
+    :where(.people-tabs *, .app-settings-menu > button)
+  ) {
   background: var(--control);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -313,9 +315,9 @@
 }
 .platform-app[data-appearance="dark"]
   .musician-app
-  button:not(:where(.people-tabs *)):not(:disabled):hover:not(
-    :where([data-input-modality="touch"] *)
-  ) {
+  button:not(:where(.people-tabs *, .app-settings-menu > button)):not(
+    :disabled
+  ):hover:not(:where([data-input-modality="touch"] *)) {
   border-color: var(--cue);
 }
 .platform-app[data-appearance="dark"]
@@ -1020,7 +1022,12 @@
 .platform-app[data-appearance="dark"]
   .musician-app
   :is(button, button.secondary):not(
-    :where(.mixer-solo, .mixer-mute, .people-tabs *)
+    :where(
+      .mixer-solo,
+      .mixer-mute,
+      .people-tabs *,
+      .app-settings-menu > button
+    )
   ):not(:disabled):is(
     :hover:not(:where([data-input-modality="touch"] *)),
     :active
@@ -1567,17 +1574,6 @@
   opacity: 1;
   cursor: pointer;
 }
-.charts-tail-only {
-  display: flex;
-  align-items: center;
-  padding-top: 8px;
-  padding-bottom: max(8px, env(safe-area-inset-bottom));
-}
-.charts-tail-only .stop-previous-track {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
 @media (max-width: 500px) {
   .musician-player .charts-playback-bar:has(.stop-previous-track) {
     grid-template-columns: 40px 40px 40px minmax(0, 1fr) auto auto 40px;
@@ -1617,6 +1613,10 @@
 .charts-playback-actions {
   display: flex;
   gap: inherit;
+}
+.musician-player .charts-playback-actions > button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .charts-track-progress {
   position: absolute;

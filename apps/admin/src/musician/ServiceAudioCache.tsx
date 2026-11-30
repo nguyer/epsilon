@@ -1,3 +1,4 @@
+import { selectTrack } from "./chart-music";
 import { t as tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Resource, Arrangement } from "@church/music-model";
@@ -5,15 +6,15 @@ import { audioCache } from "../audio/range-cache";
 import { loadAudioPreferences } from "../audio/preferences";
 import { useCurrentUser } from "../auth";
 import { storageSize } from "./offline-status";
-export const arrangementAudio = (arrangement: Arrangement) => {
-  const stems = arrangement.resources.filter(
-    (resource) => resource.kind === "stem",
+export const arrangementAudio = (arrangement: Arrangement, choice?: string) => {
+  const stems = arrangement.resources.filter(({ kind }) => kind === "stem");
+  const practices = arrangement.resources.filter(
+    ({ kind }) => kind === "practice",
   );
-  return stems.length
+  const selected = selectTrack(stems.length > 0, practices, choice);
+  return selected === "multitrack"
     ? stems
-    : arrangement.resources
-        .filter((resource) => resource.kind === "practice")
-        .slice(0, 1);
+    : practices.filter(({ id }) => id === selected);
 };
 export function useTrackDownloads(enabled: boolean) {
   const user = useCurrentUser();

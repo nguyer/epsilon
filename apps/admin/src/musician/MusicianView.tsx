@@ -20,7 +20,9 @@ import { capoKey } from "./capo";
 import { WorkspaceTabs } from "../WorkspaceNavigation";
 import { ChartMusicMenu, ChartSongBrowser } from "./ChartSongBrowser";
 import {
+  musicChoices,
   musicResource,
+  selectTrack,
   practiceArrangement,
   summarizeArrangement,
 } from "./chart-music";
@@ -56,14 +58,15 @@ import {
   AudioDownloadSettings,
   arrangementAudio,
 } from "./ServiceAudioCache";
-import { TrackMenus } from "./TrackMenus";
+import { DisabledTrackMenus, TrackMenus } from "./TrackMenus";
+import { useArrangementChoices } from "./arrangement-choices";
 import { prepareAudioBeginning } from "../audio/preparation";
 import { audioCache } from "../audio/range-cache";
 import type { SavedAudio } from "../audio/device-store";
 import { serviceAudioSaved } from "./offline-status";
 import { RehearsalPlayer } from "../RehearsalPlayer";
 import { ChartsPlayback } from "./charts-playback";
-import { StopPreviousTrack } from "./StopPreviousTrack";
+import { PlaybackBar } from "../PlaybackBar";
 import { ReaderMotion } from "./reader-motion";
 import type { ReaderSelection, ReaderSong } from "./reader-pages";
 import { MusicPage } from "./MusicPage";
@@ -195,9 +198,23 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     );
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const [documentChoices, setDocumentChoices] = useState<
-      Record<string, string | null>
-    >({}),
-    [audioMode, setAudioMode] = useState<"stems" | "practice">("stems");
+    Record<string, string | null>
+  >({});
+  const preferences = useArrangementChoices(user.id, offline);
+
+  function chooseDocument(
+    itemId: string,
+    arrangementId: string,
+    document: string | null,
+  ) {
+    preferences.choose(arrangementId, { document: document ?? "chart" });
+    setDocumentChoices((old) => {
+      if (!Object.hasOwn(old, itemId)) return old;
+      const next = { ...old };
+      delete next[itemId];
+      return next;
+    });
+  }
   const sidebar = useSidebar();
   const currentPage = useRef<ReaderSelection>({ itemId: "", page: 0 });
   const serviceSongs = assignedSongs(plan?.items ?? []);
@@ -402,11 +419,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             );
             if (!arr)
               throw new Error(tr("Planned arrangement is unavailable."));
-            setAudioMode(
-              arr.resources.some((r) => r.kind === "stem")
-                ? "stems"
-                : "practice",
-            );
             setSong({ itemId: item.id, song: value });
           }
         })
@@ -469,7 +481,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       const restoredDocument = restore ? params.get("document") : undefined;
       const choice =
         document !== undefined
-          ? document
+          ? undefined
           : restoredDocument === "chart"
             ? null
             : (restoredDocument ??
@@ -477,12 +489,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 ? documentChoices[id]
                 : undefined));
       setDocumentChoices(choice === undefined ? {} : { [id]: choice });
-      if (!previous || previous.arrangementId !== arr.id)
-        setAudioMode(
-          arr.resources.some(({ kind }) => kind === "stem")
-            ? "stems"
-            : "practice",
-        );
+      if (document !== undefined)
+        preferences.choose(arr.id, { document: document ?? "chart" });
       setIndex(0);
       currentPage.current = {
         itemId: id,
@@ -652,21 +660,15 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     if (!plan || n < 0 || n >= queue.length) return;
     if (!swiped) transition.cancel();
     const target = queue[n];
-    const arr = neighbors[target.id]?.arrangements.find(
-      (arrangement) => arrangement.id === target.arrangementId,
-    );
-    if (arr && index !== n)
-      setAudioMode(
-        arr.resources.some((resource) => resource.kind === "stem")
-          ? "stems"
-          : "practice",
-      );
     setIndex(n);
-    if (document !== undefined)
-      setDocumentChoices((old) => ({ ...old, [target.id]: document }));
+    if (document !== undefined && target.arrangementId)
+      chooseDocument(target.id, target.arrangementId, document);
     writeRoute(chartPath, {
       item: target.id,
-      document: document === null ? "chart" : document,
+      document:
+        document === undefined && Object.hasOwn(documentChoices, target.id)
+          ? (documentChoices[target.id] ?? "chart")
+          : undefined,
     });
     currentPage.current = { itemId: target.id, page: last ? -1 : 0 };
     setReaderSelection(currentPage.current);
@@ -679,6 +681,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     if (!annotations.enabled) navigate(index + 1);
   });
   const nextItem = queue[index + 1];
+  const nextTrack = nextItem?.arrangementId
+    ? preferences.choices[nextItem.arrangementId]?.track
+    : undefined;
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -698,14 +703,12 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           const next = song.arrangements.find(
             (arrangement) => arrangement.id === nextItem.arrangementId,
           );
-          if (next && arrangementAudio(next).length)
-            await prepareAudioBeginning(
-              arrangementAudio(next),
-              controller.signal,
-            );
+          const files = next ? arrangementAudio(next, nextTrack) : [];
+          if (files.length)
+            await prepareAudioBeginning(files, controller.signal);
           if (active)
             setNextStatus(
-              next && arrangementAudio(next).length
+              files.length
                 ? tr("The next song’s starting audio is prepared.")
                 : "",
             );
@@ -726,6 +729,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     item?.id,
     nextItem?.songId,
     nextItem?.arrangementId,
+    nextTrack,
   ]);
   const stems = arrangement?.resources.filter((r) => r.kind === "stem") ?? [];
   const hasStems = cacheOnly
@@ -737,13 +741,18 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         r.kind === "practice" &&
         (!cacheOnly || serviceAudioSaved([r], savedAudio)),
     ) ?? [];
-  const activeAudioMode =
-    hasStems && (audioMode === "stems" || !practices.length)
-      ? "stems"
-      : "practice";
-  const [practiceId, setPracticeId] = useState("");
-  const selectedPractice =
-    practices.find((r) => r.id === practiceId) ?? practices[0];
+  const track = selectTrack(
+    hasStems,
+    practices,
+    arrangement ? preferences.choices[arrangement.id]?.track : undefined,
+  );
+  const activeAudioMode = track === "multitrack" ? "stems" : "practice";
+  const selectedPractice = practices.find(({ id }) => id === track);
+  const trackReady =
+    track && (preferences.ready || Number(hasStems) + practices.length < 2);
+  const tailControls = previousTrack
+    ? { title: previousTrack.title, stop: playback.stopTail }
+    : undefined;
   const offlineResources = useMemo(() => {
     if (!plan) return null;
     const found = [];
@@ -787,15 +796,23 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     const arr = value?.arrangements.find((a) => a.id === entry.arrangementId);
     const capo =
       capos[plan ? capoKey(plan.id, entry.id) : (arr?.id ?? "")] ?? 0;
-    const chosen = documentChoices[entry.id];
+    const saved = arr ? preferences.choices[arr.id]?.document : undefined;
+    const override = documentChoices[entry.id];
+    const chosen =
+      override !== undefined ? override : saved === "chart" ? null : saved;
+    const ready =
+      !!arr &&
+      (preferences.ready ||
+        override !== undefined ||
+        musicChoices(summarizeArrangement(arr)).length < 2);
     return {
       capo,
       lyricsOnly,
       pdfs: snapshot?.pdfs,
       musicalKey: arr?.musicalKey,
       itemId: entry.id,
-      ready: !!arr,
-      resourceId: musicResource(arr, chosen, lyricsOnly, capo),
+      ready,
+      resourceId: ready ? musicResource(arr, chosen, lyricsOnly, capo) : null,
       chart: arr?.chart ?? "",
       arrangementId: arr?.id,
       title: value?.title ?? entry.songTitle ?? tr("Song"),
@@ -1073,7 +1090,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                     writeRoute(chartPath, {
                       item: plan ? itemId : undefined,
                       arrangement: practice?.arrangementId,
-                      document: resourceId ?? "chart",
+                      document: Object.hasOwn(documentChoices, itemId)
+                        ? (documentChoices[itemId] ?? "chart")
+                        : undefined,
                       page,
                     });
                 }}
@@ -1095,11 +1114,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               </div>
             )}
           </div>
-          {playbackEnabled &&
-            item &&
-            audioArrangement &&
-            (hasStems || selectedPractice) && (
-              <footer className="musician-audio">
+          {playbackEnabled && item && (
+            <footer className="musician-audio">
+              {audioArrangement && trackReady ? (
                 <RehearsalPlayer
                   key={`${item.id}:${audioArrangement.id}:${activeAudioMode}:${activeAudioMode === "practice" ? selectedPractice?.id : ""}`}
                   arrangement={audioArrangement}
@@ -1111,17 +1128,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                           : []),
                         ...practices,
                       ]}
-                      selected={
-                        activeAudioMode === "stems"
-                          ? "multitrack"
-                          : (selectedPractice?.id ?? "")
+                      selected={track}
+                      choose={(id) =>
+                        preferences.choose(audioArrangement.id, { track: id })
                       }
-                      choose={(id) => {
-                        if (id !== "multitrack") setPracticeId(id);
-                        setAudioMode(
-                          id === "multitrack" ? "stems" : "practice",
-                        );
-                      }}
                       downloads={trackDownloads}
                       track={{
                         resources: audioArrangement.resources,
@@ -1159,33 +1169,26 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                       : player.dispose()
                   }
                   beforePlay={() => playback.restartIfPlaying(item.id)}
-                  previousTrack={
-                    previousTrack
-                      ? {
-                          title: previousTrack.title,
-                          stop: playback.stopTail,
-                        }
-                      : undefined
-                  }
+                  previousTrack={tailControls}
                   close={() => sidebar?.setOpen(true)}
                   dock
                   autoLoad
                   audioMode={activeAudioMode}
                   cacheOnly={cacheOnly}
                 />
-              </footer>
-            )}
-          {playbackEnabled &&
-            previousTrack &&
-            !(audioArrangement && (hasStems || selectedPractice)) && (
-              <footer className="musician-audio charts-tail-only">
-                <StopPreviousTrack
-                  title={previousTrack.title}
-                  stop={playback.stopTail}
-                  showLabel
-                />
-              </footer>
-            )}
+              ) : (
+                <section className="player musician-player">
+                  <PlaybackBar
+                    dock
+                    previousTrack={tailControls}
+                    playbackActions={
+                      <DisabledTrackMenus downloads={trackDownloads} />
+                    }
+                  />
+                </section>
+              )}
+            </footer>
+          )}
         </div>
       </div>
       <SettingsView

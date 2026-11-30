@@ -36,14 +36,12 @@ import {
   playbackRoute,
   preferredRoute,
 } from "./audio/routing";
-import { StopPreviousTrack } from "./musician/StopPreviousTrack";
+import { PlaybackBar } from "./PlaybackBar";
 import {
   reconnectPreferences,
   mixForOutputs,
   type ReconnectSnapshot,
 } from "./audio/reconnection";
-const clock = (seconds: number) =>
-  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 export function RehearsalPlayer({
   arrangement,
   close,
@@ -602,112 +600,31 @@ export function RehearsalPlayer({
         </p>
       )}
       {(ready || dock) && (
-        <div
-          className={dock ? "charts-playback-bar" : "transport"}
-          data-ready={ready && !loading}
-          aria-busy={loading || buffering}
-        >
-          <button
-            type="button"
-            className={buffering ? "is-buffering" : ""}
-            aria-label={
-              buffering
-                ? tr("Buffering audio")
-                : playing
-                  ? tr("Pause")
-                  : tr("Play")
-            }
-            title={
-              buffering
-                ? tr("Buffering audio")
-                : playing
-                  ? tr("Pause")
-                  : tr("Play")
-            }
-            disabled={!ready || loading || working}
-            onClick={() => void act((p) => (playing ? p.pause() : play(p)))}
-          >
-            {dock ? (
-              <AppIcon
-                name={buffering ? "reload" : playing ? "pause" : "play"}
-              />
-            ) : buffering ? (
-              tr("Buffering…")
-            ) : playing ? (
-              tr("Pause")
-            ) : (
-              tr("Play")
-            )}
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            aria-label={tr("Stop")}
-            title={tr("Stop")}
-            disabled={!ready || loading || working}
-            onClick={stopPlayback}
-          >
-            {dock ? <AppIcon name="stop" /> : tr("Stop")}
-          </button>
-          {previousTrack && <StopPreviousTrack {...previousTrack} />}
-          <label className="player-seek">
-            {!dock && <span>{tr("Playback position")}</span>}
-            <input
-              aria-label={tr("Playback position")}
-              type="range"
-              min={0}
-              max={duration}
-              step={0.1}
-              value={position}
-              disabled={!ready || loading || working}
-              onChange={(e) => {
-                const seconds = Number(e.target.value);
-                setPosition(seconds);
-                void act((p) => p.seek(seconds));
-              }}
-            />
-          </label>
-          <output aria-label={tr("Playback time")} aria-live="off">
-            {clock(position)} / {clock(duration)}
-            <span
-              className="mix-save-indicator"
-              data-state={preferenceStatus}
-              role="status"
-              aria-label={
-                preferenceStatus === "error"
-                  ? tr("Mix not saved. Retrying automatically.")
-                  : preferenceStatus === "saving"
-                    ? tr("Saving mix")
-                    : tr("Mix saved")
-              }
-              title={
-                preferenceStatus === "error"
-                  ? tr("Mix not saved. Retrying automatically.")
-                  : preferenceStatus === "saving"
-                    ? tr("Saving mix")
-                    : tr("Mix saved")
-              }
-            />
-          </output>
-          <span className="audio-connection-notice" role="status">
-            {audioNotice}
-          </span>
-          {playbackActions}
-          {dock && (
-            <button
-              type="button"
-              className="dock-toggle secondary"
-              aria-label={expanded ? tr("Collapse mixer") : tr("Expand mixer")}
-              title={expanded ? tr("Collapse mixer") : tr("Expand mixer")}
-              disabled={!ready || loading}
-              aria-expanded={expanded}
-              aria-controls={mixerId}
-              onClick={() => setExpanded((open) => !open)}
-            >
-              <AppIcon name={expanded ? "chevronDown" : "chevronUp"} />
-            </button>
-          )}
-        </div>
+        <PlaybackBar
+          dock={dock}
+          ready={ready}
+          loading={loading}
+          buffering={buffering}
+          working={working}
+          playing={playing}
+          position={position}
+          duration={duration}
+          togglePlayback={() =>
+            void act((p) => (playing ? p.pause() : play(p)))
+          }
+          stopPlayback={stopPlayback}
+          seek={(seconds) => {
+            setPosition(seconds);
+            void act((p) => p.seek(seconds));
+          }}
+          preferenceStatus={preferenceStatus}
+          audioNotice={audioNotice}
+          previousTrack={previousTrack}
+          playbackActions={playbackActions}
+          expanded={expanded}
+          mixerId={mixerId}
+          toggleMixer={() => setExpanded((open) => !open)}
+        />
       )}
     </section>
   );

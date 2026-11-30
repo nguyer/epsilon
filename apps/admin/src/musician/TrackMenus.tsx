@@ -1,3 +1,4 @@
+import { AppIcon } from "../AppIcon";
 import type { Resource } from "@church/music-model";
 import type { SavedAudio } from "../audio/device-store";
 import { ActionPopover, type PopoverAction } from "../SidebarItemMenu";
@@ -90,6 +91,46 @@ export function TrackMenus({
           choose: () => choose(id),
         }))}
       />
+      <TrackDownloadStatus downloads={downloads} />
+    </div>
+  );
+}
+
+export function DisabledTrackMenus({
+  downloads,
+}: {
+  downloads: ReturnType<typeof useTrackDownloads>;
+}) {
+  return (
+    <div className="charts-playback-actions">
+      <button
+        type="button"
+        className="charts-track-menu secondary"
+        aria-label={tr("Download")}
+        disabled
+      >
+        <AppIcon name="download" />
+      </button>
+      <button
+        type="button"
+        className="charts-track-menu secondary"
+        aria-label={tr("Choose track")}
+        disabled
+      >
+        <AppIcon name="more" />
+      </button>
+      <TrackDownloadStatus downloads={downloads} />
+    </div>
+  );
+}
+
+function TrackDownloadStatus({
+  downloads,
+}: {
+  downloads: ReturnType<typeof useTrackDownloads>;
+}) {
+  return (
+    <>
       {downloads.progress !== null && (
         <progress
           className="charts-track-progress"
@@ -103,6 +144,6 @@ export function TrackMenus({
           {downloads.error}
         </span>
       )}
-    </div>
+    </>
   );
 }

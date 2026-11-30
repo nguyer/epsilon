@@ -348,6 +348,21 @@ export const audioArrangementPreferences = pgTable(
   ],
 );
 
+export const chartArrangementPreferences = pgTable(
+  "chart_arrangement_preferences",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => slideOperators.id, { onDelete: "cascade" }),
+    arrangementId: uuid("arrangement_id")
+      .notNull()
+      .references(() => arrangements.id, { onDelete: "cascade" }),
+    document: text(),
+    track: text(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.arrangementId] })],
+);
+
 export const chartItemPreferences = pgTable(
   "chart_item_preferences",
   {

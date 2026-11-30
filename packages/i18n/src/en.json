@@ -370,6 +370,7 @@
   "Annotations could not be saved on this device.": "Annotations could not be saved on this device.",
   "Annotations are saved on this device and will sync when Charts reconnects.": "Annotations are saved on this device and will sync when Charts reconnects.",
   "Annotation does not match this chart.": "Annotation does not match this chart.",
+  "The selected chart or track is no longer available.": "The selected chart or track is no longer available.",
   "Arrangement or chart not found.": "Arrangement or chart not found.",
   "Music annotations": "Music annotations",
   "Undo last mark": "Undo last mark",

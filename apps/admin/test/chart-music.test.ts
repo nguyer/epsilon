@@ -5,6 +5,7 @@ import {
   musicChoices,
   musicResource,
   practiceArrangement,
+  selectTrack,
   summarizeArrangement,
 } from "../src/musician/chart-music";
 
@@ -51,4 +52,13 @@ test("standalone practice prefers the Default arrangement when it has music and 
   assert.equal(practiceArrangement([empty, alternative]), alternative);
   assert.equal(practiceArrangement([withChart, alternative], "b"), alternative);
   assert.equal(musicResource(alternative, null, true, 0), "choir");
+});
+
+test("track selection honors the available preference and falls back to multitrack or the first practice track", () => {
+  const practices = [{ id: "demo" }, { id: "rehearsal" }];
+  assert.equal(selectTrack(true, practices, "rehearsal"), "rehearsal");
+  assert.equal(selectTrack(true, practices, "multitrack"), "multitrack");
+  assert.equal(selectTrack(true, practices, "deleted"), "multitrack");
+  assert.equal(selectTrack(false, practices, "multitrack"), "demo");
+  assert.equal(selectTrack(false, [], "rehearsal"), undefined);
 });

@@ -370,6 +370,7 @@
   "Annotations could not be saved on this device.": "No se pudieron guardar las anotaciones en este dispositivo.",
   "Annotations are saved on this device and will sync when Charts reconnects.": "Las anotaciones se guardaron en este dispositivo y se sincronizarán cuando Cifrados se vuelva a conectar.",
   "Annotation does not match this chart.": "La anotación no corresponde a esta partitura.",
+  "The selected chart or track is no longer available.": "La partitura o pista seleccionada ya no está disponible.",
   "Arrangement or chart not found.": "No se encontró el arreglo o la partitura.",
   "Music annotations": "Anotaciones musicales",
   "Undo last mark": "Deshacer última marca",

@@ -62,6 +62,23 @@ export type Song = SongInput & {
   deletedAt?: string | null;
 };
 
+export const chartArrangementChoicesInput = z
+  .object({
+    document: z.union([z.literal("chart"), z.string().uuid()]).optional(),
+    track: z.union([z.literal("multitrack"), z.string().uuid()]).optional(),
+  })
+  .strict();
+export const chartArrangementChoicePatch = chartArrangementChoicesInput.refine(
+  ({ document, track }) => document !== undefined || track !== undefined,
+);
+export type ChartArrangementChoices = z.infer<
+  typeof chartArrangementChoicesInput
+>;
+export const chartArrangementChoicesById = z.record(
+  z.string().uuid(),
+  chartArrangementChoicesInput,
+);
+
 export type ChartArrangementSummary = {
   id: string;
   name: string;

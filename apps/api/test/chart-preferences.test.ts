@@ -10,6 +10,7 @@ import {
   slideSessions,
   songs,
   arrangements,
+  resources,
   services,
   serviceItems,
 } from "@church/database";
@@ -62,6 +63,45 @@ test(
           chart: "[D]Unchanged",
         })
         .returning();
+      const [other] = await c.db
+        .insert(arrangements)
+        .values({ songId, name: "Alternate", musicalKey: "D" })
+        .returning();
+      const practice = {
+        arrangementId: arr.id,
+        kind: "practice",
+        name: "Practice",
+        storageKey: randomUUID(),
+        mime: "audio/wav",
+        bytes: 42,
+      };
+      const [track, foreign] = await c.db
+        .insert(resources)
+        .values([
+          practice,
+          { ...practice, arrangementId: other.id, storageKey: randomUUID() },
+        ])
+        .returning();
+      const choicesUrl = "/api/chart-preferences/arrangements";
+      const choose = (headers: typeof a, payload: object) =>
+        app.inject({
+          method: "PATCH",
+          url: choicesUrl + "/" + arr.id,
+          headers,
+          payload,
+        });
+      assert.equal(
+        (await choose(blocked, { document: "chart" })).statusCode,
+        403,
+      );
+      assert.equal((await choose(a, { track: foreign.id })).statusCode, 404);
+      assert.equal((await choose(a, { document: track.id })).statusCode, 404);
+      assert.equal((await choose(a, { document: "chart" })).statusCode, 200);
+      assert.equal((await choose(a, { track: track.id })).statusCode, 200);
+      assert.deepEqual(
+        (await app.inject({ url: choicesUrl, headers: b })).json(),
+        {},
+      );
       const items: (typeof serviceItems.$inferSelect)[] = [];
       for (let n = 0; n < 2; n++) {
         const [service] = await c.db
@@ -119,6 +159,12 @@ test(
       await patch(b, 10);
       await app.close();
       app = await buildApp(c.db, dir);
+      assert.deepEqual(
+        (await app.inject({ url: choicesUrl, headers: a })).json(),
+        {
+          [arr.id]: { document: "chart", track: track.id },
+        },
+      );
       assert.deepEqual((await app.inject({ url: path, headers: a })).json(), {
         [items[0].id]: 3,
       });
