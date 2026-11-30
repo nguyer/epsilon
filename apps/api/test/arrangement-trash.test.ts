@@ -34,7 +34,7 @@ test(
       const upload = () =>
         app.inject({
           method: "POST",
-          url: `/api/arrangements/${arr.id}/resources?kind=stem&source=self-recorded`,
+          url: `/api/arrangements/${arr.id}/resources?kind=stem`,
           headers: {
             "content-type": "multipart/form-data; boundary=test-trash",
           },

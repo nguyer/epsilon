@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { arrangementInput, type Arrangement } from "@church/music-model";
 import {
+  arrangementForKey,
+  arrangementTracks,
   musicChoices,
   musicResource,
   practiceArrangement,
@@ -13,7 +15,6 @@ const pdf = (id: string) => ({
   id,
   name: id + ".pdf",
   kind: "pdf" as const,
-  source: null,
   mime: "application/pdf",
   bytes: 42,
 });
@@ -54,11 +55,51 @@ test("standalone practice prefers the Default arrangement when it has music and 
   assert.equal(musicResource(alternative, null, true, 0), "choir");
 });
 
-test("track selection honors the available preference and falls back to multitrack or the first practice track", () => {
-  const practices = [{ id: "demo" }, { id: "rehearsal" }];
-  assert.equal(selectTrack(true, practices, "rehearsal"), "rehearsal");
-  assert.equal(selectTrack(true, practices, "multitrack"), "multitrack");
-  assert.equal(selectTrack(true, practices, "deleted"), "multitrack");
-  assert.equal(selectTrack(false, practices, "multitrack"), "demo");
-  assert.equal(selectTrack(false, [], "rehearsal"), undefined);
+test("each multitrack uses only stems for its key and resolves old track preferences", () => {
+  const song = arrangement("a", "Default", "[G]Verse", []);
+  const audio = (
+    id: string,
+    kind: "stem" | "practice",
+    musicalKey?: Arrangement["musicalKey"],
+  ) => ({ ...pdf(id), mime: "audio/wav", kind, musicalKey });
+  song.resources = [
+    audio("click-g", "stem"),
+    audio("guide-g", "stem", "G"),
+    audio("click-d", "stem", "D"),
+    audio("guide-d", "stem", "D"),
+    audio("demo", "practice", "D"),
+  ];
+  const tracks = arrangementTracks(song);
+  assert.equal(selectTrack(tracks, "G")?.id, "multitrack:G");
+  assert.equal(selectTrack(tracks, "G", "multitrack")?.id, "multitrack:G");
+  assert.equal(selectTrack(tracks, "G", "demo")?.id, "demo");
+  assert.deepEqual(
+    selectTrack(tracks, "G", "multitrack:D")?.resources.map(({ id }) => id),
+    ["click-d", "guide-d"],
+  );
+  const offline = arrangementTracks(song, (files) =>
+    files.every(({ id }) => id !== "guide-d"),
+  );
+  assert.deepEqual(
+    offline.map(({ id }) => id),
+    ["multitrack:G", "demo"],
+  );
+  assert.equal(selectTrack([], "G"), undefined);
+});
+
+test("a scheduled key only uses resources recorded in that key", () => {
+  const song = arrangement("a", "Default", "[G]Verse", ["lead"]);
+  song.resources.push({ ...pdf("other"), musicalKey: "D" });
+  assert.equal(
+    musicResource(arrangementForKey(song, "D"), "lead", false, 0),
+    "other",
+  );
+  assert.equal(
+    musicResource(arrangementForKey(song, "A"), undefined, false, 0),
+    null,
+  );
+  assert.equal(
+    musicResource(arrangementForKey(song), undefined, false, 0),
+    "lead",
+  );
 });

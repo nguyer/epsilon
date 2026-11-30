@@ -1,3 +1,4 @@
+import { transposeFromKey } from "@church/music-model";
 import { staffingSummaries } from "./scheduling.js";
 import type { peopleAuth } from "./people.js";
 import { registerThemes, themeCatalog } from "./slide-themes.js";
@@ -118,6 +119,7 @@ export async function slides(
       .select({
         item: serviceItems,
         chart: arrangements.chart,
+        sourceKey: arrangements.musicalKey,
         songTitle: songs.title,
       })
       .from(serviceItems)
@@ -140,7 +142,7 @@ export async function slides(
     const catalog = await themeCatalog(db);
     if (!catalog.themes.some((theme) => theme.id === serviceThemeId))
       serviceThemeId = churchDefaultThemeId;
-    const items = rows.map(({ item, chart, songTitle }) => {
+    const items = rows.map(({ item, chart, sourceKey, songTitle }) => {
       const key = item.arrangementId
           ? songRecordKey(item.arrangementId, service.serviceTypeId)
           : `item:${item.id}`,
@@ -154,6 +156,17 @@ export async function slides(
             ? "Song lyrics\nYour song will appear here"
             : ""),
       );
+      const targetKey = item.scheduledKey;
+      const lines =
+        sourceKey && targetKey && targetKey !== sourceKey
+          ? parsed.lines.map((line) => ({
+              ...line,
+              chords: line.chords?.map(({ chord, column }) => ({
+                column,
+                chord: transposeFromKey(chord, sourceKey, targetKey),
+              })),
+            }))
+          : parsed.lines;
       const sourceHash = hash(
         (parsed.lines.some(
           (line) =>
@@ -235,14 +248,14 @@ export async function slides(
           : undefined,
         record: saved,
         style,
-        lines: item.kind === "song" ? parsed.lines : [],
+        lines: item.kind === "song" ? lines : [],
         warnings:
           item.kind === "song"
             ? [...parsed.warnings, ...(changed ? [chartChangedWarning] : [])]
             : [],
         slides:
           item.kind === "song"
-            ? lyricSlides(parsed.lines, style)
+            ? lyricSlides(lines, style)
             : custom.success
               ? custom.data.slides.map((s) => ({
                   ...s,

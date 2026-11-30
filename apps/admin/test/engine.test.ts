@@ -167,7 +167,6 @@ const resources = [10, 5].map((duration, index) => ({
   id: String(index),
   name: `Stem ${index}`,
   kind: "stem",
-  source: "existing",
   mime: "audio/mpeg",
   bytes: duration,
 })) as Resource[];

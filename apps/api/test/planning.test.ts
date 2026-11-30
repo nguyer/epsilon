@@ -50,6 +50,39 @@ test("planning contracts reject impossible dates and inconsistent song reference
     }).success,
     false,
   );
+  const arrangementId = "00000000-0000-4000-8000-000000000001";
+  assert.equal(
+    serviceItemInput.safeParse({
+      kind: "song",
+      arrangementId,
+      scheduledKey: "C#",
+    }).success,
+    true,
+  );
+  assert.equal(
+    serviceItemInput.safeParse({
+      kind: "song",
+      arrangementId,
+      scheduledKey: "H",
+    }).success,
+    false,
+  );
+  assert.equal(
+    serviceItemInput.safeParse({
+      kind: "song",
+      placeholder: true,
+      scheduledKey: "D",
+    }).success,
+    false,
+  );
+  assert.equal(
+    serviceItemInput.safeParse({
+      kind: "prayer",
+      title: "Prayer",
+      scheduledKey: "D",
+    }).success,
+    false,
+  );
   assert.equal(
     orderInput.safeParse({
       revision: 1,
@@ -182,16 +215,27 @@ test(
       ]);
       assert.equal(plan.items[1].songTitle, "Planner fixture hymn A");
       assert.equal(plan.items[1].musicalKey, "G");
+      assert.equal(plan.items[1].scheduledKey, null);
       const songItem = plan.items[1].id;
       plan = await mutate(plan, "/items/" + songItem, "PUT", {
         item: {
           kind: "song",
           arrangementId: arrangements[1],
+          scheduledKey: "Bb",
           notes: "Transition into prayer",
           durationMinutes: 6,
         },
       });
       assert.equal(plan.items[1].songId, songIds[1]);
+      assert.equal(plan.items[1].scheduledKey, "Bb");
+      assert.equal(plan.items[1].musicalKey, "Bb");
+      assert.equal(
+        (await app.inject("/api/songs/" + songIds[1]))
+          .json()
+          .arrangements.find((a: { id: string }) => a.id === arrangements[1])
+          .musicalKey,
+        "G",
+      );
       assert.equal(plan.items[1].notes, "Transition into prayer");
       other = await mutate(other, "/items", "POST", {
         item: { kind: "announcement", title: "Other service notice" },

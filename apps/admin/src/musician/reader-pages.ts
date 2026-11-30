@@ -10,6 +10,7 @@ export type ReaderSong = {
   capo?: number;
   lyricsOnly?: boolean;
   musicalKey?: string;
+  sourceKey?: string;
   resourceId: string | null;
   pdfs?: Record<string, Blob>;
   ready: boolean;
@@ -38,6 +39,7 @@ export function readerSheets(
             song.capo,
             song.musicalKey,
             song.lyricsOnly,
+            song.sourceKey,
           )
         : null;
     const count = song.resourceId

@@ -19,6 +19,7 @@ export function parseChart(
   capo = 0,
   key = "",
   lyricsOnly = false,
+  sourceKey = key,
 ): ChartRow[] {
   const rows: ChartRow[] = [];
   let chorusStart = -1,
@@ -98,7 +99,7 @@ export function parseChart(
       ? { text: original, chords: "" }
       : lyricsOnly
         ? { text: chordLine(original).text.trimStart(), chords: "" }
-        : confidenceRows(chordLine(capoLine(original, capo, key)));
+        : confidenceRows(chordLine(capoLine(original, capo, key, sourceKey)));
     rows.push({ kind: "line", ...paired });
   }
   while (rows.at(-1)?.kind === "space") rows.pop();
@@ -118,6 +119,7 @@ export function layoutChart(
   capo = 0,
   key = "",
   lyricsOnly = false,
+  sourceKey = key,
 ) {
   const font = 18,
     padding = 20,
@@ -145,7 +147,7 @@ export function layoutChart(
         : row.kind === "note"
           ? 28
           : ((row.text ? 1 : 0) + (row.chords ? 1 : 0) || 1) * font * 1.25 + 6;
-  const rows = parseChart(chart, capo, key, lyricsOnly).flatMap(
+  const rows = parseChart(chart, capo, key, lyricsOnly, sourceKey).flatMap(
     (row, source): ChartLayoutRow[] => {
       if (row.kind === "space" || row.kind === "page" || row.kind === "column")
         return [{ ...row, source }];

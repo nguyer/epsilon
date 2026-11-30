@@ -1,21 +1,25 @@
-import { selectTrack } from "./chart-music";
+import {
+  arrangementForKey,
+  arrangementTracks,
+  selectTrack,
+} from "./chart-music";
 import { t as tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
-import type { Resource, Arrangement } from "@church/music-model";
+import type { Resource, Arrangement, MusicalKey } from "@church/music-model";
 import { audioCache } from "../audio/range-cache";
 import { loadAudioPreferences } from "../audio/preferences";
 import { useCurrentUser } from "../auth";
 import { storageSize } from "./offline-status";
-export const arrangementAudio = (arrangement: Arrangement, choice?: string) => {
-  const stems = arrangement.resources.filter(({ kind }) => kind === "stem");
-  const practices = arrangement.resources.filter(
-    ({ kind }) => kind === "practice",
-  );
-  const selected = selectTrack(stems.length > 0, practices, choice);
-  return selected === "multitrack"
-    ? stems
-    : practices.filter(({ id }) => id === selected);
-};
+export const arrangementAudio = (
+  arrangement: Arrangement,
+  choice?: string,
+  scheduledKey?: MusicalKey | null,
+) =>
+  selectTrack(
+    arrangementTracks(arrangementForKey(arrangement, scheduledKey)),
+    scheduledKey ?? arrangement.musicalKey,
+    choice,
+  )?.resources ?? [];
 export function useTrackDownloads(enabled: boolean) {
   const user = useCurrentUser();
   const controller = useRef<AbortController | null>(null);

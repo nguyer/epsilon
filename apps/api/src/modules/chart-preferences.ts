@@ -15,6 +15,7 @@ import {
   chartAnnotationDocument,
   chartAnnotationPatch,
   chartArrangementChoicePatch,
+  keyedMultitrack,
 } from "@church/music-model";
 import { z } from "zod";
 import type { peopleAuth } from "./people.js";
@@ -68,7 +69,11 @@ export async function chartPreferences(
           .code(404)
           .send({ message: "Arrangement or chart not found." });
       const selected = await db
-        .select({ id: resources.id, kind: resources.kind })
+        .select({
+          id: resources.id,
+          kind: resources.kind,
+          musicalKey: resources.musicalKey,
+        })
         .from(resources)
         .where(
           and(
@@ -77,6 +82,15 @@ export async function chartPreferences(
           ),
         );
       const { document, track } = patch;
+      const multitrack = keyedMultitrack.safeParse(track);
+      const validTrack = selected.some((file) =>
+        multitrack.success
+          ? file.kind === "stem" &&
+            "multitrack:" + file.musicalKey === multitrack.data
+          : track === "multitrack"
+            ? file.kind === "stem"
+            : file.kind === "practice" && file.id === track,
+      );
       if (
         (document === "chart" && !arrangement.chart.trim()) ||
         (document &&
@@ -84,13 +98,7 @@ export async function chartPreferences(
           !selected.some(
             (file) => file.kind === "pdf" && file.id === document,
           )) ||
-        (track === "multitrack" &&
-          !selected.some((file) => file.kind === "stem")) ||
-        (track &&
-          track !== "multitrack" &&
-          !selected.some(
-            (file) => file.kind === "practice" && file.id === track,
-          ))
+        (track && !validTrack)
       )
         return reply.code(404).send({
           message: "The selected chart or track is no longer available.",

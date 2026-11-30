@@ -7,7 +7,7 @@ import {
   songInput,
   arrangementInput,
   resourceKind,
-  stemSource,
+  musicalKeyInput,
   stemPartInput,
   inferStemPart,
   type ChartSongSummary,
@@ -33,7 +33,11 @@ export async function library(
         song: { id: songs.id, title: songs.title, author: songs.author },
         arrangement: { id: arrangements.id, name: arrangements.name },
         chart: sql<boolean>`coalesce(${arrangements.chart} ~ '[^[:space:]]', false)`,
-        pdf: { id: resources.id, name: resources.name },
+        pdf: {
+          id: resources.id,
+          name: resources.name,
+          musicalKey: resources.musicalKey,
+        },
       })
       .from(songs)
       .leftJoin(
@@ -70,7 +74,12 @@ export async function library(
         group = { ...arrangement, chart, pdfs: [] };
         entry.arrangements.push(group);
       }
-      if (pdf) group.pdfs.push(pdf);
+      if (pdf)
+        group.pdfs.push({
+          id: pdf.id,
+          name: pdf.name,
+          musicalKey: musicalKeyInput.parse(pdf.musicalKey),
+        });
     }
     return [...catalog.values()];
   });
@@ -138,7 +147,7 @@ export async function library(
             id: resources.id,
             name: resources.name,
             kind: resources.kind,
-            source: resources.source,
+            musicalKey: resources.musicalKey,
             part: resources.part,
             mime: resources.mime,
             bytes: resources.bytes,
@@ -258,11 +267,11 @@ export async function library(
   }
   app.post<{
     Params: { id: string };
-    Querystring: { kind?: string; source?: string };
+    Querystring: { kind?: string; key?: string };
   }>("/api/arrangements/:id/resources", async (req, reply) => {
     const arrangementId = id.parse(req.params.id);
     const kind = resourceKind.parse(req.query.kind);
-    const source = kind === "stem" ? stemSource.parse(req.query.source) : null;
+    const key = musicalKeyInput.optional().parse(req.query.key);
     const [arr] = await db
       .select({ id: arrangements.id })
       .from(arrangements)
@@ -337,7 +346,7 @@ export async function library(
           : null;
       const row = await db.transaction(async (tx) => {
         const [arr] = await tx
-          .select({ id: arrangements.id })
+          .select({ id: arrangements.id, musicalKey: arrangements.musicalKey })
           .from(arrangements)
           .where(
             and(
@@ -367,7 +376,7 @@ export async function library(
           .values({
             arrangementId,
             kind,
-            source,
+            musicalKey: key ?? arr.musicalKey,
             name: file.filename.slice(0, 255),
             part: kind === "stem" ? inferStemPart(file.filename) : null,
             storageKey,
@@ -378,6 +387,7 @@ export async function library(
             id: resources.id,
             name: resources.name,
             kind: resources.kind,
+            musicalKey: resources.musicalKey,
           });
         return row;
       });

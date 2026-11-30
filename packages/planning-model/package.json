@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@church/music-model": "workspace:*",
     "zod": "^4.0.0"
   }
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { musicalKeyInput } from "@church/music-model";
 export const serviceInput = z
   .object({
     title: z.string().trim().min(1).max(200),
@@ -43,6 +44,7 @@ export const serviceItemInput = z
     placeholder: z.boolean().optional(),
     title: z.string().trim().max(200).default(""),
     arrangementId: z.string().uuid().nullable().default(null),
+    scheduledKey: musicalKeyInput.nullable().optional(),
     notes: z.string().max(20000).default(""),
     durationMinutes: z.number().int().min(0).max(240).default(0),
   })
@@ -64,6 +66,15 @@ export const serviceItemInput = z
         code: "custom",
         message: "Only songs can reference arrangements",
         path: ["arrangementId"],
+      });
+    if (
+      item.scheduledKey &&
+      (!item.arrangementId || item.kind !== "song" || item.placeholder)
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Only an assigned song can have a scheduled key",
+        path: ["scheduledKey"],
       });
     if (item.kind !== "song" && !item.title)
       ctx.addIssue({

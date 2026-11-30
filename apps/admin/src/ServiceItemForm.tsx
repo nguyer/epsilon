@@ -2,8 +2,18 @@ import { t as tr } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import type { ServiceItem, ServiceItemInput } from "@church/planning-model";
 import { itemKinds } from "@church/planning-model";
-import type { Song, Arrangement } from "@church/music-model";
+import {
+  keys,
+  musicalKeyInput,
+  type Song,
+  type Arrangement,
+  type MusicalKey,
+} from "@church/music-model";
 import { api } from "./api";
+function estimatedMinutes(arrangement?: Arrangement) {
+  return Math.min(240, Math.ceil((arrangement?.durationSeconds ?? 0) / 60));
+}
+
 export function ItemForm({
   value,
   songs,
@@ -25,6 +35,14 @@ export function ItemForm({
     [duration, setDuration] = useState(value?.durationMinutes ?? 0);
   const [songId, setSongId] = useState(value?.songId ?? ""),
     [arrangementId, setArrangementId] = useState(value?.arrangementId ?? ""),
+    [keyChoice, setKeyChoice] = useState<{
+      arrangementId: string;
+      key: MusicalKey;
+    } | null>(
+      value?.arrangementId && value.scheduledKey
+        ? { arrangementId: value.arrangementId, key: value.scheduledKey }
+        : null,
+    ),
     [arrangements, setArrangements] = useState<Arrangement[]>([]),
     [loading, setLoading] = useState(false),
     [error, setError] = useState("");
@@ -43,24 +61,17 @@ export function ItemForm({
       .then((song) => {
         if (active) {
           setArrangements(song.arrangements);
-          if (defaultSong.current === songId) {
-            setArrangementId(song.arrangements[0]?.id ?? "");
-            if (!durationEdited.current)
-              setDuration(
-                song.arrangements[0]?.durationSeconds == null
-                  ? 0
-                  : Math.min(
-                      240,
-                      Math.ceil(song.arrangements[0]?.durationSeconds / 60),
-                    ),
-              );
-            defaultSong.current = null;
-          }
+          const only =
+            song.arrangements.length === 1 ? song.arrangements[0] : undefined;
           setArrangementId((current) =>
             song.arrangements.some((a) => a.id === current)
               ? current
-              : (song.arrangements[0]?.id ?? ""),
+              : (only?.id ?? ""),
           );
+          if (defaultSong.current === songId) {
+            if (!durationEdited.current) setDuration(estimatedMinutes(only));
+            defaultSong.current = null;
+          }
         }
       })
       .catch((e) => {
@@ -73,20 +84,27 @@ export function ItemForm({
       active = false;
     };
   }, [songId]);
+  const arrangement = arrangements.find(({ id }) => id === arrangementId);
+  const key =
+    keyChoice?.arrangementId === arrangement?.id
+      ? keyChoice?.key
+      : arrangement?.musicalKey;
+  const isAssignedSong = kind === "song" && !template;
   return (
     <form
       className="planner-form"
       aria-label={value ? tr("Edit service item") : tr("Add service item")}
       onSubmit={(e) => {
         e.preventDefault();
+        if (busy || loading || error || (isAssignedSong && !key)) return;
         void (async () => {
           const ok = await save({
             kind,
             title,
             notes,
             durationMinutes: duration,
-            arrangementId:
-              kind === "song" && !template ? arrangementId || null : null,
+            arrangementId: isAssignedSong ? arrangementId || null : null,
+            scheduledKey: isAssignedSong ? (key ?? null) : null,
             placeholder: kind === "song" && template,
           });
           if (ok && !value) {
@@ -95,6 +113,7 @@ export function ItemForm({
             setDuration(0);
             setSongId("");
             setArrangementId("");
+            setKeyChoice(null);
           }
         })();
       }}
@@ -155,6 +174,7 @@ export function ItemForm({
                   durationEdited.current = false;
                   setSongId(e.target.value);
                   setArrangementId("");
+                  setKeyChoice(null);
                   setDuration(0);
                 }}
               >
@@ -174,15 +194,12 @@ export function ItemForm({
                 value={arrangementId}
                 onChange={(e) => {
                   setArrangementId(e.target.value);
+                  setKeyChoice(null);
                   durationEdited.current = false;
                   const selected = arrangements.find(
                     (a) => a.id === e.target.value,
                   );
-                  setDuration(
-                    selected?.durationSeconds == null
-                      ? 0
-                      : Math.min(240, Math.ceil(selected.durationSeconds / 60)),
-                  );
+                  setDuration(estimatedMinutes(selected));
                 }}
               >
                 <option value="">
@@ -192,8 +209,27 @@ export function ItemForm({
                 </option>
                 {arrangements.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name} {tr("· Key")} {a.musicalKey}
+                    {a.name}
                   </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {tr("Key")}
+              <select
+                value={key ?? ""}
+                disabled={loading || !arrangement}
+                required
+                onChange={(event) =>
+                  setKeyChoice({
+                    arrangementId,
+                    key: musicalKeyInput.parse(event.target.value),
+                  })
+                }
+              >
+                {!key && <option value="">—</option>}
+                {keys.map((key) => (
+                  <option key={key}>{key}</option>
                 ))}
               </select>
             </label>
@@ -227,13 +263,7 @@ export function ItemForm({
             )}
           />
         </label>
-        <button
-          disabled={
-            loading ||
-            !!error ||
-            (kind === "song" && !template && !arrangementId)
-          }
-        >
+        <button disabled={loading || !!error || (isAssignedSong && !key)}>
           {value ? tr("Save item") : tr("Add item")}
         </button>
       </fieldset>

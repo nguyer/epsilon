@@ -18,6 +18,8 @@ export const keys = [
   "Bb",
   "B",
 ] as const;
+export const musicalKeyInput = z.enum(keys);
+export type MusicalKey = z.infer<typeof musicalKeyInput>;
 export const songInput = z.object({
   title: z.string().trim().min(1).max(200),
   author: z.string().trim().max(200).default(""),
@@ -26,7 +28,7 @@ export const songInput = z.object({
 });
 export const arrangementInput = z.object({
   name: z.string().trim().min(1).max(200),
-  musicalKey: z.enum(keys),
+  musicalKey: musicalKeyInput,
   bpm: z.number().int().min(20).max(300).nullable().default(null),
   timeSignature: z
     .enum(["2/4", "3/4", "4/4", "6/8", "9/8", "12/8"])
@@ -36,15 +38,15 @@ export const arrangementInput = z.object({
   durationSeconds: z.number().int().min(0).max(14400).nullable().default(null),
 });
 export const resourceKind = z.enum(["pdf", "stem", "practice"]);
-export const stemSource = z.enum(["existing", "self-recorded"]);
 export type SongInput = z.infer<typeof songInput>;
 export type ArrangementInput = z.infer<typeof arrangementInput>;
 export type Resource = {
   id: string;
   name: string;
   kind: "pdf" | "stem" | "practice";
-  source: string | null;
   part?: StemPart | null;
+  // Older offline snapshots can omit the key; use the chart's source key for those files.
+  musicalKey?: MusicalKey;
   mime: string;
   bytes: number;
 };
@@ -62,10 +64,17 @@ export type Song = SongInput & {
   deletedAt?: string | null;
 };
 
+export const keyedMultitrack = z.templateLiteral([
+  "multitrack:",
+  musicalKeyInput,
+]);
+
 export const chartArrangementChoicesInput = z
   .object({
     document: z.union([z.literal("chart"), z.string().uuid()]).optional(),
-    track: z.union([z.literal("multitrack"), z.string().uuid()]).optional(),
+    track: z
+      .union([z.literal("multitrack"), keyedMultitrack, z.string().uuid()])
+      .optional(),
   })
   .strict();
 export const chartArrangementChoicePatch = chartArrangementChoicesInput.refine(
@@ -83,7 +92,7 @@ export type ChartArrangementSummary = {
   id: string;
   name: string;
   chart: boolean;
-  pdfs: Pick<Resource, "id" | "name">[];
+  pdfs: Pick<Resource, "id" | "name" | "musicalKey">[];
 };
 export type ChartSongSummary = Pick<Song, "id" | "title" | "author"> & {
   arrangements: ChartArrangementSummary[];
@@ -268,3 +277,5 @@ export type ArrangementAudioPatch = z.infer<typeof arrangementAudioPatch>;
 export const decibelsToGain = (db: number) => Math.pow(10, db / 20);
 
 export * from "./chart-annotations.js";
+
+export * from "./transposition.js";

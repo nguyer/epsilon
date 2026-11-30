@@ -25,16 +25,8 @@ function ResourceRow({
   return (
     <div className="resource-row">
       <div className="resource-summary">
-        {resource.kind === "pdf"
-          ? tr("PDF")
-          : resource.kind === "practice"
-            ? tr("PRACTICE")
-            : tr("STEM")}{" "}
-        · {resource.name}
-        <small>
-          {" "}
-          {resource.source} · {(resource.bytes / 1024 / 1024).toFixed(1)} MB
-        </small>
+        {resource.name}
+        <small>{(resource.bytes / 1024 / 1024).toFixed(1)} MB</small>
       </div>
       <form
         className="resource-edit"
@@ -140,7 +132,14 @@ export function ResourceList({
           </p>
           {trashed.map((resource) => (
             <div className="row" key={resource.id}>
-              <span>{resource.name}</span>
+              <span>
+                {resource.musicalKey
+                  ? tr("{v0} · {v1}", {
+                      v0: resource.name,
+                      v1: resource.musicalKey,
+                    })
+                  : resource.name}
+              </span>
               <button
                 type="button"
                 disabled={busy}

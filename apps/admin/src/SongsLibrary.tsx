@@ -18,11 +18,15 @@ import {
   type ArrangementInput,
 } from "@church/music-model";
 import { api } from "./api";
-import { uploadResources, type UploadProgress } from "./resource-uploads";
+import { uploadResources } from "./resource-uploads";
+import {
+  ArrangementResources,
+  type UploadArrangementResources,
+} from "./ArrangementResources";
 import { writeRoute, routeId } from "./routes";
 import { WorkspaceSidebar, WorkspaceTabs } from "./WorkspaceNavigation";
 import { AppIcon } from "./AppIcon";
-import { ResourceList, type ResourceAction } from "./ResourceList";
+import type { ResourceAction } from "./ResourceList";
 import "./songs.css";
 const emptySong: SongInput = {
   title: "",
@@ -602,7 +606,7 @@ export const SongsLibrary = forwardRef<
                           await reload();
                         }).then(() => {})
                       }
-                      upload={async (files, kind, source, progress) => {
+                      upload={async (files, { kind, musicalKey }, progress) => {
                         setBusy(true);
                         setError("");
                         const result = await uploadResources(
@@ -611,7 +615,7 @@ export const SongsLibrary = forwardRef<
                             const body = new FormData();
                             body.append("file", file);
                             await api(
-                              `/arrangements/${arrangement.id}/resources?kind=${kind}&source=${source}`,
+                              `/arrangements/${arrangement.id}/resources?${new URLSearchParams({ kind, key: musicalKey })}`,
                               "POST",
                               body,
                             );
@@ -732,12 +736,7 @@ const ArrangementEditor = forwardRef<
     value?: Arrangement;
     busy: boolean;
     save: (data: ArrangementInput) => Promise<boolean>;
-    upload?: (
-      files: File[],
-      kind: string,
-      source: string,
-      progress: (value: UploadProgress) => void,
-    ) => Promise<File[]>;
+    upload?: UploadArrangementResources;
     resourceAction?: ResourceAction;
     trash?: () => Promise<void>;
     readOnly?: boolean;
@@ -768,11 +767,6 @@ const ArrangementEditor = forwardRef<
     save: saveCurrent,
     discard: edit.discard,
   }));
-  const [kind, setKind] = useState("pdf"),
-    [source, setSource] = useState("existing"),
-    [files, setFiles] = useState<File[]>([]),
-    [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null),
-    [fileInputVersion, setFileInputVersion] = useState(0);
   return (
     <article>
       <form
@@ -818,7 +812,7 @@ const ArrangementEditor = forwardRef<
               />
             </label>
             <label>
-              {tr("Key")}
+              {tr("Chart key")}
               <select
                 value={draft.musicalKey}
                 onChange={(e) =>
@@ -914,125 +908,12 @@ const ArrangementEditor = forwardRef<
         </fieldset>
       </form>
       {value && (
-        <div className="resources">
-          <h4>{tr("Resources")}</h4>
-          {resourceAction && !readOnly && (
-            <ResourceList
-              resources={value.resources}
-              trashed={value.trashedResources ?? []}
-              busy={busy}
-              action={resourceAction}
-            />
-          )}
-          {readOnly &&
-            value.resources.map((r) => (
-              <a
-                key={r.id}
-                className="resource"
-                href={"/api/resources/" + r.id}
-              >
-                {r.name}
-              </a>
-            ))}
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (
-                !files.length ||
-                !upload ||
-                busy ||
-                readOnly ||
-                uploadProgress
-              )
-                return;
-              try {
-                setFiles(await upload(files, kind, source, setUploadProgress));
-              } finally {
-                setUploadProgress(null);
-                setFileInputVersion((v) => v + 1);
-              }
-            }}
-          >
-            <div className="grid">
-              <label>
-                {tr("Resource type")}
-                <select
-                  value={kind}
-                  disabled={busy || readOnly}
-                  onChange={(e) => {
-                    setKind(e.target.value);
-                    setFiles([]);
-                  }}
-                >
-                  <option value="pdf">{tr("PDF chart / sheet music")}</option>
-                  <option value="stem">{tr("Audio stem")}</option>
-                  <option value="practice">
-                    {tr("Practice track (full mix)")}
-                  </option>
-                </select>
-              </label>
-              {kind === "stem" && (
-                <label>
-                  {tr("Stem source")}
-                  <select
-                    value={source}
-                    disabled={busy || readOnly}
-                    onChange={(e) => setSource(e.target.value)}
-                  >
-                    <option value="existing">
-                      {tr("Existing / licensed")}
-                    </option>
-                    <option value="self-recorded">{tr("Self-recorded")}</option>
-                  </select>
-                </label>
-              )}
-              <label>
-                {kind === "stem"
-                  ? tr("Files (up to 1 GB each)")
-                  : kind === "pdf"
-                    ? tr("File (up to 100 MB)")
-                    : tr("File (up to 1 GB)")}
-                <input
-                  key={`${kind}:${fileInputVersion}`}
-                  type="file"
-                  multiple={kind === "stem"}
-                  disabled={busy || readOnly}
-                  accept={
-                    kind === "pdf"
-                      ? ".pdf"
-                      : "audio/wav,audio/mpeg,audio/flac,audio/mp4,audio/ogg"
-                  }
-                  onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-                />
-              </label>
-            </div>
-            {files.length > 0 && (
-              <ul
-                className="upload-file-list"
-                aria-label={tr("Files to upload")}
-              >
-                {files.map((file, index) => (
-                  <li key={`${file.name}:${index}`}>{file.name}</li>
-                ))}
-              </ul>
-            )}
-            {uploadProgress && (
-              <p role="status">
-                {tr("Uploading")} {uploadProgress.index} {tr("of")}{" "}
-                {uploadProgress.total}: {uploadProgress.name}
-              </p>
-            )}
-            <button
-              disabled={busy || !files.length || readOnly || !!uploadProgress}
-            >
-              {uploadProgress
-                ? tr("Uploading…")
-                : kind === "stem" && files.length > 1
-                  ? tr("Upload {v0} stems", { v0: files.length })
-                  : tr("Upload resource")}
-            </button>
-          </form>
-        </div>
+        <ArrangementResources
+          arrangement={value}
+          busy={busy}
+          action={readOnly ? undefined : resourceAction}
+          upload={readOnly ? undefined : upload}
+        />
       )}
     </article>
   );

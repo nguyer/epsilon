@@ -41,7 +41,6 @@ song.arrangements[0].resources = [
     id: resourceId,
     name: "Guitar.wav",
     kind: "stem",
-    source: "existing",
     part: "electric-guitar",
     mime: "audio/wav",
     bytes: 1024,

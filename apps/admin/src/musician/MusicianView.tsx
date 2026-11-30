@@ -20,6 +20,8 @@ import { capoKey } from "./capo";
 import { WorkspaceTabs } from "../WorkspaceNavigation";
 import { ChartMusicMenu, ChartSongBrowser } from "./ChartSongBrowser";
 import {
+  arrangementForKey,
+  arrangementTracks,
   musicChoices,
   musicResource,
   selectTrack,
@@ -226,6 +228,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           arrangementId: practice.arrangementId,
           title: practice.song.title,
           songTitle: practice.song.title,
+          scheduledKey: null,
         },
       ]
     : serviceSongs;
@@ -301,6 +304,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   const arrangement = activeSong?.arrangements.find(
     (a) => a.id === item?.arrangementId,
   );
+  const activeKey = item?.scheduledKey ?? arrangement?.musicalKey;
   const activeCapoKey =
     plan && item ? capoKey(plan.id, item.id) : arrangement?.id;
   const songCache = useRef(new Map<string, Promise<Song>>());
@@ -703,7 +707,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           const next = song.arrangements.find(
             (arrangement) => arrangement.id === nextItem.arrangementId,
           );
-          const files = next ? arrangementAudio(next, nextTrack) : [];
+          const files = next
+            ? arrangementAudio(next, nextTrack, nextItem.scheduledKey)
+            : [];
           if (files.length)
             await prepareAudioBeginning(files, controller.signal);
           if (active)
@@ -729,27 +735,23 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     item?.id,
     nextItem?.songId,
     nextItem?.arrangementId,
+    nextItem?.scheduledKey,
     nextTrack,
   ]);
-  const stems = arrangement?.resources.filter((r) => r.kind === "stem") ?? [];
-  const hasStems = cacheOnly
-    ? serviceAudioSaved(stems, savedAudio)
-    : stems.length > 0;
-  const practices =
-    arrangement?.resources.filter(
-      (r) =>
-        r.kind === "practice" &&
-        (!cacheOnly || serviceAudioSaved([r], savedAudio)),
-    ) ?? [];
-  const track = selectTrack(
-    hasStems,
-    practices,
-    arrangement ? preferences.choices[arrangement.id]?.track : undefined,
-  );
-  const activeAudioMode = track === "multitrack" ? "stems" : "practice";
-  const selectedPractice = practices.find(({ id }) => id === track);
-  const trackReady =
-    track && (preferences.ready || Number(hasStems) + practices.length < 2);
+  const tracks = arrangement
+    ? arrangementTracks(
+        arrangementForKey(arrangement, item?.scheduledKey),
+        (files) => !cacheOnly || serviceAudioSaved(files, savedAudio),
+      )
+    : [];
+  const track = arrangement
+    ? selectTrack(
+        tracks,
+        activeKey ?? arrangement.musicalKey,
+        preferences.choices[arrangement.id]?.track,
+      )
+    : undefined;
+  const trackReady = preferences.ready || tracks.length < 2;
   const tailControls = previousTrack
     ? { title: previousTrack.title, stop: playback.stopTail }
     : undefined;
@@ -767,7 +769,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       );
       if (!arr) return null;
       found.push(
-        ...arr.resources.filter(
+        ...arrangementForKey(arr, entry.scheduledKey).resources.filter(
           (resource) =>
             resource.kind === "stem" || resource.kind === "practice",
         ),
@@ -777,23 +779,20 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       ...new Map(found.map((resource) => [resource.id, resource])).values(),
     ];
   }, [plan, neighbors, song]);
-  const audioArrangement = arrangement
-    ? {
-        ...arrangement,
-        resources:
-          activeAudioMode === "practice"
-            ? selectedPractice
-              ? [selectedPractice]
-              : []
-            : stems,
-      }
-    : undefined;
+  const audioArrangement =
+    arrangement && track
+      ? { ...arrangement, resources: track.resources }
+      : undefined;
   const readerSongs: ReaderSong[] = queue.map((entry) => {
     const value =
       practice?.song ??
       neighbors[entry.id] ??
       (song?.itemId === entry.id ? song.song : undefined);
-    const arr = value?.arrangements.find((a) => a.id === entry.arrangementId);
+    const original = value?.arrangements.find(
+      (a) => a.id === entry.arrangementId,
+    );
+    const arr = original && arrangementForKey(original, entry.scheduledKey);
+    const musicalKey = entry.scheduledKey ?? arr?.musicalKey;
     const capo =
       capos[plan ? capoKey(plan.id, entry.id) : (arr?.id ?? "")] ?? 0;
     const saved = arr ? preferences.choices[arr.id]?.document : undefined;
@@ -809,7 +808,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       capo,
       lyricsOnly,
       pdfs: snapshot?.pdfs,
-      musicalKey: arr?.musicalKey,
+      musicalKey,
+      sourceKey: arr?.musicalKey,
       itemId: entry.id,
       ready,
       resourceId: ready ? musicResource(arr, chosen, lyricsOnly, capo) : null,
@@ -820,7 +820,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       arrangementInfo: arr
         ? tr("{v0} · Key {v1}{v2}{v3} · {v4}", {
             v0: arr.name,
-            v1: arr.musicalKey,
+            v1: musicalKey,
             v2: capo ? tr(" · Capo {v0}", { v0: capo }) : "",
             v3: arr.bpm ? ` · ${arr.bpm} BPM` : "",
             v4: arr.timeSignature,
@@ -850,7 +850,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 actionsRef={setAnnotationActions}
               />
               <CapoMenu
-                musicalKey={arrangement?.musicalKey}
+                musicalKey={activeKey}
                 value={capos[activeCapoKey ?? ""] ?? 0}
                 disabled={annotations.enabled || !arrangement?.chart.trim()}
                 change={(value) => {
@@ -1015,7 +1015,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                         {arr && (
                           <ChartMusicMenu
                             title={title}
-                            arrangement={summarizeArrangement(arr)}
+                            arrangement={summarizeArrangement(
+                              arrangementForKey(arr, entry.scheduledKey),
+                            )}
                             selected={readerSongs[rowIndex]?.resourceId}
                             choose={(resourceId) => {
                               navigate(rowIndex, false, false, resourceId);
@@ -1116,19 +1118,25 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           </div>
           {playbackEnabled && item && (
             <footer className="musician-audio">
-              {audioArrangement && trackReady ? (
+              {audioArrangement && track && trackReady ? (
                 <RehearsalPlayer
-                  key={`${item.id}:${audioArrangement.id}:${activeAudioMode}:${activeAudioMode === "practice" ? selectedPractice?.id : ""}`}
+                  key={[item.id, audioArrangement.id, track.id].join(":")}
                   arrangement={audioArrangement}
                   playbackActions={
                     <TrackMenus
-                      choices={[
-                        ...(hasStems
-                          ? [{ id: "multitrack", name: tr("Multitrack") }]
-                          : []),
-                        ...practices,
-                      ]}
-                      selected={track}
+                      choices={tracks.map(
+                        ({ id, kind, resources, musicalKey }) => ({
+                          id,
+                          name: tr("{v0} · {v1}", {
+                            v0:
+                              kind === "stem"
+                                ? tr("Multitrack")
+                                : resources[0].name,
+                            v1: musicalKey,
+                          }),
+                        }),
+                      )}
+                      selected={track.id}
                       choose={(id) =>
                         preferences.choose(audioArrangement.id, { track: id })
                       }
@@ -1173,7 +1181,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   close={() => sidebar?.setOpen(true)}
                   dock
                   autoLoad
-                  audioMode={activeAudioMode}
+                  audioMode={track.kind === "stem" ? "stems" : "practice"}
                   cacheOnly={cacheOnly}
                 />
               ) : (

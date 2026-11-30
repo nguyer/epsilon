@@ -1,9 +1,29 @@
-import type { Arrangement, ChartArrangementSummary } from "@church/music-model";
+import {
+  keys,
+  type Arrangement,
+  type ChartArrangementSummary,
+  type MusicalKey,
+  type Resource,
+} from "@church/music-model";
 
 type MusicChoice = {
   resourceId: string | null;
   name?: string;
+  musicalKey?: MusicalKey;
 };
+
+export function arrangementForKey(
+  arrangement: Arrangement,
+  key?: MusicalKey | null,
+) {
+  if (!key) return arrangement;
+  return {
+    ...arrangement,
+    resources: arrangement.resources.filter(
+      (file) => (file.musicalKey ?? arrangement.musicalKey) === key,
+    ),
+  };
+}
 
 export function summarizeArrangement(
   arrangement: Arrangement,
@@ -22,7 +42,11 @@ export function musicChoices({
 }: ChartArrangementSummary): MusicChoice[] {
   return [
     ...(chart ? [{ resourceId: null }] : []),
-    ...pdfs.map((pdf) => ({ resourceId: pdf.id, name: pdf.name })),
+    ...pdfs.map((pdf) => ({
+      resourceId: pdf.id,
+      name: pdf.name,
+      musicalKey: pdf.musicalKey,
+    })),
   ];
 }
 
@@ -55,15 +79,76 @@ export function musicResource(
   if (choice && pdfs.some(({ id }) => id === choice)) return choice;
   if (arrangement.chart.trim() && (choice === null || lyricsOnly || capo))
     return null;
-  return pdfs[0]?.id ?? null;
+  return (
+    (
+      pdfs.find(
+        (pdf) =>
+          (pdf.musicalKey ?? arrangement.musicalKey) === arrangement.musicalKey,
+      ) ?? pdfs[0]
+    )?.id ?? null
+  );
+}
+
+type Track = {
+  id: string;
+  musicalKey: MusicalKey;
+  kind: "stem" | "practice";
+  resources: Resource[];
+};
+
+export function arrangementTracks(
+  arrangement: Arrangement,
+  available: (files: Resource[]) => boolean = () => true,
+): Track[] {
+  const stems = new Map<MusicalKey, Resource[]>();
+  const tracks: Track[] = [];
+  for (const resource of arrangement.resources) {
+    const musicalKey = resource.musicalKey ?? arrangement.musicalKey;
+    if (resource.kind === "stem") {
+      const group = stems.get(musicalKey);
+      if (group) group.push(resource);
+      else stems.set(musicalKey, [resource]);
+    } else if (resource.kind === "practice" && available([resource])) {
+      tracks.push({
+        id: resource.id,
+        musicalKey,
+        kind: "practice",
+        resources: [resource],
+      });
+    }
+  }
+  return [
+    ...keys.flatMap((musicalKey): Track[] => {
+      const resources = stems.get(musicalKey);
+      return resources && available(resources)
+        ? [
+            {
+              id: "multitrack:" + musicalKey,
+              musicalKey,
+              kind: "stem",
+              resources,
+            },
+          ]
+        : [];
+    }),
+    ...tracks,
+  ];
 }
 
 export function selectTrack(
-  hasStems: boolean,
-  practices: readonly { id: string }[],
+  tracks: Track[],
+  musicalKey: MusicalKey,
   choice?: string,
 ) {
-  if (choice === "multitrack" && hasStems) return choice;
-  if (choice && practices.some(({ id }) => id === choice)) return choice;
-  return hasStems ? "multitrack" : practices[0]?.id;
+  if (choice === "multitrack") {
+    const stems = tracks.filter((track) => track.kind === "stem");
+    const legacy =
+      stems.find((track) => track.musicalKey === musicalKey) ?? stems[0];
+    if (legacy) return legacy;
+  }
+  return (
+    tracks.find((track) => track.id === choice) ??
+    tracks.find((track) => track.musicalKey === musicalKey) ??
+    tracks[0]
+  );
 }

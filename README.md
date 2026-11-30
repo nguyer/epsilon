@@ -42,7 +42,7 @@ pnpm test # input tests; database test explicitly skipped without TEST_DATABASE_
 TEST_DATABASE_URL="$DATABASE_URL" pnpm test
 ```
 
-Apply migrations before integration tests. Tests create their own uniquely identified song and temporary media directory and clean them up, without truncating other records. Use a dedicated test database when possible. The integration test checks validation, missing records, song/arrangement persistence, chart updates, both stem sources, invalid PDF rejection, PDF byte-for-byte download and application restart.
+Apply migrations before integration tests. Tests create their own uniquely identified song and temporary media directory and clean them up, without truncating other records. Use a dedicated test database when possible. The integration test checks validation, missing records, song/arrangement persistence, chart updates, stem uploads, invalid PDF rejection, PDF byte-for-byte download and application restart.
 
 ## Database changes
 
@@ -128,7 +128,7 @@ The default shell selected Node 18, so checks used the installed Node 24 binary.
 
 - Node 24/pnpm workspace installation and lockfile, formatting checks, all four TypeScript package checks and production frontend build passed.
 - Generated initial Drizzle SQL migration applied to PostgreSQL 17 and reapplied without changes.
-- Both automated tests passed against real PostgreSQL (zero skipped), including uploads, both stem sources, invalid inputs, chart edits, restart persistence and PDF download bytes.
+- Both automated tests passed against real PostgreSQL (zero skipped), including stem uploads, invalid inputs, chart edits, restart persistence and PDF download bytes.
 - Docker image builds, database health check, migration job completion and app startup verified. Docker socket permissions and loopback forwarding issues are machine-specific as described above.
 - Browser smoke check at http://127.0.0.1:3002 created a song and arrangement/chart and verified them after reload. The temporary local preview uses the built frontend and same PostgreSQL database. Stop it with Ctrl+C in its process session; normal development uses `pnpm dev`. The Compose app remains configured at port 3001, whose host forwarding is currently blocked on this machine.
 - Git initialized locally; no commits, remote, push or deployment created. CI configuration added, but hosted CI has not run.
@@ -341,7 +341,7 @@ Template and type management requires Plans access. Slides access allows slide f
 
 Songs uses the shared app sidebar. Each active arrangement is a tab, and the plus button opens a new arrangement form. Arrangement selection is included in the bookmark URL. New songs receive a **Default** arrangement in the same transaction; existing songs are unchanged.
 
-The arrangement's **ChordPro chart** is the source of lyrics. The separate song Lyrics input and rehearsal controls have been removed from Songs; existing legacy lyric values are retained without being used for projection. PDFs, stems, and practice audio can still be uploaded as resources.
+The arrangement's **ChordPro chart** is the source of lyrics. The separate song Lyrics input and rehearsal controls have been removed from Songs; existing legacy lyric values are retained without being used for projection. In **Keys**, choose a key or use **Add key**. Under **Resources**, choose **PDFs**, **Tracks**, or **Multitrack stems**, then drop or select files and upload them in that key.
 
 **Move arrangement to trash** hides an arrangement and trashes its active resources together without deleting files or service references. It is excluded from new service-item arrangement selections. Restore it from **Trashed arrangements** on the song. Resources already in trash before the arrangement was trashed stay in trash after restoration. Trashed arrangements cannot be edited or receive uploads, and their resource downloads are blocked until restored. Existing service references and slide records remain intact.
 

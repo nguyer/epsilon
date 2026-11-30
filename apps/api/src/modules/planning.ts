@@ -59,7 +59,7 @@ async function detail(db: Pick<Database, "select">, serviceId: string) {
         songId: row.songId,
         songTitle: row.songTitle,
         arrangementName: row.arrangementName,
-        musicalKey: row.musicalKey,
+        musicalKey: row.item!.scheduledKey ?? row.musicalKey,
       })),
   };
 }
@@ -399,7 +399,16 @@ export async function planning(app: FastifyInstance, db: Database) {
 
         const rows = await tx
           .update(serviceItems)
-          .set({ ...item, placeholder: !!item.placeholder })
+          .set({
+            ...item,
+            placeholder: !!item.placeholder,
+            scheduledKey:
+              item.scheduledKey !== undefined
+                ? item.scheduledKey
+                : item.arrangementId
+                  ? sql`case when ${serviceItems.arrangementId} = ${item.arrangementId} then ${serviceItems.scheduledKey} else null end`
+                  : null,
+          })
           .where(
             and(
               eq(serviceItems.id, itemId),

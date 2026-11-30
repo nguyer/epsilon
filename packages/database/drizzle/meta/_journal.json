@@ -232,6 +232,27 @@
       "when": 1796076648829,
       "tag": "0032_chart_arrangement_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796078636560,
+      "tag": "0033_resource_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796079433022,
+      "tag": "0034_remove_stem_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796079890332,
+      "tag": "0035_scheduled_song_key",
+      "breakpoints": true
     }
   ]
 }

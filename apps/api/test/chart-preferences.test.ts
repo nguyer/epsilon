@@ -70,6 +70,7 @@ test(
       const practice = {
         arrangementId: arr.id,
         kind: "practice",
+        musicalKey: "D",
         name: "Practice",
         storageKey: randomUUID(),
         mime: "audio/wav",

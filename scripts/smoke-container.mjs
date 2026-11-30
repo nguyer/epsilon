@@ -83,10 +83,10 @@ if (process.argv.includes("--verify")) {
   form.append("file", new Blob([wav], { type: "audio/wav" }), "smoke.wav");
   state.resourceId = (
     await (
-      await request(
-        `/api/arrangements/${arrangementId}/resources?kind=stem&source=self-recorded`,
-        { method: "POST", body: form },
-      )
+      await request(`/api/arrangements/${arrangementId}/resources?kind=stem`, {
+        method: "POST",
+        body: form,
+      })
     ).json()
   ).id;
   await writeFile(stateFile, JSON.stringify(state), { mode: 0o600 });

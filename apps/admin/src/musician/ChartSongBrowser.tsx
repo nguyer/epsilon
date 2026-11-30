@@ -28,9 +28,12 @@ export function ChartMusicMenu({
       label={tr("Choose music for {v0}", {
         v0: tr("{v0} · {v1}", { v0: title, v1: arrangement.name }),
       })}
-      actions={choices.map(({ resourceId, name }) => ({
+      actions={choices.map(({ resourceId, name, musicalKey }) => ({
         id: resourceId ?? "chart",
-        label: name ?? tr("Chord chart"),
+        label:
+          name && musicalKey
+            ? tr("{v0} · {v1}", { v0: name, v1: musicalKey })
+            : (name ?? tr("Chord chart")),
         selected: resourceId === selected,
         icon: resourceId === selected ? "check" : undefined,
         choose: () => choose(resourceId),

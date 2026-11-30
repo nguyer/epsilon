@@ -252,7 +252,7 @@ test(
           [key1, key2].map((storageKey, i) => ({
             arrangementId: arr.id,
             kind: "stem",
-            source: "existing",
+            musicalKey: arr.musicalKey,
             name: `Stem ${i}`,
             storageKey,
             mime: "audio/wav",

@@ -63,11 +63,11 @@ export const resources = pgTable(
   "resources",
   {
     id: uuid().primaryKey().defaultRandom(),
+    musicalKey: text("musical_key").notNull(),
     arrangementId: uuid("arrangement_id")
       .notNull()
       .references(() => arrangements.id, { onDelete: "cascade" }),
     kind: text().notNull(),
-    source: text(),
     part: text(),
     name: text().notNull(),
     storageKey: text("storage_key").notNull().unique(),
@@ -85,10 +85,6 @@ export const resources = pgTable(
       sql`${t.part} is null or (${t.kind} = 'stem' and ${t.part} in ('click','guide','reference','acoustic-guitar','electric-guitar','bass','drums','percussion','piano','keys','strings','brass','woodwinds','background-vocals','tenor','alto','fx'))`,
     ),
     check("resource_kind", sql`${t.kind} in ('pdf','stem','practice')`),
-    check(
-      "resource_source",
-      sql`(${t.kind} in ('pdf','practice') and ${t.source} is null) or (${t.kind} = 'stem' and ${t.source} in ('existing','self-recorded') and ${t.source} is not null)`,
-    ),
   ],
 );
 
@@ -150,6 +146,7 @@ export const serviceItems = pgTable(
     arrangementId: uuid("arrangement_id").references(() => arrangements.id, {
       onDelete: "restrict",
     }),
+    scheduledKey: text("scheduled_key"),
     notes: text().notNull().default(""),
     durationMinutes: integer("duration_minutes").notNull().default(0),
   },

@@ -57,7 +57,7 @@ test(
       const arr = song.arrangements[0];
       const upload = await app.inject({
         method: "POST",
-        url: `/api/arrangements/${arr.id}/resources?kind=stem&source=existing`,
+        url: `/api/arrangements/${arr.id}/resources?kind=stem`,
         headers: {
           ...music,
           "content-type": "multipart/form-data; boundary=audio-test",

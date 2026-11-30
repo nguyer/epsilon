@@ -58,3 +58,15 @@ test("specific keys and capo numbers stay in sync, including flat source keys", 
     }
   }
 });
+
+test("a scheduled key transposes chart chords before the personal capo offset", () => {
+  assert.equal(
+    capoLine("[G]Sing [D/F#]again", 0, "Bb", "G"),
+    "[Bb]Sing [F/A]again",
+  );
+  assert.equal(
+    capoLine("[G]Sing [D/F#]again", 3, "Bb", "G"),
+    "[G]Sing [D/Gb]again",
+  );
+  assert.equal(capoLine("[C#]Sing", 0, "Db", "C#"), "[Db]Sing");
+});
