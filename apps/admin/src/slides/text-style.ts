@@ -1,9 +1,12 @@
 import {
   resolvedFontWeight,
-  slideFonts,
+  defaultSlideFont,
+  googleFontFamily,
+  localSlideFont,
   type SlideStyle,
 } from "@church/slides-model";
 import type { CSSProperties } from "react";
+import { webFontName } from "./presentation-font";
 export function textAppearance(style: SlideStyle): CSSProperties {
   const color = style.textBackground ?? "#000000",
     opacity = style.textBackgroundOpacity ?? 0;
@@ -14,8 +17,13 @@ export function textAppearance(style: SlideStyle): CSSProperties {
     offset = (style.shadowOffset ?? 4) / 56;
   const x = Number((Math.cos(angle) * offset).toFixed(5)),
     y = Number((Math.sin(angle) * offset).toFixed(5));
+  const google = googleFontFamily(style.font);
+  const fallback = localSlideFont(defaultSlideFont)!.family;
+  const fontFamily = google
+    ? JSON.stringify(webFontName(google)) + ", " + fallback
+    : (localSlideFont(style.font)?.family ?? fallback);
   return {
-    fontFamily: (slideFonts[style.font] ?? slideFonts.barlow).family,
+    fontFamily,
     fontWeight: resolvedFontWeight(style),
     fontStyle: style.italic ? "italic" : "normal",
     textTransform: style.allCaps ? "uppercase" : "none",

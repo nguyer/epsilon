@@ -276,24 +276,36 @@
   font-size: 13px;
 }
 
+:is(
+  .app-launcher-links,
+  .account-menu-panel,
+  .charts-tool-panel,
+  .sidebar-item-menu
+) {
+  --popout-offset: -4px;
+  --popout-enter: 140ms ease-out;
+  --popout-exit-duration: 120ms;
+  --popout-exit: var(--popout-exit-duration) ease-in;
+}
+
 /* Hidden popouts stay mounted so dismissal can animate as well as opening. */
 :is(.app-launcher-links, .account-menu-panel, .charts-tool-panel) {
   visibility: visible;
   opacity: 1;
   transform: translateY(0);
   transition:
-    opacity 140ms ease-out,
-    transform 140ms ease-out;
+    opacity var(--popout-enter),
+    transform var(--popout-enter);
 }
 :is(.app-launcher-links, .account-menu-panel, .charts-tool-panel)[inert] {
   visibility: hidden;
   opacity: 0;
-  transform: translateY(-4px);
+  transform: translateY(var(--popout-offset));
   pointer-events: none;
   transition:
-    opacity 120ms ease-in,
-    transform 120ms ease-in,
-    visibility 0s 120ms;
+    opacity var(--popout-exit),
+    transform var(--popout-exit),
+    visibility 0s var(--popout-exit-duration);
 }
 @media (prefers-reduced-motion: reduce) {
   :is(.app-launcher-links, .account-menu-panel, .charts-tool-panel),

@@ -1060,5 +1060,18 @@
   "No songs found.": "No se encontraron canciones.",
   "This song has no available arrangement.": "Esta canción no tiene un arreglo disponible.",
   "Choose a service or song from the sidebar.": "Elige un servicio o una canción en la barra lateral.",
-  "{v0} · {v1}": "{v0} · {v1}"
+  "{v0} · {v1}": "{v0} · {v1}",
+  "Choose track": "Elegir pista",
+  "Multitrack": "Multipista",
+  "Download track": "Descargar pista",
+  "Clear downloaded track": "Borrar pista descargada",
+  "Download all tracks for this service": "Descargar todas las pistas de este servicio",
+  "Clear all downloaded tracks for this service": "Borrar todas las pistas descargadas de este servicio",
+  "Audio download progress": "Progreso de la descarga de audio",
+  "Browse Google Fonts…": "Explorar Google Fonts…",
+  "Google Fonts": "Google Fonts",
+  "Search fonts": "Buscar fuentes",
+  "Loading fonts…": "Cargando fuentes…",
+  "No matching fonts.": "No se encontraron fuentes.",
+  "Google Fonts is unavailable. Try again when connected.": "Google Fonts no está disponible. Vuelve a intentarlo cuando tengas conexión."
 }

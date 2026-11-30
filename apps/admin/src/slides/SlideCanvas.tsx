@@ -1,22 +1,5 @@
 import { t as tr } from "../i18n";
-import "@fontsource/barlow/latin-100.css";
-import "@fontsource/barlow/latin-100-italic.css";
-import "@fontsource/barlow/latin-200.css";
-import "@fontsource/barlow/latin-200-italic.css";
-import "@fontsource/barlow/latin-300.css";
-import "@fontsource/barlow/latin-300-italic.css";
-import "@fontsource/barlow/latin-400.css";
-import "@fontsource/barlow/latin-400-italic.css";
-import "@fontsource/barlow/latin-500.css";
-import "@fontsource/barlow/latin-500-italic.css";
-import "@fontsource/barlow/latin-600.css";
-import "@fontsource/barlow/latin-600-italic.css";
-import "@fontsource/barlow/latin-700.css";
-import "@fontsource/barlow/latin-700-italic.css";
-import "@fontsource/barlow/latin-800.css";
-import "@fontsource/barlow/latin-800-italic.css";
-import "@fontsource/barlow/latin-900.css";
-import "@fontsource/barlow/latin-900-italic.css";
+import "./cmg-fonts.css";
 import {
   useContext,
   useLayoutEffect,
@@ -24,7 +7,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { PresentationAssets, slideFont } from "./preparation";
+import { PresentationAssets } from "./preparation";
+import {
+  installSlideFont,
+  readSlideFont,
+  slideFont,
+} from "./presentation-font";
 import {
   defaultStyle,
   type OutputState,
@@ -238,7 +226,24 @@ function SlideContent({
     pdfUrl &&
     (pdf?.pdfData ?? pdf?.source ?? (prepared === null ? pdfUrl : undefined));
   const pdfFallback = pdf?.pdfData && !prepared?.cacheOnly ? pdfUrl : undefined;
-  const fontFamily = fontAsset?.source;
+  const [standaloneFont, setStandaloneFont] = useState<string>();
+  const standalone = prepared === null;
+  useEffect(() => {
+    if (!font || !standalone) return;
+    let active = true;
+    let release: (() => void) | undefined;
+    void readSlideFont(font).then(async (blob) => {
+      if (!blob || !active) return;
+      release = await installSlideFont(font, blob).catch(() => undefined);
+      if (!active) release?.();
+      else if (release) setStandaloneFont(font);
+    });
+    return () => {
+      active = false;
+      release?.();
+      setStandaloneFont(undefined);
+    };
+  }, [font, standalone]);
   const reportReady = useRef(ready);
   reportReady.current = ready;
   useEffect(() => {
@@ -291,7 +296,8 @@ function SlideContent({
     text,
     style.fontSize,
     style.font,
-    fontFamily,
+    fontAsset,
+    standaloneFont,
     style.bold,
     style.fontWeight,
     style.italic,
@@ -362,7 +368,6 @@ function SlideContent({
                 ...textAppearance(
                   hasText ? style : { ...style, textBackgroundOpacity: 0 },
                 ),
-                ...(fontFamily && fontFamily !== font ? { fontFamily } : {}),
               }}
               ref={content}
               contentEditable={editable ? "plaintext-only" : undefined}

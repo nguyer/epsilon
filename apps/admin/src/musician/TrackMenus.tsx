@@ -1,0 +1,108 @@
+import type { Resource } from "@church/music-model";
+import type { SavedAudio } from "../audio/device-store";
+import { ActionPopover, type PopoverAction } from "../SidebarItemMenu";
+import { t as tr } from "../i18n";
+import { serviceAudioSaved } from "./offline-status";
+import type { useTrackDownloads } from "./ServiceAudioCache";
+
+export function TrackMenus({
+  choices,
+  selected,
+  choose,
+  downloads,
+  track,
+  service,
+  savedAudio,
+  cacheOnly,
+}: {
+  choices: { id: string; name: string }[];
+  selected: string;
+  choose: (id: string) => void;
+  downloads: ReturnType<typeof useTrackDownloads>;
+  track: { resources: Resource[]; arrangementIds: string[] };
+  service?: { resources: Resource[] | null; arrangementIds: string[] };
+  savedAudio: SavedAudio[];
+  cacheOnly: boolean;
+}) {
+  const downloadActions: PopoverAction[] = [];
+  function downloadAction(
+    id: string,
+    scope: { resources: Resource[] | null; arrangementIds: string[] },
+    saveLabel: string,
+    clearLabel: string,
+  ) {
+    const { resources, arrangementIds } = scope;
+    const clear =
+      serviceAudioSaved(resources ?? [], savedAudio) ||
+      (cacheOnly &&
+        !!resources?.some(({ id }) =>
+          savedAudio.some((file) => file.id === id),
+        ));
+    return {
+      id,
+      label: clear ? clearLabel : saveLabel,
+      disabled: downloads.busy || !resources?.length || (cacheOnly && !clear),
+      choose: () => {
+        if (resources) void downloads.run(resources, arrangementIds, clear);
+      },
+    };
+  }
+  downloadActions.push(
+    downloadAction(
+      "track",
+      track,
+      tr("Download track"),
+      tr("Clear downloaded track"),
+    ),
+  );
+  if (service)
+    downloadActions.push(
+      downloadAction(
+        "service",
+        service,
+        tr("Download all tracks for this service"),
+        tr("Clear all downloaded tracks for this service"),
+      ),
+    );
+  if (downloads.progress !== null)
+    downloadActions.push({
+      id: "cancel",
+      label: tr("Cancel download"),
+      choose: downloads.cancel,
+    });
+  return (
+    <div className="charts-playback-actions">
+      <ActionPopover
+        label={tr("Download")}
+        icon="download"
+        className="charts-track-menu"
+        actions={downloadActions}
+      />
+      <ActionPopover
+        label={tr("Choose track")}
+        icon="more"
+        className="charts-track-menu"
+        actions={choices.map(({ id, name }) => ({
+          id,
+          label: name,
+          selected: id === selected,
+          icon: id === selected ? "check" : undefined,
+          choose: () => choose(id),
+        }))}
+      />
+      {downloads.progress !== null && (
+        <progress
+          className="charts-track-progress"
+          max={1}
+          value={downloads.progress}
+          aria-label={tr("Audio download progress")}
+        />
+      )}
+      {downloads.error && (
+        <span className="charts-track-download-error" role="alert">
+          {downloads.error}
+        </span>
+      )}
+    </div>
+  );
+}

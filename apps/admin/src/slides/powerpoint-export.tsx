@@ -3,6 +3,12 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { mediaUrl, type Room, type SlideMedia } from "@church/slides-model";
 import { SlideCanvas } from "./SlideCanvas";
+import { PresentationAssets } from "./preparation";
+import {
+  installSlideFont,
+  readSlideFont,
+  slideFont,
+} from "./presentation-font";
 import { powerPointSlides, powerPointFilename } from "./powerpoint-model";
 import {
   powerPointDeck,
@@ -133,6 +139,8 @@ export async function exportPowerPoint(
   const root = createRoot(host),
     deck = powerPointDeck(room.service.title);
   const assets = new Map<string, Promise<PowerPointImage>>();
+  const fonts = new Map<string, (() => void) | undefined>();
+  const presentationAssets = { ready: new Map(), cacheOnly: false };
   const asset = (media?: SlideMedia) => {
     if (!media) return Promise.resolve(undefined);
     const key = media.kind === "pdf" ? media.id + ":" + media.page : media.id;
@@ -147,14 +155,27 @@ export async function exportPowerPoint(
     for (const [index, slide] of slides.entries()) {
       signal.throwIfAborted();
       progress(index, slides.length, slide.title);
+      const font = slideFont(slide.style);
+      if (slide.text && font && !fonts.has(font)) {
+        const blob = await wait(
+          readSlideFont(font),
+          signal,
+          tr("Font loading"),
+        );
+        const release =
+          blob && (await installSlideFont(font, blob).catch(() => undefined));
+        fonts.set(font, release);
+      }
       flushSync(() =>
         root.render(
-          <SlideCanvas
-            key={index}
-            text={slide.text}
-            style={{ ...slide.style, backgroundMedia: undefined }}
-            label={tr("PowerPoint slide")}
-          />,
+          <PresentationAssets.Provider value={presentationAssets}>
+            <SlideCanvas
+              key={index}
+              text={slide.text}
+              style={{ ...slide.style, backgroundMedia: undefined }}
+              label={tr("PowerPoint slide")}
+            />
+          </PresentationAssets.Provider>,
         ),
       );
       await wait(document.fonts.ready, signal, tr("Font loading"));
@@ -201,6 +222,7 @@ export async function exportPowerPoint(
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } finally {
     root.unmount();
+    for (const release of fonts.values()) release?.();
     host.remove();
   }
 }

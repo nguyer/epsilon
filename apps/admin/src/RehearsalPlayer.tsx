@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import {
   type Arrangement,
@@ -56,6 +57,7 @@ export function RehearsalPlayer({
   releasePlayer,
   beforePlay,
   previousTrack,
+  playbackActions,
 }: {
   arrangement: Arrangement;
   close: () => void;
@@ -69,6 +71,7 @@ export function RehearsalPlayer({
   releasePlayer?: (player: RehearsalEngine) => void;
   beforePlay?: () => void;
   previousTrack?: { title: string; stop: () => void };
+  playbackActions?: ReactNode;
 }) {
   const user = useCurrentUser();
   const writer = useMemo(
@@ -689,6 +692,7 @@ export function RehearsalPlayer({
           <span className="audio-connection-notice" role="status">
             {audioNotice}
           </span>
+          {playbackActions}
           {dock && (
             <button
               type="button"

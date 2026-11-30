@@ -2,7 +2,6 @@ import { createContext, useEffect, useRef, useState } from "react";
 import {
   mediaUrl,
   mediaThumbnailUrl,
-  resolvedFontWeight,
   type SlideMedia,
   type SlideResources,
   type SlideStyle,
@@ -12,24 +11,11 @@ import { cachedAsset, cachedAssetRecord } from "./asset-store.js";
 import { thumbnailDataUrl } from "./media-cache";
 import { assetLease } from "./asset-lease";
 
-const fontFiles = import.meta.glob<string>(
-  // Exclude latin-ext: those files omit the standard Latin glyphs.
-  "/node_modules/@fontsource/barlow/files/barlow-latin-[1-9]00-{normal,italic}.woff2",
-  { eager: true, query: "?url&no-inline", import: "default" },
-);
-const fonts = new Map(
-  Object.entries(fontFiles).map(([name, url]) => [
-    name.match(/(\d{3}-(?:normal|italic))\.woff2$/)?.[1],
-    url,
-  ]),
-);
-export const preparedBarlow = '"Presentation Barlow", Arial, sans-serif';
-export function slideFont(style: SlideStyle) {
-  if (style.font !== "barlow") return undefined;
-  return fonts.get(
-    `${resolvedFontWeight(style)}-${style.italic ? "italic" : "normal"}`,
-  );
-}
+import {
+  installSlideFont,
+  readSlideFont,
+  slideFont,
+} from "./presentation-font";
 
 type Frame = { style: SlideStyle; media?: SlideMedia };
 function frameMedia(frame?: Frame) {
@@ -163,45 +149,9 @@ export function usePresentationMedia(
         networkSource: url,
         release: () => URL.revokeObjectURL(localSource),
       };
-    } else if (blob) {
-      const face = [...fonts.entries()].find(([, value]) => value === url)?.[0];
-      if (face) {
-        const [weight, style] = face.split("-");
-        const fontUrl = URL.createObjectURL(blob);
-        const rule = document.createElement("style");
-        rule.textContent = `@font-face {
-          font-family: "Presentation Barlow";
-          src: url("${fontUrl}") format("woff2");
-          font-weight: ${weight};
-          font-style: ${style};
-        }`;
-        document.head.append(rule);
-        const release = () => {
-          rule.remove();
-          URL.revokeObjectURL(fontUrl);
-        };
-        try {
-          const faces = await document.fonts.load(
-            `${style} ${weight} 16px "Presentation Barlow"`,
-          );
-          if (faces.length && faces.every((font) => font.status === "loaded")) {
-            entry = { source: preparedBarlow, release };
-          } else release();
-        } catch {
-          release();
-        }
-      }
-    }
-    if (asset.kind === "font" && entry.source === url) {
-      const face = [...fonts.entries()]
-        .find(([, value]) => value === url)?.[0]
-        ?.split("-");
-      if (face) {
-        const [weight, style] = face;
-        await document.fonts
-          .load(`${style} ${weight} 16px Barlow`)
-          .catch(() => {});
-      }
+    } else if (blob && asset.kind === "font") {
+      const release = await installSlideFont(url, blob).catch(() => undefined);
+      if (release) entry = { source: url, release };
     }
     if (!wanted.current.has(url) || !canReceive(url, downloaded)) {
       entry.release?.();
@@ -214,7 +164,10 @@ export function usePresentationMedia(
     setReady(new Map(owned.current));
   }
   function useCachedAsset(url: string) {
-    void cachedAsset(url)
+    const asset = wanted.current.get(url);
+    const work =
+      asset?.kind === "font" ? readSlideFont(url, cacheOnly) : cachedAsset(url);
+    void work
       .catch(() => undefined)
       .then((blob) => receive({ url, blob, stored: !!blob }));
   }

@@ -2,19 +2,32 @@ import { useId, useRef } from "react";
 import { AppIcon } from "./AppIcon";
 import "./sidebar-item-menu.css";
 
-export function SidebarItemMenu({
+export type PopoverAction = {
+  id: string;
+  label: string;
+  icon?: "copy" | "trash" | "check";
+  selected?: boolean;
+  disabled?: boolean;
+  choose: () => void;
+};
+
+export function SidebarItemMenu(props: {
+  label: string;
+  actions: PopoverAction[];
+}) {
+  return <ActionPopover {...props} icon="more" className="sidebar-item-more" />;
+}
+
+export function ActionPopover({
   label,
   actions,
+  icon,
+  className,
 }: {
   label: string;
-  actions: {
-    id: string;
-    label: string;
-    icon?: "copy" | "trash" | "check";
-    selected?: boolean;
-    disabled?: boolean;
-    choose: () => void;
-  }[];
+  actions: PopoverAction[];
+  icon: "more" | "download";
+  className: string;
 }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
@@ -22,7 +35,7 @@ export function SidebarItemMenu({
     <>
       <button
         type="button"
-        className="secondary sidebar-item-more"
+        className={`secondary ${className}`}
         title={label}
         aria-label={label}
         popoverTarget={id}
@@ -33,6 +46,7 @@ export function SidebarItemMenu({
           const below = window.innerHeight - bounds.bottom - 8;
           const above = bounds.top - 8;
           const openAbove = below < 220 && above > below;
+          panel.dataset.placement = openAbove ? "above" : "below";
           panel.style.right = `${Math.max(4, window.innerWidth - bounds.right)}px`;
           panel.style.top = openAbove ? "" : `${bounds.bottom + 4}px`;
           panel.style.bottom = openAbove
@@ -41,7 +55,7 @@ export function SidebarItemMenu({
           panel.style.maxHeight = `${Math.max(0, openAbove ? above : below)}px`;
         }}
       >
-        <AppIcon name="more" />
+        <AppIcon name={icon} />
       </button>
       <div
         id={id}

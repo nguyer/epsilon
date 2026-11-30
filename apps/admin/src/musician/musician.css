@@ -244,19 +244,6 @@
   order: 2;
   flex-shrink: 0;
 }
-.audio-choice {
-  position: absolute;
-  right: 12px;
-  top: 3px;
-  margin: 0;
-  font-size: 10px;
-  z-index: 1;
-}
-.audio-choice select {
-  margin: 0;
-  padding: 3px;
-  max-width: 180px;
-}
 @media (max-width: 600px) {
   .musician-top {
     gap: 6px;
@@ -287,14 +274,6 @@
 /* The footer stays in normal flow; only the mixer floats above it. */
 .musician-audio:has(.expanded) {
   z-index: 20;
-}
-.musician-audio .audio-choice {
-  position: static;
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  margin-right: 12px;
 }
 .musician-top h1 {
   overflow: hidden;
@@ -497,12 +476,13 @@
 }
 .musician-player .charts-playback-bar {
   display: grid;
-  grid-template-columns: 44px 44px minmax(0, 1fr) auto 44px;
+  grid-template-columns: 44px 44px minmax(0, 1fr) auto auto 44px;
   align-items: center;
   gap: 10px;
   width: 100%;
 }
-.musician-player .charts-playback-bar > button {
+.musician-player .charts-playback-bar > button,
+.musician-player .charts-playback-bar .charts-track-menu {
   display: grid;
   place-items: center;
   width: 44px;
@@ -550,9 +530,10 @@
 @media (max-width: 500px) {
   .musician-player .charts-playback-bar {
     gap: 6px;
-    grid-template-columns: 40px 40px minmax(0, 1fr) auto 40px;
+    grid-template-columns: 40px 40px minmax(0, 1fr) auto auto 40px;
   }
-  .musician-player .charts-playback-bar > button {
+  .musician-player .charts-playback-bar > button,
+  .musician-player .charts-playback-bar .charts-track-menu {
     width: 40px;
   }
   .musician-player .charts-playback-bar output {
@@ -1428,10 +1409,12 @@
 
 .musician-player
   .charts-playback-bar[data-ready="false"]
-  :is(button, input, output) {
+  :is(button, input, output):not(:where(.charts-playback-actions *)) {
   opacity: 0.4;
 }
-.musician-player .charts-playback-bar[data-ready="false"] :is(button, input) {
+.musician-player
+  .charts-playback-bar[data-ready="false"]
+  :is(button, input):not(:where(.charts-playback-actions *)) {
   cursor: default;
 }
 
@@ -1591,7 +1574,7 @@
 }
 
 .musician-player .charts-playback-bar:has(.stop-previous-track) {
-  grid-template-columns: 44px 44px 44px minmax(0, 1fr) auto 44px;
+  grid-template-columns: 44px 44px 44px minmax(0, 1fr) auto auto 44px;
 }
 .musician-player
   .charts-playback-bar[data-ready="false"]
@@ -1612,7 +1595,7 @@
 }
 @media (max-width: 500px) {
   .musician-player .charts-playback-bar:has(.stop-previous-track) {
-    grid-template-columns: 40px 40px 40px minmax(0, 1fr) auto 40px;
+    grid-template-columns: 40px 40px 40px minmax(0, 1fr) auto auto 40px;
   }
 }
 
@@ -1644,4 +1627,47 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+.charts-playback-actions {
+  display: flex;
+  gap: inherit;
+}
+.charts-track-progress {
+  position: absolute;
+  top: 0;
+  left: calc(-1 * (var(--audio-dock-gutter) + env(safe-area-inset-left)));
+  width: 100vw;
+  height: 3px;
+  border: 0;
+  border-radius: 0;
+  accent-color: var(--cue);
+  pointer-events: none;
+}
+.charts-track-download-error {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 2;
+  width: max-content;
+  max-width: min(420px, 85vw);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--live);
+  background: var(--panel);
+}
+@media (max-width: 380px) {
+  .musician-player .charts-playback-bar {
+    gap: 4px;
+    grid-template-columns: 36px 36px minmax(0, 1fr) auto auto 36px;
+  }
+  .musician-player .charts-playback-bar:has(.stop-previous-track) {
+    grid-template-columns: 36px 36px 36px minmax(0, 1fr) auto auto 36px;
+  }
+  .musician-player .charts-playback-bar > button,
+  .musician-player .charts-playback-bar .charts-track-menu {
+    width: 36px;
+    padding-inline: 4px;
+  }
 }

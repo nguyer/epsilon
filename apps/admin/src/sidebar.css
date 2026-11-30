@@ -186,13 +186,6 @@
   margin: 0;
   padding: 14px 12px;
 }
-.charts-offline-action {
-  padding: 12px;
-  border-bottom: 1px solid var(--line);
-}
-.charts-offline-action button {
-  width: 100%;
-}
 .responsive-shell .slides-console .slides-layout.shared-slides-layout {
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr) 300px;
 }

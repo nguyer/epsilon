@@ -1,6 +1,6 @@
 import { t as tr } from "../i18n";
 import PptxGenJS from "pptxgenjs";
-import { resolvedFontWeight, slideFonts } from "@church/slides-model";
+import { resolvedFontWeight, slideFontName } from "@church/slides-model";
 import type { PowerPointSlide } from "./powerpoint-model";
 export type PowerPointImage = { data: string; width: number; height: number };
 export type PowerPointTextLayout = {
@@ -73,21 +73,10 @@ export function powerPointDeck(title: string) {
             });
           }
         const weight = resolvedFontWeight(style);
-        const barlowWeight: Record<number, string> = {
-          100: "Thin",
-          200: "ExtraLight",
-          300: "Light",
-          500: "Medium",
-          600: "SemiBold",
-          800: "ExtraBold",
-          900: "Black",
-        };
         const fontFace =
-          style.font === "barlow"
-            ? `Barlow${barlowWeight[weight] ? ` ${barlowWeight[weight]}` : ""}`
-            : style.font === "monospace"
-              ? "Courier New"
-              : slideFonts[style.font].label;
+          style.font === "monospace"
+            ? "Courier New"
+            : slideFontName(style.font);
         const fontSize = metrics.fontSize * 0.75;
         slide.addText(
           style.allCaps ? spec.text.toLocaleUpperCase() : spec.text,
@@ -98,7 +87,7 @@ export function powerPointDeck(title: string) {
             h: metrics.height / dpi,
             fontFace,
             fontSize,
-            bold: style.font === "barlow" ? weight === 700 : weight >= 600,
+            bold: weight >= 600,
             italic: style.italic,
             color: hex(style.foreground),
             align: style.align,

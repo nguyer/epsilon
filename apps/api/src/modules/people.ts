@@ -505,6 +505,8 @@ export async function people(
       /^\/api\/(health|runtime|auth(?:\/|$))/.test(path) ||
       path.startsWith("/api/slides/auth/") ||
       path.startsWith("/api/slides/output/") ||
+      (path === "/api/slides/fonts/face" &&
+        ["GET", "HEAD"].includes(req.method)) ||
       /^\/api\/media\/assets\/[^/]+\/(?:content|thumbnail)$/.test(path)
     )
       return;

@@ -1060,5 +1060,18 @@
   "No songs found.": "No songs found.",
   "This song has no available arrangement.": "This song has no available arrangement.",
   "Choose a service or song from the sidebar.": "Choose a service or song from the sidebar.",
-  "{v0} · {v1}": "{v0} · {v1}"
+  "{v0} · {v1}": "{v0} · {v1}",
+  "Choose track": "Choose track",
+  "Multitrack": "Multitrack",
+  "Download track": "Download track",
+  "Clear downloaded track": "Clear downloaded track",
+  "Download all tracks for this service": "Download all tracks for this service",
+  "Clear all downloaded tracks for this service": "Clear all downloaded tracks for this service",
+  "Audio download progress": "Audio download progress",
+  "Browse Google Fonts…": "Browse Google Fonts…",
+  "Google Fonts": "Google Fonts",
+  "Search fonts": "Search fonts",
+  "Loading fonts…": "Loading fonts…",
+  "No matching fonts.": "No matching fonts.",
+  "Google Fonts is unavailable. Try again when connected.": "Google Fonts is unavailable. Try again when connected."
 }

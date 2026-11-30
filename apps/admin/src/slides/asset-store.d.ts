@@ -1,3 +1,6 @@
+export function transaction<T>(
+  work: (store: IDBObjectStore) => (() => T) | void,
+): Promise<T | undefined>;
 export function cachedAsset(
   url: string,
   touchInterval?: number,

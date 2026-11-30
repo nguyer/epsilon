@@ -279,7 +279,7 @@ Video overview thumbnails share one cached first-frame decode per asset in each 
 
 ### Slide text formatting
 
-Formatting includes a font dropdown (Barlow, Arial, Verdana, Trebuchet MS, Georgia, Times New Roman and Monospace), icon-only Bold/Italic/All caps toggles, line height, Drop shadow with angle/offset/blur, Text outline with color/width, and Text background color/opacity. These settings apply to the item's text and are saved with its existing revision-checked formatting, including song arrangement reuse. Barlow is bundled locally in regular/bold and italic faces, with its SIL Open Font License included in `public/assets/barlow-OFL.txt`. Other choices use local font families with suitable fallbacks. Barlow is the default for new/unspecified font choices; explicitly saved fonts are retained. No database migration is needed.
+The font picker includes CMG Sans, its condensed, caps and specialty families, system fonts, and a searchable Google Fonts catalog. CMG Sans Medium (500) is the default for new formatting. The bundled CMG Sans faces and their original licenses are in `apps/admin/public/assets/fonts/cmg-sans`. Google font files are fetched by the server when needed and cached by Slides for offline presentation use. The server needs access to Google Fonts for new fonts. Existing Barlow selections are retained as Google Fonts selections. No database migration is needed. The formatting panel retains the font weight, Bold, Italic, All caps, line height, Drop shadow, Text outline and Text background controls.
 
 The text backplate is drawn behind the text lines, with opacity independent of the text color. All caps is a display transformation: stored custom text and authoritative ChordPro lyrics retain their original case. Styling is shared by the editor preview, overview, Live View preview and audience output; the confidence monitor keeps its separate monospace design. Effect changes participate in autosave and editor Undo. Slide breaks have extra spacing after the background controls.
 
@@ -289,7 +289,7 @@ Drop shadow reveals angle (0–360°), offset and blur sliders when enabled. Zer
 
 Formatting controls are grouped into collapsible Typography, Text effects, Slide background and (for songs) Slide breaks sections. Typography starts expanded. Every numeric formatting slider includes a number field for exact entry, including shadow angle, offset/blur, outline width, text size, line height and opacity. Invalid/empty intermediate input is not saved; leaving the field restores the last value or clamps a number to the allowed bounds.
 
-Barlow offers all nine weight choices from Thin (100) to Black (900), bundled locally in upright and italic faces. New formatting defaults to Barlow Medium (500). Existing explicit weights and older saved Bold/Regular choices are preserved. The Bold toggle and weight selector stay in sync; switching Bold off returns Barlow to Medium (or other fonts to Regular). A saved font/weight choice is not reset merely by reopening the editor.
+Font and weight choices are saved as part of themes and item overrides. CMG Sans offers Thin through Black. Slides requests the nearest available Google Fonts face when a family omits the selected weight or italic style. PowerPoint export uses the chosen font name and keeps slide text editable.
 
 ### Shared slide themes
 
@@ -703,7 +703,7 @@ text as soon as its font is ready. Live previews and audience windows use local
 media when ready. The controller shows presentation download progress at the
 bottom of the right column.
 
-Images, videos, and Barlow fonts are reused across reloads and presentations in
+Images, videos, and downloaded Google fonts are reused across reloads and presentations in
 the same browser storage. Assets expire after 14 days without access. Browser
 storage limits still apply. When storage is unavailable, Slides can use media
 from the server.

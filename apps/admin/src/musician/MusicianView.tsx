@@ -52,10 +52,11 @@ import type { ServiceDetail, ServicePlan } from "@church/planning-model";
 import type { Song } from "@church/music-model";
 import { api, ApiError } from "../api";
 import {
-  ServiceAudioCache,
+  useTrackDownloads,
   AudioDownloadSettings,
   arrangementAudio,
 } from "./ServiceAudioCache";
+import { TrackMenus } from "./TrackMenus";
 import { prepareAudioBeginning } from "../audio/preparation";
 import { audioCache } from "../audio/range-cache";
 import type { SavedAudio } from "../audio/device-store";
@@ -229,6 +230,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   );
   const cacheOnly = offline || !!snapshot;
   const playbackEnabled = tracksEnabled;
+  const trackDownloads = useTrackDownloads(playbackEnabled && !cacheOnly);
   const [savedAudio, setSavedAudio] = useState<SavedAudio[]>([]);
   useEffect(() => {
     if (!tracksEnabled) return;
@@ -728,22 +730,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   const [practiceId, setPracticeId] = useState("");
   const selectedPractice =
     practices.find((r) => r.id === practiceId) ?? practices[0];
-  const audioHeight = queue.some((entry) => {
-    const value =
-      practice?.song ??
-      neighbors[entry.id] ??
-      (song?.itemId === entry.id ? song.song : undefined);
-    const resources =
-      value?.arrangements.find((arr) => arr.id === entry.arrangementId)
-        ?.resources ?? [];
-    return (
-      resources.some((resource) => resource.kind === "practice") &&
-      (resources.some((resource) => resource.kind === "stem") ||
-        resources.filter((resource) => resource.kind === "practice").length > 1)
-    );
-  })
-    ? 86
-    : 51;
   const offlineResources = useMemo(() => {
     if (!plan) return null;
     const found = [];
@@ -972,17 +958,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             items={
               <div className="charts-items">
                 <SidebarBack onClick={() => setSidebarItems(false)} />
-                {tracksEnabled && !offline && !snapshot && plan && (
-                  <ServiceAudioCache
-                    key={`audio-download:${plan.id}`}
-                    resources={offlineResources}
-                    arrangementIds={queue.flatMap((entry) =>
-                      entry.arrangementId ? [entry.arrangementId] : [],
-                    )}
-                    enabled={tracksEnabled}
-                    visible={!!sidebar?.open && sidebarItems}
-                  />
-                )}
                 <h2>{plan?.title ?? tr("Order of Service")}</h2>
                 {plan?.items.map((entry) => {
                   if (entry.kind === "song") {
@@ -1220,42 +1195,50 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             item &&
             audioArrangement &&
             (hasStems || selectedPractice) && (
-              <footer
-                style={{ minHeight: audioHeight }}
-                className="musician-audio"
-              >
-                {hasStems && practices.length > 0 && (
-                  <label className="audio-choice">
-                    {tr("Audio")}
-                    <select
-                      value={activeAudioMode}
-                      onChange={(e) =>
-                        setAudioMode(e.target.value as "stems" | "practice")
-                      }
-                    >
-                      <option value="stems">{tr("Stems")}</option>
-                      <option value="practice">{tr("Practice track")}</option>
-                    </select>
-                  </label>
-                )}
-                {activeAudioMode === "practice" && practices.length > 1 && (
-                  <label className="audio-choice">
-                    {tr("Practice track")}
-                    <select
-                      value={selectedPractice?.id}
-                      onChange={(e) => setPracticeId(e.target.value)}
-                    >
-                      {practices.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
+              <footer className="musician-audio">
                 <RehearsalPlayer
                   key={`${item.id}:${audioArrangement.id}:${activeAudioMode}:${activeAudioMode === "practice" ? selectedPractice?.id : ""}`}
                   arrangement={audioArrangement}
+                  playbackActions={
+                    <TrackMenus
+                      choices={[
+                        ...(hasStems
+                          ? [{ id: "multitrack", name: tr("Multitrack") }]
+                          : []),
+                        ...practices,
+                      ]}
+                      selected={
+                        activeAudioMode === "stems"
+                          ? "multitrack"
+                          : (selectedPractice?.id ?? "")
+                      }
+                      choose={(id) => {
+                        if (id !== "multitrack") setPracticeId(id);
+                        setAudioMode(
+                          id === "multitrack" ? "stems" : "practice",
+                        );
+                      }}
+                      downloads={trackDownloads}
+                      track={{
+                        resources: audioArrangement.resources,
+                        arrangementIds: [audioArrangement.id],
+                      }}
+                      service={
+                        plan
+                          ? {
+                              resources: offlineResources,
+                              arrangementIds: queue.flatMap(
+                                ({ arrangementId }) =>
+                                  arrangementId ? [arrangementId] : [],
+                              ),
+                            }
+                          : undefined
+                      }
+                      savedAudio={savedAudio}
+                      cacheOnly={cacheOnly}
+                    />
+                  }
+
                   onPrepared={() => setPreparedItem(item.id)}
                   beforeLoad={transition.whenIdle}
                   createPlayer={playback.createPlayer}

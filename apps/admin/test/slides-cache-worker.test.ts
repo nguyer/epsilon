@@ -13,7 +13,7 @@ const store = readFileSync(
   "utf8",
 ).replace(/^export /gm, "");
 const worker = store + workerModule.replace(/^import .*\n/m, "");
-const font = "/barlow.woff2";
+const font = "/sample-font.woff2";
 const current = "/current.mp4";
 const later = "/later.png";
 const day = 24 * 60 * 60 * 1000;

@@ -12,6 +12,7 @@ import type { Database } from "@church/database";
 import { ZodError } from "zod";
 import { mediaManagement } from "./modules/media-management.js";
 import { library } from "./modules/library.js";
+import { slideFonts } from "./modules/slide-fonts.js";
 import { slides } from "./modules/slides.js";
 import { planning } from "./modules/planning.js";
 export async function buildApp(db: Database, mediaDir: string) {
@@ -99,6 +100,7 @@ export async function buildApp(db: Database, mediaDir: string) {
   await scheduling(app, db, auth);
   await serviceTypeRoutes(app, db);
   await slides(app, db, mediaDir, auth);
+  slideFonts(app);
   await mediaManagement(app, db, mediaDir, auth);
   return app;
 }

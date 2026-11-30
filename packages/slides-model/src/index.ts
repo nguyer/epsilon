@@ -1,3 +1,4 @@
+import { cmgFonts } from "./cmg-fonts.js";
 import { z } from "zod";
 export const mediaReference = z
   .object({ id: z.string().uuid(), kind: z.enum(["image", "video"]) })
@@ -20,7 +21,7 @@ export const mediaUrl = (media: Pick<MediaAssetReference, "id">) =>
 export const mediaThumbnailUrl = (media: Pick<MediaAssetReference, "id">) =>
   `/api/media/assets/${media.id}/thumbnail`;
 export const slideFonts = {
-  barlow: { label: "Barlow", family: "Barlow, Arial, sans-serif" },
+  ...cmgFonts,
   arial: { label: "Arial", family: "Arial, Helvetica, sans-serif" },
   verdana: { label: "Verdana", family: "Verdana, Geneva, sans-serif" },
   trebuchet: {
@@ -37,6 +38,61 @@ export const slideFonts = {
     family: 'ui-monospace, "Courier New", monospace',
   },
 } as const;
+export const defaultSlideFont = "cmg-sans";
+export const googleFontFamilyInput = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .&+'()_-]*$/u);
+type LocalSlideFont = keyof typeof slideFonts;
+export type SlideFont = LocalSlideFont | `google:${string}`;
+
+// Keep legacy theme records and already saved offline presentations usable.
+export function normalizeSlideFont(font: unknown): unknown {
+  return font === "barlow" ? "google:Barlow" : font;
+}
+export function googleFontFamily(font: unknown) {
+  const normalized = normalizeSlideFont(font);
+  if (typeof normalized !== "string" || !normalized.startsWith("google:"))
+    return;
+  const family = googleFontFamilyInput.safeParse(normalized.slice(7));
+  if (family.success) return family.data;
+}
+export function localSlideFont(font: SlideFont) {
+  return Object.hasOwn(slideFonts, font)
+    ? slideFonts[font as LocalSlideFont]
+    : undefined;
+}
+export function slideFontName(font: SlideFont) {
+  return (
+    googleFontFamily(font) ??
+    localSlideFont(font)?.label ??
+    slideFonts[defaultSlideFont].label
+  );
+}
+export function supportedLocalWeights(
+  font: SlideFont,
+): readonly number[] | undefined {
+  const local = localSlideFont(font);
+  return local && "weights" in local ? local.weights : undefined;
+}
+export function defaultSlideFontWeight(font: SlideFont) {
+  const weights = supportedLocalWeights(font);
+  return weights?.includes(400) && font !== defaultSlideFont
+    ? 400
+    : weights?.includes(500)
+      ? 500
+      : (weights?.[0] ?? 400);
+}
+const slideFontInput = z.preprocess(
+  normalizeSlideFont,
+  z.custom<SlideFont>(
+    (font) =>
+      typeof font === "string" &&
+      (Object.hasOwn(slideFonts, font) || !!googleFontFamily(font)),
+  ),
+);
+
 export const transitionTypes = ["cut", "fade", "fade-through"] as const;
 const transitionType = z.enum(transitionTypes);
 const transitionMs = z.number().int().min(0).max(5000);
@@ -48,17 +104,7 @@ const styleSchema = z
     backgroundTransition: transitionType.default("fade"),
     backgroundTransitionMs: transitionMs.default(1000),
     fontSize: z.number().int().min(24).max(100).default(56),
-    font: z
-      .enum([
-        "barlow",
-        "arial",
-        "verdana",
-        "trebuchet",
-        "georgia",
-        "times",
-        "monospace",
-      ])
-      .default("barlow"),
+    font: slideFontInput.default(defaultSlideFont),
     allCaps: z.boolean().default(false),
     bold: z.boolean().default(false),
     fontWeight: z.number().int().min(100).max(900).multipleOf(100).default(500),
@@ -146,7 +192,15 @@ export const themeOverridesInput = z
         });
     }
   })
-  .transform((data) => data as ThemeOverrides);
+  .transform(
+    (data) =>
+      ({
+        ...data,
+        ...(data.font === undefined
+          ? {}
+          : { font: normalizeSlideFont(data.font) }),
+      }) as ThemeOverrides,
+  );
 export const churchDefaultThemeId = "00000000-0000-4000-8000-000000000001";
 export const themeBindingInput = z
   .object({

@@ -25,6 +25,7 @@ button.sidebar-item-more svg {
 }
 .sidebar-item-menu {
   display: none;
+  gap: 4px;
   position: fixed;
   inset: auto;
   margin: 0;
@@ -40,7 +41,41 @@ button.sidebar-item-more svg {
 }
 .sidebar-item-menu:popover-open {
   display: grid;
-  gap: 4px;
+}
+:where(.musician-app) .sidebar-item-menu {
+  opacity: 0;
+  transform: translateY(var(--context-menu-offset, var(--popout-offset)));
+  pointer-events: none;
+  transition:
+    opacity var(--popout-exit),
+    transform var(--popout-exit),
+    display var(--popout-exit),
+    overlay var(--popout-exit);
+  transition-behavior: allow-discrete;
+}
+:where(.musician-app) .sidebar-item-menu[data-placement="above"] {
+  --context-menu-offset: calc(-1 * var(--popout-offset));
+}
+:where(.musician-app) .sidebar-item-menu:popover-open {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+  transition:
+    opacity var(--popout-enter),
+    transform var(--popout-enter);
+}
+@starting-style {
+  :where(.musician-app) .sidebar-item-menu:popover-open {
+    opacity: 0;
+    transform: translateY(var(--context-menu-offset, var(--popout-offset)));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(.musician-app) .sidebar-item-menu,
+  :where(.musician-app) .sidebar-item-menu:popover-open {
+    transition: none;
+    transform: none;
+  }
 }
 .sidebar-item-menu button {
   display: flex;

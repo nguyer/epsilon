@@ -180,10 +180,10 @@ test(
       const changed = await call("PUT", `/api/slides/themes/${theme.id}`, {
         name: theme.name,
         revision: 1,
-        style: { ...appearance, font: "barlow", shadowAngle: 90 },
+        style: { ...appearance, font: "google:Inter", shadowAngle: 90 },
       });
       assert.equal(changed.revision, 2);
-      assert.equal((await themePush).room.items[0].style.font, "barlow");
+      assert.equal((await themePush).room.items[0].style.font, "google:Inter");
       assert.equal(
         (
           await raw("PUT", `/api/slides/themes/${theme.id}`, {
@@ -195,7 +195,7 @@ test(
         409,
       );
       room = await call("GET", path);
-      assert.equal(room.items[0].style.font, "barlow");
+      assert.equal(room.items[0].style.font, "google:Inter");
       assert.equal(room.items[0].style.foreground, "#ff0000");
       assert.equal(room.items[0].style.shadowAngle, 90);
       assert.deepEqual(room.items[0].style.breaks, [1]);
@@ -252,7 +252,7 @@ test(
       });
       assert.equal(
         (await call("GET", `/api/slides/output/${plan.id}`)).output.style.font,
-        "barlow",
+        "google:Inter",
       );
       const song = await call("POST", "/api/songs", { title: "Theme song" });
       const arrangement = await call(
@@ -288,7 +288,7 @@ test(
         repeats.every(
           (row: any) =>
             row.style.allCaps &&
-            row.style.font === "barlow" &&
+            row.style.font === "google:Inter" &&
             row.slides.length === 2,
         ),
       );
@@ -397,7 +397,7 @@ test(
       assert.equal(typedRoom.items[0].slides[0].text, "Keep this");
       assert.equal(
         (await call("GET", `/api/slides/output/${plan.id}`)).output.style.font,
-        "barlow",
+        "google:Inter",
         "Live snapshot stays unchanged by theme deletion",
       );
       await call("DELETE", `/api/slides/themes/${fallback.id}`, {

@@ -23,7 +23,13 @@ import { NumericSlider } from "./NumericSlider";
 import { fontWeights, resolvedFontWeight } from "@church/slides-model";
 import { SlidesIcon } from "./SlidesIcon";
 import { MediaPicker } from "./MediaPicker";
-import { slideFonts, type SlideMedia } from "@church/slides-model";
+import {
+  defaultSlideFontWeight,
+  googleFontFamily,
+  supportedLocalWeights,
+  type SlideMedia,
+} from "@church/slides-model";
+import { SlideFontPicker } from "./SlideFontPicker";
 import { createPortal } from "react-dom";
 import {
   DndContext,
@@ -513,27 +519,21 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         <details className="format-section" open>
           <summary>{tr("Typography")}</summary>
           <div className="format-section-body">
-            <label>
-              {tr("Font")}
-              <select
-                value={frame.document.style.font}
-                onChange={(e) =>
-                  style({
-                    ...frame.document.style,
-                    font: e.target.value as SlideStyle["font"],
-                    fontWeight: e.target.value === "barlow" ? 500 : 400,
-                    bold: false,
-                  })
-                }
-              >
-                {Object.entries(slideFonts).map(([key, font]) => (
-                  <option key={key} value={key}>
-                    {font.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {frame.document.style.font === "barlow" && (
+            <SlideFontPicker
+              value={frame.document.style.font}
+              choose={(font) => {
+                const fontWeight = defaultSlideFontWeight(font);
+                style({
+                  ...frame.document.style,
+                  font,
+                  fontWeight,
+                  bold: fontWeight >= 700,
+                });
+              }}
+            />
+            {(googleFontFamily(frame.document.style.font) ||
+              (supportedLocalWeights(frame.document.style.font)?.length ?? 0) >
+                1) && (
               <label>
                 {tr("Font weight")}
                 <select
@@ -546,15 +546,26 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                     })
                   }
                 >
-                  {fontWeights.map((weight) => (
-                    <option key={weight.value} value={weight.value}>
-                      {tr(
-                        weight.label === "Light"
-                          ? "fontWeight.light"
-                          : weight.label,
-                      )}
-                    </option>
-                  ))}
+                  {fontWeights
+                    .filter(({ value }) => {
+                      const available = supportedLocalWeights(
+                        frame.document.style.font,
+                      );
+                      return (
+                        !available ||
+                        available.includes(value) ||
+                        value === resolvedFontWeight(frame.document.style)
+                      );
+                    })
+                    .map((weight) => (
+                      <option key={weight.value} value={weight.value}>
+                        {tr(
+                          weight.label === "Light"
+                            ? "fontWeight.light"
+                            : weight.label,
+                        )}
+                      </option>
+                    ))}
                 </select>
               </label>
             )}
@@ -589,9 +600,9 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                               resolvedFontWeight(frame.document.style) < 700,
                             fontWeight:
                               resolvedFontWeight(frame.document.style) >= 700
-                                ? frame.document.style.font === "barlow"
-                                  ? 500
-                                  : 400
+                                ? defaultSlideFontWeight(
+                                    frame.document.style.font,
+                                  )
                                 : 700,
                           }
                         : { [toggle.key]: !frame.document.style[toggle.key] }),

@@ -167,7 +167,7 @@ test("clearing Slides removes unshared cached presentation media and retains oth
         mediaThumbnailUrl(keep),
         mediaUrl(remove),
         mediaThumbnailUrl(remove),
-        "/assets/barlow.woff2",
+        "/assets/sample-font.woff2",
       ])
         assets.put({ url, blob: new Blob(["sample"]), accessed: Date.now() });
       tx.oncomplete = () => {
@@ -190,5 +190,5 @@ test("clearing Slides removes unshared cached presentation media and retains oth
   assert.equal(await cachedAsset(mediaThumbnailUrl(remove)), undefined);
   assert.ok(await cachedAsset(mediaUrl(keep)));
   assert.ok(await cachedAsset(mediaThumbnailUrl(keep)));
-  assert.ok(await cachedAsset("/assets/barlow.woff2"));
+  assert.ok(await cachedAsset("/assets/sample-font.woff2"));
 });

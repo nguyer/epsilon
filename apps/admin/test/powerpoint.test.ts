@@ -107,7 +107,7 @@ test("PowerPoint output contains editable native text, separate image layers and
   for (const path of slides) {
     const xml = await zip.file(path)!.async("string");
     assert.ok(xml.includes("<p:txBody>"), "Text is a native editable text box");
-    assert.ok(xml.includes("Barlow Medium"));
+    assert.ok(xml.includes("CMG Sans"));
     assert.equal(xml.includes("videoFile"), false);
   }
   assert.ok(

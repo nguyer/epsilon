@@ -45,3 +45,13 @@
   gap: 12px;
   margin-top: 24px;
 }
+
+.google-font-results {
+  display: grid;
+  gap: 4px;
+  max-height: min(50dvh, 400px);
+  overflow: auto;
+}
+.google-font-results > button {
+  text-align: start;
+}

@@ -6,10 +6,11 @@ import {
   lyricLines,
   lyricSlides,
 } from "@church/slides-model";
+import { slideFont } from "../src/slides/presentation-font";
 import { textAppearance } from "../src/slides/text-style";
-test("formatting uses Barlow by default and invalid font/effect values are rejected", () => {
+test("formatting uses CMG Sans by default and invalid font/effect values are rejected", () => {
   const style = styleInput.parse({ fontSize: 56, background: "#101820" });
-  assert.equal(style.font, "barlow");
+  assert.equal(style.font, "cmg-sans");
   assert.equal(styleInput.parse({ ...style, font: "arial" }).font, "arial");
   assert.equal(style.lineHeight, 1.25);
   assert.equal(style.allCaps, false);
@@ -78,8 +79,8 @@ test("shadow geometry, emphasis and line height persist with validated bounds", 
     assert.equal(styleInput.safeParse({ ...style, ...invalid }).success, false);
 });
 
-test("new formatting defaults to Barlow Medium while legacy bold choices retain their weight", () => {
-  assert.equal(defaultStyle.font, "barlow");
+test("new formatting defaults to CMG Sans Medium while legacy bold choices retain their weight", () => {
+  assert.equal(defaultStyle.font, "cmg-sans");
   assert.equal(defaultStyle.fontWeight, 500);
   assert.equal(defaultStyle.bold, false);
   assert.equal(styleInput.parse({ bold: true }).fontWeight, 700);
@@ -88,6 +89,30 @@ test("new formatting defaults to Barlow Medium while legacy bold choices retain 
   assert.equal(textAppearance(defaultStyle).fontWeight, 500);
   assert.equal(
     styleInput.safeParse({ ...defaultStyle, fontWeight: 550 }).success,
+    false,
+  );
+});
+
+test("saved Barlow uses the generic Google font loader and custom families cannot supply URLs", () => {
+  const legacy = styleInput.parse({
+    font: "barlow",
+    fontWeight: 600,
+    italic: true,
+  });
+  assert.equal(legacy.font, "google:Barlow");
+  assert.equal(
+    slideFont(legacy),
+    "/api/slides/fonts/face?family=Barlow&weight=600&italic=1",
+  );
+  assert.match(textAppearance(legacy).fontFamily!, /Presentation Barlow/);
+  const google = styleInput.parse({ font: "google:Noto Sans JP" });
+  assert.equal(
+    slideFont(google),
+    "/api/slides/fonts/face?family=Noto+Sans+JP&weight=500&italic=0",
+  );
+  assert.equal(slideFont(defaultStyle), undefined);
+  assert.equal(
+    styleInput.safeParse({ font: "google:https://example.org/font" }).success,
     false,
   );
 });
