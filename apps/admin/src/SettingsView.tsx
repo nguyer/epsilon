@@ -1,13 +1,14 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import { AppBrand } from "../AppHeader";
-import { AppIcon } from "../AppIcon";
-import { t as tr } from "../i18n";
-import { useSidebar } from "../Sidebar";
+import { AppBrand } from "./AppHeader";
+import { AppIcon } from "./AppIcon";
+import { t as tr } from "./i18n";
+import { useSidebar } from "./Sidebar";
 import {
-  chartsSettingsSections,
-  type ChartsSettingsSection,
-} from "./charts-settings-navigation";
-import "./charts-settings.css";
+  settingsSections,
+  type SettingsApp,
+  type SettingsSection,
+} from "./settings-navigation";
+import "./settings-view.css";
 
 const sections = {
   display: { label: "Display", icon: "display" },
@@ -16,25 +17,32 @@ const sections = {
   offline: { label: "Offline cache", icon: "download" },
 } as const;
 function SettingsToolbar({
+  app,
   title,
   label,
   back,
   buttonRef,
 }: {
+  app: SettingsApp;
   title: string;
   label: string;
   back: () => void;
   buttonRef: RefObject<HTMLButtonElement | null>;
 }) {
   return (
-    <header className="musician-top charts-settings-toolbar">
+    <header
+      className={
+        "app-settings-toolbar " +
+        (app === "charts" ? "musician-top" : "slides-header")
+      }
+    >
       <AppBrand
-        app="charts"
+        app={app}
         title={title}
         leading={
           <button
             type="button"
-            className="secondary charts-settings-back"
+            className="secondary app-settings-back"
             ref={buttonRef}
             aria-label={label}
             title={label}
@@ -48,7 +56,8 @@ function SettingsToolbar({
   );
 }
 
-export function ChartsSettings({
+export function SettingsView({
+  app,
   open,
   page,
   detail,
@@ -56,11 +65,12 @@ export function ChartsSettings({
   choose,
   back,
 }: {
+  app: SettingsApp;
   open: boolean;
-  page: ChartsSettingsSection;
+  page: SettingsSection;
   detail: boolean;
-  pages: Record<ChartsSettingsSection, ReactNode>;
-  choose: (page: ChartsSettingsSection) => void;
+  pages: Partial<Record<SettingsSection, ReactNode>>;
+  choose: (page: SettingsSection) => void;
   back: () => void;
 }) {
   const small = useSidebar()?.small ?? false;
@@ -75,28 +85,31 @@ export function ChartsSettings({
   }, [open, showDetail]);
   const title = tr(sections[page].label);
   return (
-    <div className="charts-settings-layer">
+    <div className="app-settings-layer">
       <section
-        className="charts-settings-view"
+        className="app-settings-view"
         aria-label={tr("Settings")}
         aria-hidden={!open}
         data-open={open}
         inert={!open}
       >
-        <div className="charts-settings-body" data-detail={showDetail}>
+        <div className="app-settings-body" data-detail={showDetail}>
           <div
-            className="charts-settings-menu-pane"
+            className="app-settings-menu-pane"
             inert={showDetail}
             aria-hidden={showDetail}
           >
             <SettingsToolbar
+              app={app}
               title={tr("Settings")}
-              label={tr("Back to Charts")}
+              label={
+                app === "charts" ? tr("Back to Charts") : tr("Back to Slides")
+              }
               back={back}
               buttonRef={menuBack}
             />
-            <nav className="charts-settings-menu" aria-label={tr("Settings")}>
-              {chartsSettingsSections.map((id) => (
+            <nav className="app-settings-menu" aria-label={tr("Settings")}>
+              {settingsSections[app].map((id) => (
                 <button
                   type="button"
                   key={id}
@@ -111,21 +124,22 @@ export function ChartsSettings({
             </nav>
           </div>
           <section
-            className="charts-settings-detail"
+            className="app-settings-detail"
             aria-label={title}
             inert={small && !detail}
             aria-hidden={small && !detail}
           >
             {small && (
               <SettingsToolbar
+                app={app}
                 title={title}
                 label={tr("Back to settings")}
                 back={back}
                 buttonRef={detailBack}
               />
             )}
-            <div className="charts-settings-scroll" key={page}>
-              <div className="charts-settings-content">
+            <div className="app-settings-scroll" key={page}>
+              <div className="app-settings-content">
                 {!small && <h1>{title}</h1>}
                 {pages[page]}
               </div>
@@ -134,5 +148,28 @@ export function ChartsSettings({
         </div>
       </section>
     </div>
+  );
+}
+
+export function SettingsAppearance({
+  value,
+  change,
+}: {
+  value: "dark" | "light";
+  change: (value: "dark" | "light") => void;
+}) {
+  return (
+    <label>
+      {tr("Appearance")}
+      <select
+        value={value}
+        onChange={(event) =>
+          change(event.target.value === "light" ? "light" : "dark")
+        }
+      >
+        <option value="dark">{tr("Dark")}</option>
+        <option value="light">{tr("Light")}</option>
+      </select>
+    </label>
   );
 }

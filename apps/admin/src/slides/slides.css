@@ -541,13 +541,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.slides-console .slides-settings {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  width: 100%;
-}
 @media (max-height: 650px) {
   .slides-console .slides-live {
     padding: 12px;

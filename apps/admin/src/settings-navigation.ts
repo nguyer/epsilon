@@ -1,91 +1,113 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { routeId, writeRoute } from "../routes";
+import { routeId, writeRoute } from "./routes";
 
-export const chartsSettingsSections = [
-  "display",
-  "audio",
-  "pedals",
-  "offline",
-] as const;
-export type ChartsSettingsSection = (typeof chartsSettingsSections)[number];
+export const settingsSections = {
+  charts: ["display", "audio", "pedals", "offline"],
+  slides: ["display", "offline"],
+} as const;
+export type SettingsApp = keyof typeof settingsSections;
+export type SettingsSection = (typeof settingsSections)[SettingsApp][number];
 
-const path = "/charts/settings";
 type Depth = 0 | 1 | 2;
 type RouteValues = Record<string, string | number | null | undefined>;
 
-function atSettings() {
-  return /^\/charts(?:\/(?:services|songs)\/[0-9a-f-]{36})?\/settings\/?$/.test(
-    location.pathname,
+function atSettings(app: SettingsApp) {
+  const parts = location.pathname.split("/").filter(Boolean);
+  return (
+    parts[0] === app &&
+    parts.at(-1) === "settings" &&
+    (parts.length === 2 ||
+      !!routeId(app) ||
+      (app === "charts" && !!routeId(app, "songs")))
   );
 }
-function entryDepth(): Depth {
-  const depth = history.state?.chartsSettingsDepth;
+function entryDepth(app: SettingsApp): Depth {
+  const entry = history.state?.appSettings;
+  const depth =
+    entry?.app === app
+      ? entry.depth
+      : app === "charts"
+        ? history.state?.chartsSettingsDepth
+        : 0;
   return depth === 1 || depth === 2 ? depth : 0;
 }
 function params(): RouteValues {
   return Object.fromEntries(new URLSearchParams(location.search));
 }
-function sectionFromRoute(): ChartsSettingsSection | null {
+function sectionFromRoute(app: SettingsApp): SettingsSection | null {
   const value = new URLSearchParams(location.search).get("section");
-  return chartsSettingsSections.find((section) => section === value) ?? null;
+  return settingsSections[app].find((section) => section === value) ?? null;
 }
 function settingsEntry(
+  app: SettingsApp,
   values: RouteValues,
   depth: 1 | 2,
   mode: "replace" | "push",
 ) {
-  writeRoute(path, values, mode);
-  history.replaceState({ ...history.state, chartsSettingsDepth: depth }, "");
+  const { service, ...rest } = values;
+  const id =
+    typeof service === "string" && /^[0-9a-f-]{36}$/.test(service)
+      ? service
+      : null;
+  if (app === "slides" && id)
+    writeRoute("/slides/services/" + id + "/settings", rest, mode);
+  else writeRoute("/" + app + "/settings", values, mode);
+  history.replaceState({ ...history.state, appSettings: { app, depth } }, "");
 }
 
-export function useChartsSettingsNavigation(
+export function useSettingsNavigation(
+  app: SettingsApp,
   small: boolean,
   restoreFocus: () => void,
 ) {
   const [view, setView] = useState(() => ({
-    open: atSettings(),
-    page: sectionFromRoute() ?? ("display" as ChartsSettingsSection),
-    detail: entryDepth() === 2 || (entryDepth() === 0 && !!sectionFromRoute()),
+    open: atSettings(app),
+    page: sectionFromRoute(app) ?? ("display" as SettingsSection),
+    detail:
+      entryDepth(app) === 2 ||
+      (entryDepth(app) === 0 && !!sectionFromRoute(app)),
   }));
-  const lastDepth = useRef<Depth>(entryDepth());
+  const lastDepth = useRef<Depth>(entryDepth(app));
   const freshContext = useRef(false);
   const busy = useRef(false);
   const controls = useRef({ small, restoreFocus });
   controls.current = { small, restoreFocus };
 
   useLayoutEffect(() => {
-    if (atSettings() && !entryDepth()) {
-      // A direct bookmark still needs a Charts entry and, on a phone, a menu
+    if (atSettings(app) && !entryDepth(app)) {
+      // A direct bookmark still needs a workspace entry and, on a phone, a menu
       // entry so the two Back buttons follow the same history.
       const values = params();
-      values.service ??= routeId("charts");
-      values.song ??= routeId("charts", "songs");
-      const section = sectionFromRoute();
+      values.service ??= routeId(app) || undefined;
+      if (app === "charts") values.song ??= routeId(app, "songs") || undefined;
+      const section = sectionFromRoute(app);
       const id = values.service || values.song;
-      const chart =
+      const workspace =
         typeof id === "string" && /^[0-9a-f-]{36}$/.test(id)
-          ? "/charts/" + (values.service ? "services/" : "songs/") + id
-          : "/charts";
-      writeRoute(chart, {
+          ? "/" + app + "/" + (values.service ? "services/" : "songs/") + id
+          : "/" + app;
+      writeRoute(workspace, {
         item: values.item,
         arrangement: values.arrangement,
         document: values.document,
         page: values.page,
+        slide: values.slide,
       });
       const drillDown = controls.current.small && !!section;
       settingsEntry(
+        app,
         { ...values, section: drillDown ? null : section },
         1,
         "push",
       );
-      if (drillDown) settingsEntry({ ...values, section }, 2, "push");
-      lastDepth.current = entryDepth();
+      if (drillDown) settingsEntry(app, { ...values, section }, 2, "push");
+      lastDepth.current = entryDepth(app);
       setView((previous) => ({ ...previous, detail: lastDepth.current === 2 }));
     }
 
     function sync() {
-      const open = atSettings();
-      const depth = open ? entryDepth() : 0;
+      const open = atSettings(app);
+      const depth = open ? entryDepth(app) : 0;
       const previousDepth = lastDepth.current;
       lastDepth.current = depth;
       if (
@@ -100,12 +122,13 @@ export function useChartsSettingsNavigation(
         return;
       }
       busy.current = false;
-      if (!location.pathname.startsWith("/charts")) return;
-      const section = open ? sectionFromRoute() : null;
+      if (location.pathname.split("/")[1] !== app) return;
+      const section = open ? sectionFromRoute(app) : null;
       if (freshContext.current) {
-        if (open) settingsEntry({ section }, depth === 2 ? 2 : 1, "replace");
+        if (open)
+          settingsEntry(app, { section }, depth === 2 ? 2 : 1, "replace");
         else {
-          writeRoute("/charts");
+          writeRoute("/" + app);
           freshContext.current = false;
         }
       } else {
@@ -122,21 +145,28 @@ export function useChartsSettingsNavigation(
     }
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, []);
+  }, [app]);
 
   return {
     ...view,
     show(values: RouteValues) {
       freshContext.current = false;
-      settingsEntry(values, 1, "push");
+      settingsEntry(app, values, 1, "push");
       lastDepth.current = 1;
       setView({ open: true, page: "display", detail: false });
     },
-    choose(page: ChartsSettingsSection) {
+    choose(page: SettingsSection) {
       const detail = controls.current.small;
       const depth = detail || lastDepth.current === 2 ? 2 : 1;
       settingsEntry(
-        { ...params(), section: page },
+        app,
+        {
+          ...params(),
+          ...(app === "slides"
+            ? { service: routeId(app) || params().service }
+            : {}),
+          section: page,
+        },
         depth,
         detail ? "push" : "replace",
       );
@@ -152,7 +182,8 @@ export function useChartsSettingsNavigation(
     clearChart() {
       freshContext.current = true;
       settingsEntry(
-        { section: sectionFromRoute() },
+        app,
+        { section: sectionFromRoute(app) },
         lastDepth.current === 2 ? 2 : 1,
         "replace",
       );

@@ -43,6 +43,7 @@ import { readAppearance, saveAppearance, type Appearance } from "./appearance";
 import { Sidebar, SidebarLevels, SidebarBack, useSidebar } from "../Sidebar";
 import { useKeepAwake } from "../useKeepAwake";
 import { SlidesSettings } from "./SlidesSettings";
+import { useSettingsNavigation } from "../settings-navigation";
 import { SlidesIcon } from "./SlidesIcon";
 import { routeId, writeRoute } from "../routes";
 import { ServiceSelector } from "./ServiceSelector";
@@ -294,9 +295,17 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   const [themeCatalog, setThemeCatalog] = useState<ThemeCatalog | null>(null);
   const updateThemes = (next: ThemeCatalog) =>
     setThemeCatalog((previous) => mergeThemeCatalog(previous, next));
-  const [settings, setSettings] = useState(() =>
-    location.pathname.endsWith("/settings"),
+  const sidebar = useSidebar();
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const settingsNav = useSettingsNavigation(
+    "slides",
+    sidebar?.small ?? false,
+    () =>
+      requestAnimationFrame(() =>
+        settingsTrigger.current?.focus({ preventScroll: true }),
+      ),
   );
+  const settings = settingsNav.open;
   const [cachePaused, setCachePaused] = useState(false);
   const clearingCache = useRef(false);
   useEffect(() => {
@@ -306,7 +315,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     }
   }, [settings]);
   const [acknowledgingWarning, setAcknowledgingWarning] = useState(false);
-  const sidebar = useSidebar();
   const [sidebarItems, setSidebarItems] = useState(() =>
     Boolean(routeId("slides")),
   );
@@ -556,20 +564,28 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     }
   }, [remoteCue, room, editing, settings, themes, planDialog]);
   const selectedStyle = item?.style ?? defaultStyle;
+  const controllerPath = serviceId
+    ? "/slides/services/" + serviceId
+    : "/slides";
+  const controllerSelection = {
+    item: item?.id,
+    slide: Math.max(0, Math.min(preview, Math.max(0, slides.length - 1))),
+  };
   useEffect(() => {
-    if (themes) return;
+    if (themes || settings) return;
     // Do not rewrite the bookmark until its subscribed room has arrived.
     if (serviceId && (!room || room.service.id !== serviceId)) return;
-    writeRoute(
-      serviceId
-        ? `/slides/services/${serviceId}${settings ? "/settings" : ""}`
-        : `/slides${settings ? "/settings" : ""}`,
-      {
-        item: item?.id,
-        slide: Math.max(0, Math.min(preview, Math.max(0, slides.length - 1))),
-      },
-    );
-  }, [serviceId, room?.service.id, item?.id, preview, settings, themes]);
+    writeRoute(controllerPath, controllerSelection);
+  }, [
+    controllerPath,
+    serviceId,
+    room?.service.id,
+    item?.id,
+    preview,
+    slides.length,
+    settings,
+    themes,
+  ]);
   const returningFromThemes = useRef(false);
   async function finishThemes() {
     if (returningFromThemes.current) return;
@@ -591,7 +607,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       }
       returnToItem.current = null;
       setThemes(false);
-      setSettings(false);
       if (context) {
         const restored = themeReturnItem(latest, context);
         if (restored) {
@@ -613,7 +628,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
   async function chooseService(id: string) {
     if (id === serviceId) {
       setSidebarItems(true);
-      setSettings(false);
       return;
     }
     if (!(await leaveDraft())) return;
@@ -632,7 +646,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     setItemId("");
     setPreview(0);
     setError("");
-    setSettings(false);
     writeRoute(`/slides/services/${id}`);
   }
 
@@ -1071,7 +1084,7 @@ export function SlidesApp({ exit }: { exit: () => void }) {
     );
   return (
     <div className="slides-app slides-console" data-appearance={appearance}>
-      <header className="slides-header">
+      <header className="slides-header" inert={settings} aria-hidden={settings}>
         <AppBrand app="slides" beforeLeave={leaveDraft} />
 
         <span className="toolbar-service-title">
@@ -1106,20 +1119,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
             className="secondary"
             aria-label={tr("Settings")}
             title={tr("Settings")}
-            aria-pressed={settings}
+            ref={settingsTrigger}
             onClick={async () => {
+              if (!(await leaveDraft())) return;
               if (themes) {
-                if (await leaveDraft()) {
-                  setThemes(false);
-                  setSettings(true);
-                }
-                return;
+                setThemes(false);
+                writeRoute(controllerPath, controllerSelection);
               }
-              if (settings) {
-                setSettings(false);
-                return;
-              }
-              if (await leaveDraft()) setSettings(true);
+              settingsNav.show({ service: serviceId, ...controllerSelection });
             }}
           >
             <AppIcon name="settings" />
@@ -1234,26 +1241,6 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           returnTo={returnToItem.current}
           back={finishThemes}
         />
-      ) : settings ? (
-        <div className="slides-settings-layout">
-          <Sidebar>
-            <ServiceSelector
-              services={services}
-              serviceTypes={localMode ? offlineServiceTypes : undefined}
-              selected={serviceId}
-              choose={(id) => void chooseService(id)}
-              disabled={busy}
-            />
-          </Sidebar>
-          <SlidesSettings
-            keepAwake={keepAwake}
-            appearance={appearance}
-            change={changeAppearance}
-            saved={appearanceSaved}
-            clearCachedServices={clearCachedServices}
-            back={() => setSettings(false)}
-          />
-        </div>
       ) : (
         <>
           {error && (
@@ -1273,7 +1260,11 @@ export function SlidesApp({ exit }: { exit: () => void }) {
               {tr("No presentations are available offline yet.")}
             </p>
           )}
-          <div className="slides-layout shared-slides-layout">
+          <div
+            className="slides-layout shared-slides-layout"
+            inert={settings}
+            aria-hidden={settings}
+          >
             <Sidebar>
               <SidebarLevels
                 showItems={sidebarItems}
@@ -1650,6 +1641,14 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           </div>
         </>
       )}
+      <SlidesSettings
+        navigation={settingsNav}
+        keepAwake={keepAwake}
+        appearance={appearance}
+        change={changeAppearance}
+        saved={appearanceSaved}
+        clearCachedServices={clearCachedServices}
+      />
     </div>
   );
 }

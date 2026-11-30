@@ -69,8 +69,8 @@ import type { ReaderSelection, ReaderSong } from "./reader-pages";
 import { MusicPage } from "./MusicPage";
 import { chartIdentity } from "./annotations";
 import "./musician.css";
-import { ChartsSettings } from "./ChartsSettings";
-import { useChartsSettingsNavigation } from "./charts-settings-navigation";
+import { SettingsView, SettingsAppearance } from "../SettingsView";
+import { useSettingsNavigation } from "../settings-navigation";
 import { routeId, writeRoute } from "../routes";
 function assignedSongs(items: ServiceDetail["items"]) {
   return items.filter(
@@ -222,10 +222,13 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         : undefined,
     page: currentPage.current.page,
   });
-  const settingsNav = useChartsSettingsNavigation(sidebar?.small ?? false, () =>
-    requestAnimationFrame(() =>
-      settingsTrigger.current?.focus({ preventScroll: true }),
-    ),
+  const settingsNav = useSettingsNavigation(
+    "charts",
+    sidebar?.small ?? false,
+    () =>
+      requestAnimationFrame(() =>
+        settingsTrigger.current?.focus({ preventScroll: true }),
+      ),
   );
   const settings = settingsNav.open;
   function openSettings() {
@@ -1185,7 +1188,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             )}
         </div>
       </div>
-      <ChartsSettings
+      <SettingsView
+        app="charts"
         open={settings}
         page={settingsNav.page}
         detail={settingsNav.detail}
@@ -1194,19 +1198,11 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         pages={{
           display: (
             <>
-              <label>
-                {tr("Appearance")}
-                <select
-                  value={lightMode ? "light" : "dark"}
-                  onChange={(event) =>
-                    setLightMode(event.target.value === "light")
-                  }
-                >
-                  <option value="dark">{tr("Dark mode")}</option>
-                  <option value="light">{tr("Light mode")}</option>
-                </select>
-              </label>
-              <label className="charts-setting-check">
+              <SettingsAppearance
+                value={lightMode ? "light" : "dark"}
+                change={(value) => setLightMode(value === "light")}
+              />
+              <label className="app-setting-check">
                 <input
                   type="checkbox"
                   checked={keepAwake.enabled}
@@ -1215,7 +1211,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 {tr("Keep screen awake")}
               </label>
               {keepAwake.message && <p role="status">{keepAwake.message}</p>}
-              <label className="charts-setting-check">
+              <label className="app-setting-check">
                 <input
                   type="checkbox"
                   checked={lyricsOnly}
@@ -1227,7 +1223,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           ),
           audio: (
             <>
-              <label className="charts-setting-check">
+              <label className="app-setting-check">
                 <input
                   type="checkbox"
                   checked={tracksEnabled}
