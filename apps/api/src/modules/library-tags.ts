@@ -5,7 +5,11 @@ import {
   songs,
   type Database,
 } from "@church/database";
-import { libraryTagName, libraryTagTarget } from "@church/music-model";
+import {
+  libraryTagChanges,
+  libraryTagName,
+  libraryTagTarget,
+} from "@church/music-model";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -13,20 +17,61 @@ const input = z
   .object({ target: libraryTagTarget, name: libraryTagName })
   .strict();
 
+export const libraryTagFields = {
+  name: libraryTags.name,
+  color: libraryTags.color,
+};
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+async function lockTagNames(tx: Tx, ...names: string[]) {
+  for (const name of [...new Set(names)].sort()) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${"epsilon.library-tag:" + name}, 0))`,
+    );
+  }
+}
+
 export function libraryTagRoutes(app: FastifyInstance, db: Database) {
   app.get("/api/songs/tags", async (_req, reply) => {
     const rows = await db
-      .selectDistinctOn([libraryTags.normalizedName], {
-        name: libraryTags.name,
-      })
+      .selectDistinctOn([libraryTags.normalizedName], libraryTagFields)
       .from(libraryTags)
       .innerJoin(songs, eq(libraryTags.songId, songs.id))
       .leftJoin(arrangements, eq(libraryTags.arrangementId, arrangements.id))
       .where(and(isNull(songs.deletedAt), isNull(arrangements.deletedAt)))
       .orderBy(asc(libraryTags.normalizedName), asc(libraryTags.name));
-    return reply
-      .header("Cache-Control", "private, no-store")
-      .send(rows.map(({ name }) => name));
+    return reply.header("Cache-Control", "private, no-store").send(rows);
+  });
+  app.patch("/api/songs/tags", async (req, reply) => {
+    const { name, changes } = z
+      .object({ name: libraryTagName, changes: libraryTagChanges })
+      .strict()
+      .parse(req.body);
+    const original = name.toLowerCase();
+    const next = changes.name?.toLowerCase() ?? original;
+    const result = await db.transaction(async (tx) => {
+      await lockTagNames(tx, original, next);
+      if (next !== original) {
+        const [duplicate] = await tx
+          .select({ id: libraryTags.id })
+          .from(libraryTags)
+          .where(eq(libraryTags.normalizedName, next))
+          .limit(1);
+        if (duplicate) return { conflict: true } as const;
+      }
+      const [tag] = await tx
+        .update(libraryTags)
+        .set({ ...changes, normalizedName: next })
+        .where(eq(libraryTags.normalizedName, original))
+        .returning(libraryTagFields);
+      return { tag } as const;
+    });
+    if ("conflict" in result)
+      return reply
+        .code(409)
+        .send({ message: "A tag with that name already exists." });
+    if (!result.tag) return reply.code(404).send({ message: "Tag not found." });
+    return result.tag;
   });
   for (const method of ["POST", "DELETE"] as const) {
     app.route<{ Params: { id: string } }>({
@@ -69,6 +114,7 @@ export function libraryTagRoutes(app: FastifyInstance, db: Database) {
               .for("share");
             if (!arrangement) return null;
           }
+          await lockTagNames(tx, normalizedName);
           if (method === "DELETE") {
             await tx
               .delete(libraryTags)
@@ -76,12 +122,8 @@ export function libraryTagRoutes(app: FastifyInstance, db: Database) {
                 and(scope, eq(libraryTags.normalizedName, normalizedName)),
               );
           } else {
-            // Serialize new spellings of the same name across scopes.
-            await tx.execute(
-              sql`select pg_advisory_xact_lock(hashtextextended(${"epsilon.library-tag:" + normalizedName}, 0))`,
-            );
             const [existing] = await tx
-              .select({ name: libraryTags.name })
+              .select(libraryTagFields)
               .from(libraryTags)
               .where(eq(libraryTags.normalizedName, normalizedName))
               .orderBy(asc(libraryTags.name))
@@ -94,15 +136,15 @@ export function libraryTagRoutes(app: FastifyInstance, db: Database) {
                 musicalKey,
                 normalizedName,
                 name: existing?.name ?? name,
+                color: existing?.color ?? null,
               })
               .onConflictDoNothing();
           }
-          const rows = await tx
-            .select({ name: libraryTags.name })
+          return tx
+            .select(libraryTagFields)
             .from(libraryTags)
             .where(scope)
             .orderBy(asc(libraryTags.normalizedName));
-          return rows.map(({ name }) => name);
         });
         return (
           names ??

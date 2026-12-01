@@ -1,4 +1,4 @@
-import { libraryTagRoutes } from "./library-tags.js";
+import { libraryTagFields, libraryTagRoutes } from "./library-tags.js";
 import { parseFile } from "music-metadata";
 import type { FastifyInstance } from "fastify";
 import type { Database } from "@church/database";
@@ -12,6 +12,7 @@ import {
   stemPartInput,
   inferStemPart,
   type ChartSongSummary,
+  type LibraryTag,
 } from "@church/music-model";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -100,7 +101,7 @@ export async function library(
       .orderBy(asc(songs.title));
     if (!rows.length) return [];
     const links = await db
-      .select({ songId: libraryTags.songId, name: libraryTags.name })
+      .select({ songId: libraryTags.songId, ...libraryTagFields })
       .from(libraryTags)
       .where(
         and(
@@ -112,11 +113,11 @@ export async function library(
         ),
       )
       .orderBy(asc(libraryTags.normalizedName));
-    const tags = new Map<string, string[]>();
-    for (const { songId, name } of links) {
+    const tags = new Map<string, LibraryTag[]>();
+    for (const { songId, ...tag } of links) {
       const list = tags.get(songId);
-      if (list) list.push(name);
-      else tags.set(songId, [name]);
+      if (list) list.push(tag);
+      else tags.set(songId, [tag]);
     }
     return rows.map((song) => ({ ...song, tags: tags.get(song.id) ?? [] }));
   });
@@ -170,12 +171,13 @@ export async function library(
       .orderBy(asc(libraryTags.normalizedName));
     const all = await Promise.all(
       rows.map(async (a) => {
-        const tags: string[] = [];
-        const keyTags: Record<string, string[]> = {};
-        for (const tag of links) {
-          if (tag.arrangementId !== a.id) continue;
-          if (tag.musicalKey) (keyTags[tag.musicalKey] ??= []).push(tag.name);
-          else tags.push(tag.name);
+        const tags: LibraryTag[] = [];
+        const keyTags: Record<string, LibraryTag[]> = {};
+        for (const { arrangementId, musicalKey, name, color } of links) {
+          if (arrangementId !== a.id) continue;
+          const tag = { name, color };
+          if (musicalKey) (keyTags[musicalKey] ??= []).push(tag);
+          else tags.push(tag);
         }
         const files = await db
           .select({
@@ -203,7 +205,7 @@ export async function library(
       ...song,
       tags: links
         .filter(({ arrangementId }) => !arrangementId)
-        .map(({ name }) => name),
+        .map(({ name, color }) => ({ name, color })),
       arrangements: all.filter((a) => !a.deletedAt),
       trashedArrangements: all.filter((a) => a.deletedAt),
     };

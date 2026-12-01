@@ -102,10 +102,12 @@ export const libraryTags = pgTable(
     musicalKey: text("musical_key"),
     name: text().notNull(),
     normalizedName: text("normalized_name").notNull(),
+    color: text(),
   },
   (t) => [
     index("library_tag_song_idx").on(t.songId),
     index("library_tag_name_idx").on(t.normalizedName),
+    check("library_tag_color", sql`${t.color} ~ '^#[0-9a-f]{6}$'`),
     uniqueIndex("library_tag_song_unique")
       .on(t.songId, t.normalizedName)
       .where(sql` ${t.arrangementId} is null`),

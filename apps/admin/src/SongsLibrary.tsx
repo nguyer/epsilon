@@ -13,6 +13,7 @@ import {
   songInput,
   arrangementInput,
   type Song,
+  type LibraryTag,
   type Arrangement,
   type SongInput,
   type ArrangementInput,
@@ -267,10 +268,45 @@ export const SongsLibrary = forwardRef<
       arrangement: preferred === "new" ? "new" : next,
     });
   }
-  const changeTag: ChangeLibraryTag = async (target, name, operation) => {
+  const changeTag: ChangeLibraryTag = async (target, mutation) => {
+    const { name, operation } = mutation;
+    if (operation === "edit") {
+      const updated = await api<LibraryTag>("/songs/tags", "PATCH", {
+        name,
+        changes: mutation.changes,
+      });
+      const normalized = name.toLowerCase();
+      const replaceTag = (tags?: LibraryTag[]) =>
+        tags
+          ?.map((tag) =>
+            tag.name.toLowerCase() === normalized ? updated : tag,
+          )
+          .sort((a, b) => a.name.localeCompare(b.name));
+      const replaceArrangement = (arrangement: Arrangement) => ({
+        ...arrangement,
+        tags: replaceTag(arrangement.tags),
+        keyTags:
+          arrangement.keyTags &&
+          Object.fromEntries(
+            Object.entries(arrangement.keyTags).map(([key, tags]) => [
+              key,
+              replaceTag(tags),
+            ]),
+          ),
+      });
+      const replaceSong = (song: Song) => ({
+        ...song,
+        tags: replaceTag(song.tags),
+        arrangements: song.arrangements?.map(replaceArrangement) ?? [],
+        trashedArrangements: song.trashedArrangements?.map(replaceArrangement),
+      });
+      setSong((current) => current && replaceSong(current));
+      setSongs((current) => current.map(replaceSong));
+      return;
+    }
     if (!song) return;
     const songId = song.id;
-    const tags = await api<string[]>(
+    const tags = await api<LibraryTag[]>(
       "/songs/" + songId + "/tags",
       operation === "remove" ? "DELETE" : "POST",
       { target, name },

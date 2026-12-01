@@ -267,6 +267,13 @@
       "when": 1796098613491,
       "tag": "0037_account_and_service_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796133538236,
+      "tag": "0038_library_tag_colors",
+      "breakpoints": true
     }
   ]
 }

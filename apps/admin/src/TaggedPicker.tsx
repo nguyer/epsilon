@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { AppIcon } from "./AppIcon";
 import { t as tr } from "./i18n";
-import "./library-tags.css";
+import type { LibraryTag } from "@church/music-model";
+import { LibraryTagChip } from "./LibraryTagChip";
 import "./tagged-picker.css";
 
 type Option = {
   id: string;
   label: string;
-  tags?: string[];
+  tags?: LibraryTag[];
   badges?: { icon: string; label: string }[];
 };
 
@@ -35,9 +36,7 @@ function OptionContent({
           {!!option.tags?.length && (
             <span className="tagged-picker-custom-tags">
               {option.tags.map((tag) => (
-                <span className="library-tag-chip" key={tag}>
-                  {tag}
-                </span>
+                <LibraryTagChip key={tag.name} tag={tag} />
               ))}
             </span>
           )}

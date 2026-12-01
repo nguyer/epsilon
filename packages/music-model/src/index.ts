@@ -25,6 +25,21 @@ export const libraryTagName = z
   .transform((value) => value.normalize("NFKC").trim().replace(/\s+/gu, " "))
   .pipe(z.string().min(1).max(48));
 
+export const libraryTagColor = z
+  .string()
+  .regex(/^#[0-9a-f]{6}$/i)
+  .toLowerCase()
+  .nullable();
+export type LibraryTag = { name: string; color: string | null };
+export const libraryTagChanges = z
+  .object({
+    name: libraryTagName.optional(),
+    color: libraryTagColor.optional(),
+  })
+  .strict()
+  .refine(({ name, color }) => name !== undefined || color !== undefined);
+export type LibraryTagChanges = z.infer<typeof libraryTagChanges>;
+
 export const libraryTagTarget = z
   .object({
     arrangementId: z.string().uuid().optional(),
@@ -70,12 +85,12 @@ export type Arrangement = ArrangementInput & {
   songId: string;
   resources: Resource[];
   trashedResources: Resource[];
-  tags?: string[];
-  keyTags?: Partial<Record<MusicalKey, string[]>>;
+  tags?: LibraryTag[];
+  keyTags?: Partial<Record<MusicalKey, LibraryTag[]>>;
 };
 export type Song = SongInput & {
   id: string;
-  tags?: string[];
+  tags?: LibraryTag[];
   arrangements: Arrangement[];
   trashedArrangements?: Arrangement[];
   deletedAt?: string | null;

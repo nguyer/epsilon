@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { connect, songs } from "@church/database";
-import type { LibraryTagTarget, Song } from "@church/music-model";
+import type {
+  LibraryTag,
+  LibraryTagChanges,
+  LibraryTagTarget,
+  Song,
+} from "@church/music-model";
 import { eq } from "drizzle-orm";
 import { buildApp } from "./auth-fixture.js";
 
@@ -33,19 +38,21 @@ test(
       }
       const song = await createSong();
       const other = await createSong();
+      const initial = { name, color: null };
       const arrangementId = song.arrangements[0].id;
       const arrangement = { arrangementId };
       const key = { arrangementId, musicalKey: "Bb" } as const;
       const catalog = async () =>
-        (await app.inject("/api/songs/tags")).json<string[]>();
+        (await app.inject("/api/songs/tags")).json<LibraryTag[]>();
       const mutate = (
         method: "POST" | "DELETE",
         target: LibraryTagTarget,
         label = name,
+        songId = song.id,
       ) =>
         app.inject({
           method,
-          url: "/api/songs/" + song.id + "/tags",
+          url: "/api/songs/" + songId + "/tags",
           payload: { target, name: label },
         });
 
@@ -56,30 +63,72 @@ test(
         404,
       );
       assert.deepEqual((await mutate("POST", {}, " " + name + " ")).json(), [
-        name,
+        initial,
       ]);
       assert.deepEqual(
         (await mutate("POST", arrangement, name.toUpperCase())).json(),
-        [name],
+        [initial],
       );
-      assert.deepEqual((await mutate("POST", key)).json(), [name]);
+      assert.deepEqual((await mutate("POST", key)).json(), [initial]);
       assert.deepEqual((await mutate("POST", key, name.toLowerCase())).json(), [
-        name,
+        initial,
       ]);
-      assert.equal((await catalog()).filter((tag) => tag === name).length, 1);
+      assert.equal(
+        (await catalog()).filter((tag) => tag.name === name).length,
+        1,
+      );
 
       const list = (await app.inject("/api/songs")).json<Song[]>();
-      assert.deepEqual(list.find(({ id }) => id === song.id)?.tags, [name]);
+      assert.deepEqual(list.find(({ id }) => id === song.id)?.tags, [initial]);
       const detail = (await app.inject("/api/songs/" + song.id)).json<Song>();
-      assert.deepEqual(detail.tags, [name]);
-      assert.deepEqual(detail.arrangements[0].tags, [name]);
-      assert.deepEqual(detail.arrangements[0].keyTags, { Bb: [name] });
+      assert.deepEqual(detail.tags, [initial]);
+      assert.deepEqual(detail.arrangements[0].tags, [initial]);
+      assert.deepEqual(detail.arrangements[0].keyTags, { Bb: [initial] });
 
-      await mutate("DELETE", {});
-      await mutate("DELETE", arrangement);
-      assert.ok((await catalog()).includes(name));
-      assert.deepEqual((await mutate("DELETE", key)).json(), []);
-      assert.ok(!(await catalog()).includes(name));
+      const patch = (changes: LibraryTagChanges, label = name) =>
+        app.inject({
+          method: "PATCH",
+          url: "/api/songs/tags",
+          payload: { name: label, changes },
+        });
+      const taken = name + " 2";
+      await mutate("POST", {}, taken, other.id);
+      assert.equal((await patch({ name: taken })).statusCode, 409);
+      assert.equal((await patch({ color: "red" })).statusCode, 400);
+      const renamed = name + " new";
+      assert.deepEqual((await patch({ name: renamed })).json(), {
+        name: renamed,
+        color: null,
+      });
+      const colored = { name: renamed, color: "#4a286d" };
+      assert.deepEqual(
+        (await patch({ color: "#4A286D" }, renamed)).json(),
+        colored,
+      );
+      const changed = (await app.inject("/api/songs/" + song.id)).json<Song>();
+      assert.deepEqual(changed.tags, [colored]);
+      assert.deepEqual(changed.arrangements[0].tags, [colored]);
+      assert.deepEqual(changed.arrangements[0].keyTags, { Bb: [colored] });
+      assert.ok(
+        (await catalog()).some(
+          (tag) => tag.name === renamed && tag.color === colored.color,
+        ),
+      );
+      assert.ok(!(await catalog()).some((tag) => tag.name === name));
+      const newLink = (
+        await mutate("POST", {}, renamed.toLowerCase(), other.id)
+      ).json<LibraryTag[]>();
+      assert.deepEqual(
+        newLink.find((tag) => tag.name === renamed),
+        colored,
+      );
+      assert.equal((await patch({ color: null }, renamed)).json().color, null);
+      await mutate("DELETE", {}, renamed, other.id);
+      await mutate("DELETE", {}, renamed);
+      await mutate("DELETE", arrangement, renamed);
+      assert.ok((await catalog()).some((tag) => tag.name === renamed));
+      assert.deepEqual((await mutate("DELETE", key, renamed)).json(), []);
+      assert.ok(!(await catalog()).some((tag) => tag.name === renamed));
     } finally {
       await app.close();
       for (const id of created)

@@ -28,9 +28,14 @@
   gap: 4px;
   min-height: 28px;
   padding: 3px 9px;
-  border: 1px solid var(--line);
+  border: 1px solid
+    color-mix(in srgb, var(--library-tag-color, var(--line)) 65%, var(--line));
   border-radius: 999px;
-  background: var(--control);
+  background: color-mix(
+    in srgb,
+    var(--library-tag-color, var(--control)) 20%,
+    var(--control)
+  );
   color: var(--ink);
   font-size: 12px;
   font-weight: 400;
@@ -41,8 +46,12 @@
   button.library-tag-chip:not(:disabled):hover:not(
     :where([data-input-modality="touch"] *)
   ) {
-  background: var(--cue-fill);
-  border-color: var(--cue);
+  background: color-mix(
+    in srgb,
+    var(--library-tag-color, var(--cue-fill)) 30%,
+    var(--cue-fill)
+  );
+  border-color: var(--library-tag-color, var(--cue));
 }
 .library-tag-chip > .app-icon {
   width: 14px;
@@ -58,4 +67,92 @@
 }
 .library-tag-suggestions {
   margin-top: 12px;
+}
+
+.library-tag-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.slides-modal.library-tag-modal {
+  width: min(400px, calc(100vw - 32px));
+}
+.library-tag-dialog-actions {
+  margin-top: 16px;
+}
+.library-tag-dialog-actions > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 10px;
+}
+.library-tag-dialog-actions .app-icon {
+  width: 16px;
+  height: 16px;
+}
+.library-tag-swatch {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--library-tag-swatch, transparent);
+}
+.library-tag-palette {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 16px;
+}
+.platform-app[data-appearance]
+  :is(button, label).library-tag-palette-option.secondary {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--control);
+}
+.platform-app[data-appearance]
+  button.library-tag-palette-option[aria-pressed="true"] {
+  border-color: var(--cue);
+}
+.library-tag-palette .library-tag-swatch {
+  width: 21px;
+  height: 21px;
+}
+
+.library-tag-custom-color {
+  position: relative;
+  cursor: pointer;
+}
+.library-tag-custom-color > input[type="color"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.library-tag-custom-color:has(input:focus-visible) {
+  outline: 2px solid var(--cue);
+  outline-offset: 2px;
+}
+.library-tag-swatch-rainbow {
+  background: conic-gradient(
+    #e11d48,
+    #f97316,
+    #facc15,
+    #16a34a,
+    #06b6d4,
+    #2563eb,
+    #9333ea,
+    #e11d48
+  );
+}
+.library-tag-swatch-none {
+  background: linear-gradient(135deg, #fff 44%, #dc2626 45% 55%, #fff 56%);
 }
