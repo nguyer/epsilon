@@ -2,6 +2,7 @@ import { getLanguage, t as tr } from "./i18n";
 import { localDate } from "./slides/service-groups";
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { musicalKeyLabel } from "@church/music-model";
 import type { ServiceDetail } from "@church/planning-model";
 import { api } from "./api";
 import { AppIcon } from "./AppIcon";
@@ -390,7 +391,7 @@ export function PrintableOrder({ plan }: { plan: ServiceDetail }) {
               {item.kind === "song" && (
                 <p>
                   {item.songTitle} · {item.arrangementName} {tr("· Key")}{" "}
-                  {item.musicalKey}
+                  {musicalKeyLabel(item.musicalKey ?? "")}
                 </p>
               )}
               {item.notes && <p className="plan-notes">{item.notes}</p>}

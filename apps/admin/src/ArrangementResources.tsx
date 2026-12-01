@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import {
   keys,
+  musicalKeyLabel,
+  selectableKeys,
   musicalKeyInput,
   type Arrangement,
   type MusicalKey,
@@ -61,7 +63,8 @@ export function ArrangementResources({
       : used.has(arrangement.musicalKey)
         ? arrangement.musicalKey
         : visibleKeys[0];
-  const unusedKeys = keys.filter((key) => !used.has(key));
+  const usedLabels = new Set([...used].map(musicalKeyLabel));
+  const unusedKeys = selectableKeys.filter((key) => !usedLabels.has(key));
   const visible = arrangement.resources.filter(
     (file) =>
       file.kind === kind &&
@@ -72,7 +75,10 @@ export function ArrangementResources({
       <h4>{tr("Keys (tonalities)")}</h4>
       <div className="arrangement-tabs resource-key-tabs">
         <WorkspaceTabs
-          items={visibleKeys.map((key) => ({ id: key, label: key }))}
+          items={visibleKeys.map((key) => ({
+            id: key,
+            label: musicalKeyLabel(key),
+          }))}
           value={musicalKey}
           choose={(key) => setSelected(musicalKeyInput.parse(key))}
           disabled={busy}
@@ -117,7 +123,9 @@ export function ArrangementResources({
         <TagEditor
           key={musicalKey}
           tags={arrangement.keyTags?.[musicalKey]}
-          label={tr("Add tag for key {v0}", { v0: musicalKey })}
+          label={tr("Add tag for key {v0}", {
+            v0: musicalKeyLabel(musicalKey),
+          })}
           target={{ arrangementId: arrangement.id, musicalKey }}
           disabled={busy}
           change={changeTag}

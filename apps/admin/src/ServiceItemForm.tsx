@@ -4,6 +4,8 @@ import type { ServiceItem, ServiceItemInput } from "@church/planning-model";
 import { itemKinds } from "@church/planning-model";
 import {
   keys,
+  musicalKeyLabel,
+  selectableKeys,
   musicalKeyInput,
   type Song,
   type Arrangement,
@@ -177,7 +179,7 @@ export function ItemForm({
           </label>
         </div>
         {kind === "song" && !template && (
-          <div className="grid">
+          <div className="grid service-song-pickers">
             <TaggedPicker
               label={tr("Song")}
               placeholder={tr("Choose a song")}
@@ -227,14 +229,25 @@ export function ItemForm({
               placeholder="—"
               value={key ?? ""}
               disabled={busy || loading || !arrangement}
-              options={keys.map((id) => ({
-                id,
-                label: id,
-                tags: arrangement?.keyTags?.[id],
-                badges: (["track", "pdf"] as const)
-                  .filter((kind) => badgesByKey.get(id)?.has(kind))
-                  .map((kind) => resourceBadges[kind]),
-              }))}
+              options={selectableKeys.map((label) => {
+                const id =
+                  key && musicalKeyLabel(key) === label
+                    ? key
+                    : ([label, ...keys].find(
+                        (candidate) =>
+                          musicalKeyLabel(candidate) === label &&
+                          (badgesByKey.has(candidate) ||
+                            arrangement?.keyTags?.[candidate]?.length),
+                      ) ?? label);
+                return {
+                  id,
+                  label,
+                  tags: arrangement?.keyTags?.[id],
+                  badges: (["track", "pdf"] as const)
+                    .filter((kind) => badgesByKey.get(id)?.has(kind))
+                    .map((kind) => resourceBadges[kind]),
+                };
+              })}
               onChoose={(id) =>
                 setKeyChoice({ arrangementId, key: musicalKeyInput.parse(id) })
               }

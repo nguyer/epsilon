@@ -28,7 +28,7 @@ function OptionContent({
 }) {
   return (
     <>
-      <span className="tagged-picker-name" id={labelId}>
+      <span className="tagged-picker-name" id={labelId} title={option.label}>
         {option.label}
       </span>
       {(!!option.badges?.length || !!option.tags?.length) && (
@@ -105,22 +105,15 @@ export function TaggedPicker({
     if (!trigger.current || !popover.current) return;
     const bounds = trigger.current.getBoundingClientRect();
     const viewport = window.visualViewport;
-    const left = viewport?.offsetLeft ?? 0;
     const top = viewport?.offsetTop ?? 0;
-    const viewWidth = viewport?.width ?? window.innerWidth;
     const viewHeight = viewport?.height ?? window.innerHeight;
     const above = bounds.top - top - 10;
     const below = top + viewHeight - bounds.bottom - 10;
     const showAbove = below < 230 && above > below;
-    const width = Math.min(Math.max(bounds.width, 250), viewWidth - 16);
     const available = Math.max(0, showAbove ? above : below);
     Object.assign(popover.current.style, {
-      width: width + "px",
-      left:
-        Math.max(
-          left + 8,
-          Math.min(bounds.left, left + viewWidth - width - 8),
-        ) + "px",
+      width: bounds.width + "px",
+      left: bounds.left + "px",
       top: showAbove ? "auto" : bounds.bottom + 4 + "px",
       bottom: showAbove ? window.innerHeight - bounds.top + 4 + "px" : "auto",
       maxHeight: Math.min(360, available) + "px",
@@ -216,7 +209,6 @@ export function TaggedPicker({
         type="button"
         ref={trigger}
         className="secondary tagged-picker-trigger"
-        data-selected={!!selected}
         disabled={disabled}
         aria-labelledby={id + "-label " + id + "-value"}
         aria-describedby={

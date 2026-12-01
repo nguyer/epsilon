@@ -23,21 +23,17 @@ import type {
   ServiceItemInput,
 } from "@church/planning-model";
 import { itemKinds } from "@church/planning-model";
-import type { Song, Arrangement } from "@church/music-model";
+import {
+  musicalKeyLabel,
+  type Song,
+  type Arrangement,
+} from "@church/music-model";
 import { api } from "./api";
 import { routeId, writeRoute } from "./routes";
 import { ServiceTools } from "./ServiceTools";
 import { ItemForm } from "./ServiceItemForm";
+import { ServiceHeading, prettyDate } from "./ServiceHeading";
 
-const prettyDate = (date: string | null) =>
-  !date
-    ? tr("Template")
-    : new Date(date + "T12:00:00").toLocaleDateString(getLanguage(), {
-        weekday: "short",
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      });
 function timeAt(start: string, elapsed: number) {
   const [h, m] = start.split(":").map(Number),
     total = h * 60 + m + elapsed;
@@ -290,7 +286,16 @@ export function ServicePlanner({
                 {error}
               </p>
             )}
-            {busy && <p role="status">{tr("Saving or loading service…")}</p>}
+            {busy && (
+              <p
+                className={
+                  plan && !creating ? "planner-inline-status" : undefined
+                }
+                role="status"
+              >
+                {tr("Saving or loading service…")}
+              </p>
+            )}
             {creating ? (
               <>
                 <small>{tr("NEW SERVICE")}</small>
@@ -318,17 +323,25 @@ export function ServicePlanner({
             ) : plan ? (
               <>
                 <div className="service-pane-heading">
-                  <div>
-                    <small>
-                      {plan.isTemplate ? tr("TEMPLATE") : tr("SERVICE")}
-                    </small>
-                    <h2>{plan.title}</h2>
-                    <p>
-                      {prettyDate(plan.serviceDate)}
-                      {plan.startTime ? " · " + plan.startTime : ""}
-                      {plan.location ? " · " + plan.location : ""}
-                    </p>
-                  </div>
+                  <ServiceHeading
+                    key={plan.id}
+                    plan={plan}
+                    editable={!readOnly && !plan.archivedAt}
+                    busy={busy}
+                    save={(fields) =>
+                      change(root, "PUT", {
+                        title: plan.title,
+                        serviceDate: plan.serviceDate,
+                        startTime: plan.startTime,
+                        location: plan.location,
+                        notes: plan.notes,
+                        isTemplate: !!plan.isTemplate,
+                        serviceTypeId: plan.serviceTypeId ?? null,
+                        ...fields,
+                        revision: plan.revision,
+                      })
+                    }
+                  />
                   <ServiceTools
                     key={plan.id}
                     plan={plan}
@@ -350,27 +363,7 @@ export function ServicePlanner({
                       : tr("Archived service. Restore it to make changes.")}
                   </p>
                 )}
-                {readOnly || plan.archivedAt ? (
-                  plan.notes && <p className="plan-notes">{plan.notes}</p>
-                ) : (
-                  <details className="plan-settings">
-                    <summary>{tr("Service details")}</summary>
-                    <MetadataForm
-                      template={!!plan.isTemplate}
-                      types={types}
-                      templates={[]}
-                      key={plan.id}
-                      value={plan}
-                      busy={busy}
-                      save={(data) =>
-                        change(root, "PUT", {
-                          ...data,
-                          revision: plan.revision,
-                        })
-                      }
-                    />
-                  </details>
-                )}
+                {plan.notes && <p className="plan-notes">{plan.notes}</p>}
                 <ServiceStaffing
                   key={`staffing:${plan.id}`}
                   plan={plan}
@@ -435,7 +428,9 @@ export function ServicePlanner({
                             <SlidesIcon name={item.kind} />
                           </span>
                           <div className="service-item-description">
-                            <h3>{itemName(item)}</h3>
+                            <h3 id={"plan-item-title-" + item.id}>
+                              {itemName(item)}
+                            </h3>
                             <small>
                               {tr(
                                 item.kind.charAt(0).toUpperCase() +
@@ -449,7 +444,8 @@ export function ServicePlanner({
                             {item.kind === "song" && item.arrangementId && (
                               <p className="muted">
                                 {item.songTitle} · {item.arrangementName}{" "}
-                                {tr("· Key")} {item.musicalKey}
+                                {tr("· Key")}{" "}
+                                {musicalKeyLabel(item.musicalKey ?? "")}
                               </p>
                             )}
                             {item.notes && (
@@ -484,29 +480,6 @@ export function ServicePlanner({
                             )}
                             {!readOnly && !plan.archivedAt && (
                               <>
-                                <button
-                                  type="button"
-                                  className="secondary"
-                                  disabled={busy}
-                                  aria-label={
-                                    editing === item.id
-                                      ? tr("Cancel edit")
-                                      : tr("Edit item")
-                                  }
-                                  title={
-                                    editing === item.id
-                                      ? tr("Cancel edit")
-                                      : tr("Edit item")
-                                  }
-                                  aria-pressed={editing === item.id}
-                                  onClick={() =>
-                                    setEditing(
-                                      editing === item.id ? null : item.id,
-                                    )
-                                  }
-                                >
-                                  <AppIcon name="edit" />
-                                </button>
                                 <button
                                   type="button"
                                   className="secondary"
@@ -549,25 +522,42 @@ export function ServicePlanner({
                               </>
                             )}
                           </div>
+                          {!readOnly && !plan.archivedAt && (
+                            <button
+                              type="button"
+                              className="service-item-toggle"
+                              data-service-item-toggle
+                              aria-labelledby={"plan-item-title-" + item.id}
+                              aria-expanded={editing === item.id}
+                              disabled={busy}
+                              onClick={() =>
+                                setEditing(editing === item.id ? null : item.id)
+                              }
+                            />
+                          )}
                         </div>
                         {editing === item.id &&
                           !readOnly &&
                           !plan.archivedAt && (
-                            <ItemForm
-                              template={!!plan.isTemplate}
-                              value={item}
-                              songs={songs}
-                              busy={busy}
-                              save={async (data) => {
-                                const ok = await change(
-                                  root + "/items/" + item.id,
-                                  "PUT",
-                                  { revision: plan.revision, item: data },
-                                );
-                                if (ok) setEditing(null);
-                                return ok;
-                              }}
-                            />
+                            <div className="service-item-editor">
+                              <div>
+                                <ItemForm
+                                  template={!!plan.isTemplate}
+                                  value={item}
+                                  songs={songs}
+                                  busy={busy}
+                                  save={async (data) => {
+                                    const ok = await change(
+                                      root + "/items/" + item.id,
+                                      "PUT",
+                                      { revision: plan.revision, item: data },
+                                    );
+                                    if (ok) setEditing(null);
+                                    return ok;
+                                  }}
+                                />
+                              </div>
+                            </div>
                           )}
                       </SortableServiceItem>
                     );
@@ -636,7 +626,6 @@ export function ServicePlanner({
 }
 
 function MetadataForm({
-  value,
   busy,
   save,
   types,
@@ -646,37 +635,16 @@ function MetadataForm({
   types: ServiceType[];
   templates: ServicePlan[];
   template?: boolean;
-  value?: ServicePlan;
   busy: boolean;
   save: (data: ServiceInput & { templateId?: string }) => Promise<boolean>;
 }) {
-  const [title, setTitle] = useState(value?.title ?? ""),
-    [date, setDate] = useState(value?.serviceDate ?? ""),
-    [time, setTime] = useState(value?.startTime ?? ""),
-    [location, setLocation] = useState(value?.location ?? ""),
-    [notes, setNotes] = useState(value?.notes ?? "");
-  const [serviceTypeId, setServiceTypeId] = useState(
-      value?.serviceTypeId ?? "",
-    ),
+  const [title, setTitle] = useState(""),
+    [date, setDate] = useState(""),
+    [time, setTime] = useState(""),
+    [location, setLocation] = useState(""),
+    [notes, setNotes] = useState("");
+  const [serviceTypeId, setServiceTypeId] = useState(""),
     [templateId, setTemplateId] = useState("");
-  useEffect(() => {
-    if (value) {
-      setTitle(value.title);
-      setDate(value.serviceDate ?? "");
-      setServiceTypeId(value.serviceTypeId ?? "");
-      setTime(value.startTime ?? "");
-      setLocation(value.location);
-      setNotes(value.notes);
-    }
-  }, [
-    value?.id,
-    value?.title,
-    value?.serviceDate,
-    value?.serviceTypeId,
-    value?.startTime,
-    value?.location,
-    value?.notes,
-  ]);
   return (
     <form
       className="planner-form"
@@ -687,7 +655,7 @@ function MetadataForm({
           serviceDate: template ? null : date,
           isTemplate: template,
           serviceTypeId: serviceTypeId || null,
-          ...(!value && templateId ? { templateId } : {}),
+          ...(templateId ? { templateId } : {}),
           startTime: time || null,
           location,
           notes,
@@ -704,7 +672,7 @@ function MetadataForm({
               onChange={(e) => {
                 setServiceTypeId(e.target.value);
                 setTemplateId("");
-                if (!value && !template)
+                if (!template)
                   setTitle(
                     types.find((t) => t.id === e.target.value)?.name ?? "",
                   );
@@ -720,7 +688,7 @@ function MetadataForm({
               ))}
             </select>
           </label>
-          {!value && !template && serviceTypeId && (
+          {!template && serviceTypeId && (
             <label>
               {tr("Create from template")}
               <select
@@ -800,11 +768,7 @@ function MetadataForm({
           />
         </label>
         <button>
-          {value
-            ? tr("Save details")
-            : template
-              ? tr("Create template")
-              : tr("Create service")}
+          {template ? tr("Create template") : tr("Create service")}
         </button>
       </fieldset>
     </form>

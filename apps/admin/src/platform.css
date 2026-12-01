@@ -245,6 +245,8 @@
       .people-list button,
       .app-launcher button,
       .musician-toolbar button,
+      .plan-heading-value,
+      .service-item-toggle,
       .mixer-solo,
       .mixer-mute
     )
@@ -261,6 +263,8 @@
       .people-list button,
       .app-launcher button,
       .musician-toolbar button,
+      .plan-heading-value,
+      .service-item-toggle,
       .mixer-solo,
       .mixer-mute
     )
@@ -344,16 +348,78 @@
   gap: 20px;
   margin-bottom: 16px;
 }
-.service-pane-heading > div:first-child {
+
+.plan-heading-fields {
+  --plan-heading-row-height: 32px;
+  flex: 1;
   min-width: 0;
 }
-.service-pane-heading h2 {
-  margin: 6px 0;
-  overflow-wrap: anywhere;
+.plan-heading-fields > small {
+  display: block;
+  margin-bottom: 4px;
 }
-.service-pane-heading p {
-  margin: 8px 0;
+.plan-heading-row {
+  position: relative;
+}
+.plan-heading-display[hidden] {
+  display: block;
+  visibility: hidden;
+}
+.plan-heading-row h2 {
+  margin: 0;
+}
+.platform-app[data-appearance] .plan-heading-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: var(--plan-heading-row-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+}
+.platform-app[data-appearance]
+  button.plan-heading-value:not(:disabled):hover:not(
+    :where([data-input-modality="touch"] *)
+  )
+  > :is(span, em) {
+  text-decoration: underline;
+}
+.plan-heading-value > :is(span, em) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-heading-value > em {
   color: var(--muted);
+}
+.plan-heading-value .app-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+.plan-heading-editor.planner-form {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.plan-heading-editor.planner-form > :is(input, button) {
+  height: var(--plan-heading-row-height);
+  min-height: var(--plan-heading-row-height);
+  padding: 4px 8px;
+}
+.planner-inline-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .service-pane-actions {
   display: flex;
@@ -404,6 +470,9 @@
   .service-pane-heading {
     flex-wrap: wrap;
   }
+  .plan-heading-fields {
+    flex-basis: 100%;
+  }
   .service-pane-actions {
     margin-left: auto;
     flex-wrap: wrap;
@@ -442,6 +511,46 @@
   z-index: 10;
   opacity: 0.8;
 }
+
+.service-item-heading {
+  position: relative;
+}
+.platform-app[data-appearance] .service-item-toggle {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.service-item-toggle:hover:not(:where([data-input-modality="touch"] *)) {
+  cursor: pointer;
+}
+.service-item-toggle:active:not(:disabled) {
+  cursor: grabbing;
+}
+.service-item-actions {
+  position: relative;
+  z-index: 1;
+}
+.service-item-editor {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .service-item-editor {
+    animation: expand-service-item 180ms ease-out;
+  }
+}
+@keyframes expand-service-item {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+.service-item-editor > div {
+  min-height: 0;
+  overflow: clip;
+}
 .service-item-description {
   flex: 1;
   min-width: 0;
@@ -472,9 +581,6 @@
   }
   .service-item-description {
     flex-basis: calc(100% - 60px);
-  }
-  .service-item-actions {
-    margin-left: auto;
   }
   .service-pane-actions {
     flex-shrink: 1;

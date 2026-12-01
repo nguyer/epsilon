@@ -9,7 +9,8 @@ import {
 import { useEditorDraft } from "./useEditorDraft";
 import { Modal } from "./slides/Modal";
 import {
-  keys,
+  musicalKeyLabel,
+  selectableKeys,
   songInput,
   arrangementInput,
   type Song,
@@ -923,7 +924,7 @@ const ArrangementEditor = forwardRef<
             <label>
               {tr("Chart key")}
               <select
-                value={draft.musicalKey}
+                value={musicalKeyLabel(draft.musicalKey)}
                 onChange={(e) =>
                   setDraft({
                     ...draft,
@@ -932,7 +933,7 @@ const ArrangementEditor = forwardRef<
                   })
                 }
               >
-                {keys.map((k) => (
+                {selectableKeys.map((k) => (
                   <option key={k}>{k}</option>
                 ))}
               </select>

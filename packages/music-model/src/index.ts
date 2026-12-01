@@ -20,6 +20,22 @@ export const keys = [
 ] as const;
 export const musicalKeyInput = z.enum(keys);
 export type MusicalKey = z.infer<typeof musicalKeyInput>;
+
+const equivalentKeyLabels: Partial<Record<string, MusicalKey>> = {
+  "C#": "Db",
+  "D#": "Eb",
+  Gb: "F#",
+  "A#": "Bb",
+};
+
+export function musicalKeyLabel<Key extends string>(key: Key) {
+  return equivalentKeyLabels[key] ?? key;
+}
+
+export const selectableKeys = keys.filter(
+  (key) => musicalKeyLabel(key) === key,
+);
+
 export const libraryTagName = z
   .string()
   .transform((value) => value.normalize("NFKC").trim().replace(/\s+/gu, " "))

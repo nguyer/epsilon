@@ -23,7 +23,7 @@
   border-radius: 3px;
   background: var(--control);
   color: var(--ink);
-  font-weight: 400;
+  font-weight: 600;
   text-align: start;
 }
 .tagged-picker-trigger > .app-icon {
@@ -35,19 +35,19 @@
 .tagged-picker-option {
   display: flex;
   align-items: center;
-  gap: 5px 8px;
-  flex-wrap: wrap;
+  gap: 8px;
   min-width: 0;
 }
 .tagged-picker-content {
   flex: 1;
 }
 .tagged-picker-name {
-  flex: 1 1 90px;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  flex: 1 1 0;
+  min-width: min(8ch, 25%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.tagged-picker-trigger[data-selected="true"] .tagged-picker-name,
 .tagged-picker-option[aria-selected="true"] .tagged-picker-name {
   font-weight: 600;
 }
@@ -65,8 +65,10 @@
   margin-inline-start: auto;
 }
 .tagged-picker-custom-tags {
-  flex-wrap: wrap;
+  justify-content: safe flex-end;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .tagged-picker-badges {
   flex: none;
@@ -74,6 +76,8 @@
 :is(.platform-app, .slides-app)[data-appearance]
   .tagged-picker-tags
   .library-tag-chip {
+  flex: none;
+  white-space: nowrap;
   min-height: 20px;
   padding: 1px 5px;
   font-size: 11px;
@@ -127,4 +131,11 @@
 .tagged-picker-popup > p {
   margin: 4px 8px;
   color: var(--muted);
+}
+
+@media (max-width: 600px) {
+  .planner-form .grid.service-song-pickers {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
 }

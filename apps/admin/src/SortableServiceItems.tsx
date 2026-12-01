@@ -89,7 +89,7 @@ export function SortableServiceItem({
   const interactive = (target: EventTarget | null) =>
     target instanceof Element &&
     !!target.closest(
-      "button,a,input,select,textarea,label,summary,[contenteditable='true']",
+      "button:not([data-service-item-toggle]),a,input,select,textarea,label,summary,[contenteditable='true']",
     );
   return (
     <li
