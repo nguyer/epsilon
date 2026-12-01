@@ -20,6 +20,20 @@ export const keys = [
 ] as const;
 export const musicalKeyInput = z.enum(keys);
 export type MusicalKey = z.infer<typeof musicalKeyInput>;
+export const libraryTagName = z
+  .string()
+  .transform((value) => value.normalize("NFKC").trim().replace(/\s+/gu, " "))
+  .pipe(z.string().min(1).max(48));
+
+export const libraryTagTarget = z
+  .object({
+    arrangementId: z.string().uuid().optional(),
+    musicalKey: musicalKeyInput.optional(),
+  })
+  .strict()
+  .refine(({ arrangementId, musicalKey }) => !musicalKey || !!arrangementId);
+export type LibraryTagTarget = z.infer<typeof libraryTagTarget>;
+
 export const songInput = z.object({
   title: z.string().trim().min(1).max(200),
   author: z.string().trim().max(200).default(""),
@@ -56,9 +70,12 @@ export type Arrangement = ArrangementInput & {
   songId: string;
   resources: Resource[];
   trashedResources: Resource[];
+  tags?: string[];
+  keyTags?: Partial<Record<MusicalKey, string[]>>;
 };
 export type Song = SongInput & {
   id: string;
+  tags?: string[];
   arrangements: Arrangement[];
   trashedArrangements?: Arrangement[];
   deletedAt?: string | null;

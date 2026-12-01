@@ -88,6 +88,40 @@ export const resources = pgTable(
   ],
 );
 
+// Each row is one use of a tag. The catalog is derived from these rows.
+export const libraryTags = pgTable(
+  "library_tags",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    songId: uuid("song_id")
+      .notNull()
+      .references(() => songs.id, { onDelete: "cascade" }),
+    arrangementId: uuid("arrangement_id").references(() => arrangements.id, {
+      onDelete: "cascade",
+    }),
+    musicalKey: text("musical_key"),
+    name: text().notNull(),
+    normalizedName: text("normalized_name").notNull(),
+  },
+  (t) => [
+    index("library_tag_song_idx").on(t.songId),
+    index("library_tag_name_idx").on(t.normalizedName),
+    uniqueIndex("library_tag_song_unique")
+      .on(t.songId, t.normalizedName)
+      .where(sql` ${t.arrangementId} is null`),
+    uniqueIndex("library_tag_arrangement_unique")
+      .on(t.arrangementId, t.normalizedName)
+      .where(sql` ${t.arrangementId} is not null and ${t.musicalKey} is null`),
+    uniqueIndex("library_tag_key_unique")
+      .on(t.arrangementId, t.musicalKey, t.normalizedName)
+      .where(sql` ${t.musicalKey} is not null`),
+    check(
+      "library_tag_key_requires_arrangement",
+      sql` ${t.musicalKey} is null or ${t.arrangementId} is not null`,
+    ),
+  ],
+);
+
 export const serviceTypes = pgTable(
   "service_types",
   {

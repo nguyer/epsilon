@@ -10,6 +10,7 @@ import {
   type MusicalKey,
 } from "@church/music-model";
 import { api } from "./api";
+import { TaggedPicker } from "./TaggedPicker";
 function estimatedMinutes(arrangement?: Arrangement) {
   return Math.min(240, Math.ceil((arrangement?.durationSeconds ?? 0) / 60));
 }
@@ -89,6 +90,19 @@ export function ItemForm({
     keyChoice?.arrangementId === arrangement?.id
       ? keyChoice?.key
       : arrangement?.musicalKey;
+  const badgesByKey = new Map<MusicalKey, Set<"pdf" | "track">>();
+  if (arrangement) {
+    for (const resource of arrangement.resources) {
+      const resourceKey = resource.musicalKey ?? arrangement.musicalKey;
+      const badges = badgesByKey.get(resourceKey) ?? new Set<"pdf" | "track">();
+      badges.add(resource.kind === "pdf" ? "pdf" : "track");
+      badgesByKey.set(resourceKey, badges);
+    }
+  }
+  const resourceBadges = {
+    pdf: { icon: "lyricsSheet", label: tr("PDFs available") },
+    track: { icon: "music", label: tr("Tracks available") },
+  };
   const isAssignedSong = kind === "song" && !template;
   return (
     <form
@@ -164,75 +178,67 @@ export function ItemForm({
         </div>
         {kind === "song" && !template && (
           <div className="grid">
-            <label>
-              {tr("Song")}
-              <select
-                required
-                value={songId}
-                onChange={(e) => {
-                  defaultSong.current = e.target.value;
-                  durationEdited.current = false;
-                  setSongId(e.target.value);
-                  setArrangementId("");
-                  setKeyChoice(null);
-                  setDuration(0);
-                }}
-              >
-                <option value="">{tr("Choose a song")}</option>
-                {songs.map((song) => (
-                  <option key={song.id} value={song.id}>
-                    {song.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {tr("Arrangement")}
-              <select
-                required
-                disabled={loading || !songId}
-                value={arrangementId}
-                onChange={(e) => {
-                  setArrangementId(e.target.value);
-                  setKeyChoice(null);
-                  durationEdited.current = false;
-                  const selected = arrangements.find(
-                    (a) => a.id === e.target.value,
-                  );
-                  setDuration(estimatedMinutes(selected));
-                }}
-              >
-                <option value="">
-                  {loading
-                    ? tr("Loading arrangements…")
-                    : tr("Choose an arrangement")}
-                </option>
-                {arrangements.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {tr("Key")}
-              <select
-                value={key ?? ""}
-                disabled={loading || !arrangement}
-                required
-                onChange={(event) =>
-                  setKeyChoice({
-                    arrangementId,
-                    key: musicalKeyInput.parse(event.target.value),
-                  })
-                }
-              >
-                {!key && <option value="">—</option>}
-                {keys.map((key) => (
-                  <option key={key}>{key}</option>
-                ))}
-              </select>
-            </label>
+            <TaggedPicker
+              label={tr("Song")}
+              placeholder={tr("Choose a song")}
+              searchLabel={tr("Search songs")}
+              emptyLabel={tr("No songs found.")}
+              value={songId}
+              disabled={busy}
+              options={songs.map(({ id, title, tags }) => ({
+                id,
+                label: title,
+                tags,
+              }))}
+              onChoose={(id) => {
+                defaultSong.current = id;
+                durationEdited.current = false;
+                setSongId(id);
+                setArrangementId("");
+                setKeyChoice(null);
+                setDuration(0);
+              }}
+            />
+            <TaggedPicker
+              label={tr("Arrangement")}
+              placeholder={
+                loading
+                  ? tr("Loading arrangements…")
+                  : tr("Choose an arrangement")
+              }
+              value={arrangementId}
+              disabled={busy || loading || !songId || !arrangements.length}
+              options={arrangements.map(({ id, name, tags }) => ({
+                id,
+                label: name,
+                tags,
+              }))}
+              onChoose={(id) => {
+                setArrangementId(id);
+                setKeyChoice(null);
+                durationEdited.current = false;
+                setDuration(
+                  estimatedMinutes(arrangements.find((a) => a.id === id)),
+                );
+              }}
+            />
+            <TaggedPicker
+              label={tr("Key")}
+              placeholder="—"
+              value={key ?? ""}
+              disabled={busy || loading || !arrangement}
+              options={keys.map((id) => ({
+                id,
+                label: id,
+                tags: arrangement?.keyTags?.[id],
+                badges: (["track", "pdf"] as const)
+                  .filter((kind) => badgesByKey.get(id)?.has(kind))
+                  .map((kind) => resourceBadges[kind]),
+              }))}
+              onChoose={(id) =>
+                setKeyChoice({ arrangementId, key: musicalKeyInput.parse(id) })
+              }
+            />
           </div>
         )}
         {kind === "song" &&

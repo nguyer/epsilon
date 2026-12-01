@@ -1,0 +1,61 @@
+.library-tags,
+.library-tag-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.library-tag-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.library-tag-heading > h3,
+.library-tag-heading > h4 {
+  margin-block: 0;
+}
+.resource-key-tags {
+  margin-bottom: 12px;
+}
+:is(.platform-app, .slides-app)[data-appearance]
+  :is(button, span).library-tag-chip,
+.platform-app[data-appearance] button.library-tag-chip.secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--control);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+:is(.platform-app, .slides-app)[data-appearance]
+  button.library-tag-chip:not(:disabled):hover:not(
+    :where([data-input-modality="touch"] *)
+  ) {
+  background: var(--cue-fill);
+  border-color: var(--cue);
+}
+.library-tag-chip > .app-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.library-tag-add.library-tag-chip > .app-icon {
+  width: 16px;
+  height: 16px;
+}
+.library-tag-form {
+  margin-top: 16px;
+}
+.library-tag-suggestions {
+  margin-top: 12px;
+}

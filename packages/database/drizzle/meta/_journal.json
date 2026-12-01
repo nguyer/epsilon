@@ -253,6 +253,13 @@
       "when": 1796079890332,
       "tag": "0035_scheduled_song_key",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796081283071,
+      "tag": "0036_library_tags",
+      "breakpoints": true
     }
   ]
 }

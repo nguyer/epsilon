@@ -6,6 +6,7 @@ import {
   type MusicalKey,
   type Resource,
 } from "@church/music-model";
+import { TagEditor, type ChangeLibraryTag } from "./TagEditor";
 import { AppIcon } from "./AppIcon";
 import { t as tr } from "./i18n";
 import { ResourceList, type ResourceAction } from "./ResourceList";
@@ -33,11 +34,13 @@ export function ArrangementResources({
   busy,
   action,
   upload,
+  changeTag,
 }: {
   arrangement: Arrangement;
   busy: boolean;
   action?: ResourceAction;
   upload?: UploadArrangementResources;
+  changeTag?: ChangeLibraryTag;
 }) {
   const [selected, setSelected] = useState<MusicalKey>();
   const [newKey, setNewKey] = useState<MusicalKey>();
@@ -48,6 +51,7 @@ export function ArrangementResources({
       (file) => file.musicalKey ?? arrangement.musicalKey,
     ),
   );
+  for (const key of keys) if (arrangement.keyTags?.[key]?.length) used.add(key);
   if (newKey) used.add(newKey);
   if (!used.size) used.add(arrangement.musicalKey);
   const visibleKeys = keys.filter((key) => used.has(key));
@@ -109,6 +113,16 @@ export function ArrangementResources({
           </select>
         </label>
       )}
+      <div className="resource-key-tags">
+        <TagEditor
+          key={musicalKey}
+          tags={arrangement.keyTags?.[musicalKey]}
+          label={tr("Add tag for key {v0}", { v0: musicalKey })}
+          target={{ arrangementId: arrangement.id, musicalKey }}
+          disabled={busy}
+          change={changeTag}
+        />
+      </div>
       <h4>{tr("Resources")}</h4>
       <WorkspaceTabs
         items={types.map(({ id, label }) => ({ id, label: tr(label) }))}

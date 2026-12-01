@@ -1,8 +1,9 @@
+import { libraryTagRoutes } from "./library-tags.js";
 import { parseFile } from "music-metadata";
 import type { FastifyInstance } from "fastify";
 import type { Database } from "@church/database";
-import { songs, arrangements, resources } from "@church/database";
-import { eq, asc, and, isNull, isNotNull, sql } from "drizzle-orm";
+import { songs, arrangements, resources, libraryTags } from "@church/database";
+import { eq, asc, and, isNull, isNotNull, inArray, sql } from "drizzle-orm";
 import {
   songInput,
   arrangementInput,
@@ -27,6 +28,7 @@ export async function library(
   db: Database,
   mediaDir: string,
 ) {
+  libraryTagRoutes(app, db);
   app.get("/api/songs/charts", async () => {
     const rows = await db
       .select({
@@ -87,7 +89,7 @@ export async function library(
     const { trashed } = z
       .object({ trashed: z.enum(["true", "false"]).default("false") })
       .parse(req.query);
-    return db
+    const rows = await db
       .select()
       .from(songs)
       .where(
@@ -96,6 +98,27 @@ export async function library(
           : isNull(songs.deletedAt),
       )
       .orderBy(asc(songs.title));
+    if (!rows.length) return [];
+    const links = await db
+      .select({ songId: libraryTags.songId, name: libraryTags.name })
+      .from(libraryTags)
+      .where(
+        and(
+          isNull(libraryTags.arrangementId),
+          inArray(
+            libraryTags.songId,
+            rows.map(({ id }) => id),
+          ),
+        ),
+      )
+      .orderBy(asc(libraryTags.normalizedName));
+    const tags = new Map<string, string[]>();
+    for (const { songId, name } of links) {
+      const list = tags.get(songId);
+      if (list) list.push(name);
+      else tags.set(songId, [name]);
+    }
+    return rows.map((song) => ({ ...song, tags: tags.get(song.id) ?? [] }));
   });
   for (const restore of [false, true])
     app.route<{ Params: { id: string } }>({
@@ -140,8 +163,20 @@ export async function library(
       .from(arrangements)
       .where(eq(arrangements.songId, songId))
       .orderBy(asc(arrangements.name));
+    const links = await db
+      .select()
+      .from(libraryTags)
+      .where(eq(libraryTags.songId, songId))
+      .orderBy(asc(libraryTags.normalizedName));
     const all = await Promise.all(
       rows.map(async (a) => {
+        const tags: string[] = [];
+        const keyTags: Record<string, string[]> = {};
+        for (const tag of links) {
+          if (tag.arrangementId !== a.id) continue;
+          if (tag.musicalKey) (keyTags[tag.musicalKey] ??= []).push(tag.name);
+          else tags.push(tag.name);
+        }
         const files = await db
           .select({
             id: resources.id,
@@ -157,6 +192,8 @@ export async function library(
           .where(eq(resources.arrangementId, a.id));
         return {
           ...a,
+          tags,
+          keyTags,
           resources: files.filter((f) => !f.deletedAt),
           trashedResources: files.filter((f) => f.deletedAt),
         };
@@ -164,6 +201,9 @@ export async function library(
     );
     return {
       ...song,
+      tags: links
+        .filter(({ arrangementId }) => !arrangementId)
+        .map(({ name }) => name),
       arrangements: all.filter((a) => !a.deletedAt),
       trashedArrangements: all.filter((a) => a.deletedAt),
     };

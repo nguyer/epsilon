@@ -28,6 +28,7 @@ import { WorkspaceSidebar, WorkspaceTabs } from "./WorkspaceNavigation";
 import { AppIcon } from "./AppIcon";
 import type { ResourceAction } from "./ResourceList";
 import "./songs.css";
+import { TagEditor, type ChangeLibraryTag } from "./TagEditor";
 const emptySong: SongInput = {
   title: "",
   author: "",
@@ -266,6 +267,44 @@ export const SongsLibrary = forwardRef<
       arrangement: preferred === "new" ? "new" : next,
     });
   }
+  const changeTag: ChangeLibraryTag = async (target, name, operation) => {
+    if (!song) return;
+    const songId = song.id;
+    const tags = await api<string[]>(
+      "/songs/" + songId + "/tags",
+      operation === "remove" ? "DELETE" : "POST",
+      { target, name },
+    );
+    if (!target.arrangementId) {
+      setSong((current) =>
+        current?.id === songId ? { ...current, tags } : current,
+      );
+      setSongs((current) =>
+        current.map((entry) =>
+          entry.id === songId ? { ...entry, tags } : entry,
+        ),
+      );
+      return;
+    }
+    const musicalKey = target.musicalKey;
+    setSong((current) =>
+      current?.id === songId
+        ? {
+            ...current,
+            arrangements: current.arrangements.map((entry) =>
+              entry.id !== target.arrangementId
+                ? entry
+                : musicalKey
+                  ? {
+                      ...entry,
+                      keyTags: { ...entry.keyTags, [musicalKey]: tags },
+                    }
+                  : { ...entry, tags },
+            ),
+          }
+        : current,
+    );
+  };
   async function reload(preferred: string | null = adding ? "new" : selected) {
     if (song) accept(await api<Song>(`/songs/${song.id}`), preferred);
   }
@@ -425,7 +464,19 @@ export const SongsLibrary = forwardRef<
                 }}
               >
                 <div className="song-details-heading">
-                  <h2>{creating ? tr("Add a song") : song?.title}</h2>
+                  <div className="library-tag-heading">
+                    <h2>{creating ? tr("Add a song") : song?.title}</h2>
+                    {song && (
+                      <TagEditor
+                        key={song.id}
+                        tags={song.tags}
+                        label={tr("Add song tag")}
+                        target={{}}
+                        disabled={busy}
+                        change={readOnly ? undefined : changeTag}
+                      />
+                    )}
+                  </div>
                   {song && !readOnly && (
                     <button
                       type="button"
@@ -565,6 +616,7 @@ export const SongsLibrary = forwardRef<
                       ref={arrangementEditor}
                       key={arrangement.id}
                       value={arrangement}
+                      changeTag={readOnly ? undefined : changeTag}
                       busy={busy}
                       readOnly={readOnly}
                       trash={() =>
@@ -738,11 +790,21 @@ const ArrangementEditor = forwardRef<
     save: (data: ArrangementInput) => Promise<boolean>;
     upload?: UploadArrangementResources;
     resourceAction?: ResourceAction;
+    changeTag?: ChangeLibraryTag;
     trash?: () => Promise<void>;
     readOnly?: boolean;
   }
 >(function ArrangementEditor(
-  { value, busy, save, upload, resourceAction, trash, readOnly = false },
+  {
+    value,
+    busy,
+    save,
+    upload,
+    resourceAction,
+    changeTag,
+    trash,
+    readOnly = false,
+  },
   ref,
 ) {
   const edit = useEditorDraft(
@@ -778,7 +840,18 @@ const ArrangementEditor = forwardRef<
       >
         <fieldset disabled={busy || readOnly}>
           <div className="arrangement-heading">
-            <h3>{value ? value.name : tr("New arrangement")}</h3>
+            <div className="library-tag-heading">
+              <h3>{value ? value.name : tr("New arrangement")}</h3>
+              {value && (
+                <TagEditor
+                  tags={value.tags}
+                  label={tr("Add arrangement tag")}
+                  target={{ arrangementId: value.id }}
+                  disabled={busy}
+                  change={changeTag}
+                />
+              )}
+            </div>
             {value && trash && !readOnly && (
               <button
                 type="button"
@@ -910,6 +983,7 @@ const ArrangementEditor = forwardRef<
       {value && (
         <ArrangementResources
           arrangement={value}
+          changeTag={changeTag}
           busy={busy}
           action={readOnly ? undefined : resourceAction}
           upload={readOnly ? undefined : upload}

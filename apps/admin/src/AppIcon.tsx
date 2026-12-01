@@ -35,6 +35,7 @@ const paths: Record<string, string> = {
   popout: "M14 3h7v7M21 3l-9 9M10 5H3v16h16v-7",
   copy: "M8 8h13v13H8ZM16 8V3H3v13h5",
   add: "M12 5v14M5 12h14",
+  addTag: "M3 4h9l9 9-8 8-10-10ZM7 8h.01",
   media: "M3 4h18v16H3ZM3 16l6-6 5 5 3-3 4 4M16 7h.01",
   settings:
     "M9 3h6l1 3 3 1 2 5-2 2 1 3-4 3-3-1-3 1-4-3 1-3-2-2 2-5 3-1ZM9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0",
