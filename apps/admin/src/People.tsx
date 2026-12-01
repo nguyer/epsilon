@@ -42,6 +42,7 @@ export function People() {
     [selected, setSelected] = useState<string | null>(null),
     [draft, setDraft] = useState<User | null>(null),
     [pw, setPw] = useState(""),
+    [forcePassword, setForcePassword] = useState(false),
     [members, setMembers] = useState<Membership[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -84,6 +85,7 @@ export function People() {
     setSelected(u.id);
     setDraft({ ...u, appAccess: [...u.appAccess] });
     setPw("");
+    setForcePassword(false);
     setMembers(
       data!.members
         .filter((m) => m.userId === u.id)
@@ -147,6 +149,7 @@ export function People() {
                       enabled: true,
                     });
                     setPw("");
+                    setForcePassword(true);
                     setMembers([]);
                   }}
                 />
@@ -174,7 +177,13 @@ export function People() {
                           id ? "PUT" : "POST",
                           {
                             ...values,
-                            ...(pw ? { password: pw } : {}),
+                            ...(pw
+                              ? {
+                                  password: pw,
+                                  mustChangePassword:
+                                    forcePassword && id !== current?.id,
+                                }
+                              : {}),
                             memberships: members.map(
                               ({ groupId, roleIds }) => ({ groupId, roleIds }),
                             ),
@@ -188,6 +197,7 @@ export function People() {
                         setSelected(saved.id);
                         setDraft(saved);
                         setPw("");
+                        setForcePassword(false);
                       });
                     }}
                   >
@@ -282,6 +292,17 @@ export function People() {
                             value={pw}
                             onChange={(e) => setPw(e.target.value)}
                           />
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={forcePassword}
+                            disabled={!pw || draft.id === current?.id}
+                            onChange={(event) =>
+                              setForcePassword(event.target.checked)
+                            }
+                          />
+                          {tr("Require a password change at next sign-in")}
                         </label>
                         <h3>{tr("App access")}</h3>
                         {draft.userType === "Admin" ? (

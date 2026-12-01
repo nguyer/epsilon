@@ -32,23 +32,31 @@ function OptionContent({
       </span>
       {(!!option.badges?.length || !!option.tags?.length) && (
         <span className="tagged-picker-tags">
-          {option.badges?.map(({ icon, label }) => (
-            <span
-              className="library-tag-chip"
-              key={icon}
-              id={labelId && labelId + "-" + icon}
-              role="img"
-              aria-label={label}
-              title={label}
-            >
-              <AppIcon name={icon} />
+          {!!option.tags?.length && (
+            <span className="tagged-picker-custom-tags">
+              {option.tags.map((tag) => (
+                <span className="library-tag-chip" key={tag}>
+                  {tag}
+                </span>
+              ))}
             </span>
-          ))}
-          {option.tags?.map((tag) => (
-            <span className="library-tag-chip" key={tag}>
-              {tag}
+          )}
+          {!!option.badges?.length && (
+            <span className="tagged-picker-badges">
+              {option.badges.map(({ icon, label }) => (
+                <span
+                  className="library-tag-chip"
+                  key={icon}
+                  id={labelId && labelId + "-" + icon}
+                  role="img"
+                  aria-label={label}
+                  title={label}
+                >
+                  <AppIcon name={icon} />
+                </span>
+              ))}
             </span>
-          ))}
+          )}
         </span>
       )}
     </>

@@ -2,6 +2,7 @@ export type CurrentUser = {
   language?: "en" | "es" | null;
   defaultLanguage?: "en" | "es";
   id: string;
+  mustChangePassword?: boolean;
   name: string;
   firstName?: string;
   lastName?: string;

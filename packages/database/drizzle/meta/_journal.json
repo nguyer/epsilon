@@ -260,6 +260,13 @@
       "when": 1796081283071,
       "tag": "0036_library_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796098613491,
+      "tag": "0037_account_and_service_settings",
+      "breakpoints": true
     }
   ]
 }

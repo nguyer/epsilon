@@ -1,3 +1,4 @@
+import { canSeeService } from "./service-visibility.js";
 import {
   getMediaUploadSettings,
   mediaUploadSettings,
@@ -57,6 +58,7 @@ const account = z
     appAccess: z.array(z.enum(appNames)),
     enabled: z.boolean(),
     password: password.optional(),
+    mustChangePassword: z.boolean().optional(),
     memberships: memberships.optional(),
   })
   .strict();
@@ -78,11 +80,15 @@ export async function verifyPassword(value: string, encoded?: string) {
   );
 }
 export function peopleAuth(db: Database) {
-  async function authenticate(token: string | undefined) {
+  async function authenticate(
+    token: string | undefined,
+    allowPasswordChange = false,
+  ) {
     if (!token) return fail(401, "Please sign in.");
     const [row] = await db
       .select({
         language: users.language,
+        mustChangePassword: users.mustChangePassword,
         id: users.id,
         name: users.name,
         firstName: users.firstName,
@@ -104,6 +110,8 @@ export function peopleAuth(db: Database) {
       );
     if (!row?.enabled)
       return fail(401, "Your session has expired. Please sign in again.");
+    if (row.mustChangePassword && !allowPasswordChange)
+      return fail(403, "Change your password to continue.");
     // Renew only near expiry, rather than writing to the database on every request.
     if (
       row.rememberMe &&
@@ -125,7 +133,8 @@ export function peopleAuth(db: Database) {
       .map((s) => s.trim())
       .find((s) => s.startsWith("church_session="))
       ?.slice(15);
-  const operator = (req: FastifyRequest) => authenticate(token(req));
+  const operator = (req: FastifyRequest, allowPasswordChange = false) =>
+    authenticate(token(req), allowPasswordChange);
   async function requireApps(req: FastifyRequest, ...apps: string[]) {
     const u = await operator(req);
     if (u.userType !== "Admin" && !apps.some((a) => u.appAccess.includes(a)))
@@ -154,16 +163,26 @@ export async function people(
   const defaultLanguage = async () =>
     (
       await db
-        .select()
+        .select({ defaultLanguage: systemSettings.defaultLanguage })
         .from(systemSettings)
         .where(eq(systemSettings.id, "church"))
     )[0]?.defaultLanguage ?? "en";
   app.get("/api/auth/status", async () => ({
     defaultLanguage: await defaultLanguage(),
+    hasLogo: Boolean(
+      (
+        await db
+          .select({
+            present: sql<boolean>`${systemSettings.loginLogoMime} is not null`,
+          })
+          .from(systemSettings)
+          .where(eq(systemSettings.id, "church"))
+      )[0]?.present,
+    ),
     setup: !(await db.select({ id: users.id }).from(users).limit(1)).length,
   }));
   app.get("/api/auth/me", async (req, reply) => {
-    const u = await auth.operator(req);
+    const u = await auth.operator(req, true);
     const token = auth.token(req)!;
     reply.header("Set-Cookie", sessionCookie(token, u.expiresAt));
     return { ...u, token, defaultLanguage: await defaultLanguage() };
@@ -250,11 +269,25 @@ export async function people(
       const expiresAt = new Date(
         now + (data.rememberMe ? rememberedSessionMs : ordinarySessionMs),
       );
-      await db.insert(sessions).values({
-        tokenHash: hash(token),
-        operatorId: u.id,
-        rememberMe: data.rememberMe,
-        expiresAt,
+      await db.transaction(async (tx) => {
+        const [current] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(
+            and(
+              eq(users.id, u.id),
+              eq(users.enabled, true),
+              eq(users.passwordHash, u.passwordHash),
+            ),
+          )
+          .for("share");
+        if (!current) fail(401, "Username or password is incorrect.");
+        await tx.insert(sessions).values({
+          tokenHash: hash(token),
+          operatorId: u.id,
+          rememberMe: data.rememberMe,
+          expiresAt,
+        });
       });
       reply.header("Set-Cookie", sessionCookie(token, expiresAt));
       return { token, name: u.name };
@@ -315,6 +348,7 @@ export async function people(
     const actor = await auth.requireApps(req, "people");
     const {
       password: pw,
+      mustChangePassword,
       memberships: assignments,
       ...values
     } = account.parse(req.body);
@@ -335,7 +369,11 @@ export async function people(
         fail(403, "Only Admins can create or promote Admin accounts.");
       const [u] = await tx
         .insert(users)
-        .values({ ...values, passwordHash: encoded })
+        .values({
+          ...values,
+          passwordHash: encoded,
+          mustChangePassword: !!mustChangePassword,
+        })
         .onConflictDoNothing()
         .returning(safe);
       if (!u) fail(409, "That username is already in use.");
@@ -381,10 +419,25 @@ export async function people(
           .where(and(eq(users.userType, "Admin"), eq(users.enabled, true)));
         if (admins.length < 2) fail(409, "Keep at least one enabled Admin.");
       }
-      const { password: pw, memberships: assignments, ...values } = d;
+      const {
+        password: pw,
+        mustChangePassword,
+        memberships: assignments,
+        ...values
+      } = d;
+      if (mustChangePassword && (!pw || actor.id === id))
+        fail(400, "Set a new password for another user to require a change.");
       const [u] = await tx
         .update(users)
-        .set({ ...values, ...(pw ? { passwordHash: await digest(pw) } : {}) })
+        .set({
+          ...values,
+          ...(pw
+            ? {
+                passwordHash: await digest(pw),
+                mustChangePassword: !!mustChangePassword,
+              }
+            : {}),
+        })
         .where(eq(users.id, id))
         .returning(safe);
       if (assignments) await saveMemberships(tx, id, assignments);
@@ -510,14 +563,27 @@ export async function people(
       /^\/api\/media\/assets\/[^/]+\/(?:content|thumbnail)$/.test(path)
     )
       return;
+    const servicePath =
+      /^\/api\/(?:services|slides\/services|chart-preferences\/services)\/([^/]+)(?:\/|$)/.exec(
+        path,
+      );
+    const guardService = async (
+      viewer: Awaited<ReturnType<typeof auth.operator>>,
+    ) => {
+      if (!servicePath) return;
+      const serviceId = z.uuid().parse(servicePath[1]);
+      if (!(await canSeeService(db, viewer, serviceId)))
+        fail(404, "Service not found");
+    };
     if (path.startsWith("/api/people")) {
       await auth.requireApps(req, "people");
       return;
     }
     if (path.startsWith("/api/slides")) {
-      await auth.requireApps(req, "slides");
+      const viewer = await auth.requireApps(req, "slides");
       if (/\/plan-(items|order)/.test(path))
         await auth.requireApps(req, "plans");
+      await guardService(viewer);
       return;
     }
     if (path.startsWith("/api/media")) {
@@ -528,12 +594,18 @@ export async function people(
     if (
       path.startsWith("/api/services") ||
       path.startsWith("/api/service-types")
-    )
-      await auth.requireApps(
-        req,
-        ...(read ? ["plans", "slides", "charts"] : ["plans"]),
+    ) {
+      await guardService(
+        await auth.requireApps(
+          req,
+          ...(read && !path.endsWith("/staffing")
+            ? ["plans", "slides", "charts"]
+            : ["plans"]),
+        ),
       );
-    else if (/^\/api\/(songs|arrangements|resources)/.test(path))
+    } else if (servicePath && path.startsWith("/api/chart-preferences/")) {
+      await guardService(await auth.requireApps(req, "charts"));
+    } else if (/^\/api\/(songs|arrangements|resources)/.test(path))
       await auth.requireApps(
         req,
         ...(read ? ["songs", "plans", "charts", "slides"] : ["songs"]),

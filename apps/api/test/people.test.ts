@@ -166,6 +166,18 @@ test(
         { title: "Test", serviceDate: "2026-11-22" },
         admin,
       );
+      await ok(
+        "PUT",
+        "/api/settings/service-visibility",
+        { allowAllServices: true },
+        admin,
+      );
+      await ok(
+        "PUT",
+        "/api/auth/service-visibility",
+        { showAllServices: true },
+        v,
+      );
       assert.equal(
         (await call("GET", `/api/slides/services/${service.id}`, undefined, v))
           .statusCode,

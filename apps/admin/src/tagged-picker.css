@@ -51,13 +51,25 @@
 .tagged-picker-option[aria-selected="true"] .tagged-picker-name {
   font-weight: 600;
 }
-.tagged-picker-tags {
+.tagged-picker-tags,
+.tagged-picker-custom-tags,
+.tagged-picker-badges {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 3px 4px;
+}
+.tagged-picker-tags {
+  min-width: 0;
   max-width: 100%;
   margin-inline-start: auto;
+}
+.tagged-picker-custom-tags {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.tagged-picker-badges {
+  flex: none;
 }
 :is(.platform-app, .slides-app)[data-appearance]
   .tagged-picker-tags

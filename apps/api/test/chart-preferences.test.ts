@@ -13,6 +13,10 @@ import {
   resources,
   services,
   serviceItems,
+  peopleGroups,
+  groupRoles,
+  serviceGroups,
+  serviceAssignments,
 } from "@church/database";
 import { eq, inArray } from "drizzle-orm";
 import { buildApp } from "../src/app.js";
@@ -27,6 +31,7 @@ test(
     const users: string[] = [],
       serviceIds: string[] = [];
     let songId: string | undefined;
+    let groupId: string | undefined;
     async function account(access: string[]) {
       const token = randomBytes(24).toString("hex");
       const [u] = await c.db
@@ -103,6 +108,15 @@ test(
         (await app.inject({ url: choicesUrl, headers: b })).json(),
         {},
       );
+      const [group] = await c.db
+        .insert(peopleGroups)
+        .values({ name: "Capo " + randomUUID() })
+        .returning();
+      groupId = group.id;
+      const [role] = await c.db
+        .insert(groupRoles)
+        .values({ groupId, name: "Musician" })
+        .returning();
       const items: (typeof serviceItems.$inferSelect)[] = [];
       for (let n = 0; n < 2; n++) {
         const [service] = await c.db
@@ -110,6 +124,17 @@ test(
           .values({ title: "Capo service", serviceDate: "2026-11-21" })
           .returning();
         serviceIds.push(service.id);
+        const [serviceGroup] = await c.db
+          .insert(serviceGroups)
+          .values({ serviceId: service.id, groupId })
+          .returning();
+        await c.db.insert(serviceAssignments).values(
+          users.slice(0, 2).map((userId) => ({
+            serviceGroupId: serviceGroup.id,
+            roleId: role.id,
+            userId,
+          })),
+        );
         const [item] = await c.db
           .insert(serviceItems)
           .values({
@@ -224,6 +249,8 @@ test(
       await app.close();
       if (serviceIds.length)
         await c.db.delete(services).where(inArray(services.id, serviceIds));
+      if (groupId)
+        await c.db.delete(peopleGroups).where(eq(peopleGroups.id, groupId));
       if (songId) await c.db.delete(songs).where(eq(songs.id, songId));
       if (users.length)
         await c.db

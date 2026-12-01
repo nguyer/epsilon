@@ -121,6 +121,18 @@ test(
         singer = await person("singer", []),
         alternate = await person("alternate", []),
         outsider = await person("outsider", ["slides", "people"]);
+      await ok(
+        "PUT",
+        "/api/settings/service-visibility",
+        { allowAllServices: true },
+        admin.token,
+      );
+      await ok(
+        "PUT",
+        "/api/auth/service-visibility",
+        { showAllServices: true },
+        planner.token,
+      );
       const group = await ok(
         "POST",
         "/api/people/groups",

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { AccountProfile } from "./AccountProfile";
+import { LoginLogoSettings, ServiceVisibilitySettings } from "./ServerSettings";
+import { useCurrentUser } from "./auth";
 import { MediaSettings } from "./MediaSettings";
 import { api } from "./api";
 import { AppBrand, AccountToolbar } from "./AppHeader";
@@ -13,6 +15,7 @@ import {
 } from "./i18n";
 import { requestReconnect } from "./offline/account";
 export function LanguageSettings({ system }: { system: boolean }) {
+  const user = useCurrentUser();
   const [value, setValue] = useState<string>(""),
     [server, setServer] = useState<Language>("en"),
     [loaded, setLoaded] = useState(false),
@@ -112,6 +115,10 @@ export function LanguageSettings({ system }: { system: boolean }) {
               </p>
             )}
           </form>
+          {(system || user?.userType === "User") && (
+            <ServiceVisibilitySettings key={String(system)} system={system} />
+          )}
+          {system && <LoginLogoSettings />}
           {system && <MediaSettings />}
         </section>
       </div>

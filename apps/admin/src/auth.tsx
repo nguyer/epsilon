@@ -22,6 +22,7 @@ import { useBrowserBoolean, chartsLightModeKey } from "./browser-setting";
 import { trackInputModality } from "./input-modality";
 import { setAudioCacheUser } from "./audio/range-cache";
 import "./signin.css";
+import { api } from "./api";
 import { SidebarProvider } from "./Sidebar";
 import { LoadingShell } from "./LoadingShell";
 import { AccountToolbar, AppBrand } from "./AppHeader";
@@ -108,6 +109,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     [offline, setOffline] = useState(false),
     [loaded, setLoaded] = useState(false),
     [setup, setSetup] = useState(false),
+    [hasLogo, setHasLogo] = useState(false),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const publicOutput =
@@ -180,7 +182,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
           setOffline(false);
           setError("");
           try {
-            rememberAccount(localStorage, u);
+            if (u.mustChangePassword) forgetAccount(localStorage);
+            else rememberAccount(localStorage, u);
           } catch {}
           sessionStorage.setItem(
             "church.slides.session",
@@ -204,6 +207,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           const data = await status.json();
           if (active) {
             setSetup(data.setup);
+            setHasLogo(!!data.hasLogo);
             setLanguage(null, data.defaultLanguage);
           }
         } else if (res.status >= 500)
@@ -276,6 +280,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <div className="signin-page">
         <main className="people-signin">
+          {hasLogo && <SignInLogo />}
           <h1>{setup ? tr("Create your Admin account") : tr("Sign in")}</h1>
           <form
             onSubmit={async (e) => {
@@ -349,6 +354,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         </main>
       </div>
     );
+  if (user.mustChangePassword) return <RequiredPasswordChange />;
   const allowed =
     path === "" ||
     path === "account" ||
@@ -412,5 +418,120 @@ export function AuthGate({ children }: { children: ReactNode }) {
         </SidebarProvider>
       </OfflineSession.Provider>
     </Auth.Provider>
+  );
+}
+
+function SignInLogo() {
+  return (
+    <img className="signin-logo" src="/api/auth/logo" alt={tr("Church logo")} />
+  );
+}
+
+function RequiredPasswordChange() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [hasLogo, setHasLogo] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<{ hasLogo: boolean }>(
+      "/auth/status",
+      "GET",
+      undefined,
+      controller.signal,
+    )
+      .then(({ hasLogo }) => {
+        if (!controller.signal.aborted) setHasLogo(hasLogo);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  return (
+    <div className="signin-page">
+      <main className="people-signin">
+        {hasLogo && <SignInLogo />}
+        <h1>{tr("Change your password to continue.")}</h1>
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (busy) return;
+            const form = new FormData(event.currentTarget);
+            setBusy(true);
+            setError("");
+            try {
+              const session = await api<{ token: string; name: string }>(
+                "/auth/password",
+                "POST",
+                {
+                  currentPassword: form.get("currentPassword"),
+                  newPassword: form.get("newPassword"),
+                  confirmPassword: form.get("confirmPassword"),
+                },
+              );
+              sessionStorage.setItem(
+                "church.slides.session",
+                JSON.stringify(session),
+              );
+              location.reload();
+            } catch (error) {
+              setError((error as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <label>
+            {tr("Current password")}
+            <input
+              name="currentPassword"
+              type="password"
+              autoComplete="current-password"
+              required
+              maxLength={200}
+              disabled={busy}
+            />
+          </label>
+          <label>
+            {tr("New password")}
+            <input
+              name="newPassword"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={10}
+              maxLength={200}
+              disabled={busy}
+            />
+          </label>
+          <label>
+            {tr("Confirm new password")}
+            <input
+              name="confirmPassword"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={10}
+              maxLength={200}
+              disabled={busy}
+            />
+          </label>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="row">
+            <button disabled={busy}>{tr("Change password")}</button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void signOut()}
+            >
+              {tr("Sign out")}
+            </button>
+          </div>
+        </form>
+      </main>
+    </div>
   );
 }

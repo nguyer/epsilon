@@ -60,7 +60,7 @@ export async function accountSettings(
   });
   const attempts = new Map<string, { count: number; until: number }>();
   app.post("/api/auth/password", async (req, reply) => {
-    const user = await auth.operator(req),
+    const user = await auth.operator(req, true),
       token = auth.token(req)!;
     const data = z
       .object({
@@ -100,9 +100,17 @@ export async function accountSettings(
         throw fail(401, "Your session has expired. Please sign in again.");
       if (!(await verifyPassword(data.currentPassword, row.passwordHash)))
         throw fail(400, "Current password is incorrect.");
+      if (row.mustChangePassword && data.currentPassword === data.newPassword)
+        throw fail(
+          400,
+          "Choose a password different from your temporary password.",
+        );
       await tx
         .update(users)
-        .set({ passwordHash: await hashPassword(data.newPassword) })
+        .set({
+          passwordHash: await hashPassword(data.newPassword),
+          mustChangePassword: false,
+        })
         .where(eq(users.id, user.id));
       await tx.delete(sessions).where(eq(sessions.operatorId, user.id));
       await tx.insert(sessions).values({

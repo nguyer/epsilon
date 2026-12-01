@@ -1,3 +1,4 @@
+import { visibleServices, canSeeService } from "./service-visibility.js";
 import { transposeFromKey } from "@church/music-model";
 import { staffingSummaries } from "./scheduling.js";
 import type { peopleAuth } from "./people.js";
@@ -317,12 +318,13 @@ export async function slides(
     themes: () => themeCatalog(db),
     room,
     output,
-    catalog: async () => {
+    canSeeService: (user, serviceId) => canSeeService(db, user, serviceId),
+    catalog: async (user) => {
       const summaries = await staffingSummaries(db);
       const rows = await db
         .select()
         .from(services)
-        .where(isNull(services.archivedAt))
+        .where(and(isNull(services.archivedAt), visibleServices(user)))
         .orderBy(desc(services.serviceDate), asc(services.title));
       return rows.map((row) => ({
         ...row,

@@ -1,3 +1,4 @@
+import { serverControls } from "./modules/server-controls.js";
 import { scheduling } from "./modules/scheduling.js";
 import { translateMessage, type Language } from "@church/i18n";
 import { chartPreferences } from "./modules/chart-preferences.js";
@@ -93,10 +94,11 @@ export async function buildApp(db: Database, mediaDir: string) {
   const auth = peopleAuth(db);
   await people(app, db, auth);
   await accountSettings(app, db, auth);
+  serverControls(app, db, auth);
   await library(app, db, mediaDir);
   await audioPreferences(app, db, auth);
   await chartPreferences(app, db, auth);
-  await planning(app, db);
+  await planning(app, db, auth);
   await scheduling(app, db, auth);
   await serviceTypeRoutes(app, db);
   await slides(app, db, mediaDir, auth);

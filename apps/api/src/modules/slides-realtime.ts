@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Room, RecordState, OutputState } from "@church/slides-model";
 import type { ServicePlan } from "@church/planning-model";
-type User = { id: string; name: string; expiresAt: Date };
+type User = { id: string; name: string; expiresAt: Date; userType?: string };
 type Peer = Room["peers"][number];
 type Client = {
   socket: WebSocket;
@@ -54,7 +54,8 @@ type Dependencies = {
     originClientId?: string,
   ) => Promise<RecordState>;
   room: (id: string) => Promise<Room>;
-  catalog: () => Promise<ServicePlan[]>;
+  catalog: (user: User) => Promise<ServicePlan[]>;
+  canSeeService?: (user: User, serviceId: string) => Promise<boolean>;
   themes?: () => Promise<import("@church/slides-model").ThemeCatalog>;
   output: (id: string) => Promise<{ revision: number; output: OutputState }>;
 };
@@ -147,12 +148,19 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
         client.socket.readyState === WebSocket.OPEN
       ) {
         client.refreshNeeded = false;
-        if (client.role === "controller") {
+        if (client.role === "controller" && client.user) {
           const serviceId = client.serviceId,
             version = client.subscriptionVersion;
+          const permitted =
+            !serviceId ||
+            ((await deps.canSeeService?.(client.user, serviceId)) ?? true);
+          if (!permitted && version === client.subscriptionVersion)
+            client.serviceId = null;
           const [services, room, themes] = await Promise.all([
-            deps.catalog(),
-            serviceId ? deps.room(serviceId) : Promise.resolve(null),
+            deps.catalog(client.user),
+            serviceId && permitted
+              ? deps.room(serviceId)
+              : Promise.resolve(null),
             deps.themes?.(),
           ]);
           if (version !== client.subscriptionVersion) {
@@ -249,6 +257,12 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
             const data = subscribe.parse(message);
             if (data.role === "controller") {
               const user = await deps.authenticate(data.token);
+              if (
+                data.serviceId &&
+                deps.canSeeService &&
+                !(await deps.canSeeService(user, data.serviceId))
+              )
+                throw new Error("Service not found");
               if (socket.readyState !== WebSocket.OPEN) return;
               controllerToken = data.token;
               client.user = user;
@@ -291,6 +305,13 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
             throw new Error("Audience connections are read-only.");
           if (message.type === "select-service") {
             const data = selectService.parse(message);
+            if (
+              data.serviceId &&
+              client.user &&
+              deps.canSeeService &&
+              !(await deps.canSeeService(client.user, data.serviceId))
+            )
+              throw new Error("Service not found");
             if (data.serviceId === client.serviceId) {
               await refresh(client);
               return;
@@ -318,6 +339,11 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
                 );
               const user = await deps.authenticate(controllerToken);
               if (socket.readyState !== WebSocket.OPEN) return;
+              if (
+                deps.canSeeService &&
+                !(await deps.canSeeService(user, client.serviceId))
+              )
+                throw new Error("Service not found");
               const record = await deps.takeLive(
                 client.serviceId,
                 cue,

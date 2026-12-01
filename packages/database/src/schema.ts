@@ -213,6 +213,10 @@ export const slideOperators = pgTable(
     id: uuid().primaryKey().defaultRandom(),
     name: text().notNull().unique(),
     passwordHash: text("password_hash").notNull(),
+    mustChangePassword: boolean("must_change_password")
+      .notNull()
+      .default(false),
+    showAllServices: boolean("show_all_services").notNull().default(false),
     photoData: binary("photo_data"),
     photoVersion: uuid("photo_version"),
     language: text("language").$type<"en" | "es">(),
@@ -442,6 +446,9 @@ export const systemSettings = pgTable(
       .notNull()
       .default("en"),
     mediaUploadLimitMb: integer("media_upload_limit_mb").notNull().default(100),
+    allowAllServices: boolean("allow_all_services").notNull().default(false),
+    loginLogo: binary("login_logo"),
+    loginLogoMime: text("login_logo_mime"),
   },
   (t) => [
     check(

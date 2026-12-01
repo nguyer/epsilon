@@ -1,3 +1,5 @@
+import { visibleServices } from "./service-visibility.js";
+import type { peopleAuth } from "./people.js";
 import { copyStaffing, staffingSummaries } from "./scheduling.js";
 import { randomUUID } from "node:crypto";
 import { lyricLines, songRecordKey } from "@church/slides-model";
@@ -142,9 +144,14 @@ async function copyItems(tx: Tx, sourceId: string, targetId: string) {
   for (const item of items) await copyItem(tx, item, targetId);
   await copyStaffing(tx, sourceId, targetId);
 }
-export async function planning(app: FastifyInstance, db: Database) {
+export async function planning(
+  app: FastifyInstance,
+  db: Database,
+  auth: ReturnType<typeof peopleAuth>,
+) {
   const mutate = serviceMutations(db);
   app.get("/api/services", async (req) => {
+    const viewer = await auth.operator(req);
     const { archived, templates } = z
       .object({
         templates: z.enum(["exclude", "include", "only"]).default("exclude"),
@@ -157,6 +164,7 @@ export async function planning(app: FastifyInstance, db: Database) {
       .from(services)
       .where(
         and(
+          visibleServices(viewer),
           templates === "include"
             ? undefined
             : eq(services.isTemplate, templates === "only"),
