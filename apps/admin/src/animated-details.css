@@ -1,0 +1,33 @@
+.animated-details-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+}
+.animated-details-summary::-webkit-details-marker {
+  display: none;
+}
+.animated-details-arrow {
+  display: grid;
+  place-items: center;
+  flex: 0 0 16px;
+  height: 16px;
+}
+.animated-details-arrow > .app-icon {
+  width: 16px;
+  height: 16px;
+}
+[data-expanded="true"] > .animated-details-summary .animated-details-arrow {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .animated-details-arrow {
+    transition: transform 190ms ease-out;
+  }
+}
+.animated-details-content {
+  display: flow-root;
+}
+.animated-details-content[data-animating] {
+  overflow: clip;
+}

@@ -21,68 +21,75 @@
 .staffing-confirmed {
   color: #27974f;
 }
-.service-staffing > summary .staffing-indicator {
-  margin: 0;
+:is(.service-staffing, .staffing-group) > summary > .staffing-indicator {
+  margin-inline-start: auto;
+}
+:is(.service-staffing, .staffing-group)[data-expanded="true"]
+  > summary
+  > .staffing-indicator {
+  display: none;
 }
 .staffing-toolbar {
   display: flex;
-  justify-content: flex-end;
-  margin-block: 12px;
-}
-@media (min-width: 760px) {
-  .service-staffing[open]:has(> .staffing-toolbar) {
-    position: relative;
-  }
-  .service-staffing[open]:has(> .staffing-toolbar) > summary {
-    min-height: 52px;
-    padding-block: 12px;
-    padding-inline-end: 10rem;
-  }
-  .service-staffing > .staffing-toolbar {
-    position: absolute;
-    inset-block-start: 20px;
-    inset-inline-end: 20px;
-    margin: 0;
-  }
+  margin-block-start: 12px;
 }
 .staffing-group {
+  --staffing-group-inset: 12px;
+  --staffing-action-size: 40px;
+  position: relative;
   container-type: inline-size;
   background: var(--control);
   border: 1px solid var(--line);
   border-radius: 4px;
-  padding: 0 12px;
+  padding: 0 var(--staffing-group-inset);
   margin-block: 8px;
 }
 .staffing-group > summary {
+  position: relative;
   padding-block: 10px;
+  padding-inline-end: 30px;
+}
+.staffing-group > summary > .staffing-indicator {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
 }
 .staffing-group-count {
   color: var(--muted);
   font-weight: 400;
   margin-inline-start: 4px;
 }
-.staffing-group-picker {
-  position: relative;
+.staffing-group-editable > summary {
+  min-height: calc(
+    2 * var(--staffing-group-inset) + var(--staffing-action-size)
+  );
+  padding-inline-end: calc(var(--staffing-action-size) + 8px);
 }
-.staffing-menu-options {
+.staffing-group-menu {
   position: absolute;
-  inset-inline-end: 0;
-  z-index: 2;
-  display: grid;
-  gap: 4px;
-  width: min(14rem, 65vw);
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--panel);
+  inset-block-start: var(--staffing-group-inset);
+  inset-inline-end: var(--staffing-group-inset);
 }
 .staffing-group-actions {
   display: flex;
-  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
   padding-block: 8px 12px;
+}
+.staffing-empty-roles {
+  margin: 0;
+  margin-inline-end: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+.service-staffing button.staffing-role-add {
+  justify-content: center;
+  flex: 0 0 var(--staffing-action-size);
+  width: var(--staffing-action-size);
+  height: var(--staffing-action-size);
+  padding: 0;
 }
 .staffing-role-name {
   display: flex;
@@ -97,8 +104,30 @@
   padding-block: 6px;
 }
 .staffing-slot .staffing-person {
+  position: relative;
   min-width: 0;
   margin: 0;
+}
+.staffing-person > select {
+  appearance: none;
+  padding-inline-end: 32px;
+}
+.staffing-person:has(> .staffing-indicator) > select {
+  padding-inline-end: 58px;
+}
+.staffing-person > :is(.staffing-indicator, .app-icon) {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.staffing-person > .staffing-indicator {
+  inset-inline-end: 31px;
+}
+.staffing-person > .app-icon {
+  inset-inline-end: 10px;
+  width: 16px;
+  height: 16px;
 }
 @container (max-width: 430px) {
   .staffing-slot {
@@ -111,36 +140,25 @@
 .staffing-slot select {
   margin: 0;
 }
+.staffing-remove,
+.platform-app[data-appearance] .staffing-group-menu button.plan-more.secondary {
+  width: var(--staffing-action-size);
+  height: var(--staffing-action-size);
+  min-height: var(--staffing-action-size);
+}
 .staffing-remove {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
   padding: 8px;
-}
-.staffing-add-role {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 260px;
-  flex-wrap: wrap;
-}
-.staffing-add-role label {
-  flex: 1 1 160px;
-  margin: 0;
 }
 .service-staffing button.staffing-action {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.service-staffing button.staffing-action-compact {
-  padding: 6px 10px;
   gap: 5px;
+  padding: 6px 10px;
+  white-space: nowrap;
 }
-.staffing-action-compact .app-icon {
+.staffing-action .app-icon {
   width: 16px;
   height: 16px;
 }
@@ -222,9 +240,6 @@
   white-space: nowrap;
   border: 0;
 }
-.workspace-sidebar-item-heading > .staffing-indicator {
-  margin-inline: 0;
-}
 .dashboard-assignments h2 {
   flex-shrink: 0;
 }
@@ -243,7 +258,7 @@
 
 .platform-app[data-appearance]
   .assignment-response
-  .assignment-decline:not(:disabled):hover:not(
+  .assignment-decline:not(:disabled):is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
   ) {
   background: var(--panel);
@@ -251,17 +266,6 @@
   color: var(--ink);
 }
 
-.staffing-group-status {
-  display: inline-flex;
-  vertical-align: middle;
-  margin-right: 0;
-}
-.staffing-group[open] > summary .staffing-group-status {
-  display: none;
-}
-.staffing-add-role select {
-  margin: 0;
-}
 .dashboard-assignments {
   overflow: visible;
   flex-shrink: 0;
@@ -337,15 +341,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  vertical-align: middle;
+  flex-wrap: wrap;
 }
 .staffing-indicator svg {
   display: block;
-}
-.workspace-sidebar-item-heading:has(> .staffing-indicator) {
-  gap: 6px;
-  align-items: center;
-}
-.workspace-sidebar-has-icon:has(.staffing-indicator) small {
-  padding-left: 28px;
 }

@@ -1,12 +1,7 @@
 .responsive-shell {
   --sidebar-width: 260px;
-  --panel-ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --panel-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --sidebar-motion-duration: 240ms;
-  --sidebar-easing: var(--panel-ease-in);
-}
-.responsive-shell[data-sidebar-open="true"] {
-  --sidebar-easing: var(--panel-ease-out);
 }
 .hamburger-toggle {
   display: grid;
@@ -121,7 +116,9 @@
   text-decoration: none;
 }
 .sidebar-app-navigation
-  a:any-link:hover:not(:where([data-input-modality="touch"] *)) {
+  a:any-link:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
   background: var(--panel);
 }
 .generic-workspace,
@@ -168,7 +165,9 @@
 }
 .responsive-shell
   .app-sidebar
-  .slides-sidebar-row:hover:not(:where([data-input-modality="touch"] *)) {
+  .slides-sidebar-row:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
   background: var(--control);
   border-bottom-color: var(--line);
 }
@@ -308,7 +307,7 @@
 .responsive-shell .app-sidebar {
   width: 100%;
   overflow: hidden;
-  transition: flex-basis var(--sidebar-motion-duration) var(--sidebar-easing);
+  transition: flex-basis var(--sidebar-motion-duration) var(--panel-ease-out);
 }
 .responsive-shell .app-sidebar[data-open="false"] {
   flex-basis: 0;
@@ -320,7 +319,7 @@
 .responsive-shell .slides-console .shared-slides-layout,
 .responsive-shell .slides-console .slide-themes {
   transition: grid-template-columns var(--sidebar-motion-duration)
-    var(--sidebar-easing);
+    var(--panel-ease-out);
 }
 @media (max-width: 767px) {
   .responsive-shell .app-sidebar,
@@ -331,7 +330,7 @@
     transform: translateX(-100%);
     visibility: hidden;
     transition:
-      transform var(--sidebar-motion-duration) var(--sidebar-easing),
+      transform var(--sidebar-motion-duration) var(--panel-ease-out),
       visibility 0s linear var(--sidebar-motion-duration);
   }
   .responsive-shell .app-sidebar[data-open="true"] {
@@ -345,7 +344,7 @@
   .sidebar-scrim {
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--sidebar-motion-duration) var(--sidebar-easing);
+    transition: opacity var(--sidebar-motion-duration) var(--panel-ease-out);
   }
   .app-sidebar[data-open="true"] .sidebar-scrim {
     opacity: 1;
@@ -384,7 +383,7 @@
 
 .responsive-shell .app-sidebar-panel {
   transform: translateX(0);
-  transition: transform var(--sidebar-motion-duration) var(--sidebar-easing);
+  transition: transform var(--sidebar-motion-duration) var(--panel-ease-out);
 }
 .responsive-shell .app-sidebar[data-open="false"] > .app-sidebar-panel {
   transform: translateX(-100%);
@@ -451,7 +450,7 @@
 .responsive-shell
   .platform-app[data-appearance]
   .app-sidebar
-  .slides-sidebar-row:not(:disabled):hover:not(
+  .slides-sidebar-row:not(:disabled):is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
   ) {
   background: var(--control);
@@ -465,9 +464,10 @@
 .responsive-shell
   .platform-app[data-appearance]
   .app-sidebar
-  .slides-sidebar-row.selected:not(:disabled):hover:not(
-    :where([data-input-modality="touch"] *)
-  ) {
+  .slides-sidebar-row.selected:not(:disabled):is(
+    :hover,
+    [data-pointer-hover]
+  ):not(:where([data-input-modality="touch"] *)) {
   background: var(--cue-fill);
   border-left-color: var(--cue);
   border-bottom-color: var(--line);
@@ -587,7 +587,7 @@
   transform: translateX(-100%);
   visibility: hidden;
   transition:
-    transform var(--sidebar-motion-duration) var(--sidebar-easing),
+    transform var(--sidebar-motion-duration) var(--panel-ease-out),
     visibility 0s linear var(--sidebar-motion-duration);
 }
 .responsive-shell .charts-layout > .app-sidebar[data-open="true"] {
@@ -611,7 +611,7 @@
   z-index: 190;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--sidebar-motion-duration) var(--sidebar-easing);
+  transition: opacity var(--sidebar-motion-duration) var(--panel-ease-out);
 }
 .responsive-shell .charts-layout > .sidebar-scrim[data-open="true"] {
   opacity: 1;

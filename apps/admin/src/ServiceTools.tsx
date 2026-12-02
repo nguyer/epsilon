@@ -5,9 +5,9 @@ import { createPortal } from "react-dom";
 import { musicalKeyLabel } from "@church/music-model";
 import type { ServiceDetail } from "@church/planning-model";
 import { api } from "./api";
-import { AppIcon } from "./AppIcon";
+import { ActionPopover, type PopoverAction } from "./SidebarItemMenu";
 import { canAccess, useCurrentUser } from "./auth";
-import { Modal } from "./slides/Modal";
+import { Modal, ModalPresence } from "./slides/Modal";
 import { condenseLyrics, type LyricStanza } from "./print-lyrics";
 type SongLyrics = { itemId: string; title: string; stanzas: LyricStanza[] };
 const lyricFontSizes = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24];
@@ -57,260 +57,224 @@ export function ServiceTools({
         columns={columns}
       />
     ) : null;
+  const actions: PopoverAction[] = [
+    {
+      id: "print",
+      icon: "print",
+      label: tr("Print order of service"),
+      choose: () => setPrinting("order"),
+    },
+  ];
+  if (!plan.isTemplate) {
+    actions.push({
+      id: "lyrics",
+      icon: "lyricsSheet",
+      label: tr("Print lyrics sheet"),
+      disabled: !plan.items.some(
+        (item) => item.kind === "song" && item.arrangementId,
+      ),
+      choose: () =>
+        void act(async () =>
+          setPrinting(await api<SongLyrics[]>(`/services/${plan.id}/lyrics`)),
+        ),
+    });
+  }
+  if (!readOnly) {
+    actions.push(
+      {
+        id: "duplicate",
+        icon: "copy",
+        label: plan.isTemplate
+          ? tr("New service from template")
+          : tr("Duplicate service"),
+        disabled: !!(plan.isTemplate && plan.archivedAt),
+        choose: () => setDuplicating(true),
+      },
+      {
+        id: "archive",
+        icon: plan.archivedAt ? "restore" : "archive",
+        label: plan.archivedAt
+          ? tr("Restore {v0}", { v0: kind })
+          : tr("Archive {v0}", { v0: kind }),
+        choose: () =>
+          void act(async () =>
+            accept(
+              await api<ServiceDetail>(`/services/${plan.id}/archive`, "POST", {
+                revision: plan.revision,
+                archived: !plan.archivedAt,
+              }),
+            ),
+          ),
+      },
+    );
+  }
+  if (canAccess(current, "slides")) {
+    actions.push({
+      id: "slides",
+      label: tr("Open in Slides"),
+      icon: "popout",
+      href: `/slides/services/${plan.id}`,
+    });
+  }
   return (
-    <div
-      className="service-pane-actions"
-      role="group"
-      aria-label={tr("Service actions")}
-    >
-      {!readOnly && plan.isTemplate && (
-        <button
-          type="button"
-          className="template-create-action"
-          title={
-            plan.isTemplate
-              ? tr("New service from template")
-              : tr("Duplicate service")
-          }
-          aria-label={
-            plan.isTemplate
-              ? tr("New service from template")
-              : tr("Duplicate service")
-          }
-          disabled={busy || !!(plan.isTemplate && plan.archivedAt)}
-          onClick={() => setDuplicating(true)}
-        >
-          <AppIcon name="copy" />
-          {plan.isTemplate && <span>{tr("New service from template")}</span>}
-        </button>
-      )}
-      <button
-        type="button"
-        className="secondary"
-        title={tr("Print order of service")}
-        aria-label={tr("Print order of service")}
+    <>
+      <ActionPopover
+        label={tr("Service actions")}
+        icon="more"
+        className="plan-more"
         disabled={busy}
-        onClick={() => setPrinting("order")}
-      >
-        <AppIcon name="print" />
-      </button>
-      {!plan.isTemplate && (
-        <button
-          type="button"
-          className="secondary"
-          title={tr("Print lyrics sheet")}
-          aria-label={tr("Print lyrics sheet")}
-          disabled={
-            busy ||
-            !plan.items.some(
-              (item) => item.kind === "song" && item.arrangementId,
-            )
-          }
-          onClick={() =>
-            void act(async () =>
-              setPrinting(
-                await api<SongLyrics[]>(`/services/${plan.id}/lyrics`),
-              ),
-            )
-          }
-        >
-          <AppIcon name="lyricsSheet" />
-        </button>
-      )}
-      {!readOnly && !plan.isTemplate && (
-        <button
-          type="button"
-          className="secondary"
-          title={tr("Duplicate service")}
-          aria-label={tr("Duplicate service")}
-          disabled={busy}
-          onClick={() => setDuplicating(true)}
-        >
-          <AppIcon name="copy" />
-        </button>
-      )}
-      {!readOnly && (
-        <button
-          type="button"
-          className="secondary"
-          title={
-            plan.archivedAt
-              ? tr("Restore {v0}", { v0: kind })
-              : tr("Archive {v0}", { v0: kind })
-          }
-          aria-label={
-            plan.archivedAt
-              ? tr("Restore {v0}", { v0: kind })
-              : tr("Archive {v0}", { v0: kind })
-          }
-          disabled={busy}
-          onClick={() =>
-            void act(async () =>
-              accept(
-                await api<ServiceDetail>(
-                  `/services/${plan.id}/archive`,
-                  "POST",
-                  { revision: plan.revision, archived: !plan.archivedAt },
-                ),
-              ),
-            )
-          }
-        >
-          <AppIcon name={plan.archivedAt ? "restore" : "archive"} />
-        </button>
-      )}
-      {canAccess(current, "slides") && (
-        <a
-          className="service-pane-icon-link"
-          href={`/slides/services/${plan.id}`}
-          title={tr("Open in Slides")}
-          aria-label={tr("Open in Slides")}
-        >
-          <AppIcon name="popout" />
-        </a>
-      )}
-      {duplicating && (
-        <Modal
-          title={
-            plan.isTemplate
-              ? tr("New service from template")
-              : tr("Duplicate service")
-          }
-          busy={busy}
-          close={() => setDuplicating(false)}
-        >
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <form
-            className="planner-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void (async () => {
-                const ok = await act(async () =>
-                  accept(
-                    await api<ServiceDetail>(
-                      plan.isTemplate
-                        ? "/services"
-                        : `/services/${plan.id}/duplicate`,
-                      "POST",
-                      plan.isTemplate
-                        ? {
-                            title,
-                            serviceDate: date,
-                            serviceTypeId: plan.serviceTypeId,
-                            templateId: plan.id,
-                          }
-                        : { revision: plan.revision, title, serviceDate: date },
-                    ),
-                  ),
-                );
-                if (ok) setDuplicating(false);
-              })();
-            }}
-          >
-            <fieldset disabled={busy}>
-              <label>
-                {tr("Service title")}
-                <input
-                  required
-                  maxLength={200}
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-              </label>
-              <label>
-                {tr("Service date")}
-                <input
-                  required
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                />
-              </label>
-              <button>
-                {plan.isTemplate
-                  ? tr("Create service")
-                  : tr("Create duplicate")}
-              </button>
-            </fieldset>
-          </form>
-        </Modal>
-      )}
-      {printable && (
-        <>
+        actions={actions}
+      />
+      <ModalPresence>
+        {duplicating && (
           <Modal
             title={
-              printing === "order"
-                ? tr("Print order of service")
-                : tr("Print lyrics sheet")
+              plan.isTemplate
+                ? tr("New service from template")
+                : tr("Duplicate service")
             }
-            close={() => setPrinting(null)}
+            busy={busy}
+            close={() => setDuplicating(false)}
           >
-            <div className="print-controls">
-              {Array.isArray(printing) && (
-                <div className="print-lyrics-options">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={condensed}
-                      onChange={(e) => setCondensed(e.target.checked)}
-                    />
-                    {tr("Condense repeated lines and sections")}
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={showHeadings}
-                      onChange={(e) => setShowHeadings(e.target.checked)}
-                    />
-                    {tr("Include section headers")}
-                  </label>
-                  <div className="print-lyrics-layout">
-                    <label>
-                      {tr("Font size (pt)")}
-                      <select
-                        value={fontSize}
-                        onChange={(e) => setFontSize(Number(e.target.value))}
-                      >
-                        {lyricFontSizes.map((size) => (
-                          <option key={size} value={size}>
-                            {size.toLocaleString(getLanguage())}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      {tr("Number of columns")}
-                      <select
-                        value={columns}
-                        onChange={(e) => setColumns(Number(e.target.value))}
-                      >
-                        {lyricColumnCounts.map((count) => (
-                          <option key={count} value={count}>
-                            {count}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                </div>
-              )}
-              <button onClick={() => window.print()}>
-                {tr("Print / Save PDF")}
-              </button>
-            </div>
-            {printable}
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <form
+              className="planner-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void (async () => {
+                  const ok = await act(async () =>
+                    accept(
+                      await api<ServiceDetail>(
+                        plan.isTemplate
+                          ? "/services"
+                          : `/services/${plan.id}/duplicate`,
+                        "POST",
+                        plan.isTemplate
+                          ? {
+                              title,
+                              serviceDate: date,
+                              serviceTypeId: plan.serviceTypeId,
+                              templateId: plan.id,
+                            }
+                          : {
+                              revision: plan.revision,
+                              title,
+                              serviceDate: date,
+                            },
+                      ),
+                    ),
+                  );
+                  if (ok) setDuplicating(false);
+                })();
+              }}
+            >
+              <fieldset disabled={busy}>
+                <label>
+                  {tr("Service title")}
+                  <input
+                    required
+                    maxLength={200}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                  />
+                </label>
+                <label>
+                  {tr("Service date")}
+                  <input
+                    required
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                  />
+                </label>
+                <button>
+                  {plan.isTemplate
+                    ? tr("Create service")
+                    : tr("Create duplicate")}
+                </button>
+              </fieldset>
+            </form>
           </Modal>
-          {createPortal(
-            <section className="service-print">{printable}</section>,
-            document.body,
-          )}
-        </>
-      )}
-    </div>
+        )}
+      </ModalPresence>
+      <ModalPresence>
+        {printable && (
+          <>
+            <Modal
+              title={
+                printing === "order"
+                  ? tr("Print order of service")
+                  : tr("Print lyrics sheet")
+              }
+              close={() => setPrinting(null)}
+            >
+              <div className="print-controls">
+                {Array.isArray(printing) && (
+                  <div className="print-lyrics-options">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={condensed}
+                        onChange={(e) => setCondensed(e.target.checked)}
+                      />
+                      {tr("Condense repeated lines and sections")}
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={showHeadings}
+                        onChange={(e) => setShowHeadings(e.target.checked)}
+                      />
+                      {tr("Include section headers")}
+                    </label>
+                    <div className="print-lyrics-layout">
+                      <label>
+                        {tr("Font size (pt)")}
+                        <select
+                          value={fontSize}
+                          onChange={(e) => setFontSize(Number(e.target.value))}
+                        >
+                          {lyricFontSizes.map((size) => (
+                            <option key={size} value={size}>
+                              {size.toLocaleString(getLanguage())}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        {tr("Number of columns")}
+                        <select
+                          value={columns}
+                          onChange={(e) => setColumns(Number(e.target.value))}
+                        >
+                          {lyricColumnCounts.map((count) => (
+                            <option key={count} value={count}>
+                              {count}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                )}
+                <button onClick={() => window.print()}>
+                  {tr("Print / Save PDF")}
+                </button>
+              </div>
+              {printable}
+            </Modal>
+            {createPortal(
+              <section className="service-print">{printable}</section>,
+              document.body,
+            )}
+          </>
+        )}
+      </ModalPresence>
+    </>
   );
 }
 function PrintableLyrics({

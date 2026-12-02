@@ -1,3 +1,5 @@
+import { useConfirmation } from "./Confirmation";
+import { ModalPresence } from "./slides/Modal";
 import { ServiceStaffing } from "./ServiceStaffing";
 import { StaffingIndicator } from "./StaffingIndicator";
 import { plannerServiceGroups } from "./planner-service-groups";
@@ -11,12 +13,22 @@ import {
 } from "./SortableServiceItems";
 import { AddServiceItem } from "./slides/AddServiceItem";
 import { AppIcon } from "./AppIcon";
+import { ActionPopover, type PopoverAction } from "./SidebarItemMenu";
 import { WorkspaceTabs, WorkspaceSidebar } from "./WorkspaceNavigation";
-import { ServiceTypeManager } from "./ServiceTypeManager";
-import type { ServiceType } from "@church/planning-model";
-import { useEffect, useRef, useState } from "react";
+import {
+  ServiceTypeManager,
+  type ServiceTypeCatalog,
+} from "./ServiceTypeManager";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type {
   ServicePlan,
+  ServiceType,
   ServiceDetail,
   ServiceInput,
   ServiceItem,
@@ -41,6 +53,8 @@ function timeAt(start: string, elapsed: number) {
 }
 const itemName = (item: ServiceItem) =>
   item.title || item.songTitle || tr("Song");
+const emptyTypeCatalog: ServiceTypeCatalog = { types: [], themes: [] };
+
 export function ServicePlanner({
   readOnly,
   openSong,
@@ -48,6 +62,7 @@ export function ServicePlanner({
   readOnly: boolean;
   openSong: (songId: string, arrangementId: string | null) => void;
 }) {
+  const confirmAction = useConfirmation();
   const [plans, setPlans] = useState<ServicePlan[]>([]),
     [songs, setSongs] = useState<Song[]>([]),
     [plan, setPlan] = useState<ServiceDetail | null>(null);
@@ -59,9 +74,10 @@ export function ServicePlanner({
       new URLSearchParams(location.search).get("tab") === "types",
     ),
     [typeBusy, setTypeBusy] = useState(false),
-    [types, setTypes] = useState<ServiceType[]>([]);
+    [typeCatalog, setTypeCatalog] = useState<ServiceTypeCatalog | null>(null);
+  const types = (typeCatalog ?? emptyTypeCatalog).types;
   async function loadTypes() {
-    setTypes((await api<{ types: ServiceType[] }>("/service-types")).types);
+    setTypeCatalog(await api<ServiceTypeCatalog>("/service-types"));
   }
   const typeFilter = useServiceTypeFilter("plans", types);
   const [busy, setBusy] = useState(false),
@@ -74,6 +90,13 @@ export function ServicePlanner({
     template: boolean;
   } | null>(null);
   const alive = useRef(true);
+  const selection = useRef<AbortController | null>(null);
+  const detailPane = useRef<HTMLElement>(null);
+  const [catalogReady, setCatalogReady] = useState(false);
+  const [loadingPlan, setLoadingPlan] = useState(false);
+  useLayoutEffect(() => {
+    if (detailPane.current) detailPane.current.scrollTop = 0;
+  }, [plan?.id, creating, manageTypes]);
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -93,17 +116,19 @@ export function ServicePlanner({
       const [services, library] = await Promise.all([
         api<ServicePlan[]>("/services?archived=all&templates=include"),
         api<Song[]>("/songs"),
+        loadTypes(),
       ]);
-      await loadTypes();
       if (alive.current) {
         setPlans(services);
         setSongs(library);
+        setCatalogReady(true);
         const id = routeId("plans");
         if (id) accept(await api<ServiceDetail>(`/services/${id}`));
       }
     });
     return () => {
       alive.current = false;
+      selection.current?.abort();
     };
   }, []);
   function accept(next: ServiceDetail) {
@@ -115,39 +140,100 @@ export function ServicePlanner({
     });
     setPlans((current) => [...current.filter((p) => p.id !== next.id), next]);
   }
+  function cancelSelection() {
+    selection.current?.abort();
+    selection.current = null;
+    setLoadingPlan(false);
+  }
+
   function select(id: string) {
-    void run(async () => {
-      const next = await api<ServiceDetail>("/services/" + id);
-      if (alive.current) {
+    if (plan?.id === id && !creating && !manageTypes) {
+      cancelSelection();
+      return;
+    }
+    selection.current?.abort();
+    const request = new AbortController();
+    selection.current = request;
+    setLoadingPlan(true);
+    setError("");
+    void api<ServiceDetail>("/services/" + id, "GET", undefined, request.signal)
+      .then((next) => {
+        if (request.signal.aborted || !alive.current) return;
+        // Commit the sidebar tab and detail together when the plan is ready.
         accept(next);
         setManageTypes(false);
         setCreating(false);
         setEditing(null);
         setAdding(null);
-      }
-    });
+      })
+      .catch((error: Error) => {
+        if (!request.signal.aborted && alive.current) setError(error.message);
+      })
+      .finally(() => {
+        if (selection.current === request && alive.current) {
+          selection.current = null;
+          setLoadingPlan(false);
+        }
+      });
   }
   async function change(path: string, method: string, body: unknown) {
     return run(async () =>
       accept(await api<ServiceDetail>(path, method, body)),
     );
   }
-  const visiblePlans = plans.filter(
-    (p) =>
-      Boolean(p.archivedAt) === showArchived &&
-      !!p.isTemplate === viewTemplates &&
-      matchesServiceType(p, typeFilter.selection),
-  );
-  const serviceGroups = plannerServiceGroups(visiblePlans);
-  const listedPlans = viewTemplates
-    ? [...visiblePlans].sort((a, b) =>
-        a.title.localeCompare(b.title, getLanguage()),
-      )
-    : serviceGroups.upcoming;
+  function listsFor(templates: boolean) {
+    const visible = plans.filter(
+      (p) =>
+        Boolean(p.archivedAt) === showArchived &&
+        !!p.isTemplate === templates &&
+        matchesServiceType(p, typeFilter.selection),
+    );
+    if (templates) {
+      return {
+        listed: visible.sort((a, b) =>
+          a.title.localeCompare(b.title, getLanguage()),
+        ),
+        past: [],
+      };
+    }
+    const groups = plannerServiceGroups(visible);
+    return { listed: groups.upcoming, past: groups.past };
+  }
+  const { listed: listedPlans, past: pastPlans } = listsFor(viewTemplates);
+  const firstPlan = listedPlans[0] ?? pastPlans[0];
+  const activeTab = manageTypes
+    ? "types"
+    : viewTemplates
+      ? "templates"
+      : "services";
+
+  function chooseTab(tab: string) {
+    if (tab === activeTab && !creating && !error) {
+      cancelSelection();
+      return;
+    }
+    if (tab !== "types") {
+      const { listed, past } = listsFor(tab === "templates");
+      const first = listed[0] ?? past[0];
+      if (first) {
+        select(first.id);
+        return;
+      }
+    }
+    cancelSelection();
+    setManageTypes(tab === "types");
+    setViewTemplates(tab === "templates");
+    setCreating(false);
+    setPlan(null);
+    setEditing(null);
+    setAdding(null);
+    setError("");
+    writeRoute("/plans", { tab: tab === "services" ? undefined : tab });
+  }
   const sidebarItem = (service: ServicePlan) => ({
     id: service.id,
     label: service.title,
-    icon:
+    trailingIcon:
       service.staffingStatus && service.staffingStatus !== "empty" ? (
         <StaffingIndicator status={service.staffingStatus} />
       ) : undefined,
@@ -158,21 +244,11 @@ export function ServicePlanner({
         : prettyDate(service.serviceDate)) +
       (service.startTime ? " · " + service.startTime : ""),
   });
+  const firstPlanId = firstPlan?.id;
   useEffect(() => {
-    if (busy || creating || manageTypes || plan || error) return;
-    const first = listedPlans[0] ?? serviceGroups.past[0];
-    if (first) select(first.id);
-  }, [
-    plans,
-    busy,
-    creating,
-    manageTypes,
-    plan,
-    error,
-    showArchived,
-    viewTemplates,
-    typeFilter.selection,
-  ]);
+    if (busy || loadingPlan || creating || manageTypes || plan || error) return;
+    if (firstPlanId) select(firstPlanId);
+  }, [firstPlanId, busy, loadingPlan, creating, manageTypes, plan, error]);
   const root = plan ? "/services/" + plan.id : "";
   const total =
     plan?.items.reduce((sum, item) => sum + item.durationMinutes, 0) ?? 0;
@@ -208,18 +284,15 @@ export function ServicePlanner({
           { id: "templates", label: tr("Templates") },
           { id: "types", label: tr("Service Types") },
         ]}
-        value={manageTypes ? "types" : viewTemplates ? "templates" : "services"}
+        value={activeTab}
         disabled={busy || typeBusy}
-        choose={(tab) => {
-          setManageTypes(tab === "types");
-          setViewTemplates(tab === "templates");
-          setCreating(false);
-          setPlan(null);
-          setEditing(null);
-          setError("");
-          writeRoute("/plans", { tab: tab === "services" ? undefined : tab });
-        }}
+        choose={chooseTab}
       />
+      {(busy || loadingPlan) && (
+        <p className="planner-inline-status" role="status">
+          {tr("Saving or loading service…")}
+        </p>
+      )}
       {readOnly && (
         <p className="device-banner">
           {tr(
@@ -227,401 +300,466 @@ export function ServicePlanner({
           )}
         </p>
       )}
-      {manageTypes ? (
-        <ServiceTypeManager
-          changed={loadTypes}
-          readOnly={readOnly}
-          onBusyChange={setTypeBusy}
-        />
-      ) : (
-        <div className="people-layout">
-          <WorkspaceSidebar
-            tools={<ServiceTypeFilter filter={typeFilter} disabled={busy} />}
-            label={viewTemplates ? tr("Templates") : tr("Services")}
-            items={listedPlans.map(sidebarItem)}
-            sections={
-              viewTemplates
-                ? []
-                : [
-                    {
-                      id: "past",
-                      label: tr("Past services"),
-                      items: serviceGroups.past.map(sidebarItem),
-                    },
-                  ]
-            }
-            selected={plan?.id}
-            choose={select}
-            disabled={busy}
-            addLabel={viewTemplates ? tr("Add template") : tr("Add service")}
-            add={
-              readOnly
-                ? undefined
-                : () => {
-                    setCreating(true);
-                    setPlan(null);
-                    writeRoute("/plans", {
-                      tab: viewTemplates ? "templates" : undefined,
-                    });
-                    setEditing(null);
-                    setError("");
-                  }
-            }
-            filters={
-              <label>
-                <input
-                  type="checkbox"
-                  checked={showArchived}
-                  onChange={(e) => setShowArchived(e.target.checked)}
-                />
-                {viewTemplates
-                  ? tr("Show archived templates")
-                  : tr("Show archived services")}
-              </label>
-            }
-          />
-          <section className="people-detail planner-content">
-            {error && (
+      <div className="people-layout">
+        {manageTypes ? (
+          typeCatalog ? (
+            <ServiceTypeManager
+              catalog={typeCatalog}
+              changed={loadTypes}
+              pending={loadingPlan}
+              navigationError={error}
+              readOnly={readOnly}
+              onBusyChange={setTypeBusy}
+            />
+          ) : error ? (
+            <section className="people-detail planner-content">
               <p className="error" role="alert">
                 {error}
               </p>
-            )}
-            {busy && (
-              <p
-                className={
-                  plan && !creating ? "planner-inline-status" : undefined
-                }
-                role="status"
-              >
-                {tr("Saving or loading service…")}
-              </p>
-            )}
-            {creating ? (
-              <>
-                <small>{tr("NEW SERVICE")}</small>
-                <h2>
+            </section>
+          ) : null
+        ) : (
+          <>
+            <WorkspaceSidebar
+              tools={<ServiceTypeFilter filter={typeFilter} disabled={busy} />}
+              label={viewTemplates ? tr("Templates") : tr("Services")}
+              items={listedPlans.map(sidebarItem)}
+              sections={
+                viewTemplates
+                  ? []
+                  : [
+                      {
+                        id: "past",
+                        label: tr("Past services"),
+                        items: pastPlans.map(sidebarItem),
+                      },
+                    ]
+              }
+              selected={plan?.id}
+              choose={select}
+              disabled={busy}
+              addLabel={viewTemplates ? tr("Add template") : tr("Add service")}
+              add={
+                readOnly
+                  ? undefined
+                  : () => {
+                      cancelSelection();
+                      setError("");
+                      setCreating(true);
+                      setPlan(null);
+                      writeRoute("/plans", {
+                        tab: viewTemplates ? "templates" : undefined,
+                      });
+                      setEditing(null);
+                      setAdding(null);
+                    }
+              }
+              filters={
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={showArchived}
+                    onChange={(e) => setShowArchived(e.target.checked)}
+                  />
                   {viewTemplates
-                    ? tr("Build a template")
-                    : tr("Build a service")}
-                </h2>
-                <MetadataForm
-                  template={viewTemplates}
-                  types={types}
-                  templates={plans.filter((p) => p.isTemplate && !p.archivedAt)}
-                  busy={busy}
-                  save={(data) =>
-                    run(async () => {
-                      accept(
-                        await api<ServiceDetail>("/services", "POST", data),
-                      );
-                      setCreating(false);
-                      setShowArchived(false);
-                    })
-                  }
-                />
-              </>
-            ) : plan ? (
-              <>
-                <div className="service-pane-heading">
-                  <ServiceHeading
-                    key={plan.id}
-                    plan={plan}
-                    editable={!readOnly && !plan.archivedAt}
+                    ? tr("Show archived templates")
+                    : tr("Show archived services")}
+                </label>
+              }
+            />
+            <section
+              ref={detailPane}
+              className="people-detail planner-content"
+              aria-busy={busy || loadingPlan}
+              inert={loadingPlan}
+            >
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+              {creating ? (
+                <>
+                  <small>{tr("NEW SERVICE")}</small>
+                  <h2>
+                    {viewTemplates
+                      ? tr("Build a template")
+                      : tr("Build a service")}
+                  </h2>
+                  <MetadataForm
+                    template={viewTemplates}
+                    types={types}
+                    templates={plans.filter(
+                      (p) => p.isTemplate && !p.archivedAt,
+                    )}
                     busy={busy}
-                    save={(fields) =>
-                      change(root, "PUT", {
-                        title: plan.title,
-                        serviceDate: plan.serviceDate,
-                        startTime: plan.startTime,
-                        location: plan.location,
-                        notes: plan.notes,
-                        isTemplate: !!plan.isTemplate,
-                        serviceTypeId: plan.serviceTypeId ?? null,
-                        ...fields,
-                        revision: plan.revision,
+                    save={(data) =>
+                      run(async () => {
+                        accept(
+                          await api<ServiceDetail>("/services", "POST", data),
+                        );
+                        setCreating(false);
+                        setShowArchived(false);
                       })
                     }
                   />
-                  <ServiceTools
-                    key={plan.id}
-                    plan={plan}
-                    readOnly={readOnly}
-                    busy={busy}
-                    act={run}
-                    error={error}
-                    accept={(next) => {
-                      accept(next);
-                      setShowArchived(Boolean(next.archivedAt));
-                      setEditing(null);
-                    }}
-                  />
-                </div>
-                {plan.archivedAt && (
-                  <p className="device-banner">
-                    {plan.isTemplate
-                      ? tr("Archived template. Restore it to make changes.")
-                      : tr("Archived service. Restore it to make changes.")}
-                  </p>
-                )}
-                {plan.notes && <p className="plan-notes">{plan.notes}</p>}
-                <ServiceStaffing
-                  key={`staffing:${plan.id}`}
-                  plan={plan}
-                  readOnly={readOnly || !!plan.archivedAt}
-                  changed={async () =>
-                    accept(await api<ServiceDetail>(`/services/${plan.id}`))
-                  }
-                />
-                <p className="plan-summary">
-                  {plan.items.length} {tr("items ·")} {total}{" "}
-                  {tr("estimated minutes")}
-                  {unspecified
-                    ? tr(" · {v0} without an estimate", { v0: unspecified })
-                    : ""}
-                </p>
-                {!plan.items.length && (
-                  <div className="plan-empty">
-                    <h3>{tr("Order of Service")}</h3>
-                    <p>
-                      {tr(
-                        "The are currently no items in this service. Add an item below to get started building your service.",
-                      )}
-                    </p>
+                </>
+              ) : plan ? (
+                <>
+                  <div
+                    className="service-pane-heading"
+                    key={"heading:" + plan.id}
+                  >
+                    <ServiceHeading
+                      plan={plan}
+                      editable={!readOnly && !plan.archivedAt}
+                      busy={busy}
+                      save={(fields) =>
+                        change(root, "PUT", {
+                          title: plan.title,
+                          serviceDate: plan.serviceDate,
+                          startTime: plan.startTime,
+                          location: plan.location,
+                          notes: plan.notes,
+                          isTemplate: !!plan.isTemplate,
+                          serviceTypeId: plan.serviceTypeId ?? null,
+                          ...fields,
+                          revision: plan.revision,
+                        })
+                      }
+                    />
+                    <ServiceTools
+                      plan={plan}
+                      readOnly={readOnly}
+                      busy={busy}
+                      act={run}
+                      error={error}
+                      accept={(next) => {
+                        accept(next);
+                        setShowArchived(Boolean(next.archivedAt));
+                        setEditing(null);
+                      }}
+                    />
                   </div>
-                )}
-                <SortableServiceItems
-                  key={plan.id}
-                  ids={plan.items.map((i) => i.id)}
-                  revision={plan.revision}
-                  disabled={busy || readOnly || !!plan.archivedAt}
-                  reorder={(ids, revision) => void reorderItems(ids, revision)}
-                >
-                  {plan.items.map((item, index) => {
-                    const elapsed = plan.items
-                      .slice(0, index)
-                      .reduce((sum, i) => sum + i.durationMinutes, 0);
-                    return (
-                      <SortableServiceItem
-                        key={item.id}
-                        id={item.id}
-                        label={itemName(item)}
-                        disabled={
-                          busy ||
-                          readOnly ||
-                          !!plan.archivedAt ||
-                          editing === item.id
-                        }
-                      >
-                        <div className="service-item-heading">
-                          <span
-                            className="service-item-kind"
-                            role="img"
-                            aria-label={tr(
-                              item.kind.charAt(0).toUpperCase() +
-                                item.kind.slice(1),
-                            )}
-                            title={tr(
-                              item.kind.charAt(0).toUpperCase() +
-                                item.kind.slice(1),
-                            )}
-                          >
-                            <SlidesIcon name={item.kind} />
-                          </span>
-                          <div className="service-item-description">
-                            <h3 id={"plan-item-title-" + item.id}>
-                              {itemName(item)}
-                            </h3>
-                            <small>
-                              {tr(
+                  {plan.archivedAt && (
+                    <p className="device-banner">
+                      {plan.isTemplate
+                        ? tr("Archived template. Restore it to make changes.")
+                        : tr("Archived service. Restore it to make changes.")}
+                    </p>
+                  )}
+                  {plan.notes && <p className="plan-notes">{plan.notes}</p>}
+                  <ServiceStaffing
+                    key={`staffing:${plan.id}`}
+                    plan={plan}
+                    readOnly={readOnly || !!plan.archivedAt}
+                    changed={async () =>
+                      accept(await api<ServiceDetail>(`/services/${plan.id}`))
+                    }
+                  />
+                  <p className="plan-summary">
+                    {plan.items.length} {tr("items ·")} {total}{" "}
+                    {tr("estimated minutes")}
+                    {unspecified
+                      ? tr(" · {v0} without an estimate", { v0: unspecified })
+                      : ""}
+                  </p>
+                  {!plan.items.length && (
+                    <div className="plan-empty">
+                      <h3>{tr("Order of Service")}</h3>
+                      <p>
+                        {tr(
+                          "The are currently no items in this service. Add an item below to get started building your service.",
+                        )}
+                      </p>
+                    </div>
+                  )}
+                  <SortableServiceItems
+                    key={plan.id}
+                    ids={plan.items.map((i) => i.id)}
+                    revision={plan.revision}
+                    disabled={busy || readOnly || !!plan.archivedAt}
+                    reorder={(ids, revision) =>
+                      void reorderItems(ids, revision)
+                    }
+                  >
+                    {plan.items.map((item, index) => {
+                      const elapsed = plan.items
+                        .slice(0, index)
+                        .reduce((sum, i) => sum + i.durationMinutes, 0);
+                      const itemActions: PopoverAction[] = [];
+                      const songId = item.songId;
+                      if (songId) {
+                        itemActions.push({
+                          id: "arrangement",
+                          icon: "music",
+                          label: tr("Open arrangement"),
+                          choose: () => openSong(songId, item.arrangementId),
+                        });
+                      }
+                      if (!readOnly && !plan.archivedAt) {
+                        itemActions.push(
+                          {
+                            id: "duplicate",
+                            icon: "copy",
+                            label: tr("Duplicate item"),
+                            disabled: plan.items.length >= 200,
+                            choose: () =>
+                              void change(
+                                root + "/items/" + item.id + "/duplicate",
+                                "POST",
+                                {
+                                  revision: plan.revision,
+                                },
+                              ),
+                          },
+                          {
+                            id: "remove",
+                            icon: "trash",
+                            label: tr("Remove item"),
+                            choose: async () => {
+                              if (
+                                await confirmAction(
+                                  tr("Remove “{v0}” from this service?", {
+                                    v0: itemName(item),
+                                  }),
+                                )
+                              ) {
+                                void change(
+                                  root + "/items/" + item.id,
+                                  "DELETE",
+                                  {
+                                    revision: plan.revision,
+                                  },
+                                );
+                              }
+                            },
+                          },
+                        );
+                      }
+                      return (
+                        <SortableServiceItem
+                          key={item.id}
+                          id={item.id}
+                          label={itemName(item)}
+                          disabled={
+                            busy ||
+                            readOnly ||
+                            !!plan.archivedAt ||
+                            editing === item.id
+                          }
+                        >
+                          <div className="service-item-heading">
+                            <span
+                              className="service-item-kind"
+                              role="img"
+                              aria-label={tr(
                                 item.kind.charAt(0).toUpperCase() +
                                   item.kind.slice(1),
-                              ).toLocaleUpperCase()}
-                              {plan.startTime
-                                ? tr(" · est. ") +
-                                  timeAt(plan.startTime, elapsed)
-                                : ""}
-                            </small>
-                            {item.kind === "song" && item.arrangementId && (
-                              <p className="muted">
-                                {item.songTitle} · {item.arrangementName}{" "}
-                                {tr("· Key")}{" "}
-                                {musicalKeyLabel(item.musicalKey ?? "")}
+                              )}
+                              title={tr(
+                                item.kind.charAt(0).toUpperCase() +
+                                  item.kind.slice(1),
+                              )}
+                            >
+                              <SlidesIcon name={item.kind} />
+                            </span>
+                            <div className="service-item-description">
+                              <h3 id={"plan-item-title-" + item.id}>
+                                {itemName(item)}
+                              </h3>
+                              <small>
+                                {tr(
+                                  item.kind.charAt(0).toUpperCase() +
+                                    item.kind.slice(1),
+                                ).toLocaleUpperCase()}
+                                {plan.startTime
+                                  ? tr(" · est. ") +
+                                    timeAt(plan.startTime, elapsed)
+                                  : ""}
+                              </small>
+                              {item.kind === "song" && item.arrangementId && (
+                                <p className="muted">
+                                  {item.songTitle} · {item.arrangementName}{" "}
+                                  {tr("· Key")}{" "}
+                                  {musicalKeyLabel(item.musicalKey ?? "")}
+                                </p>
+                              )}
+                              {item.notes && (
+                                <p className="plan-notes">{item.notes}</p>
+                              )}
+                              <p className="item-duration">
+                                {item.durationMinutes
+                                  ? item.durationMinutes + tr(" min")
+                                  : tr("No estimate")}
                               </p>
-                            )}
-                            {item.notes && (
-                              <p className="plan-notes">{item.notes}</p>
-                            )}
-                            <p className="item-duration">
-                              {item.durationMinutes
-                                ? item.durationMinutes + tr(" min")
-                                : tr("No estimate")}
-                            </p>
-                          </div>
-                          <div
-                            className="service-item-actions"
-                            role="group"
-                            aria-label={tr("Actions for {v0}", {
-                              v0: itemName(item),
-                            })}
-                          >
-                            {item.songId && (
-                              <button
-                                type="button"
-                                className="secondary"
+                            </div>
+                            {itemActions.length > 0 && (
+                              <ActionPopover
+                                label={tr("Actions for {v0}", {
+                                  v0: itemName(item),
+                                })}
+                                icon="more"
+                                className="plan-more"
                                 disabled={busy}
-                                aria-label={tr("Open arrangement")}
-                                title={tr("Open arrangement")}
-                                onClick={() =>
-                                  openSong(item.songId!, item.arrangementId)
-                                }
-                              >
-                                <AppIcon name="music" />
-                              </button>
+                                actions={itemActions}
+                              />
                             )}
                             {!readOnly && !plan.archivedAt && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="secondary"
-                                  disabled={busy || plan.items.length >= 200}
-                                  aria-label={tr("Duplicate item")}
-                                  title={tr("Duplicate item")}
-                                  onClick={() =>
-                                    void change(
-                                      `${root}/items/${item.id}/duplicate`,
-                                      "POST",
-                                      { revision: plan.revision },
-                                    )
-                                  }
-                                >
-                                  <AppIcon name="copy" />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="secondary"
-                                  disabled={busy}
-                                  aria-label={tr("Remove item")}
-                                  title={tr("Remove item")}
-                                  onClick={() => {
-                                    if (
-                                      confirm(
-                                        tr("Remove “{v0}” from this service?", {
-                                          v0: itemName(item),
-                                        }),
-                                      )
-                                    )
-                                      void change(
-                                        root + "/items/" + item.id,
-                                        "DELETE",
-                                        { revision: plan.revision },
-                                      );
-                                  }}
-                                >
-                                  <AppIcon name="trash" />
-                                </button>
-                              </>
+                              <button
+                                type="button"
+                                className="service-item-toggle"
+                                data-service-item-toggle
+                                data-no-press-feedback
+                                aria-controls={"plan-item-editor-" + item.id}
+                                aria-labelledby={"plan-item-title-" + item.id}
+                                aria-expanded={editing === item.id}
+                                disabled={busy}
+                                onClick={() =>
+                                  setEditing(
+                                    editing === item.id ? null : item.id,
+                                  )
+                                }
+                              />
                             )}
                           </div>
                           {!readOnly && !plan.archivedAt && (
-                            <button
-                              type="button"
-                              className="service-item-toggle"
-                              data-service-item-toggle
-                              aria-labelledby={"plan-item-title-" + item.id}
-                              aria-expanded={editing === item.id}
-                              disabled={busy}
-                              onClick={() =>
-                                setEditing(editing === item.id ? null : item.id)
-                              }
-                            />
+                            <ServiceItemDisclosure
+                              id={"plan-item-editor-" + item.id}
+                              open={editing === item.id}
+                            >
+                              <ItemForm
+                                template={!!plan.isTemplate}
+                                value={item}
+                                songs={songs}
+                                busy={busy}
+                                save={async (data) => {
+                                  const ok = await change(
+                                    root + "/items/" + item.id,
+                                    "PUT",
+                                    { revision: plan.revision, item: data },
+                                  );
+                                  if (ok) setEditing(null);
+                                  return ok;
+                                }}
+                              />
+                            </ServiceItemDisclosure>
                           )}
-                        </div>
-                        {editing === item.id &&
-                          !readOnly &&
-                          !plan.archivedAt && (
-                            <div className="service-item-editor">
-                              <div>
-                                <ItemForm
-                                  template={!!plan.isTemplate}
-                                  value={item}
-                                  songs={songs}
-                                  busy={busy}
-                                  save={async (data) => {
-                                    const ok = await change(
-                                      root + "/items/" + item.id,
-                                      "PUT",
-                                      { revision: plan.revision, item: data },
-                                    );
-                                    if (ok) setEditing(null);
-                                    return ok;
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          )}
-                      </SortableServiceItem>
-                    );
-                  })}
-                </SortableServiceItems>
-                {!readOnly && !plan.archivedAt && (
-                  <button
-                    type="button"
-                    className="planner-add-item"
-                    disabled={busy || plan.items.length >= 200}
-                    onClick={() =>
-                      setAdding({
-                        id: plan.id,
-                        revision: plan.revision,
-                        template: !!plan.isTemplate,
-                      })
-                    }
-                  >
-                    <AppIcon name="add" />
-                    {tr("Add item")}
-                  </button>
-                )}
-              </>
-            ) : (
-              <p className="planner-empty">
-                {viewTemplates
-                  ? tr("Select a template or add a new template.")
-                  : tr("Select a service or add a new service.")}
-              </p>
-            )}
-          </section>
-        </div>
-      )}
-      {adding && (
-        <AddServiceItem
-          key={adding.id}
-          template={adding.template}
-          revision={adding.revision}
-          busy={busy}
-          close={() => {
-            if (!busy) setAdding(null);
-          }}
-          reload={async () => {
-            const fresh = await api<ServiceDetail>(`/services/${adding.id}`);
-            accept(fresh);
-            return fresh.revision;
-          }}
-          save={async (item, revision) => {
-            setBusy(true);
-            try {
-              const next = await api<ServiceDetail>(
-                `/services/${adding.id}/items`,
-                "POST",
-                { revision, item },
-              );
-              accept(next);
-              setAdding(null);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        />
-      )}
+                        </SortableServiceItem>
+                      );
+                    })}
+                  </SortableServiceItems>
+                  {!readOnly && !plan.archivedAt && (
+                    <button
+                      type="button"
+                      className="planner-add-item"
+                      aria-label={tr("Add item")}
+                      title={tr("Add item")}
+                      disabled={busy || plan.items.length >= 200}
+                      onClick={() =>
+                        setAdding({
+                          id: plan.id,
+                          revision: plan.revision,
+                          template: !!plan.isTemplate,
+                        })
+                      }
+                    >
+                      <AppIcon name="add" />
+                      {tr("Item")}
+                    </button>
+                  )}
+                </>
+              ) : catalogReady &&
+                !busy &&
+                !loadingPlan &&
+                (!firstPlan || error) ? (
+                <p className="planner-empty">
+                  {viewTemplates
+                    ? tr("Select a template or add a new template.")
+                    : tr("Select a service or add a new service.")}
+                </p>
+              ) : null}
+            </section>
+          </>
+        )}
+      </div>
+      <ModalPresence>
+        {adding && (
+          <AddServiceItem
+            key={adding.id}
+            template={adding.template}
+            revision={adding.revision}
+            busy={busy}
+            close={() => {
+              if (!busy) setAdding(null);
+            }}
+            reload={async () => {
+              const fresh = await api<ServiceDetail>(`/services/${adding.id}`);
+              accept(fresh);
+              return fresh.revision;
+            }}
+            save={async (item, revision) => {
+              setBusy(true);
+              try {
+                const next = await api<ServiceDetail>(
+                  `/services/${adding.id}/items`,
+                  "POST",
+                  { revision, item },
+                );
+                accept(next);
+                setAdding(null);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        )}
+      </ModalPresence>
     </main>
+  );
+}
+
+function ServiceItemDisclosure({
+  id,
+  open,
+  children,
+}: {
+  id: string;
+  open: boolean;
+  children: ReactNode;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const [retained, setRetained] = useState(open);
+  if (open && !retained) setRetained(true);
+
+  useLayoutEffect(() => {
+    if (open || !retained || !panel.current) return;
+    const animations = panel.current.getAnimations();
+    if (!animations.length) {
+      setRetained(false);
+      return;
+    }
+    let closing = true;
+    void Promise.allSettled(
+      animations.map((animation) => animation.finished),
+    ).then(() => {
+      if (closing) setRetained(false);
+    });
+    return () => {
+      closing = false;
+    };
+  }, [open, retained]);
+
+  return (
+    <div
+      ref={panel}
+      id={id}
+      className="service-item-editor"
+      data-expanded={open}
+      inert={!open}
+    >
+      <div>{(open || retained) && children}</div>
+    </div>
   );
 }
 

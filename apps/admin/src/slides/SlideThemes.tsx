@@ -21,7 +21,7 @@ import {
 import { SlideEditor, type SlideEditorHandle } from "./SlideEditor";
 import { SidebarRow } from "./SidebarRow";
 import { SlidesIcon } from "./SlidesIcon";
-import { Modal } from "./Modal";
+import { Modal, ModalPresence } from "./Modal";
 import { writeRoute } from "../routes";
 export { mergeThemeCatalog } from "./theme-catalog";
 export const SlideThemes = forwardRef<
@@ -84,7 +84,10 @@ export const SlideThemes = forwardRef<
   }
   useImperativeHandle(
     ref,
-    () => ({ flush: async () => (await editor.current?.flush()) !== false }),
+    () => ({
+      flush: async () => (await editor.current?.flush()) !== false,
+      hasChanges: () => editor.current?.hasChanges() ?? false,
+    }),
     [],
   );
   async function leave() {
@@ -316,82 +319,84 @@ export const SlideThemes = forwardRef<
       <aside className="theme-format">
         <div ref={setSidebar} />
       </aside>
-      {dialog && (
-        <Modal
-          title={
-            dialog === "create"
-              ? tr("Create theme")
-              : dialog === "rename"
-                ? tr("Rename theme")
-                : tr("Delete theme")
-          }
-          close={() => {
-            setDialog(null);
-            setError("");
-          }}
-          busy={busy}
-          alert={dialog === "delete"}
-        >
-          <form
-            className="theme-dialog-form"
-            onSubmit={dialog === "create" ? create : manage}
+      <ModalPresence>
+        {dialog && (
+          <Modal
+            title={
+              dialog === "create"
+                ? tr("Create theme")
+                : dialog === "rename"
+                  ? tr("Rename theme")
+                  : tr("Delete theme")
+            }
+            close={() => {
+              setDialog(null);
+              setError("");
+            }}
+            busy={busy}
+            alert={dialog === "delete"}
           >
-            {dialog === "delete" ? (
-              <p>
-                {tr("Delete “")}
-                {target?.name}”?
-              </p>
-            ) : (
-              <label>
-                {tr("Theme name")}
-                <input
-                  autoFocus
-                  required
-                  maxLength={100}
-                  value={name}
+            <form
+              className="theme-dialog-form"
+              onSubmit={dialog === "create" ? create : manage}
+            >
+              {dialog === "delete" ? (
+                <p>
+                  {tr("Delete “")}
+                  {target?.name}”?
+                </p>
+              ) : (
+                <label>
+                  {tr("Theme name")}
+                  <input
+                    autoFocus
+                    required
+                    maxLength={100}
+                    value={name}
+                    disabled={busy}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+              )}
+              {dialog === "create" && (
+                <label className="format-toggle">
+                  <input
+                    type="checkbox"
+                    checked={copy}
+                    disabled={busy}
+                    onChange={(e) => setCopy(e.target.checked)}
+                  />
+                  {tr("Copy the current theme")}
+                </label>
+              )}
+              {error && <p role="alert">{error}</p>}
+              <div className="modal-actions">
+                <button
+                  type="button"
                   disabled={busy}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
-            )}
-            {dialog === "create" && (
-              <label className="format-toggle">
-                <input
-                  type="checkbox"
-                  checked={copy}
-                  disabled={busy}
-                  onChange={(e) => setCopy(e.target.checked)}
-                />
-                {tr("Copy the current theme")}
-              </label>
-            )}
-            {error && <p role="alert">{error}</p>}
-            <div className="modal-actions">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setDialog(null);
-                  setError("");
-                }}
-              >
-                {tr("Cancel")}
-              </button>
-              <button
-                disabled={
-                  busy || !connected || (dialog !== "delete" && !name.trim())
-                }
-              >
-                {dialog === "create"
-                  ? tr("Create theme")
-                  : dialog === "rename"
-                    ? tr("Save name")
-                    : tr("Delete theme")}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
+                  onClick={() => {
+                    setDialog(null);
+                    setError("");
+                  }}
+                >
+                  {tr("Cancel")}
+                </button>
+                <button
+                  disabled={
+                    busy || !connected || (dialog !== "delete" && !name.trim())
+                  }
+                >
+                  {dialog === "create"
+                    ? tr("Create theme")
+                    : dialog === "rename"
+                      ? tr("Save name")
+                      : tr("Delete theme")}
+                </button>
+              </div>
+            </form>
+          </Modal>
+        )}
+      </ModalPresence>
     </section>
   );
 });

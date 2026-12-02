@@ -110,7 +110,7 @@ export function AnnotationMenu({
       <div
         id={id}
         ref={panel}
-        className="charts-tool-panel charts-annotation-popup"
+        className="charts-tool-panel charts-annotation-popup animated-popout"
         data-floating={floating}
         style={position ?? undefined}
         inert={!enabled}

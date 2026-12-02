@@ -26,7 +26,14 @@ import { ConfidenceCanvas } from "./ConfidenceMonitor";
 import { PresentationAssets, usePresentationMedia } from "./preparation";
 import { slideResources } from "@church/slides-model";
 import { WallClock } from "./Clock";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import {
   defaultStyle,
   confidenceOutput,
@@ -45,12 +52,12 @@ import { useKeepAwake } from "../useKeepAwake";
 import { SlidesSettings } from "./SlidesSettings";
 import { useSettingsNavigation } from "../settings-navigation";
 import { SlidesIcon } from "./SlidesIcon";
-import { routeId, writeRoute } from "../routes";
+import { routeId, writeRoute, type AppLeaveGuard } from "../routes";
 import { ServiceSelector } from "./ServiceSelector";
 import { serviceEntry } from "./service-entry";
 import { ServiceOrder } from "./ServiceOrder";
 import { AddServiceItem } from "./AddServiceItem";
-import { Modal } from "./Modal";
+import { Modal, ModalPresence } from "./Modal";
 import type { ServiceItemInput } from "@church/planning-model";
 import { SlideCanvas } from "./SlideCanvas";
 import { SlideEditor, type SlideEditorHandle } from "./SlideEditor";
@@ -172,7 +179,13 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
     </div>
   );
 }
-export function SlidesApp({ exit }: { exit: () => void }) {
+export function SlidesApp({
+  exit,
+  leaveGuard,
+}: {
+  exit: () => void;
+  leaveGuard?: Ref<AppLeaveGuard>;
+}) {
   const currentUser = useCurrentUser();
   const userId = currentUser!.id;
   const offline = useOfflineSession();
@@ -682,6 +695,11 @@ export function SlidesApp({ exit }: { exit: () => void }) {
       setBusy(false);
     }
   }
+  useImperativeHandle(leaveGuard, () => ({
+    beforeLeave: leaveDraft,
+    hasChanges: () =>
+      (themes ? themeEditor : editor).current?.hasChanges() ?? false,
+  }));
   async function changePlan(
     id: string,
     path: string,
@@ -1133,104 +1151,110 @@ export function SlidesApp({ exit }: { exit: () => void }) {
           </button>
         </AccountToolbar>
       </header>
-      {exportProgress && (
-        <Modal
-          title={
-            exportProgress.error
-              ? tr("PowerPoint export")
-              : tr("Exporting PowerPoint")
-          }
-          close={closeExport}
-        >
-          {exportProgress.error ? (
-            <p className="error" role="alert">
-              {exportProgress.error}
-            </p>
-          ) : (
-            <>
-              <p role="status">
-                {exportProgress.total
-                  ? tr("{v0} of {v1} slides · {v2}", {
-                      v0: exportProgress.done,
-                      v1: exportProgress.total,
-                      v2: exportProgress.title,
-                    })
-                  : tr("Preparing service slides…")}
+      <ModalPresence>
+        {exportProgress && (
+          <Modal
+            title={
+              exportProgress.error
+                ? tr("PowerPoint export")
+                : tr("Exporting PowerPoint")
+            }
+            close={closeExport}
+          >
+            {exportProgress.error ? (
+              <p className="error" role="alert">
+                {exportProgress.error}
               </p>
-              {exportProgress.total > 0 && (
-                <progress
-                  max={exportProgress.total}
-                  value={exportProgress.done}
-                  aria-label={tr("Export progress")}
-                />
-              )}
-            </>
-          )}
-          <div className="modal-actions">
-            <button className="secondary" onClick={closeExport}>
-              {exportProgress.error ? tr("Close") : tr("Cancel")}
-            </button>
-          </div>
-        </Modal>
-      )}
-      {adding && (
-        <AddServiceItem
-          template={!!room?.service.isTemplate}
-          revision={adding.revision}
-          busy={busy}
-          save={addItem}
-          reload={() => reloadPlan(adding.id)}
-          close={() => {
-            if (!busy) {
-              setAdding(null);
-              setPlanDialog(false);
-            }
-          }}
-        />
-      )}
-      {deleting && (
-        <Modal
-          title={tr("Remove service item?")}
-          alert
-          busy={busy}
-          close={() => {
-            if (!busy) {
-              setDeleting(null);
-              setPlanDialog(false);
-            }
-          }}
-        >
-          <p>
-            {tr("Remove “")}
-            {deleting.title}
-            {tr("” from this service?")}
-          </p>
-          {deleteError && (
-            <p role="alert" className="error">
-              {deleteError}
-            </p>
-          )}
-          <div className="modal-actions">
-            <button
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
+            ) : (
+              <>
+                <p role="status">
+                  {exportProgress.total
+                    ? tr("{v0} of {v1} slides · {v2}", {
+                        v0: exportProgress.done,
+                        v1: exportProgress.total,
+                        v2: exportProgress.title,
+                      })
+                    : tr("Preparing service slides…")}
+                </p>
+                {exportProgress.total > 0 && (
+                  <progress
+                    max={exportProgress.total}
+                    value={exportProgress.done}
+                    aria-label={tr("Export progress")}
+                  />
+                )}
+              </>
+            )}
+            <div className="modal-actions">
+              <button className="secondary" onClick={closeExport}>
+                {exportProgress.error ? tr("Close") : tr("Cancel")}
+              </button>
+            </div>
+          </Modal>
+        )}
+      </ModalPresence>
+      <ModalPresence>
+        {adding && (
+          <AddServiceItem
+            template={!!room?.service.isTemplate}
+            revision={adding.revision}
+            busy={busy}
+            save={addItem}
+            reload={() => reloadPlan(adding.id)}
+            close={() => {
+              if (!busy) {
+                setAdding(null);
+                setPlanDialog(false);
+              }
+            }}
+          />
+        )}
+      </ModalPresence>
+      <ModalPresence>
+        {deleting && (
+          <Modal
+            title={tr("Remove service item?")}
+            alert
+            busy={busy}
+            close={() => {
+              if (!busy) {
                 setDeleting(null);
                 setPlanDialog(false);
-              }}
-            >
-              {tr("Cancel")}
-            </button>
-            <button
-              className="delete-service-item"
-              disabled={busy}
-              onClick={() => void deleteItem()}
-            >
-              {tr("Remove item")}
-            </button>
-          </div>
-        </Modal>
-      )}
+              }
+            }}
+          >
+            <p>
+              {tr("Remove “")}
+              {deleting.title}
+              {tr("” from this service?")}
+            </p>
+            {deleteError && (
+              <p role="alert" className="error">
+                {deleteError}
+              </p>
+            )}
+            <div className="modal-actions">
+              <button
+                className="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setDeleting(null);
+                  setPlanDialog(false);
+                }}
+              >
+                {tr("Cancel")}
+              </button>
+              <button
+                className="delete-service-item"
+                disabled={busy}
+                onClick={() => void deleteItem()}
+              >
+                {tr("Remove item")}
+              </button>
+            </div>
+          </Modal>
+        )}
+      </ModalPresence>
       {themes ? (
         <SlideThemes
           ref={themeEditor}

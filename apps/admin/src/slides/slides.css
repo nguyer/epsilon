@@ -235,7 +235,9 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.audience-screen:hover:not(:where([data-input-modality="touch"] *))
+.audience-screen:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  )
   .screen-actions,
 .screen-actions:focus-within {
   opacity: 1;
@@ -284,7 +286,9 @@
 .screen-actions {
   opacity: 0.7;
 }
-.screen-actions:hover:not(:where([data-input-modality="touch"] *)) {
+.screen-actions:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
   opacity: 1;
 }
 

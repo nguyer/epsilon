@@ -10,6 +10,23 @@
 }
 .slides-modal::backdrop {
   background: #0009;
+  opacity: 1;
+  transition: opacity var(--popout-enter);
+}
+.slides-modal[inert]::backdrop {
+  opacity: 0;
+  transition: opacity var(--popout-exit);
+}
+@starting-style {
+  .slides-modal[open]:not([inert])::backdrop {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slides-modal::backdrop,
+  .slides-modal[inert]::backdrop {
+    transition: none;
+  }
 }
 .modal-heading {
   display: flex;

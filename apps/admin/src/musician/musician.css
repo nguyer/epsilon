@@ -306,7 +306,7 @@
 .platform-app[data-appearance="dark"]
   .musician-app
   :is(button, button.secondary):not(
-    :where(.people-tabs *, .app-settings-menu > button)
+    :where(.menu-item, .people-tabs *, .app-settings-menu > button)
   ) {
   background: var(--control);
   color: var(--ink);
@@ -315,9 +315,11 @@
 }
 .platform-app[data-appearance="dark"]
   .musician-app
-  button:not(:where(.people-tabs *, .app-settings-menu > button)):not(
-    :disabled
-  ):hover:not(:where([data-input-modality="touch"] *)) {
+  button:not(
+    :where(.menu-item, .people-tabs *, .app-settings-menu > button)
+  ):not(:disabled):is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
   border-color: var(--cue);
 }
 .platform-app[data-appearance="dark"]
@@ -468,7 +470,9 @@
 .platform-app[data-appearance="dark"]
   .musician-app
   .musician-player
-  .dock-toggle:hover:not(:where([data-input-modality="touch"] *)) {
+  .dock-toggle:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
   color: var(--ink);
   background: var(--control);
 }
@@ -492,7 +496,8 @@
   min-height: 44px;
   padding: 8px;
 }
-.musician-player .charts-playback-bar .app-icon {
+.musician-player .charts-playback-bar > button .app-icon,
+.musician-player .charts-track-menu .app-icon {
   width: 22px;
   height: 22px;
 }
@@ -909,7 +914,9 @@
 }
 .platform-app
   .player
-  .mixer-db-value:hover:not(:where([data-input-modality="touch"] *)) {
+  .mixer-db-value:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
   border-color: var(--line, #555);
 }
 .player .mixer-db-entry input {
@@ -1025,24 +1032,24 @@
     :where(
       .mixer-solo,
       .mixer-mute,
+      .menu-item,
       .people-tabs *,
       .app-settings-menu > button
     )
   ):not(:disabled):is(
-    :hover:not(:where([data-input-modality="touch"] *)),
+    :is(:hover, [data-pointer-hover]):not(
+      :where([data-input-modality="touch"] *)
+    ),
     :active
   ) {
   background: var(--control);
   border-color: var(--muted);
   color: var(--ink);
 }
-.musician-app button {
-  -webkit-tap-highlight-color: transparent;
-}
 .platform-app[data-appearance="dark"]
   .musician-app
   :is(button, input):focus-visible:not(
-    :where([data-input-modality="touch"] *)
+    :where(.menu-item, [data-input-modality="touch"] *)
   ) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
@@ -1137,11 +1144,10 @@
   border-top: 1px solid var(--line, #39413e);
   border-bottom: 1px solid var(--line, #39413e);
   transform: translateY(100%);
-  transition: transform var(--mixer-motion-duration) var(--panel-ease-in);
+  transition: transform var(--mixer-motion-duration) var(--panel-ease-out);
 }
 .musician-player.expanded .player-mixer-viewport .player-mixer-panel {
   transform: translateY(0);
-  transition-timing-function: var(--panel-ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
   .musician-player > .player-mixer-viewport,
@@ -1223,14 +1229,14 @@
   .musician-app
   .player
   .mixer-track
-  :is(.mixer-solo, .mixer-mute):enabled:hover:not(
+  :is(.mixer-solo, .mixer-mute):enabled:is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
   ),
 .platform-app[data-appearance]
   .musician-app
   .player
   .mixer-track
-  .output-route:has(> select:enabled):hover:not(
+  .output-route:has(> select:enabled):is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
   )
   > span {

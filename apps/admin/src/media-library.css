@@ -61,6 +61,7 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .media-file-row {
   display: flex;
@@ -268,7 +269,10 @@
   button:is(.media-folder-name, .media-folder-icon),
 .platform-app[data-appearance]
   .media-library
-  button:is(.media-folder-name, .media-folder-icon):not(:disabled):hover {
+  button:is(.media-folder-name, .media-folder-icon):not(:disabled):is(
+    :hover,
+    [data-pointer-hover]
+  ) {
   background: transparent;
   background-image: none;
   color: inherit;

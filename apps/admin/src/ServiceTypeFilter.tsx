@@ -88,6 +88,7 @@ export function ServiceTypeFilter({
           }
           aria-expanded={open}
           aria-controls={id}
+          data-no-press-feedback
           aria-pressed={active}
           disabled={disabled}
           onClick={() => setOpen(!open)}
@@ -96,58 +97,56 @@ export function ServiceTypeFilter({
           {active && <span className="filter-active-dot" />}
         </button>
       </div>
-      {open && (
-        <fieldset
-          id={id}
-          className="service-type-filter-panel"
-          disabled={disabled}
-        >
-          <legend>{tr("Service types")}</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={!active}
-              onChange={() => filter.choose(null)}
-            />
-            {tr("All service types")}
-          </label>
-          {filter.loading ? (
-            <p>{tr("Loading…")}</p>
-          ) : filter.error ? (
-            <p role="alert">
-              {filter.error}{" "}
-              <button type="button" onClick={filter.retry}>
-                {tr("Retry")}
-              </button>
-            </p>
-          ) : (
-            filter.types.map((t) => (
-              <label key={t.id}>
-                <input
-                  type="checkbox"
-                  checked={filter.selection?.includes(t.id) ?? false}
-                  onChange={() =>
-                    filter.choose(toggleServiceType(filter.selection, t.id))
-                  }
-                />
-                {t.name}
-              </label>
-            ))
-          )}
-          <label>
-            <input
-              type="checkbox"
-              checked={filter.selection?.includes(noServiceType) ?? false}
-              onChange={() =>
-                filter.choose(
-                  toggleServiceType(filter.selection, noServiceType),
-                )
-              }
-            />
-            {tr("No service type")}
-          </label>
-        </fieldset>
-      )}
+      <fieldset
+        id={id}
+        className="service-type-filter-panel animated-picker"
+        data-inline
+        inert={!open}
+        disabled={disabled}
+      >
+        <legend>{tr("Service types")}</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={!active}
+            onChange={() => filter.choose(null)}
+          />
+          {tr("All service types")}
+        </label>
+        {filter.loading ? (
+          <p>{tr("Loading…")}</p>
+        ) : filter.error ? (
+          <p role="alert">
+            {filter.error}{" "}
+            <button type="button" onClick={filter.retry}>
+              {tr("Retry")}
+            </button>
+          </p>
+        ) : (
+          filter.types.map((t) => (
+            <label key={t.id}>
+              <input
+                type="checkbox"
+                checked={filter.selection?.includes(t.id) ?? false}
+                onChange={() =>
+                  filter.choose(toggleServiceType(filter.selection, t.id))
+                }
+              />
+              {t.name}
+            </label>
+          ))
+        )}
+        <label>
+          <input
+            type="checkbox"
+            checked={filter.selection?.includes(noServiceType) ?? false}
+            onChange={() =>
+              filter.choose(toggleServiceType(filter.selection, noServiceType))
+            }
+          />
+          {tr("No service type")}
+        </label>
+      </fieldset>
     </div>
   );
 }

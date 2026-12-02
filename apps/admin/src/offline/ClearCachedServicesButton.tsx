@@ -1,3 +1,4 @@
+import { useConfirmation } from "../Confirmation";
 import { useState } from "react";
 import { t as tr } from "../i18n";
 
@@ -8,12 +9,14 @@ export function ClearCachedServicesButton({
   clear: () => Promise<number | void>;
   disabled?: boolean;
 }) {
+  const confirmAction = useConfirmation();
   const [busy, setBusy] = useState(false);
   const [retained, setRetained] = useState(false);
   const [failed, setFailed] = useState(false);
 
   async function clearServices() {
-    if (!window.confirm(tr("Clear cached services from this device?"))) return;
+    if (!(await confirmAction(tr("Clear cached services from this device?"))))
+      return;
     setBusy(true);
     setRetained(false);
     setFailed(false);

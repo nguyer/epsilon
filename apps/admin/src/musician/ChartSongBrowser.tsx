@@ -35,7 +35,7 @@ export function ChartMusicMenu({
             ? tr("{v0} · {v1}", { v0: name, v1: musicalKey })
             : (name ?? tr("Chord chart")),
         selected: resourceId === selected,
-        icon: resourceId === selected ? "check" : undefined,
+        icon: resourceId ? "lyricsSheet" : "book",
         choose: () => choose(resourceId),
       }))}
     />

@@ -12,7 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { AppIcon } from "../AppIcon";
 import { isPenHover } from "../input-modality";
-import { Modal } from "../slides/Modal";
+import { Modal, ModalPresence } from "../slides/Modal";
 import { annotationSaveQueue, readNotes, type Mark } from "./annotations";
 import type { StoredChartMark } from "@church/music-model";
 import type { layoutChart } from "./chord-chart";
@@ -408,35 +408,37 @@ export function AnnotationLayer({
           </>,
           actionsHost,
         )}
-      {clearSelection && (
-        <Modal
-          title={tr("Clear page annotations?")}
-          close={() => setClearSelection(null)}
-          alert
-        >
-          <p>{tr("Clear all marks on this page?")}</p>
-          <div className="modal-actions">
-            <button
-              className="secondary"
-              type="button"
-              autoFocus
-              onClick={() => setClearSelection(null)}
-            >
-              {tr("Cancel")}
-            </button>
-            <button
-              className="delete-service-item"
-              type="button"
-              onClick={() => {
-                commit([], clearSelection);
-                setClearSelection(null);
-              }}
-            >
-              {tr("Clear page annotations")}
-            </button>
-          </div>
-        </Modal>
-      )}
+      <ModalPresence>
+        {clearSelection && (
+          <Modal
+            title={tr("Clear page annotations?")}
+            close={() => setClearSelection(null)}
+            alert
+          >
+            <p>{tr("Clear all marks on this page?")}</p>
+            <div className="modal-actions">
+              <button
+                className="secondary"
+                type="button"
+                autoFocus
+                onClick={() => setClearSelection(null)}
+              >
+                {tr("Cancel")}
+              </button>
+              <button
+                className="delete-service-item"
+                type="button"
+                onClick={() => {
+                  commit([], clearSelection);
+                  setClearSelection(null);
+                }}
+              >
+                {tr("Clear page annotations")}
+              </button>
+            </div>
+          </Modal>
+        )}
+      </ModalPresence>
     </>
   );
 }

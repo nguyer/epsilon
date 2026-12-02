@@ -7,7 +7,7 @@ import {
 } from "@church/slides-model";
 import { api } from "../api";
 import { t as tr } from "../i18n";
-import { Modal } from "./Modal";
+import { Modal, ModalPresence } from "./Modal";
 
 export function SlideFontPicker({
   value,
@@ -60,44 +60,46 @@ export function SlideFontPicker({
           <option value="browse-google">{tr("Browse Google Fonts…")}</option>
         </select>
       </label>
-      {open && (
-        <Modal title={tr("Google Fonts")} close={() => setOpen(false)}>
-          <input
-            type="search"
-            aria-label={tr("Search fonts")}
-            placeholder={tr("Search fonts")}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            autoFocus
-          />
-          {error ? (
-            <p role="alert">
-              {tr("Google Fonts is unavailable. Try again when connected.")}
-            </p>
-          ) : !families ? (
-            <p role="status">{tr("Loading fonts…")}</p>
-          ) : !matches.length ? (
-            <p>{tr("No matching fonts.")}</p>
-          ) : (
-            <div className="google-font-results">
-              {matches.map((family) => (
-                <button
-                  type="button"
-                  className="secondary"
-                  key={family}
-                  aria-pressed={family === selected}
-                  onClick={() => {
-                    choose(("google:" + family) as SlideFont);
-                    setOpen(false);
-                  }}
-                >
-                  {family}
-                </button>
-              ))}
-            </div>
-          )}
-        </Modal>
-      )}
+      <ModalPresence>
+        {open && (
+          <Modal title={tr("Google Fonts")} close={() => setOpen(false)}>
+            <input
+              type="search"
+              aria-label={tr("Search fonts")}
+              placeholder={tr("Search fonts")}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              autoFocus
+            />
+            {error ? (
+              <p role="alert">
+                {tr("Google Fonts is unavailable. Try again when connected.")}
+              </p>
+            ) : !families ? (
+              <p role="status">{tr("Loading fonts…")}</p>
+            ) : !matches.length ? (
+              <p>{tr("No matching fonts.")}</p>
+            ) : (
+              <div className="google-font-results">
+                {matches.map((family) => (
+                  <button
+                    type="button"
+                    className="secondary"
+                    key={family}
+                    aria-pressed={family === selected}
+                    onClick={() => {
+                      choose(("google:" + family) as SlideFont);
+                      setOpen(false);
+                    }}
+                  >
+                    {family}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Modal>
+        )}
+      </ModalPresence>
     </>
   );
 }

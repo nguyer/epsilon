@@ -4,15 +4,16 @@ import {
   useRef,
   useState,
   type FocusEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
-import { isPenHover } from "./input-modality";
+import { isTouchMouseEvent } from "./input-modality";
 
 export function useToolbarPopout() {
   const [open, setOpen] = useState(false);
   const pinned = useRef(false);
-  const hoveringPen = useRef<number | null>(null);
+  const hovering = useRef(false);
   const host = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -40,34 +41,42 @@ export function useToolbarPopout() {
     };
   }, [open, close]);
 
+  function openOnHover(element: HTMLDivElement) {
+    if (!hovering.current && element.hasAttribute("data-pointer-hover")) {
+      hovering.current = true;
+      setOpen(true);
+    }
+  }
+
+  function leaveHover() {
+    if (!hovering.current) return;
+    hovering.current = false;
+    const focus = document.activeElement;
+    const focusInPanel =
+      focus !== trigger.current && host.current?.contains(focus);
+    if (!pinned.current && !focusInPanel) close();
+  }
+
   return {
     open,
     close,
     hostProps: {
       ref: host,
       onPointerEnter(event: ReactPointerEvent<HTMLDivElement>) {
-        if (event.pointerType === "mouse") setOpen(true);
+        if (event.pointerType === "mouse") openOnHover(event.currentTarget);
       },
       onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-        if (isPenHover(event) && hoveringPen.current !== event.pointerId) {
-          hoveringPen.current = event.pointerId;
-          setOpen(true);
-        }
+        if (!event.buttons) openOnHover(event.currentTarget);
+      },
+      onMouseMove(event: ReactMouseEvent<HTMLDivElement>) {
+        if (!event.buttons && !isTouchMouseEvent(event.nativeEvent))
+          openOnHover(event.currentTarget);
       },
       onPointerLeave(event: ReactPointerEvent<HTMLDivElement>) {
-        const penLeaving =
-          hoveringPen.current === event.pointerId &&
-          event.pointerType === "pen";
-        if (penLeaving) hoveringPen.current = null;
-        const focus = document.activeElement;
-        const focusInPanel =
-          focus !== trigger.current && host.current?.contains(focus);
-        if (
-          (event.pointerType === "mouse" || penLeaving) &&
-          !pinned.current &&
-          !focusInPanel
-        )
-          close();
+        if (event.pointerType !== "touch") leaveHover();
+      },
+      onMouseLeave(event: ReactMouseEvent<HTMLDivElement>) {
+        if (!isTouchMouseEvent(event.nativeEvent)) leaveHover();
       },
       onBlur(event: FocusEvent<HTMLDivElement>) {
         if (!event.currentTarget.contains(event.relatedTarget)) close();

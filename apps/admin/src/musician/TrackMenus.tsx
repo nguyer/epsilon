@@ -42,6 +42,7 @@ export function TrackMenus({
     return {
       id,
       label: clear ? clearLabel : saveLabel,
+      icon: clear ? "trash" : "download",
       disabled: downloads.busy || !resources?.length || (cacheOnly && !clear),
       choose: () => {
         if (resources) void downloads.run(resources, arrangementIds, clear);
@@ -69,6 +70,7 @@ export function TrackMenus({
     downloadActions.push({
       id: "cancel",
       label: tr("Cancel download"),
+      icon: "close",
       choose: downloads.cancel,
     });
   return (
@@ -87,7 +89,7 @@ export function TrackMenus({
           id,
           label: name,
           selected: id === selected,
-          icon: id === selected ? "check" : undefined,
+          icon: "music",
           choose: () => choose(id),
         }))}
       />

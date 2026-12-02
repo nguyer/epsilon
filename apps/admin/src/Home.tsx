@@ -4,7 +4,7 @@ import { Sidebar, AppNavigation } from "./Sidebar";
 import { AccountToolbar, AppBrand } from "./AppHeader";
 import { AppIcon } from "./AppIcon";
 import { useCurrentUser, useOfflineSession, canAccess } from "./auth";
-import { apps, appLinkProps, followOfflineLink } from "./routes";
+import { apps, appLinkProps, followAppLink } from "./routes";
 import "./home.css";
 
 export function Home() {
@@ -28,7 +28,7 @@ export function Home() {
                 <a
                   key={app.path}
                   {...appLinkProps(app.path, offline)}
-                  onClick={(event) => followOfflineLink(event, offline)}
+                  onClick={(event) => followAppLink(event, offline)}
                   className="home-app"
                 >
                   <AppIcon name={app.icon} />

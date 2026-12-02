@@ -43,7 +43,7 @@
   overflow-wrap: anywhere;
 }
 :is(.platform-app, .slides-app)[data-appearance]
-  button.library-tag-chip:not(:disabled):hover:not(
+  button.library-tag-chip:not(:disabled):is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
   ) {
   background: color-mix(
@@ -80,16 +80,6 @@
 }
 .library-tag-dialog-actions {
   margin-top: 16px;
-}
-.library-tag-dialog-actions > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding-inline: 10px;
-}
-.library-tag-dialog-actions .app-icon {
-  width: 16px;
-  height: 16px;
 }
 .library-tag-swatch {
   width: 1em;

@@ -1,7 +1,30 @@
 import { t as tr } from "../i18n";
 import "./modal.css";
 import { AppIcon } from "../AppIcon";
-import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+
+const ModalExitContext = createContext<(() => void) | null>(null);
+
+export function ModalPresence({ children }: { children: ReactNode }) {
+  const [lastOpen, setLastOpen] = useState(children);
+  if (children && children !== lastOpen) setLastOpen(children);
+  const clear = useCallback(() => setLastOpen(null), []);
+  return (
+    <ModalExitContext.Provider value={children ? null : clear}>
+      {children || lastOpen}
+    </ModalExitContext.Provider>
+  );
+}
 function onBackdrop(event: MouseEvent<HTMLDialogElement>) {
   if (event.target !== event.currentTarget) return false;
   const bounds = event.currentTarget.getBoundingClientRect();
@@ -30,6 +53,7 @@ export function Modal({
   dismissOnBackdrop?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const finishExit = useContext(ModalExitContext);
   const backdropPressed = useRef(false);
   useEffect(() => {
     const node = dialog.current;
@@ -40,9 +64,26 @@ export function Modal({
       if (previous?.isConnected) previous.focus();
     };
   }, []);
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    if (!finishExit || !node) return;
+
+    // Flush the closing styles so the transition is registered before waiting.
+    getComputedStyle(node).opacity;
+    let active = true;
+    void Promise.allSettled(
+      node.getAnimations().map((motion) => motion.finished),
+    ).then(() => {
+      if (active) finishExit();
+    });
+    return () => {
+      active = false;
+    };
+  }, [finishExit]);
   return (
     <dialog
       ref={dialog}
+      inert={!!finishExit}
       className={className ? "slides-modal " + className : "slides-modal"}
       role={alert ? "alertdialog" : "dialog"}
       aria-label={title}
@@ -64,6 +105,7 @@ export function Modal({
       <div className="modal-heading">
         <h2>{title}</h2>
         <button
+          type="button"
           className="secondary"
           aria-label={tr("Close dialog")}
           title={tr("Close dialog")}

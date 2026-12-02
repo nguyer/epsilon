@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useConfirmation } from "./Confirmation";
+import { useEffect, useState } from "react";
 import {
   staffingStatus,
   type ServiceDetail,
@@ -7,7 +8,9 @@ import {
 import { api } from "./api";
 import { t as tr } from "./i18n";
 import { AppIcon } from "./AppIcon";
+import { AnimatedDetails } from "./AnimatedDetails";
 import { StaffingIndicator } from "./StaffingIndicator";
+import { ActionPopover } from "./SidebarItemMenu";
 import "./staffing.css";
 type Directory = {
   groups: { id: string; name: string }[];
@@ -24,27 +27,12 @@ export function ServiceStaffing({
   changed: () => Promise<void>;
   readOnly: boolean;
 }) {
+  const confirmAction = useConfirmation();
   const [directory, setDirectory] = useState<Directory | null>(null),
     [staffing, setStaffing] = useState<StaffingDetail | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [choices, setChoices] = useState<Record<string, { roleId: string }>>(
-    {},
-  );
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const groupPicker = useRef<HTMLDivElement>(null);
-  const groupPickerButton = useRef<HTMLButtonElement>(null);
-  const [groupPickerOpen, setGroupPickerOpen] = useState(false);
-  useEffect(() => {
-    if (!groupPickerOpen) return;
-    const outside = (event: PointerEvent) => {
-      if (!groupPicker.current?.contains(event.target as Node)) {
-        setGroupPickerOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [groupPickerOpen]);
   useEffect(() => {
     const controller = new AbortController();
     void Promise.all([
@@ -102,13 +90,17 @@ export function ServiceStaffing({
   const availableGroups =
     directory?.groups.filter((group) => !groupIds.includes(group.id)) ?? [];
   return (
-    <details className="plan-settings service-staffing">
-      <summary>
-        <span className="staffing-summary-heading">
+    <AnimatedDetails
+      className="plan-settings service-staffing"
+      heading={
+        <>
+          <span className="staffing-summary-heading">
+            {tr("People and roles")}
+          </span>
           <StaffingIndicator status={plan.staffingStatus} />
-          {tr("People and roles")}
-        </span>
-      </summary>
+        </>
+      }
+    >
       {error && (
         <p role="alert" className="error">
           {error}{" "}
@@ -125,63 +117,6 @@ export function ServiceStaffing({
       )}
       {directory && staffing && (
         <>
-          {!readOnly && availableGroups.length > 0 && (
-            <div className="staffing-toolbar">
-              <div
-                ref={groupPicker}
-                className="staffing-group-picker"
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && groupPickerOpen) {
-                    event.stopPropagation();
-                    setGroupPickerOpen(false);
-                    groupPickerButton.current?.focus();
-                  }
-                }}
-              >
-                <button
-                  ref={groupPickerButton}
-                  type="button"
-                  className="staffing-action staffing-action-compact"
-                  disabled={busy}
-                  aria-expanded={groupPickerOpen}
-                  onClick={() => setGroupPickerOpen((open) => !open)}
-                >
-                  <AppIcon name="add" />
-                  {tr("Add group")}
-                </button>
-                {groupPickerOpen && (
-                  <div className="staffing-menu-options">
-                    {availableGroups.map((group) => (
-                      <button
-                        key={group.id}
-                        className="secondary"
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void change(
-                            "/groups",
-                            "PUT",
-                            {
-                              groupIds: [...groupIds, group.id],
-                            },
-                            () => {
-                              setOpenGroups((current) => ({
-                                ...current,
-                                [group.id]: true,
-                              }));
-                              setGroupPickerOpen(false);
-                            },
-                          )
-                        }
-                      >
-                        {group.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
           {!staffing.groups.length && (
             <p className="staffing-empty">
               {directory.groups.length
@@ -200,56 +135,83 @@ export function ServiceStaffing({
               (slot) =>
                 !directory.users.some((user) => user.id === slot.userId),
             ).length;
-            const choice = choices[group.groupId] ?? {
-              roleId: roles[0]?.id ?? "",
-            };
-            const setChoice = (values: Partial<typeof choice>) =>
-              setChoices({
-                ...choices,
-                [group.groupId]: { ...choice, ...values },
-              });
             return (
-              <details
+              <AnimatedDetails
                 key={group.id}
-                className="staffing-group"
+                className={
+                  readOnly
+                    ? "staffing-group"
+                    : "staffing-group staffing-group-editable"
+                }
                 open={openGroups[group.groupId] ?? false}
-                onToggle={(event) => {
-                  const open = event.currentTarget.open;
-                  setOpenGroups((current) =>
-                    current[group.groupId] === open
-                      ? current
-                      : { ...current, [group.groupId]: open },
-                  );
-                }}
-              >
-                <summary>
-                  <span className="staffing-summary-heading">
+                onOpenChange={(open) =>
+                  setOpenGroups((current) => ({
+                    ...current,
+                    [group.groupId]: open,
+                  }))
+                }
+                headingActions={
+                  !readOnly && (
+                    <div className="staffing-group-menu">
+                      <ActionPopover
+                        label={tr("Actions for {v0}", { v0: group.name })}
+                        icon="more"
+                        className="plan-more"
+                        disabled={busy}
+                        actions={[
+                          {
+                            id: "remove-group",
+                            label: tr("Remove group"),
+                            icon: "trash",
+                            choose: async () => {
+                              if (
+                                slots.length &&
+                                !(await confirmAction(
+                                  tr(
+                                    "Remove this group and its role requirements from the service?",
+                                  ),
+                                ))
+                              )
+                                return;
+                              void change("/groups", "PUT", {
+                                groupIds: groupIds.filter(
+                                  (id) => id !== group.groupId,
+                                ),
+                              });
+                            },
+                          },
+                        ]}
+                      />
+                    </div>
+                  )
+                }
+                heading={
+                  <>
+                    <span className="staffing-summary-heading">
+                      {group.name}
+                      <small className="staffing-group-count">
+                        {openSlots > 0 && !plan.isTemplate
+                          ? tr("Open roles: {v0}", { v0: openSlots })
+                          : tr("Required roles: {v0}", { v0: slots.length })}
+                      </small>
+                    </span>
                     {!plan.isTemplate && (
-                      <span className="staffing-group-status">
-                        <StaffingIndicator
-                          status={staffingStatus(
-                            staffing.slots
-                              .filter((s) => s.serviceGroupId === group.id)
-                              .map((slot) => ({
-                                ...slot,
-                                userId: directory.users.some(
-                                  (u) => u.id === slot.userId,
-                                )
-                                  ? slot.userId
-                                  : null,
-                              })),
-                          )}
-                        />
-                      </span>
+                      <StaffingIndicator
+                        status={staffingStatus(
+                          slots.map((slot) => ({
+                            ...slot,
+                            userId: directory.users.some(
+                              (u) => u.id === slot.userId,
+                            )
+                              ? slot.userId
+                              : null,
+                          })),
+                        )}
+                      />
                     )}
-                    {group.name}
-                    <small className="staffing-group-count">
-                      {openSlots > 0 && !plan.isTemplate
-                        ? tr("Open roles: {v0}", { v0: openSlots })
-                        : tr("Required roles: {v0}", { v0: slots.length })}
-                    </small>
-                  </span>
-                </summary>
+                  </>
+                }
+              >
                 {slots.map((slot) => {
                   const eligible = directory.users.filter((u) =>
                     directory.members.some(
@@ -269,22 +231,12 @@ export function ServiceStaffing({
                   const assigned = directory.users.find(
                     (u) => u.id === slot.userId,
                   );
+                  const statusId = plan.isTemplate
+                    ? undefined
+                    : "staffing-slot-status-" + slot.id;
                   return (
                     <div className="staffing-slot" key={slot.id}>
                       <div className="staffing-role-name">
-                        {!plan.isTemplate && (
-                          <StaffingIndicator
-                            status={
-                              !slot.userId || !assigned
-                                ? "unassigned"
-                                : slot.status === "Confirmed"
-                                  ? "confirmed"
-                                  : slot.status === "Declined"
-                                    ? "declined"
-                                    : "unconfirmed"
-                            }
-                          />
-                        )}
                         <strong>
                           {roles.find((r) => r.id === slot.roleId)?.name}
                           {staffing.slots.filter(
@@ -296,41 +248,53 @@ export function ServiceStaffing({
                             : ""}
                         </strong>
                       </div>
-                      <>
-                        <label className="staffing-person">
-                          <span className="sr-only">
-                            {tr("Assigned person")}
-                          </span>
-                          <select
-                            disabled={disabled}
-                            value={slot.userId ?? ""}
-                            onChange={(e) =>
-                              void change(`/slots/${slot.id}`, "PUT", {
-                                userId: e.target.value || null,
-                              })
-                            }
-                          >
-                            <option value="">{tr("Unassigned")}</option>
-                            {slot.userId &&
-                              !eligible.some((u) => u.id === slot.userId) && (
-                                <option value={slot.userId}>
-                                  {assigned
-                                    ? [assigned.firstName, assigned.lastName]
-                                        .filter(Boolean)
-                                        .join(" ") || assigned.name
-                                    : tr("Unavailable user")}
-                                </option>
-                              )}
-                            {eligible.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {[u.firstName, u.lastName]
-                                  .filter(Boolean)
-                                  .join(" ") || u.name}
+                      <label className="staffing-person">
+                        <span className="sr-only">{tr("Assigned person")}</span>
+                        <select
+                          aria-describedby={statusId}
+                          disabled={disabled}
+                          value={slot.userId ?? ""}
+                          onChange={(e) =>
+                            void change(`/slots/${slot.id}`, "PUT", {
+                              userId: e.target.value || null,
+                            })
+                          }
+                        >
+                          <option value="">{tr("Unassigned")}</option>
+                          {slot.userId &&
+                            !eligible.some((u) => u.id === slot.userId) && (
+                              <option value={slot.userId}>
+                                {assigned
+                                  ? [assigned.firstName, assigned.lastName]
+                                      .filter(Boolean)
+                                      .join(" ") || assigned.name
+                                  : tr("Unavailable user")}
                               </option>
-                            ))}
-                          </select>
-                        </label>
-                      </>
+                            )}
+                          {eligible.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {[u.firstName, u.lastName]
+                                .filter(Boolean)
+                                .join(" ") || u.name}
+                            </option>
+                          ))}
+                        </select>
+                        {statusId && (
+                          <StaffingIndicator
+                            id={statusId}
+                            status={
+                              !slot.userId || !assigned
+                                ? "unassigned"
+                                : slot.status === "Confirmed"
+                                  ? "confirmed"
+                                  : slot.status === "Declined"
+                                    ? "declined"
+                                    : "unconfirmed"
+                            }
+                          />
+                        )}
+                        <AppIcon name="chevronDown" />
+                      </label>
 
                       {!readOnly && (
                         <button
@@ -339,14 +303,14 @@ export function ServiceStaffing({
                           disabled={busy}
                           title={tr("Remove requirement")}
                           aria-label={tr("Remove requirement")}
-                          onClick={() => {
+                          onClick={async () => {
                             if (
                               !slot.userId ||
-                              confirm(
+                              (await confirmAction(
                                 tr(
                                   "Remove this role requirement and its assignment?",
                                 ),
-                              )
+                              ))
                             )
                               void change(`/slots/${slot.id}`, "DELETE", {});
                           }}
@@ -357,82 +321,79 @@ export function ServiceStaffing({
                     </div>
                   );
                 })}
-                {!readOnly && (
+                {(!readOnly || !slots.length) && (
                   <div className="staffing-group-actions">
-                    <form
-                      className="staffing-add-role"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void change("/slots", "POST", {
-                          groupId: group.groupId,
-                          roleId: choice.roleId,
-                        });
-                      }}
-                    >
-                      <label>
-                        <span className="sr-only">
-                          {tr("Add required role")}
-                        </span>
-                        <select
-                          required
-                          disabled={busy || !roles.length}
-                          value={choice.roleId}
-                          onChange={(e) =>
-                            setChoice({ roleId: e.target.value })
-                          }
-                        >
-                          {!roles.length && (
-                            <option value="">
-                              {tr("No roles in this group")}
-                            </option>
-                          )}
-                          {roles.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        className="staffing-action staffing-action-compact"
-                        disabled={busy || !choice.roleId}
-                        aria-label={tr("Add required role")}
-                        title={tr("Add required role")}
-                      >
-                        <AppIcon name="add" />
-                        {tr("Add role")}
-                      </button>
-                    </form>
-                    <button
-                      className="secondary staffing-action"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        if (
-                          slots.length &&
-                          !confirm(
-                            tr(
-                              "Remove this group and its role requirements from the service?",
-                            ),
-                          )
-                        )
-                          return;
-                        void change("/groups", "PUT", {
-                          groupIds: groupIds.filter(
-                            (id) => id !== group.groupId,
-                          ),
-                        });
-                      }}
-                    >
-                      {tr("Remove group")}
-                    </button>
+                    {!slots.length && (
+                      <p className="staffing-empty-roles">
+                        {!readOnly && roles.length
+                          ? tr(
+                              "No roles currently required. Click the + button to add a role.",
+                            )
+                          : tr("No roles currently required.")}
+                      </p>
+                    )}
+                    {!readOnly && (
+                      <ActionPopover
+                        label={
+                          roles.length
+                            ? tr("Add required role")
+                            : tr("No roles in this group")
+                        }
+                        icon="add"
+                        className="staffing-action staffing-role-add"
+                        primary
+                        disabled={busy || !roles.length}
+                        actions={roles.map((role) => ({
+                          id: role.id,
+                          label: role.name,
+                          icon: "user",
+                          choose: () =>
+                            void change("/slots", "POST", {
+                              groupId: group.groupId,
+                              roleId: role.id,
+                            }),
+                        }))}
+                      />
+                    )}
                   </div>
                 )}
-              </details>
+              </AnimatedDetails>
             );
           })}
+          {!readOnly && availableGroups.length > 0 && (
+            <div className="staffing-toolbar">
+              <ActionPopover
+                label={tr("Add group")}
+                text={tr("Group")}
+                icon="add"
+                className="staffing-action"
+                primary
+                align="start"
+                disabled={busy}
+                actions={availableGroups.map((group) => ({
+                  id: group.id,
+                  label: group.name,
+                  icon: "group",
+                  choose: () =>
+                    void change(
+                      "/groups",
+                      "PUT",
+                      {
+                        groupIds: [...groupIds, group.id],
+                      },
+                      () => {
+                        setOpenGroups((current) => ({
+                          ...current,
+                          [group.id]: true,
+                        }));
+                      },
+                    ),
+                }))}
+              />
+            </div>
+          )}
         </>
       )}
-    </details>
+    </AnimatedDetails>
   );
 }

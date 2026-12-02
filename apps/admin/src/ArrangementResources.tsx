@@ -91,6 +91,7 @@ export function ArrangementResources({
             title={tr("Add key")}
             aria-label={tr("Add key")}
             aria-expanded={addingKey}
+            data-no-press-feedback
             disabled={busy}
             onClick={() => setAddingKey((open) => !open)}
           >

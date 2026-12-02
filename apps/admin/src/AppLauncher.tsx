@@ -2,12 +2,7 @@ import { t as tr } from "./i18n";
 import { AppIcon } from "./AppIcon";
 import { useCurrentUser, useOfflineSession, canAccess } from "./auth";
 import { useId, useState, type MouseEvent } from "react";
-import {
-  apps,
-  appLinkProps,
-  offlineLinkTarget,
-  openOfflineRoute,
-} from "./routes";
+import { apps, appLinkProps, appLinkTarget, openAppRoute } from "./routes";
 import { useToolbarPopout } from "./useToolbarPopout";
 import "./launcher.css";
 export function AppLauncher({
@@ -25,32 +20,24 @@ export function AppLauncher({
   const { open, close, hostProps, triggerProps } = useToolbarPopout();
   const [leaving, setLeaving] = useState(false);
   const menuId = useId();
-  async function openPath(e: MouseEvent<HTMLAnchorElement>, path: string) {
+  async function openPath(e: MouseEvent<HTMLAnchorElement>) {
     if (leaving) {
       e.preventDefault();
       return;
     }
-    const localPath = offlineLinkTarget(e, offline);
-    if (
-      (beforeLeave || localPath) &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.shiftKey &&
-      e.button === 0
-    ) {
-      e.preventDefault();
-      setLeaving(true);
-      try {
-        if (beforeLeave && !(await beforeLeave())) {
-          close();
-          return;
-        }
-        close();
-        if (localPath) openOfflineRoute(localPath);
-        else location.assign(path);
-      } finally {
-        setLeaving(false);
-      }
+    const path = appLinkTarget(e, offline);
+    if (!path) return;
+    e.preventDefault();
+    if (path === location.pathname + location.search + location.hash) {
+      close();
+      return;
+    }
+    setLeaving(true);
+    try {
+      close();
+      if (!beforeLeave || (await beforeLeave())) openAppRoute(path);
+    } finally {
+      setLeaving(false);
     }
   }
   return (
@@ -60,6 +47,7 @@ export function AppLauncher({
           {...triggerProps}
           type="button"
           className="app-launcher-brand"
+          data-no-press-feedback
           aria-label={tr("{v0}, app menu", { v0: name })}
           aria-controls={menuId}
         >
@@ -70,7 +58,7 @@ export function AppLauncher({
       <nav
         inert={!open}
         id={menuId}
-        className="app-launcher-links"
+        className="app-launcher-links animated-popout"
         aria-label={tr("Apps")}
       >
         <a
@@ -79,7 +67,7 @@ export function AppLauncher({
           aria-label={tr("My home")}
           aria-current={location.pathname === "/" ? "page" : undefined}
           aria-disabled={leaving}
-          onClick={(e) => void openPath(e, "/")}
+          onClick={(e) => void openPath(e)}
         >
           <AppIcon name="bible" />
           <span>εpsilon</span>
@@ -98,9 +86,7 @@ export function AppLauncher({
                     location.pathname.startsWith(app.path) ? "page" : undefined
                   }
                   aria-disabled={link["aria-disabled"] || leaving}
-                  onClick={
-                    link.href ? (e) => void openPath(e, link.href) : undefined
-                  }
+                  onClick={link.href ? (e) => void openPath(e) : undefined}
                 >
                   <AppIcon name={app.icon} />
                   <span>{app.name}</span>
@@ -116,11 +102,7 @@ export function AppLauncher({
               location.pathname === "/settings" ? "page" : undefined
             }
             aria-disabled={systemSettings["aria-disabled"] || leaving}
-            onClick={
-              systemSettings.href
-                ? (e) => void openPath(e, "/settings")
-                : undefined
-            }
+            onClick={systemSettings.href ? (e) => void openPath(e) : undefined}
           >
             <AppIcon name="settings" />
             <span>{tr("System settings")}</span>

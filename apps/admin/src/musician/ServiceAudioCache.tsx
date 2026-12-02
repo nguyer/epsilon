@@ -1,3 +1,4 @@
+import { useConfirmation } from "../Confirmation";
 import {
   arrangementForKey,
   arrangementTracks,
@@ -87,6 +88,7 @@ export function useTrackDownloads(enabled: boolean) {
   };
 }
 export function AudioDownloadSettings() {
+  const confirmAction = useConfirmation();
   const [bytes, setBytes] = useState(0),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -114,8 +116,12 @@ export function AudioDownloadSettings() {
         type="button"
         className="secondary"
         disabled={busy || !bytes}
-        onClick={() => {
-          if (!confirm(tr("Clear all downloaded tracks from this device?")))
+        onClick={async () => {
+          if (
+            !(await confirmAction(
+              tr("Clear all downloaded tracks from this device?"),
+            ))
+          )
             return;
           setBusy(true);
           setError("");

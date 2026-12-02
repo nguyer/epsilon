@@ -110,6 +110,7 @@ export function TaggedPicker({
     const above = bounds.top - top - 10;
     const below = top + viewHeight - bounds.bottom - 10;
     const showAbove = below < 230 && above > below;
+    popover.current.dataset.placement = showAbove ? "above" : "below";
     const available = Math.max(0, showAbove ? above : below);
     Object.assign(popover.current.style, {
       width: bounds.width + "px",
@@ -241,7 +242,7 @@ export function TaggedPicker({
         <AppIcon name="chevronDown" />
       </button>
       <div
-        className="tagged-picker-popup"
+        className="tagged-picker-popup menu-surface animated-picker"
         id={id + "-popup"}
         ref={popover}
         popover="auto"
@@ -291,7 +292,7 @@ export function TaggedPicker({
               role="option"
               aria-selected={option.id === value}
               data-active={option.id === active?.id}
-              className="tagged-picker-option"
+              className="tagged-picker-option menu-item"
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(option)}
             >

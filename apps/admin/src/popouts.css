@@ -1,0 +1,185 @@
+:root {
+  --popout-offset: -4px;
+  --popout-enter: 140ms ease-out;
+  --popout-exit-duration: 120ms;
+  --popout-exit: var(--popout-exit-duration) ease-in;
+  --popout-close:
+    opacity var(--popout-exit), transform var(--popout-exit),
+    display var(--popout-exit) allow-discrete,
+    overlay var(--popout-exit) allow-discrete;
+}
+
+.popout-above,
+[data-placement="above"] {
+  --popout-offset: 4px;
+}
+
+/* In-place panels retain their layout while exiting. */
+.animated-popout {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity var(--popout-enter),
+    transform var(--popout-enter);
+}
+.animated-popout[inert] {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(var(--popout-offset));
+  pointer-events: none;
+  transition:
+    opacity var(--popout-exit),
+    transform var(--popout-exit),
+    visibility 0s var(--popout-exit-duration);
+}
+
+.animated-picker,
+.slides-modal {
+  opacity: 0;
+  transform: translateY(var(--popout-offset));
+  transition: var(--popout-close);
+}
+.animated-picker[data-inline][inert] {
+  transition-timing-function: ease-out;
+}
+.animated-picker:popover-open,
+.animated-picker[data-inline]:not([inert]),
+.slides-modal[open]:not([inert]) {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity var(--popout-enter),
+    transform var(--popout-enter);
+}
+@starting-style {
+  .animated-picker:popover-open,
+  .animated-picker[data-inline]:not([inert]),
+  .slides-modal[open]:not([inert]) {
+    opacity: 0;
+    transform: translateY(var(--popout-offset));
+  }
+}
+
+.context-menu {
+  gap: 2px;
+  padding: 4px;
+}
+
+.menu-surface {
+  background: var(--panel, #fff);
+  color: var(--ink, #171717);
+  border: 1px solid var(--line, #aaa);
+  border-radius: 5px;
+  box-shadow: 0 6px 20px #0004;
+}
+:is(.platform-app, .slides-app)[data-appearance]
+  :is(.menu-surface, .menu-items)
+  > .menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.menu-item .app-icon {
+  width: 18px;
+  height: 18px;
+}
+:is(.platform-app, .slides-app)[data-appearance]
+  :is(.menu-surface, .menu-items)
+  > .menu-item:is(:hover, [data-pointer-hover], :focus-visible):not(
+    :disabled,
+    [aria-disabled="true"]
+  ):not(:where([data-input-modality="touch"] *)) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+:is(.platform-app, .slides-app)[data-appearance]
+  :is(.menu-surface, .menu-items)
+  > .menu-item:focus-visible {
+  outline: 2px solid var(--cue, currentColor);
+  outline-offset: -2px;
+}
+.menu-item-check {
+  display: inline-flex;
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  :is(.platform-app, .slides-app)[data-appearance]
+    select:not([multiple]):is(:not([size]), [size="1"]),
+  :is(.platform-app, .slides-app)[data-appearance]
+    select:not([multiple]):is(:not([size]), [size="1"])::picker(select) {
+    appearance: base-select;
+  }
+  :is(.platform-app, .slides-app)[data-appearance] select::picker(select) {
+    padding: 4px;
+    background: var(--panel);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    box-shadow: 0 6px 20px #0004;
+    opacity: 0;
+    transform: translateY(var(--popout-offset));
+    transition: var(--popout-close);
+  }
+  :is(.platform-app, .slides-app)[data-appearance] select:open::picker(select) {
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+      opacity var(--popout-enter),
+      transform var(--popout-enter);
+  }
+  @starting-style {
+    :is(.platform-app, .slides-app)[data-appearance]
+      select:open::picker(select) {
+      opacity: 0;
+      transform: translateY(var(--popout-offset));
+    }
+  }
+  :is(.platform-app, .slides-app)[data-appearance] select option {
+    padding: 6px 8px;
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+  }
+  :is(.platform-app, .slides-app)[data-appearance]
+    select
+    option:is(:hover, [data-pointer-hover], :focus-visible):not(:disabled) {
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
+    color: var(--ink);
+  }
+  .staffing-person > select::picker-icon {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --popout-enter: 0s;
+    --popout-exit-duration: 0s;
+  }
+  :is(.animated-popout, .animated-picker, .slides-modal),
+  :is(.animated-popout, .animated-picker, .slides-modal)[inert] {
+    transition: none;
+    transform: none;
+  }
+  @supports selector(::picker(select)) {
+    :is(.platform-app, .slides-app)[data-appearance] select::picker(select) {
+      transition: none;
+      transform: none;
+    }
+  }
+}

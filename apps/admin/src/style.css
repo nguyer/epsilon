@@ -1,3 +1,21 @@
+:root {
+  -webkit-tap-highlight-color: transparent;
+  --press-shade: rgb(0 0 0 / 16%);
+}
+[data-appearance="dark"] {
+  --press-shade: rgb(255 255 255 / 20%);
+}
+
+/* Keep pressed feedback independent of focus and the browser tap overlay. */
+:root
+  :is(
+    [data-control-pressed],
+    :is(button, a[href], summary, select, label, [role="button"]):active,
+    .output-route:has(> select[data-control-pressed]) > span
+  ):not(:disabled, [aria-disabled="true"], summary, [data-no-press-feedback]) {
+  box-shadow: inset 0 0 0 100vmax var(--press-shade);
+}
+
 .device-banner {
   grid-column: 1 / -1;
   margin: 0;
@@ -385,6 +403,7 @@ article {
   font-size: 14px;
   background: #e3ece4;
   padding: 14px;
+  border: 1px solid #dce4dc;
   border-radius: 8px;
 }
 .service-order {

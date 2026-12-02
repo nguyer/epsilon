@@ -1,4 +1,5 @@
 import { t as tr } from "./i18n";
+import { ConfirmationProvider } from "./Confirmation";
 import { LanguageBoundary } from "./i18n";
 import { LanguageSettings } from "./LanguageSettings";
 import { registerOfflineShell } from "./offline/shell";
@@ -12,15 +13,25 @@ import React, {
   lazy,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
+  startTransition,
+  type RefObject,
 } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./platform.css";
 import { api } from "./api";
-import { canonicalRoute, offlineNavigationEvent } from "./routes";
+import {
+  acceptRoutePosition,
+  activeRoutePosition,
+  appNavigationEvent,
+  canonicalRoute,
+  openAppRoute,
+  routePosition,
+  type AppLeaveGuard,
+} from "./routes";
 const loadCharts = () => import("./musician/MusicianView");
 const loadSlides = () => import("./slides/SlidesApp");
 const MusicianView = lazy(() =>
@@ -40,9 +51,13 @@ const AudienceScreen = lazy(() =>
   loadSlides().then((m) => ({ default: m.AudienceScreen })),
 );
 import { ServicePlanner } from "./ServicePlanner";
-import { SongsLibrary, type SongsLibraryHandle } from "./SongsLibrary";
-function App() {
-  const songEditor = useRef<SongsLibraryHandle>(null);
+import { SongsLibrary } from "./SongsLibrary";
+type RouteProps = {
+  path: string;
+  editor: RefObject<AppLeaveGuard | null>;
+};
+
+function App({ path, editor }: RouteProps) {
   const offline = useOfflineSession();
   const [readOnly, setReadOnly] = useState(false);
   useEffect(() => {
@@ -51,35 +66,24 @@ function App() {
       .then((r) => setReadOnly(r.readOnly))
       .catch(() => {});
   }, [offline]);
-  const path = location.pathname;
   const output =
     /^\/slides\/services\/([0-9a-f-]{36})\/(audience|confidence)$/.exec(path);
   if (output)
-    return (
-      <Suspense fallback={<LoadingShell />}>
-        {output[2] === "confidence" ? (
-          <ConfidenceScreen serviceId={output[1]} />
-        ) : (
-          <AudienceScreen serviceId={output[1]} />
-        )}
-      </Suspense>
+    return output[2] === "confidence" ? (
+      <ConfidenceScreen serviceId={output[1]} />
+    ) : (
+      <AudienceScreen serviceId={output[1]} />
     );
   if (path.startsWith("/slides"))
     return (
-      <Suspense fallback={<LoadingShell />}>
-        <SlidesApp exit={() => location.assign("/songs")} />
-      </Suspense>
+      <SlidesApp exit={() => openAppRoute("/songs")} leaveGuard={editor} />
     );
   if (path.startsWith("/charts"))
-    return (
-      <Suspense fallback={<LoadingShell />}>
-        <MusicianView exit={() => location.assign("/songs")} />
-      </Suspense>
-    );
+    return <MusicianView exit={() => openAppRoute("/songs")} />;
   const plans = path.startsWith("/plans");
   const beforeLeave = plans
     ? undefined
-    : () => songEditor.current?.beforeLeave() ?? Promise.resolve(true);
+    : () => editor.current?.beforeLeave() ?? Promise.resolve(true);
   return (
     <>
       <header>
@@ -90,29 +94,29 @@ function App() {
         <ServicePlanner
           readOnly={readOnly}
           openSong={(songId, arrangementId) =>
-            location.assign(
+            openAppRoute(
               `/songs/${songId}${arrangementId ? `?arrangement=${arrangementId}` : ""}`,
             )
           }
         />
       ) : (
-        <SongsLibrary ref={songEditor} readOnly={readOnly} />
+        <SongsLibrary ref={editor} readOnly={readOnly} />
       )}
     </>
   );
 }
 const canonical = canonicalRoute(new URL(location.href));
 if (canonical !== location.pathname + location.search)
-  history.replaceState(null, "", canonical);
-function Root() {
-  if (location.pathname === "/") return <HomeRoute />;
-  if (location.pathname === "/people") return <People />;
-  if (location.pathname === "/settings" || location.pathname === "/account")
-    return <LanguageSettings system={location.pathname === "/settings"} />;
-  if (location.pathname === "/media") return <MediaLibrary />;
+  history.replaceState(history.state, "", canonical);
+function Root({ path, editor }: RouteProps) {
+  if (path === "/") return <HomeRoute />;
+  if (path === "/people") return <People />;
+  if (path === "/settings" || path === "/account")
+    return <LanguageSettings system={path === "/settings"} />;
+  if (path === "/media") return <MediaLibrary />;
   if (
     !/^\/(?:songs(?:\/[0-9a-f-]{36})?|plans(?:\/services\/[0-9a-f-]{36})?|charts(?:\/(?:services|songs)\/[0-9a-f-]{36})?(?:\/settings)?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?)\/?$/.test(
-      location.pathname,
+      path,
     )
   )
     return (
@@ -124,7 +128,7 @@ function Root() {
         <p className="content">{tr("Choose an app to continue.")}</p>
       </>
     );
-  return <App />;
+  return <App path={path} editor={editor} />;
 }
 function HomeRoute() {
   const user = useCurrentUser();
@@ -139,26 +143,67 @@ function HomeRoute() {
   return <Home />;
 }
 
-function subscribeToNavigation(listener: () => void) {
-  window.addEventListener(offlineNavigationEvent, listener);
-  window.addEventListener("popstate", listener);
-  return () => {
-    window.removeEventListener(offlineNavigationEvent, listener);
-    window.removeEventListener("popstate", listener);
-  };
-}
-
 function Application() {
-  const path = useSyncExternalStore(
-    subscribeToNavigation,
-    () => location.pathname,
-  );
+  const [path, setPath] = useState(() => location.pathname);
+  const editor = useRef<AppLeaveGuard>(null);
+  const currentApp = useRef(path.split("/")[1]);
+  useLayoutEffect(() => {
+    currentApp.current = path.split("/")[1];
+  }, [path]);
+  useEffect(() => {
+    const sync = () => {
+      const next = location.pathname;
+      startTransition(() => setPath(next));
+    };
+    let restoring: { position: number; delta: number } | null = null;
+    let approvedPosition: number | null = null;
+    const pop = (event: PopStateEvent) => {
+      const position = routePosition(event.state);
+      const previous = activeRoutePosition();
+      const guard = editor.current;
+      if (restoring && position === restoring.position) {
+        const { delta } = restoring;
+        restoring = null;
+        void guard?.beforeLeave().then((allowed) => {
+          if (!allowed || activeRoutePosition() !== position) return;
+          approvedPosition = position + delta;
+          history.go(delta);
+        });
+        return;
+      }
+      if (
+        position !== previous &&
+        position !== approvedPosition &&
+        location.pathname.split("/")[1] !== currentApp.current &&
+        guard?.hasChanges()
+      ) {
+        restoring = { position: previous, delta: position - previous };
+        history.go(previous - position);
+        return;
+      }
+      approvedPosition = null;
+      acceptRoutePosition(position);
+      sync();
+    };
+    window.addEventListener(appNavigationEvent, sync);
+    window.addEventListener("popstate", pop);
+    return () => {
+      window.removeEventListener(appNavigationEvent, sync);
+      window.removeEventListener("popstate", pop);
+    };
+  }, []);
   return (
-    <AuthGate>
-      <LanguageBoundary>
-        {() => <Root key={path.split("/")[1]} />}
-      </LanguageBoundary>
-    </AuthGate>
+    <Suspense fallback={<LoadingShell />}>
+      <AuthGate pathname={path}>
+        <LanguageBoundary>
+          {() => (
+            <ConfirmationProvider key={path.split("/")[1]}>
+              <Root path={path} editor={editor} />
+            </ConfirmationProvider>
+          )}
+        </LanguageBoundary>
+      </AuthGate>
+    </Suspense>
   );
 }
 

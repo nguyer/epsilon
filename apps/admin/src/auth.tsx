@@ -1,6 +1,6 @@
 import { t as tr, localizeMessage } from "./i18n";
 import { getLanguage, setLanguage, useLanguage } from "./i18n";
-import { appHref, supportsOfflineRoute, followOfflineLink } from "./routes";
+import { appHref, supportsOfflineRoute, followAppLink } from "./routes";
 import {
   pendingLogoutKey,
   offlineAccountKey,
@@ -15,16 +15,19 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
   type ReactNode,
 } from "react";
 import { useBrowserBoolean, chartsLightModeKey } from "./browser-setting";
 import { trackInputModality } from "./input-modality";
+import { trackControlPress } from "./control-press";
 import { setAudioCacheUser } from "./audio/range-cache";
 import "./signin.css";
 import { api } from "./api";
 import { SidebarProvider } from "./Sidebar";
 import { LoadingShell } from "./LoadingShell";
+import { readAppearance } from "./slides/appearance";
 import { AccountToolbar, AppBrand } from "./AppHeader";
 import { canAccess, type CurrentUser } from "./access";
 export { canAccess } from "./access";
@@ -88,16 +91,17 @@ export async function signOut() {
   }
   location.assign(loggedOut ? location.pathname : "/charts");
 }
-export function AuthGate({ children }: { children: ReactNode }) {
+export function AuthGate({
+  children,
+  pathname = location.pathname,
+}: {
+  children: ReactNode;
+  pathname?: string;
+}) {
   useLanguage();
-  const path = location.pathname.split("/")[1] || "";
+  const path = pathname.split("/")[1] || "";
   const [chartsLightMode] = useBrowserBoolean(chartsLightModeKey, false);
-  useEffect(() => {
-    if (location.pathname.split("/")[1] === "charts")
-      document.documentElement.dataset.bootAppearance = chartsLightMode
-        ? "light"
-        : "dark";
-  }, [chartsLightMode, path]);
+
   useEffect(
     () =>
       trackInputModality(document, (value) => {
@@ -105,6 +109,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       }),
     [],
   );
+  useEffect(() => trackControlPress(document), []);
   const [user, setUser] = useState<CurrentUser | null>(null),
     [offline, setOffline] = useState(false),
     [loaded, setLoaded] = useState(false),
@@ -113,9 +118,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const publicOutput =
-    /^\/slides\/services\/[^/]+\/(audience|confidence)\/?$/.test(
-      location.pathname,
-    );
+    /^\/slides\/services\/[^/]+\/(audience|confidence)\/?$/.test(pathname);
+  useLayoutEffect(() => {
+    const { dataset } = document.documentElement;
+    dataset.bootOutput = String(publicOutput);
+    dataset.bootSlides = String(path === "slides");
+    dataset.bootAppearance = publicOutput
+      ? "dark"
+      : path === "charts"
+        ? chartsLightMode
+          ? "light"
+          : "dark"
+        : path === "slides"
+          ? readAppearance({ getItem: (key) => localStorage.getItem(key) })
+          : "light";
+  }, [chartsLightMode, path, publicOutput]);
   useEffect(() => {
     if (publicOutput) {
       const controller = new AbortController();
@@ -382,7 +399,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                   <p>
                     <a
                       href={appHref("/charts")}
-                      onClick={(event) => followOfflineLink(event, offline)}
+                      onClick={(event) => followAppLink(event, offline)}
                     >
                       {tr("Open Charts")}
                     </a>
@@ -392,7 +409,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                   <p>
                     <a
                       href={appHref("/slides")}
-                      onClick={(event) => followOfflineLink(event, offline)}
+                      onClick={(event) => followAppLink(event, offline)}
                     >
                       {tr("Open Slides")}
                     </a>

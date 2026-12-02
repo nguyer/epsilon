@@ -1,7 +1,13 @@
 import type { StaffingStatus } from "@church/planning-model";
 import { t as tr } from "./i18n";
 import "./staffing.css";
-export function StaffingIndicator({ status }: { status?: StaffingStatus }) {
+export function StaffingIndicator({
+  status,
+  id,
+}: {
+  status?: StaffingStatus;
+  id?: string;
+}) {
   if (!status || status === "empty") return null;
   const label =
     status === "declined"
@@ -13,6 +19,7 @@ export function StaffingIndicator({ status }: { status?: StaffingStatus }) {
           : tr("All assignments confirmed");
   return (
     <span
+      id={id}
       className={`staffing-indicator staffing-${status}`}
       role="img"
       aria-label={label}

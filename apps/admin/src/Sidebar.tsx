@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 import { SidebarResizePolicy } from "./sidebar-resize";
 import { AppIcon } from "./AppIcon";
 import { useCurrentUser, useOfflineSession, canAccess } from "./auth";
-import { apps, appLinkProps, followOfflineLink } from "./routes";
+import { apps, appLinkProps, followAppLink } from "./routes";
 import "./sidebar.css";
 const Context = createContext<ReturnType<typeof useStateModel> | null>(null);
 function useStateModel() {
@@ -107,6 +107,7 @@ export function SidebarToggle() {
   return (
     <button
       className="secondary hamburger-toggle"
+      data-no-press-feedback
       type="button"
       aria-label={sidebar.open ? tr("Hide sidebar") : tr("Show sidebar")}
       title={sidebar.open ? tr("Hide sidebar") : tr("Show sidebar")}
@@ -127,6 +128,7 @@ export function Sidebar({ children }: { children: ReactNode }) {
         <button
           type="button"
           className="sidebar-scrim"
+          data-no-press-feedback
           data-open={sidebar.open}
           aria-label={tr("Close sidebar")}
           inert={!sidebar.open}
@@ -195,7 +197,7 @@ export function AppNavigation() {
           <a
             key={app.path}
             {...appLinkProps(app.path, offline)}
-            onClick={(event) => followOfflineLink(event, offline)}
+            onClick={(event) => followAppLink(event, offline)}
           >
             <AppIcon name={app.icon} />
             {app.name}

@@ -1,3 +1,4 @@
+import { AnimatedDetails } from "./AnimatedDetails";
 import { t as tr } from "./i18n";
 import { Sidebar, useSidebar } from "./Sidebar";
 import type { ReactNode } from "react";
@@ -37,6 +38,7 @@ type SidebarItem = {
   label: string;
   detail?: string;
   icon?: ReactNode;
+  trailingIcon?: ReactNode;
 };
 export function WorkspaceSidebar({
   label,
@@ -68,22 +70,25 @@ export function WorkspaceSidebar({
         key={item.id}
         type="button"
         disabled={disabled}
-        className={`${selected === item.id ? "" : "secondary"} ${item.icon ? "workspace-sidebar-has-icon" : ""}`}
+        className={`${selected === item.id ? "" : "secondary"} ${item.icon ? "workspace-sidebar-has-icon" : ""} ${item.trailingIcon ? "workspace-sidebar-has-status" : ""}`}
         aria-current={selected === item.id ? "true" : undefined}
         onClick={() => {
           choose(item.id);
           sidebar?.closeSmall();
         }}
       >
-        {item.icon ? (
+        {item.icon || item.trailingIcon ? (
           <span className="workspace-sidebar-item-heading">
             {item.icon}
-            <span>{item.label}</span>
+            <span className="workspace-sidebar-item-label">{item.label}</span>
           </span>
         ) : (
           item.label
         )}
         {item.detail && <small>{item.detail}</small>}
+        {item.trailingIcon && (
+          <span className="workspace-sidebar-status">{item.trailingIcon}</span>
+        )}
       </button>
     ));
   return (
@@ -128,10 +133,13 @@ export function WorkspaceSidebar({
           {sections
             .filter((section) => section.items.length > 0)
             .map((section) => (
-              <details key={section.id} className="workspace-list-section">
-                <summary>{section.label}</summary>
+              <AnimatedDetails
+                key={section.id}
+                className="workspace-list-section"
+                heading={section.label}
+              >
                 {renderItems(section.items)}
-              </details>
+              </AnimatedDetails>
             ))}
           {!items.length &&
             !sections.some((section) => section.items.length) && (

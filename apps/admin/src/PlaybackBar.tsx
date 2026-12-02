@@ -129,6 +129,7 @@ export function PlaybackBar({
         <button
           type="button"
           className="dock-toggle secondary"
+          data-no-press-feedback
           aria-label={expanded ? tr("Collapse mixer") : tr("Expand mixer")}
           title={expanded ? tr("Collapse mixer") : tr("Expand mixer")}
           disabled={!ready || loading || !toggleMixer}

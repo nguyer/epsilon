@@ -9,7 +9,7 @@ import {
 import { AppIcon } from "./AppIcon";
 import { api } from "./api";
 import { t as tr } from "./i18n";
-import { Modal } from "./slides/Modal";
+import { Modal, ModalPresence } from "./slides/Modal";
 import { LibraryTagChip } from "./LibraryTagChip";
 
 const tagColors = [
@@ -149,221 +149,228 @@ export function TagEditor({
           <AppIcon name="addTag" />
         </button>
       )}
-      {mode &&
-        createPortal(
-          <Modal
-            title={adding ? label : tr("Edit tag {v0}", { v0: selected?.name })}
-            close={close}
-            busy={busy}
-            className="library-tag-modal"
-            dismissOnBackdrop
-          >
-            {mode === "edit" && selected && (
-              <>
-                <div className="library-tag-dialog-actions">
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      setError("");
-                      setMode("rename");
-                    }}
-                  >
-                    <AppIcon name="edit" />
-                    {tr("Rename")}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      setError("");
-                      setMode("color");
-                    }}
-                  >
-                    <span
-                      className="library-tag-swatch"
-                      aria-hidden="true"
-                      style={
-                        selected.color
-                          ? ({
-                              "--library-tag-swatch": selected.color,
-                            } as CSSProperties)
-                          : undefined
-                      }
-                    />
-                    {tr("Color")}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      void update({ operation: "remove", name: selected.name })
-                    }
-                  >
-                    <AppIcon name="close" />
-                    {tr("Remove")}
-                  </button>
-                </div>
-              </>
-            )}
-            {mode === "color" && selected && (
-              <div
-                className="library-tag-palette"
-                role="group"
-                aria-label={tr("Tag color")}
-              >
-                {tagColors.map((swatch) => (
-                  <button
-                    type="button"
-                    key={swatch.color}
-                    className="secondary library-tag-palette-option"
-                    title={tr(swatch.label)}
-                    aria-label={tr(swatch.label)}
-                    aria-pressed={swatch.color === selected.color}
-                    disabled={busy}
-                    onClick={() => chooseColor(swatch.color)}
-                  >
-                    <span
-                      className="library-tag-swatch"
-                      aria-hidden="true"
-                      style={
-                        {
-                          "--library-tag-swatch": swatch.color,
-                        } as CSSProperties
-                      }
-                    />
-                  </button>
-                ))}
-                <label
-                  className="secondary library-tag-palette-option library-tag-custom-color"
-                  title={tr("Custom color")}
-                >
-                  <span
-                    className="library-tag-swatch library-tag-swatch-rainbow"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="color"
-                    aria-label={tr("Custom color")}
-                    defaultValue={selected.color ?? "#245c4d"}
-                    disabled={busy}
-                    ref={(element) => {
-                      if (!element) return;
-                      const commit = () => chooseColor(element.value);
-                      element.addEventListener("change", commit);
-                      return () =>
-                        element.removeEventListener("change", commit);
-                    }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="secondary library-tag-palette-option"
-                  title={tr("No color")}
-                  aria-label={tr("No color")}
-                  aria-pressed={selected.color === null}
-                  disabled={busy}
-                  onClick={() => chooseColor(null)}
-                >
-                  <span
-                    className="library-tag-swatch library-tag-swatch-none"
-                    aria-hidden="true"
-                  />
-                </button>
-              </div>
-            )}
-            {(adding || mode === "rename") && (
-              <form
-                className="library-tag-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (adding && valid.success && !attached.has(needle)) {
-                    void update({ operation: "add", name: valid.data });
-                  } else if (
-                    selected &&
-                    mode === "rename" &&
-                    valid.success &&
-                    valid.data !== selected.name
-                  ) {
-                    void update({
-                      operation: "edit",
-                      name: selected.name,
-                      changes: { name: valid.data },
-                    });
-                  }
-                }}
-              >
-                <label>
-                  {tr("Tag name")}
-                  <input
-                    ref={input}
-                    value={query}
-                    maxLength={48}
-                    autoComplete="off"
-                    disabled={busy}
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
-                </label>
-                {adding && suggestions.length > 0 && (
-                  <div
-                    className="library-tag-suggestions"
-                    role="group"
-                    aria-label={tr("Suggested tags")}
-                  >
-                    {suggestions.map((tag) => (
-                      <LibraryTagChip
-                        key={tag.name}
-                        tag={tag}
-                        disabled={busy}
-                        action={() =>
-                          void update({ operation: "add", name: tag.name })
-                        }
-                      />
-                    ))}
-                  </div>
-                )}
-                <div className="modal-actions">
-                  {!adding && (
+      <ModalPresence>
+        {mode &&
+          createPortal(
+            <Modal
+              title={
+                adding ? label : tr("Edit tag {v0}", { v0: selected?.name })
+              }
+              close={close}
+              busy={busy}
+              className="library-tag-modal"
+              dismissOnBackdrop
+            >
+              {mode === "edit" && selected && (
+                <>
+                  <div className="library-tag-dialog-actions menu-items">
                     <button
                       type="button"
-                      className="secondary"
+                      className="menu-item"
                       disabled={busy}
                       onClick={() => {
                         setError("");
-                        setQuery(selected?.name ?? "");
-                        setMode("edit");
+                        setMode("rename");
                       }}
                     >
-                      {tr("Back")}
+                      <AppIcon name="edit" />
+                      {tr("Rename")}
                     </button>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={
-                      busy ||
-                      !valid.success ||
-                      (adding
-                        ? attached.has(needle)
-                        : valid.data === selected?.name)
-                    }
+                    <button
+                      type="button"
+                      className="menu-item"
+                      disabled={busy}
+                      onClick={() => {
+                        setError("");
+                        setMode("color");
+                      }}
+                    >
+                      <span
+                        className="library-tag-swatch"
+                        aria-hidden="true"
+                        style={
+                          selected.color
+                            ? ({
+                                "--library-tag-swatch": selected.color,
+                              } as CSSProperties)
+                            : undefined
+                        }
+                      />
+                      {tr("Color")}
+                    </button>
+                    <button
+                      type="button"
+                      className="menu-item"
+                      disabled={busy}
+                      onClick={() =>
+                        void update({
+                          operation: "remove",
+                          name: selected.name,
+                        })
+                      }
+                    >
+                      <AppIcon name="close" />
+                      {tr("Remove")}
+                    </button>
+                  </div>
+                </>
+              )}
+              {mode === "color" && selected && (
+                <div
+                  className="library-tag-palette"
+                  role="group"
+                  aria-label={tr("Tag color")}
+                >
+                  {tagColors.map((swatch) => (
+                    <button
+                      type="button"
+                      key={swatch.color}
+                      className="secondary library-tag-palette-option"
+                      title={tr(swatch.label)}
+                      aria-label={tr(swatch.label)}
+                      aria-pressed={swatch.color === selected.color}
+                      disabled={busy}
+                      onClick={() => chooseColor(swatch.color)}
+                    >
+                      <span
+                        className="library-tag-swatch"
+                        aria-hidden="true"
+                        style={
+                          {
+                            "--library-tag-swatch": swatch.color,
+                          } as CSSProperties
+                        }
+                      />
+                    </button>
+                  ))}
+                  <label
+                    className="secondary library-tag-palette-option library-tag-custom-color"
+                    title={tr("Custom color")}
                   >
-                    {adding ? tr("Add tag") : tr("Save")}
+                    <span
+                      className="library-tag-swatch library-tag-swatch-rainbow"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="color"
+                      aria-label={tr("Custom color")}
+                      defaultValue={selected.color ?? "#245c4d"}
+                      disabled={busy}
+                      ref={(element) => {
+                        if (!element) return;
+                        const commit = () => chooseColor(element.value);
+                        element.addEventListener("change", commit);
+                        return () =>
+                          element.removeEventListener("change", commit);
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="secondary library-tag-palette-option"
+                    title={tr("No color")}
+                    aria-label={tr("No color")}
+                    aria-pressed={selected.color === null}
+                    disabled={busy}
+                    onClick={() => chooseColor(null)}
+                  >
+                    <span
+                      className="library-tag-swatch library-tag-swatch-none"
+                      aria-hidden="true"
+                    />
                   </button>
                 </div>
-              </form>
-            )}
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-          </Modal>,
-          root.current?.closest(".platform-app") ?? document.body,
-        )}
+              )}
+              {(adding || mode === "rename") && (
+                <form
+                  className="library-tag-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (adding && valid.success && !attached.has(needle)) {
+                      void update({ operation: "add", name: valid.data });
+                    } else if (
+                      selected &&
+                      mode === "rename" &&
+                      valid.success &&
+                      valid.data !== selected.name
+                    ) {
+                      void update({
+                        operation: "edit",
+                        name: selected.name,
+                        changes: { name: valid.data },
+                      });
+                    }
+                  }}
+                >
+                  <label>
+                    {tr("Tag name")}
+                    <input
+                      ref={input}
+                      value={query}
+                      maxLength={48}
+                      autoComplete="off"
+                      disabled={busy}
+                      onChange={(event) => setQuery(event.target.value)}
+                    />
+                  </label>
+                  {adding && suggestions.length > 0 && (
+                    <div
+                      className="library-tag-suggestions"
+                      role="group"
+                      aria-label={tr("Suggested tags")}
+                    >
+                      {suggestions.map((tag) => (
+                        <LibraryTagChip
+                          key={tag.name}
+                          tag={tag}
+                          disabled={busy}
+                          action={() =>
+                            void update({ operation: "add", name: tag.name })
+                          }
+                        />
+                      ))}
+                    </div>
+                  )}
+                  <div className="modal-actions">
+                    {!adding && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() => {
+                          setError("");
+                          setQuery(selected?.name ?? "");
+                          setMode("edit");
+                        }}
+                      >
+                        {tr("Back")}
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={
+                        busy ||
+                        !valid.success ||
+                        (adding
+                          ? attached.has(needle)
+                          : valid.data === selected?.name)
+                      }
+                    >
+                      {adding ? tr("Add tag") : tr("Save")}
+                    </button>
+                  </div>
+                </form>
+              )}
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+            </Modal>,
+            root.current?.closest(".platform-app") ?? document.body,
+          )}
+      </ModalPresence>
     </div>
   );
 }

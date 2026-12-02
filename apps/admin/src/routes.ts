@@ -54,40 +54,70 @@ export function appLinkProps(path: string, offline: boolean) {
     : { href: appHref(path) };
 }
 
-export const offlineNavigationEvent = "epsilon-offline-navigation";
+export const appNavigationEvent = "epsilon-app-navigation";
 
-export function offlineLinkTarget(
+export function appLinkTarget(
   event: MouseEvent<HTMLAnchorElement>,
   offline: boolean,
 ) {
-  return offline &&
-    !event.defaultPrevented &&
+  return !event.defaultPrevented &&
     event.button === 0 &&
     !event.ctrlKey &&
     !event.metaKey &&
     !event.shiftKey &&
     !event.altKey &&
     event.currentTarget.origin === location.origin &&
-    supportsOfflineRoute(event.currentTarget.pathname)
+    (!event.currentTarget.target || event.currentTarget.target === "_self") &&
+    !event.currentTarget.hasAttribute("download") &&
+    (!offline || supportsOfflineRoute(event.currentTarget.pathname))
     ? event.currentTarget.pathname +
         event.currentTarget.search +
         event.currentTarget.hash
     : null;
 }
 
-export function openOfflineRoute(path: string) {
-  history.pushState(null, "", path);
-  window.dispatchEvent(new Event(offlineNavigationEvent));
+// Keep a position for same-document entries so Back can be restored when
+// an editor needs to save or ask what to do with a draft.
+export type AppLeaveGuard = {
+  hasChanges: () => boolean;
+  beforeLeave: () => Promise<boolean>;
+};
+
+export function routePosition(
+  state: { epsilonRoutePosition?: number } | null = history.state,
+): number {
+  return state?.epsilonRoutePosition ?? 0;
 }
 
-export function followOfflineLink(
+let currentPosition = typeof history === "undefined" ? 0 : routePosition();
+
+export function activeRoutePosition() {
+  return currentPosition;
+}
+
+export function acceptRoutePosition(position: number) {
+  currentPosition = position;
+}
+
+function pushRoute(path: string) {
+  history.pushState({ epsilonRoutePosition: routePosition() + 1 }, "", path);
+  acceptRoutePosition(routePosition());
+}
+
+export function openAppRoute(path: string) {
+  if (path === location.pathname + location.search + location.hash) return;
+  pushRoute(path);
+  window.dispatchEvent(new Event(appNavigationEvent));
+}
+
+export function followAppLink(
   event: MouseEvent<HTMLAnchorElement>,
   offline: boolean,
 ) {
-  const path = offlineLinkTarget(event, offline);
+  const path = appLinkTarget(event, offline);
   if (!path) return;
   event.preventDefault();
-  openOfflineRoute(path);
+  openAppRoute(path);
 }
 
 export function routeId(
@@ -113,8 +143,13 @@ export function writeRoute(
       url.searchParams.set(key, String(value));
   const target = url.pathname + url.search;
   if (target !== location.pathname + location.search) {
-    if (mode === "push") history.pushState(null, "", target);
-    else history.replaceState(null, "", target);
+    if (mode === "push") pushRoute(target);
+    else
+      history.replaceState(
+        { epsilonRoutePosition: routePosition() },
+        "",
+        target,
+      );
   }
   const app = apps.find(
     (a) => url.pathname === a.path || url.pathname.startsWith(a.path + "/"),

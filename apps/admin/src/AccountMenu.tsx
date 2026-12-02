@@ -4,6 +4,7 @@ import { useToolbarPopout } from "./useToolbarPopout";
 import { UserAvatar } from "./UserAvatar";
 import { AppIcon } from "./AppIcon";
 import { signOut, useCurrentUser } from "./auth";
+import { appLinkTarget, openAppRoute } from "./routes";
 export function AccountMenu({
   beforeLeave,
 }: {
@@ -11,7 +12,7 @@ export function AccountMenu({
 }) {
   const user = useCurrentUser(),
     id = useId();
-  const { open, hostProps, triggerProps } = useToolbarPopout();
+  const { open, close, hostProps, triggerProps } = useToolbarPopout();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   async function leave(action: () => void | Promise<void>) {
@@ -42,14 +43,15 @@ export function AccountMenu({
           <AppIcon name="user" />
         )}
       </button>
-      <nav
+      <div
         inert={!open}
-        className="account-menu-panel"
+        className="account-menu-panel menu-surface context-menu animated-popout"
+        role="navigation"
         aria-label={tr("Account")}
         id={id}
       >
         <a
-          className="account-menu-item"
+          className="menu-item"
           href="/account"
           aria-disabled={busy}
           onClick={(event) => {
@@ -57,16 +59,13 @@ export function AccountMenu({
               event.preventDefault();
               return;
             }
-            if (
-              beforeLeave &&
-              !event.ctrlKey &&
-              !event.metaKey &&
-              !event.shiftKey &&
-              event.button === 0
-            ) {
-              event.preventDefault();
-              void leave(() => location.assign("/account"));
-            }
+            const path = appLinkTarget(event, false);
+            if (!path) return;
+            event.preventDefault();
+            void leave(() => {
+              close();
+              openAppRoute(path);
+            });
           }}
         >
           <AppIcon name="user" />
@@ -74,7 +73,7 @@ export function AccountMenu({
         </a>
         <button
           type="button"
-          className="account-menu-item"
+          className="menu-item"
           disabled={busy}
           onClick={() => void leave(signOut)}
         >
@@ -82,7 +81,7 @@ export function AccountMenu({
           <span>{tr("Sign out")}</span>
         </button>
         {error && <p role="alert">{error}</p>}
-      </nav>
+      </div>
     </div>
   );
 }

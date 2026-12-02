@@ -5,21 +5,36 @@ import type { ServiceType } from "@church/planning-model";
 import { api } from "./api";
 import { writeRoute } from "./routes";
 import { WorkspaceSidebar } from "./WorkspaceNavigation";
-type Catalog = { types: ServiceType[]; themes: { id: string; name: string }[] };
+export type ServiceTypeCatalog = {
+  types: ServiceType[];
+  themes: { id: string; name: string }[];
+};
 export function ServiceTypeManager({
+  catalog,
   changed,
+  pending = false,
+  navigationError = "",
   readOnly = false,
   onBusyChange,
 }: {
+  catalog: ServiceTypeCatalog;
   changed: () => Promise<void>;
+  pending?: boolean;
+  navigationError?: string;
   readOnly?: boolean;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const [catalog, setCatalog] = useState<Catalog | null>(null),
-    [selected, setSelected] = useState<ServiceType | null>(null),
+  const [selected, setSelected] = useState<ServiceType | null>(() => {
+      const id = new URLSearchParams(location.search).get("type");
+      return (
+        catalog.types.find((type) => type.id === id) ?? catalog.types[0] ?? null
+      );
+    }),
     [creating, setCreating] = useState(false),
-    [name, setName] = useState(""),
-    [theme, setTheme] = useState(""),
+    [name, setName] = useState(selected?.name ?? ""),
+    [theme, setTheme] = useState(
+      selected?.defaultThemeId ?? catalog.themes[0]?.id ?? "",
+    ),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   function choose(t: ServiceType) {
@@ -28,43 +43,22 @@ export function ServiceTypeManager({
     setName(t.name);
     setTheme(t.defaultThemeId);
     setError("");
-    writeRoute("/plans", { tab: "types", type: t.id });
-  }
-  async function load() {
-    const c = await api<Catalog>("/service-types");
-    setCatalog(c);
-    return c;
   }
   useEffect(() => {
-    let active = true;
-    void api<Catalog>("/service-types")
-      .then((c) => {
-        if (!active) return;
-        setCatalog(c);
-        setTheme(c.themes[0]?.id ?? "");
-        const id = new URLSearchParams(location.search).get("type"),
-          t = c.types.find((t) => t.id === id) ?? c.types[0];
-        if (t) choose(t);
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (selected) writeRoute("/plans", { tab: "types", type: selected.id });
+  }, [selected]);
   useEffect(() => {
     onBusyChange?.(busy);
     return () => onBusyChange?.(false);
   }, [busy, onBusyChange]);
   return (
-    <div className="people-layout">
+    <>
       <WorkspaceSidebar
         label={tr("Service Types")}
-        items={catalog?.types.map((t) => ({ id: t.id, label: t.name })) ?? []}
+        items={catalog.types.map((t) => ({ id: t.id, label: t.name }))}
         selected={selected?.id}
-        disabled={busy || !catalog}
-        choose={(id) => choose(catalog!.types.find((t) => t.id === id)!)}
+        disabled={busy}
+        choose={(id) => choose(catalog.types.find((t) => t.id === id)!)}
         addLabel="Add service type"
         add={
           readOnly
@@ -73,21 +67,23 @@ export function ServiceTypeManager({
                 setSelected(null);
                 setCreating(true);
                 setName("");
-                setTheme(catalog?.themes[0]?.id ?? "");
+                setTheme(catalog.themes[0]?.id ?? "");
                 setError("");
                 writeRoute("/plans", { tab: "types" });
               }
         }
       />
-      <section className="people-detail planner-content">
-        {error && (
+      <section
+        className="people-detail planner-content"
+        inert={pending}
+        aria-busy={pending || busy}
+      >
+        {(error || navigationError) && (
           <p className="error" role="alert">
-            {error}
+            {error || navigationError}
           </p>
         )}
-        {!catalog ? (
-          <p>{tr("Loading service types…")}</p>
-        ) : selected || creating ? (
+        {selected || creating ? (
           <>
             <h2>{selected?.name ?? tr("New service type")}</h2>
             <form
@@ -109,9 +105,8 @@ export function ServiceTypeManager({
                         ...(selected ? { revision: selected.revision } : {}),
                       },
                     );
-                    await load();
-                    choose(saved);
                     await changed();
+                    choose(saved);
                   } catch (e) {
                     setError((e as Error).message);
                   } finally {
@@ -165,6 +160,6 @@ export function ServiceTypeManager({
           </p>
         )}
       </section>
-    </div>
+    </>
   );
 }

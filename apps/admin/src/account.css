@@ -74,12 +74,23 @@
   align-items: center;
   gap: 10px;
 }
-.workspace-sidebar-item-heading > span:last-child {
+.workspace-sidebar-item-label {
   flex: 1;
   min-width: 0;
 }
 .workspace-sidebar-has-icon small {
   padding-left: 46px;
+}
+.people-list .workspace-sidebar-has-status {
+  position: relative;
+  padding-inline-end: 48px;
+}
+.workspace-sidebar-status {
+  display: flex;
+  position: absolute;
+  inset-inline-end: 16px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
 }
 .people-user-heading {
   display: flex;

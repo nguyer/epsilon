@@ -87,11 +87,6 @@
   inset: auto;
   margin: 0;
   padding: 6px;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  box-shadow: 0 6px 18px #0003;
   overflow: hidden;
   font-size: 14px;
 }
@@ -118,15 +113,11 @@
   border-radius: 3px;
   cursor: pointer;
 }
-.tagged-picker-option[aria-selected="true"],
-.tagged-picker-option[data-active="true"] {
-  background: var(--cue-fill);
-}
-.tagged-picker-option[data-active="true"] {
-  box-shadow: inset 0 0 0 1px var(--cue);
-}
-.tagged-picker-option:hover:not(:where([data-input-modality="touch"] *)) {
-  background: var(--panel);
+.tagged-picker-option[data-active="true"],
+.tagged-picker-option:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
 }
 .tagged-picker-popup > p {
   margin: 4px 8px;

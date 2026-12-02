@@ -1,3 +1,5 @@
+import { AppIcon } from "../AppIcon";
+import { ModalPresence } from "./Modal";
 import { t as tr, localizeMessage } from "../i18n";
 import { itemThemeId, itemThemeBinding } from "./theme-catalog";
 import { markThemeControls, themeFieldLabel } from "./theme-controls";
@@ -66,7 +68,10 @@ import {
   type EditorDocument,
   type History,
 } from "./editor-state";
-export type SlideEditorHandle = { flush: () => Promise<boolean> };
+export type SlideEditorHandle = {
+  flush: () => Promise<boolean>;
+  hasChanges: () => boolean;
+};
 type Props = {
   themeMode?: boolean;
   themeCatalog?: ThemeCatalog;
@@ -130,6 +135,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     const addMenuRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
       if (!addMenu) return;
+      addMenuRef.current?.querySelector("button")?.focus();
       const close = (e: PointerEvent) => {
         if (
           !addMenuRef.current?.contains(e.target as Node) &&
@@ -172,7 +178,11 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       }),
     );
     const mutable = base.kind !== "song" && !themeMode;
-    useImperativeHandle(ref, () => ({ flush: () => writer.flush() }), [writer]);
+    useImperativeHandle(
+      ref,
+      () => ({ flush: () => writer.flush(), hasChanges: () => writer.pending }),
+      [writer],
+    );
     useEffect(() => () => writer.dispose(), [writer]);
     useEffect(() => {
       const warn = (event: BeforeUnloadEvent) => {
@@ -967,79 +977,94 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     );
     return (
       <section className="visual-slide-editor" aria-label={tr("Slide editor")}>
-        {addMenu && (
-          <div
-            className="slide-add-options"
-            ref={addMenuRef}
-            style={{
-              position: "fixed",
-              top: menuPosition.top,
-              left: menuPosition.left,
-              bottom: "auto",
-              right: "auto",
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                setAddMenu(false);
-                document
-                  .querySelector<HTMLButtonElement>(".add-slide-circle")
-                  ?.focus();
-                e.stopPropagation();
-              }
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                const buttons = Array.from(
-                  e.currentTarget.querySelectorAll("button"),
-                );
-                const index = buttons.indexOf(
-                  document.activeElement as HTMLButtonElement,
-                );
-                buttons[(index + 1) % buttons.length]?.focus();
-              }
-            }}
-            role="menu"
-            aria-label={tr("New slide type")}
+        <div
+          className="slide-add-options menu-surface animated-popout popout-above"
+          inert={!addMenu}
+          ref={addMenuRef}
+          style={{
+            position: "fixed",
+            top: menuPosition.top,
+            left: menuPosition.left,
+            bottom: "auto",
+            right: "auto",
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setAddMenu(false);
+              document
+                .querySelector<HTMLButtonElement>(".add-slide-circle")
+                ?.focus();
+              e.stopPropagation();
+            }
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const buttons = Array.from(
+                e.currentTarget.querySelectorAll("button"),
+              );
+              const index = buttons.indexOf(
+                document.activeElement as HTMLButtonElement,
+              );
+              const step = e.key === "ArrowDown" ? 1 : -1;
+              buttons[
+                (index + step + buttons.length) % buttons.length
+              ]?.focus();
+            }
+          }}
+          role="menu"
+          aria-label={tr("New slide type")}
+        >
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            onClick={() => add()}
           >
-            <button role="menuitem" autoFocus onClick={() => add()}>
-              {tr("Text slide")}
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => {
-                setAddMenu(false);
-                setMediaPicker("slide");
-              }}
-            >
-              {tr("Image/video/PDF slide")}
-            </button>
-          </div>
-        )}
+            <AppIcon name="text" />
+            {tr("Text slide")}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              setAddMenu(false);
+              setMediaPicker("slide");
+            }}
+          >
+            <AppIcon name="media" />
+            {tr("Image/video/PDF slide")}
+          </button>
+        </div>
 
-        {mediaPicker === "slide" && (
-          <MediaPicker
-            multiple
-            maxSelection={maxCustomSlides - frame.document.slides.length}
-            token={mediaToken}
-            close={() => setMediaPicker(null)}
-            choose={(media) => {
-              add(media);
-              setMediaPicker(null);
-            }}
-          />
-        )}
-        {mediaPicker === "background" && (
-          <MediaPicker
-            token={mediaToken}
-            close={() => setMediaPicker(null)}
-            choose={(media) => {
-              style({
-                ...historyRef.current.current.document.style,
-                backgroundMedia: media,
-              });
-              setMediaPicker(null);
-            }}
-          />
-        )}
+        <ModalPresence>
+          {mediaPicker === "slide" && (
+            <MediaPicker
+              multiple
+              maxSelection={maxCustomSlides - frame.document.slides.length}
+              token={mediaToken}
+              close={() => setMediaPicker(null)}
+              choose={(media) => {
+                add(media);
+                setMediaPicker(null);
+              }}
+            />
+          )}
+        </ModalPresence>
+        <ModalPresence>
+          {mediaPicker === "background" && (
+            <MediaPicker
+              token={mediaToken}
+              close={() => setMediaPicker(null)}
+              choose={(media) => {
+                style({
+                  ...historyRef.current.current.document.style,
+                  backgroundMedia: media,
+                });
+                setMediaPicker(null);
+              }}
+            />
+          )}
+        </ModalPresence>
         <div className="editor-toolbar">
           <h2>{base.title}</h2>
           <span role="status" className={`autosave-status ${status.state}`}>

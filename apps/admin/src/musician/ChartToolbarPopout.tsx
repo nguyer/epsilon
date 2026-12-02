@@ -32,7 +32,7 @@ export function ChartToolbarPopout({
       </button>
       <div
         id={id}
-        className={"charts-tool-panel " + panelClass}
+        className={"charts-tool-panel animated-popout " + panelClass}
         inert={!open}
         role="group"
         aria-label={label}

@@ -47,6 +47,8 @@ const paths: Record<string, string> = {
     "M9 18V5l11-2v13M9 8l11-2M3 18a3 3 0 1 0 6 0 3 3 0 0 0-6 0M14 16a3 3 0 1 0 6 0 3 3 0 0 0-6 0",
   book: "M12 5C8 3 5 3 2 4v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-3-1-6-1-10 1v15",
   slides: "M3 4h18v13H3ZM12 17v5M7 22h10M7 8h10M7 12h7",
+  group:
+    "M10.5 7.5a3.5 3.5 0 1 0-7 0 3.5 3.5 0 0 0 7 0ZM20.5 7.5a3 3 0 1 0-6 0 3 3 0 0 0 6 0ZM1.5 20v-1a5.5 5.5 0 0 1 11 0v1h-11ZM11.3 15.6A6 6 0 0 1 22.5 19v1h-10",
   user: "M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0M4 21v-2a8 8 0 0 1 16 0v2",
 };
 export function AppIcon({ name }: { name: string }) {

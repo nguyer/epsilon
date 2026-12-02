@@ -56,7 +56,9 @@
   cursor: not-allowed;
 }
 .slides-app[data-appearance]
-  button:not(:disabled):hover:not(:where([data-input-modality="touch"] *)) {
+  :is(button, select):not(:disabled):is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
   border-color: var(--muted);
 }
 .slides-app[data-appearance]
@@ -110,7 +112,7 @@
 }
 .slides-app[data-appearance] .slide-tile.is-live,
 .slides-app[data-appearance]
-  .slide-tile.is-live:not(:disabled):hover:not(
+  .slide-tile.is-live:not(:disabled):is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
   ) {
   border-color: var(--live);
@@ -188,7 +190,7 @@
   max-width: 560px;
   margin-right: auto;
 }
-.slides-console .slides-header button {
+.slides-console .slides-header button:not(:where(.menu-item)) {
   width: 44px;
   height: 44px;
   padding: 10px;
@@ -386,7 +388,10 @@
   border-radius: 3px;
   background: var(--muted);
 }
-.editor-split-handle:hover:not(:where([data-input-modality="touch"] *)) > span {
+.editor-split-handle:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  )
+  > span {
   background: var(--cue);
 }
 .editor-split-handle:focus-visible:not(
@@ -591,7 +596,7 @@
 }
 .slides-console[data-appearance]
   :is(.slides-order, .slides-service-selector, .theme-list)
-  .slides-sidebar-row:not(:disabled):hover:not(
+  .slides-sidebar-row:not(:disabled):is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
   ) {
   background: var(--control);
@@ -603,9 +608,10 @@
   .slides-sidebar-row.selected,
 .slides-console[data-appearance]
   :is(.slides-order, .slides-service-selector, .theme-list)
-  .slides-sidebar-row.selected:not(:disabled):hover:not(
-    :where([data-input-modality="touch"] *)
-  ) {
+  .slides-sidebar-row.selected:not(:disabled):is(
+    :hover,
+    [data-pointer-hover]
+  ):not(:where([data-input-modality="touch"] *)) {
   background: var(--cue-fill);
   border-left-color: var(--cue);
   border-bottom-color: var(--line);

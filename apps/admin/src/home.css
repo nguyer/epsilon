@@ -56,7 +56,9 @@
   font-weight: 500;
 }
 .platform-app[data-appearance]
-  .home-app:any-link:hover:not(:where([data-input-modality="touch"] *)) {
+  .home-app:any-link:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
   background: var(--panel);
   border-color: var(--line);
 }

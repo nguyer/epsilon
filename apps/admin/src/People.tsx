@@ -1,3 +1,4 @@
+import { useConfirmation } from "./Confirmation";
 import { t as tr } from "./i18n";
 import { UserAvatar } from "./UserAvatar";
 import { WorkspaceTabs, WorkspaceSidebar } from "./WorkspaceNavigation";
@@ -507,6 +508,7 @@ function GroupEditor({
   busy: boolean;
   save: (work: () => Promise<void>) => void;
 }) {
+  const confirmAction = useConfirmation();
   const [name, setName] = useState(group.name),
     [role, setRole] = useState("");
   return (
@@ -539,9 +541,9 @@ function GroupEditor({
             className="secondary"
             disabled={busy}
             aria-label={tr("Remove {v0}", { v0: r.name })}
-            onClick={() => {
+            onClick={async () => {
               if (
-                confirm(
+                await confirmAction(
                   tr("Remove {v0} from this group and its members?", {
                     v0: r.name,
                   }),
@@ -580,9 +582,9 @@ function GroupEditor({
       <button
         className="secondary"
         disabled={busy}
-        onClick={() => {
+        onClick={async () => {
           if (
-            confirm(
+            await confirmAction(
               tr("Delete {v0} and its group assignments?", { v0: group.name }),
             )
           )

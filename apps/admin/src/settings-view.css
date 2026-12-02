@@ -108,7 +108,7 @@
 :is(.platform-app, .slides-app)[data-appearance]
   .app-settings-view
   .app-settings-menu
-  > button:not([aria-current]):hover:not(
+  > button:not([aria-current]):is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
   ) {
   border-bottom-color: var(--line);
