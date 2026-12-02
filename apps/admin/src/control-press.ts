@@ -20,8 +20,10 @@ export function trackControlPress(document: Document) {
   function down(event: PointerEvent) {
     clear();
     if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
-    const element =
+    const target =
       event.target instanceof Element && event.target.closest(pressable);
+    const element =
+      target instanceof HTMLLabelElement ? target.control : target;
     if (
       !element ||
       element.matches(
@@ -29,9 +31,6 @@ export function trackControlPress(document: Document) {
       )
     )
       return;
-    const control =
-      element instanceof HTMLLabelElement ? element.control : null;
-    if (control?.matches(":disabled, [aria-disabled=true]")) return;
     press = {
       element,
       id: event.pointerId,

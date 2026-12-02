@@ -163,10 +163,10 @@ export function TagEditor({
             >
               {mode === "edit" && selected && (
                 <>
-                  <div className="library-tag-dialog-actions menu-items">
+                  <div className="library-tag-dialog-actions">
                     <button
                       type="button"
-                      className="menu-item"
+                      className="secondary"
                       disabled={busy}
                       onClick={() => {
                         setError("");
@@ -178,7 +178,7 @@ export function TagEditor({
                     </button>
                     <button
                       type="button"
-                      className="menu-item"
+                      className="secondary"
                       disabled={busy}
                       onClick={() => {
                         setError("");
@@ -200,7 +200,7 @@ export function TagEditor({
                     </button>
                     <button
                       type="button"
-                      className="menu-item"
+                      className="secondary"
                       disabled={busy}
                       onClick={() =>
                         void update({

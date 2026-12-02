@@ -1,5 +1,4 @@
 import {
-  chromaticFlats,
   chromaticSharps,
   musicalKeyLabel,
   transposeChord,
@@ -25,11 +24,9 @@ export function capoKey(serviceId: string, itemId: string) {
   return `${serviceId}:${itemId}`;
 }
 
-export const transposeKeys = chromaticSharps.map((key, pitch) => ({
+export const transposeKeys = chromaticSharps.map((key) => ({
   value: key,
-  label: [...new Set([key, chromaticFlats[pitch]].map(musicalKeyLabel))].join(
-    " / ",
-  ),
+  label: key === "G#" ? "Ab" : musicalKeyLabel(key),
 }));
 export function displayedKey(original: string, capo: number) {
   return transposeChord(original, 24 - capo);
