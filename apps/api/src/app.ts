@@ -9,6 +9,7 @@ import { people, peopleAuth } from "./modules/people.js";
 import Fastify from "fastify";
 import { RequestLogging } from "./request-logging.js";
 import multipart from "@fastify/multipart";
+import { sql } from "drizzle-orm";
 import type { Database } from "@church/database";
 import { ZodError } from "zod";
 import { mediaManagement } from "./modules/media-management.js";
@@ -90,6 +91,14 @@ export async function buildApp(db: Database, mediaDir: string) {
       .send({ message: message("The request could not be completed") });
   });
   app.get("/api/health", async () => ({ status: "ok" }));
+  app.get("/api/ready", async (_req, reply) => {
+    try {
+      await db.execute(sql`select 1`);
+      return { status: "ok" };
+    } catch {
+      return reply.code(503).send({ status: "unavailable" });
+    }
+  });
   app.get("/api/runtime", async () => ({ readOnly: false }));
   const auth = peopleAuth(db);
   await people(app, db, auth);
