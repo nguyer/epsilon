@@ -306,7 +306,13 @@
 .platform-app[data-appearance="dark"]
   .musician-app
   :is(button, button.secondary):not(
-    :where(.menu-item, .people-tabs *, .app-settings-menu > button)
+    :where(
+      .mixer-solo,
+      .mixer-mute,
+      .menu-item,
+      .people-tabs *,
+      .app-settings-menu > button
+    )
   ) {
   background: var(--control);
   color: var(--ink);
@@ -316,7 +322,13 @@
 .platform-app[data-appearance="dark"]
   .musician-app
   button:not(
-    :where(.menu-item, .people-tabs *, .app-settings-menu > button)
+    :where(
+      .mixer-solo,
+      .mixer-mute,
+      .menu-item,
+      .people-tabs *,
+      .app-settings-menu > button
+    )
   ):not(:disabled):is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
   ) {
@@ -936,13 +948,15 @@
 .player .mixer-track .output-route {
   position: relative;
   height: 36px;
+  overflow: clip;
 }
 .player .output-route > span {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  height: 36px;
+  box-sizing: border-box;
+  height: 100%;
   border: 1px solid var(--line, #555);
   border-radius: 5px;
   background: var(--control, #333);
@@ -956,8 +970,11 @@
 .player .mixer-track .output-route select {
   position: absolute;
   inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
   opacity: 0;
-  height: 36px;
   cursor: pointer;
 }
 .player .output-route:focus-within {
@@ -1236,8 +1253,10 @@
   .musician-app
   .player
   .mixer-track
-  .output-route:has(> select:enabled):is(:hover, [data-pointer-hover]):not(
-    :where([data-input-modality="touch"] *)
+  .output-route:has(
+    > select:enabled:is(:hover, [data-pointer-hover]):not(
+        :where([data-input-modality="touch"] *)
+      )
   )
   > span {
   border-color: var(--muted);
