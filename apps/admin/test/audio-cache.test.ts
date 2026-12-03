@@ -70,6 +70,7 @@ test("unavailable or full device storage does not break streaming and cannot rep
     get: async () => null,
     put: async () => false,
     files: async () => [],
+    markDownloaded: async () => false,
     clear: async () => {},
   };
   const cache = new AudioRangeCache(store, async (_, start, end) =>
@@ -142,4 +143,36 @@ test("clearing service audio removes only its resources and preserves other user
     false,
   );
   assert.equal(serviceAudioSaved([], (await offline.status()).files), false);
+});
+
+test("explicit downloads mark cached files and offline pad reads never use the network", async () => {
+  const store = new DeviceAudioStore(new IDBFactory());
+  let requests = 0;
+  const cache = new AudioRangeCache(store, async (_, start, end) => {
+    requests++;
+    return bytes(start, end);
+  });
+  cache.setUser("pad-player");
+  const signal = new AbortController().signal;
+  const part = { ...resource, bytes: 10 };
+  const { trackDownloaded } = await import("../src/musician/offline-status");
+  await cache.range(part, 0, 9, signal);
+  assert.equal(trackDownloaded([part], (await cache.status()).files), false);
+  await cache.save([part], signal, () => {});
+  assert.equal(trackDownloaded([part], (await cache.status()).files), true);
+  assert.equal(requests, 1);
+  const offline = new AudioRangeCache(store, async () => {
+    requests++;
+    throw new Error("Unexpected network call");
+  });
+  offline.setUser("pad-player");
+  assert.deepEqual(
+    await offline.range(part, 0, 9, signal, "playback", true),
+    bytes(0, 9),
+  );
+  await assert.rejects(
+    offline.range({ ...part, id: "missing" }, 0, 9, signal, "playback", true),
+    /not saved/,
+  );
+  assert.equal(requests, 1);
 });

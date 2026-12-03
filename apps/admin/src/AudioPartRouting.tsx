@@ -1,5 +1,6 @@
 import { t as tr } from "./i18n";
 import { useEffect, useState } from "react";
+import { useCurrentUser } from "./auth";
 import {
   routingPartIds,
   stemPartLabels,
@@ -29,6 +30,7 @@ export function AudioPartRouting({
 }: {
   app?: AudioPreferenceApp;
 }) {
+  const user = useCurrentUser();
   const [routes, setRoutes] = useState<PartRouting>({}),
     [loaded, setLoaded] = useState(false),
     [busy, setBusy] = useState(false),
@@ -79,7 +81,12 @@ export function AudioPartRouting({
                 setBusy(true);
                 setError("");
                 setSaved(false);
-                void savePartRoute(part, parseRoute(event.target.value), app)
+                void savePartRoute(
+                  part,
+                  parseRoute(event.target.value),
+                  app,
+                  user?.id,
+                )
                   .then((value) => {
                     setRoutes(value.routes);
                     setSaved(true);

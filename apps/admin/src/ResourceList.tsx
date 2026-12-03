@@ -13,10 +13,12 @@ export type ResourceAction = (
 ) => Promise<void>;
 function ResourceRow({
   resource,
+  assignPart,
   busy,
   action,
 }: {
   resource: Resource;
+  assignPart: boolean;
   busy: boolean;
   action: ResourceAction;
 }) {
@@ -35,7 +37,7 @@ function ResourceRow({
           void action(resource, "rename", name);
         }}
       >
-        {resource.kind === "stem" && (
+        {assignPart && resource.kind === "stem" && (
           <label>
             {tr("Part")}
             <select
@@ -101,11 +103,13 @@ function ResourceRow({
 export function ResourceList({
   resources,
   trashed,
+  assignPart = true,
   busy,
   action,
 }: {
   resources: Resource[];
   trashed: Resource[];
+  assignPart?: boolean;
   busy: boolean;
   action: ResourceAction;
 }) {
@@ -115,6 +119,7 @@ export function ResourceList({
         <ResourceRow
           key={resource.id}
           resource={resource}
+          assignPart={assignPart}
           busy={busy}
           action={action}
         />

@@ -95,6 +95,15 @@ export type Resource = {
   mime: string;
   bytes: number;
 };
+export const padInput = z
+  .object({ name: z.string().trim().min(1).max(200) })
+  .strict();
+export type Pad = {
+  id: string;
+  name: string;
+  resources: Resource[];
+  trashedResources: Resource[];
+};
 export type Arrangement = ArrangementInput & {
   deletedAt?: string | null;
   id: string;

@@ -8,11 +8,13 @@ export type SavedAudio = {
   blocks: number;
   savedBlocks: number;
   savedBytes: number;
+  downloaded?: boolean;
 };
 type Block = { key: string; file: string; data: ArrayBuffer };
 export interface AudioStore {
   get(key: string): Promise<ArrayBuffer | null>;
   put(block: Block, file: SavedAudio): Promise<boolean>;
+  markDownloaded(key: string): Promise<boolean>;
   files(user: string): Promise<SavedAudio[]>;
   clear(user: string, resourceIds?: readonly string[]): Promise<void>;
 }
@@ -99,6 +101,7 @@ export class DeviceAudioStore implements AudioStore {
             blocks.put(block);
             files.put({
               ...file,
+              downloaded: previous ? previous.downloaded : false,
               savedBlocks: (previous?.savedBlocks ?? 0) + (old.result ? 0 : 1),
               savedBytes:
                 (previous?.savedBytes ?? 0) +
@@ -107,6 +110,32 @@ export class DeviceAudioStore implements AudioStore {
           };
         };
         tx.oncomplete = () => resolve(true);
+        tx.onabort = tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      return false;
+    }
+  }
+  async markDownloaded(key: string) {
+    try {
+      const db = await this.open();
+      return await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction("files", "readwrite");
+        const files = tx.objectStore("files");
+        const request = files.get(key);
+        let complete = false;
+        request.onsuccess = () => {
+          const file = request.result as SavedAudio | undefined;
+          if (
+            !file ||
+            file.savedBlocks !== file.blocks ||
+            file.savedBytes !== file.bytes
+          )
+            return;
+          complete = true;
+          if (!file.downloaded) files.put({ ...file, downloaded: true });
+        };
+        tx.oncomplete = () => resolve(complete);
         tx.onabort = tx.onerror = () => reject(tx.error);
       });
     } catch {

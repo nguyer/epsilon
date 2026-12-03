@@ -52,6 +52,7 @@ function searchKey(value: string) {
 export function ChartSongBrowser({
   active,
   offline,
+  saved,
   selected,
   arrangementId,
   resourceId,
@@ -59,6 +60,7 @@ export function ChartSongBrowser({
 }: {
   active: boolean;
   offline: boolean;
+  saved?: ChartSongSummary[];
   selected?: string;
   arrangementId?: string;
   resourceId: string | null;
@@ -90,7 +92,8 @@ export function ChartSongBrowser({
     return () => controller.abort();
   }, [active, offline]);
   const words = searchKey(search.trim()).split(/\s+/);
-  const visible = catalog?.flatMap((song) =>
+  const source = offline ? saved : catalog;
+  const visible = source?.flatMap((song) =>
     song.arrangements
       .filter((arrangement) => {
         const text = searchKey(
@@ -110,15 +113,11 @@ export function ChartSongBrowser({
         onChange={(event) => setSearch(event.target.value)}
       />
       <div className="charts-song-list">
-        {offline ? (
-          <p className="workspace-list-empty">
-            {tr("Connect to browse the song library.")}
-          </p>
-        ) : error ? (
+        {!offline && error ? (
           <p className="error" role="alert">
             {error}
           </p>
-        ) : !catalog ? (
+        ) : !source ? (
           <p className="workspace-list-empty" role="status">
             {tr("Loading songs…")}
           </p>
@@ -155,7 +154,13 @@ export function ChartSongBrowser({
               );
             })}
             {!visible?.length && (
-              <p className="workspace-list-empty">{tr("No songs found.")}</p>
+              <p className="workspace-list-empty">
+                {tr(
+                  offline
+                    ? "No songs downloaded on this device."
+                    : "No songs found.",
+                )}
+              </p>
             )}
           </>
         )}

@@ -1,8 +1,14 @@
 import { libraryTagFields, libraryTagRoutes } from "./library-tags.js";
 import { parseFile } from "music-metadata";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { Database } from "@church/database";
-import { songs, arrangements, resources, libraryTags } from "@church/database";
+import {
+  songs,
+  arrangements,
+  resources,
+  libraryTags,
+  pads,
+} from "@church/database";
 import { eq, asc, and, isNull, isNotNull, inArray, sql } from "drizzle-orm";
 import {
   songInput,
@@ -11,10 +17,12 @@ import {
   musicalKeyInput,
   stemPartInput,
   inferStemPart,
+  padInput,
   type ChartSongSummary,
   type LibraryTag,
 } from "@church/music-model";
 import { z } from "zod";
+import type { peopleAuth } from "./people.js";
 import { randomUUID } from "node:crypto";
 import { createMediaStorage, temporaryMediaFile } from "../storage.js";
 import { enforceStorageQuota } from "../storage-quota.js";
@@ -23,14 +31,88 @@ import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
 const id = z.string().uuid();
 const songActive = sql`exists(select 1 from ${songs} where ${songs.id}=${arrangements.songId} and ${songs.deletedAt} is null)`;
-const parentActive = sql`exists(select 1 from ${arrangements} inner join ${songs} on ${songs.id}=${arrangements.songId} where ${arrangements.id}=${resources.arrangementId} and ${arrangements.deletedAt} is null and ${songs.deletedAt} is null)`;
+const parentActive = sql`(${resources.padId} is not null or exists(select 1 from ${arrangements} inner join ${songs} on ${songs.id}=${arrangements.songId} where ${arrangements.id}=${resources.arrangementId} and ${arrangements.deletedAt} is null and ${songs.deletedAt} is null))`;
 export async function library(
   app: FastifyInstance,
   db: Database,
   mediaDir: string,
+  auth: ReturnType<typeof peopleAuth>,
 ) {
   const storage = createMediaStorage(mediaDir);
   libraryTagRoutes(app, db);
+  app.get("/api/pads", async (req) => {
+    const user = await auth.requireApps(req, "songs", "charts");
+    const includeTrash =
+      user.userType === "Admin" || user.appAccess.includes("songs");
+    const rows = await db
+      .select({
+        pad: pads,
+        file: {
+          id: resources.id,
+          name: resources.name,
+          kind: resources.kind,
+          musicalKey: resources.musicalKey,
+          mime: resources.mime,
+          bytes: resources.bytes,
+          deletedAt: resources.deletedAt,
+        },
+      })
+      .from(pads)
+      .leftJoin(
+        resources,
+        and(
+          eq(resources.padId, pads.id),
+          includeTrash ? undefined : isNull(resources.deletedAt),
+        ),
+      )
+      .orderBy(
+        asc(pads.name),
+        asc(pads.id),
+        asc(resources.name),
+        asc(resources.id),
+      );
+    type File = Omit<NonNullable<(typeof rows)[number]["file"]>, "deletedAt">;
+    const result = new Map<
+      string,
+      { id: string; name: string; resources: File[]; trashedResources: File[] }
+    >();
+    for (const { pad, file } of rows) {
+      let entry = result.get(pad.id);
+      if (!entry) {
+        entry = { ...pad, resources: [], trashedResources: [] };
+        result.set(pad.id, entry);
+      }
+      if (file) {
+        const { deletedAt, ...resource } = file;
+        (deletedAt ? entry.trashedResources : entry.resources).push(resource);
+      }
+    }
+    return [...result.values()];
+  });
+  app.post("/api/pads", async (req, reply) => {
+    await auth.requireApps(req, "songs");
+    const [pad] = await db
+      .insert(pads)
+      .values(padInput.parse(req.body))
+      .returning();
+    return reply.code(201).send(pad);
+  });
+  app.put<{ Params: { id: string } }>("/api/pads/:id", async (req, reply) => {
+    await auth.requireApps(req, "songs");
+    const [pad] = await db
+      .update(pads)
+      .set(padInput.parse(req.body))
+      .where(eq(pads.id, id.parse(req.params.id)))
+      .returning();
+    return pad ?? reply.code(404).send({ message: "Pad not found" });
+  });
+  async function authorizePadResource(resourceId: string, req: FastifyRequest) {
+    const [owner] = await db
+      .select({ id: resources.id })
+      .from(resources)
+      .where(and(eq(resources.id, resourceId), isNotNull(resources.padId)));
+    if (owner) await auth.requireApps(req, "songs");
+  }
   app.get("/api/songs/charts", async () => {
     const rows = await db
       .select({
@@ -308,24 +390,42 @@ export async function library(
       },
     });
   }
-  app.post<{
+  type UploadRequest = {
     Params: { id: string };
     Querystring: { kind?: string; key?: string };
-  }>("/api/arrangements/:id/resources", async (req, reply) => {
-    const arrangementId = id.parse(req.params.id);
-    const kind = resourceKind.parse(req.query.kind);
-    const key = musicalKeyInput.optional().parse(req.query.key);
-    const [arr] = await db
-      .select({ id: arrangements.id })
-      .from(arrangements)
-      .where(
-        and(
-          eq(arrangements.id, arrangementId),
-          isNull(arrangements.deletedAt),
-          songActive,
-        ),
-      );
-    if (!arr) return reply.code(404).send({ message: "Arrangement not found" });
+  };
+  for (const owner of ["arrangements", "pads"] as const)
+    app.post<UploadRequest>("/api/" + owner + "/:id/resources", (req, reply) =>
+      uploadResource(owner, req, reply),
+    );
+  async function uploadResource(
+    owner: "arrangements" | "pads",
+    req: FastifyRequest<UploadRequest>,
+    reply: FastifyReply,
+  ) {
+    const ownerId = id.parse(req.params.id);
+    const pad = owner === "pads";
+    if (pad) await auth.requireApps(req, "songs");
+    const kind = pad ? "stem" : resourceKind.parse(req.query.kind);
+    const key = pad
+      ? musicalKeyInput.parse(req.query.key)
+      : musicalKeyInput.optional().parse(req.query.key);
+    const [arr] = pad
+      ? await db.select({ id: pads.id }).from(pads).where(eq(pads.id, ownerId))
+      : await db
+          .select({ id: arrangements.id })
+          .from(arrangements)
+          .where(
+            and(
+              eq(arrangements.id, ownerId),
+              isNull(arrangements.deletedAt),
+              songActive,
+            ),
+          );
+    if (!arr)
+      return reply
+        .code(404)
+        .send({ message: pad ? "Pad not found" : "Arrangement not found" });
     const file = await req.file({
       limits: {
         fileSize: (kind === "pdf" ? 100 : 1024) * 1024 * 1024,
@@ -377,7 +477,7 @@ export async function library(
       if (kind === "pdf" && prefix.toString() !== "%PDF-")
         throw Object.assign(new Error("Invalid PDF"), { statusCode: 400 });
       const metadata =
-        kind === "pdf"
+        kind === "pdf" || pad
           ? null
           : await parseFile(path, { duration: true, skipCovers: true }).catch(
               () => null,
@@ -390,40 +490,46 @@ export async function library(
       await storage.putFile(storageKey, path, mime);
       const row = await db.transaction(async (tx) => {
         await enforceStorageQuota(tx, bytes);
-        const [arr] = await tx
-          .select({ id: arrangements.id, musicalKey: arrangements.musicalKey })
-          .from(arrangements)
-          .where(
-            and(
-              eq(arrangements.id, arrangementId),
-              isNull(arrangements.deletedAt),
-              songActive,
-            ),
-          )
-          .for("update");
-        if (!arr)
+        const [arrangement] = pad
+          ? []
+          : await tx
+              .select({
+                id: arrangements.id,
+                musicalKey: arrangements.musicalKey,
+              })
+              .from(arrangements)
+              .where(
+                and(
+                  eq(arrangements.id, ownerId),
+                  isNull(arrangements.deletedAt),
+                  songActive,
+                ),
+              )
+              .for("update");
+        if (!pad && !arrangement)
           throw Object.assign(
             new Error("Restore the arrangement before uploading resources."),
             { statusCode: 409 },
           );
-        if (durationSeconds != null)
+        if (arrangement && durationSeconds != null)
           await tx
             .update(arrangements)
             .set({ durationSeconds })
             .where(
               and(
-                eq(arrangements.id, arr.id),
+                eq(arrangements.id, arrangement.id),
                 isNull(arrangements.durationSeconds),
               ),
             );
         const [row] = await tx
           .insert(resources)
           .values({
-            arrangementId,
+            arrangementId: arrangement?.id,
+            padId: pad ? ownerId : null,
             kind,
-            musicalKey: key ?? arr.musicalKey,
+            musicalKey: key ?? arrangement!.musicalKey,
             name: file.filename.slice(0, 255),
-            part: kind === "stem" ? inferStemPart(file.filename) : null,
+            part: !pad && kind === "stem" ? inferStemPart(file.filename) : null,
             storageKey,
             mime,
             bytes,
@@ -443,10 +549,11 @@ export async function library(
     } finally {
       await temporary.release();
     }
-  });
+  }
   app.patch<{ Params: { id: string } }>(
     "/api/resources/:id",
     async (req, reply) => {
+      await authorizePadResource(id.parse(req.params.id), req);
       const data = z
         .object({
           name: z.string().trim().min(1).max(255).optional(),
@@ -460,9 +567,13 @@ export async function library(
         .parse(req.body);
       if (data.part !== undefined) {
         const [resource] = await db
-          .select({ kind: resources.kind })
+          .select({ kind: resources.kind, padId: resources.padId })
           .from(resources)
           .where(eq(resources.id, id.parse(req.params.id)));
+        if (resource?.padId)
+          return reply
+            .code(400)
+            .send({ message: "Pad files do not have part assignments." });
         if (resource && resource.kind !== "stem")
           return reply
             .code(400)
@@ -489,6 +600,7 @@ export async function library(
   app.delete<{ Params: { id: string } }>(
     "/api/resources/:id",
     async (req, reply) => {
+      await authorizePadResource(id.parse(req.params.id), req);
       const [row] = await db
         .update(resources)
         .set({ deletedAt: new Date(), trashedWithArrangement: false })
@@ -508,6 +620,7 @@ export async function library(
   app.post<{ Params: { id: string } }>(
     "/api/resources/:id/restore",
     async (req, reply) => {
+      await authorizePadResource(id.parse(req.params.id), req);
       const [row] = await db
         .update(resources)
         .set({ deletedAt: null, trashedWithArrangement: false })
@@ -530,6 +643,7 @@ export async function library(
           ),
         );
       if (!row) return reply.code(404).send({ message: "Resource not found" });
+      if (row.padId) await auth.requireApps(req, "songs", "charts");
       const size = await storage.size(row.storageKey);
       reply.header("Accept-Ranges", "bytes");
       let start = 0,

@@ -31,6 +31,7 @@ import { WorkspaceSidebar, WorkspaceTabs } from "./WorkspaceNavigation";
 import { AppIcon } from "./AppIcon";
 import type { ResourceAction } from "./ResourceList";
 import "./songs.css";
+import { PadsLibrary } from "./PadsLibrary";
 import { TagEditor, type ChangeLibraryTag } from "./TagEditor";
 const emptySong: SongInput = {
   title: "",
@@ -89,6 +90,11 @@ const arrangementPayload = ({
 export const SongsLibrary = forwardRef<AppLeaveGuard, { readOnly: boolean }>(
   function SongsLibrary({ readOnly }, ref) {
     const confirmAction = useConfirmation();
+    const [libraryTab, setLibraryTab] = useState(() =>
+      new URLSearchParams(location.search).get("tab") === "pads"
+        ? "pads"
+        : "songs",
+    );
     const [songs, setSongs] = useState<Song[]>([]),
       [song, setSong] = useState<Song | null>(null),
       [query, setQuery] = useState(""),
@@ -354,6 +360,7 @@ export const SongsLibrary = forwardRef<AppLeaveGuard, { readOnly: boolean }>(
       if (song) accept(await api<Song>(`/songs/${song.id}`), preferred);
     }
     useEffect(() => {
+      if (libraryTab === "pads") return;
       let active = true;
       setBusy(true);
       void (async () => {
@@ -387,8 +394,39 @@ export const SongsLibrary = forwardRef<AppLeaveGuard, { readOnly: boolean }>(
       return () => {
         active = false;
       };
-    }, []);
+    }, [libraryTab]);
     const arrangement = song?.arrangements.find((a) => a.id === selected);
+    const tabs = (
+      <WorkspaceTabs
+        label={tr("Library sections")}
+        items={[
+          { id: "songs", label: tr("Songs") },
+          { id: "pads", label: tr("Pads") },
+        ]}
+        value={libraryTab}
+        choose={(tab) => {
+          if (tab === libraryTab) return;
+          if (tab === "pads") {
+            void navigate(() => {
+              writeRoute("/songs", { tab });
+              setLibraryTab(tab);
+            });
+          } else {
+            writeRoute(song ? "/songs/" + song.id : "/songs", {
+              arrangement: selected ?? undefined,
+            });
+            setLibraryTab(tab);
+          }
+        }}
+      />
+    );
+    if (libraryTab === "pads")
+      return (
+        <main className="people-page songs-workspace">
+          {tabs}
+          <PadsLibrary readOnly={readOnly} />
+        </main>
+      );
     return (
       <main className="people-page songs-workspace">
         {readOnly && (
@@ -396,6 +434,7 @@ export const SongsLibrary = forwardRef<AppLeaveGuard, { readOnly: boolean }>(
             {tr("Library editing is disabled on this connection.")}
           </p>
         )}
+        {tabs}
         <div className="people-layout">
           <WorkspaceSidebar
             label={tr("Songs")}

@@ -111,7 +111,7 @@ export async function buildApp(db: Database, mediaDir: string) {
   await people(app, db, auth);
   await accountSettings(app, db, auth);
   serverControls(app, db, auth);
-  await library(app, db, mediaDir);
+  await library(app, db, mediaDir, auth);
   await audioPreferences(app, db, auth);
   await chartPreferences(app, db, auth);
   await planning(app, db, auth);

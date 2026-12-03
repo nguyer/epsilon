@@ -145,6 +145,25 @@ function writeCached(key: string, value: unknown) {
     /* Audio can play without a stored mix. */
   }
 }
+type RouteSubscriber = (routes: PartRouting) => void;
+const routeSubscriptions = new Map<string, Set<RouteSubscriber>>();
+const routeRevisions = new Map<string, number>();
+
+export function subscribePartRoutes(
+  userId: string,
+  app: AudioPreferenceApp,
+  receive: RouteSubscriber,
+) {
+  const key = defaultsKey(app, userId);
+  const listeners = routeSubscriptions.get(key) ?? new Set();
+  routeSubscriptions.set(key, listeners);
+  listeners.add(receive);
+  return () => {
+    listeners.delete(receive);
+    if (!listeners.size) routeSubscriptions.delete(key);
+  };
+}
+
 function cachedArrangement(
   app: AudioPreferenceApp,
   userId: string,
@@ -219,6 +238,8 @@ export async function loadAudioPreferences(
         "Your latest audio preferences could not be saved. Check the connection and try loading again.",
       ),
     );
+  const key = defaultsKey(app, userId);
+  const revision = routeRevisions.get(key);
   const [defaults, arrangement] = await Promise.all([
     request<{ routes: PartRouting }>(
       app,
@@ -238,7 +259,10 @@ export async function loadAudioPreferences(
     ),
   ]);
   const preferences = {
-    defaults: partRoutingInput.parse(defaults.routes),
+    defaults:
+      revision === routeRevisions.get(key)
+        ? partRoutingInput.parse(defaults.routes)
+        : partRoutingInput.parse(readCached(key) ?? defaults.routes),
     arrangement: arrangementAudioInput.parse(arrangement),
   };
   writeCached(defaultsKey(app, userId), preferences.defaults);
@@ -250,8 +274,22 @@ export async function loadAudioPreferences(
 }
 export const loadPartRoutes = (app: AudioPreferenceApp = "charts") =>
   request<{ routes: PartRouting }>(app, "");
-export const savePartRoute = (
+export async function savePartRoute(
   part: string,
   route: unknown,
   app: AudioPreferenceApp = "charts",
-) => request<{ routes: PartRouting }>(app, "", "PATCH", { part, route });
+  userId?: string,
+) {
+  const value = await request<{ routes: PartRouting }>(app, "", "PATCH", {
+    part,
+    route,
+  });
+  const routes = partRoutingInput.parse(value.routes);
+  if (userId) {
+    const key = defaultsKey(app, userId);
+    routeRevisions.set(key, (routeRevisions.get(key) ?? 0) + 1);
+    writeCached(key, routes);
+    for (const receive of routeSubscriptions.get(key) ?? []) receive(routes);
+  }
+  return { routes };
+}

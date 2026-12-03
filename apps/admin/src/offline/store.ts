@@ -1,6 +1,12 @@
 import { t as tr } from "../i18n";
 import type { ServiceDetail, ServiceType } from "@church/planning-model";
 import type { Song, StoredChartMark } from "@church/music-model";
+export type SavedPractice = {
+  key: string;
+  user: string;
+  song: Song;
+  pdfs: Record<string, Blob>;
+};
 export type SavedService = {
   key: string;
   version: 1;
@@ -63,17 +69,22 @@ export class OfflineServiceStore {
           return reject(
             new Error(tr("Offline storage is unavailable on this device.")),
           );
-        const request = this.factory.open(this.name, 1);
+        const request = this.factory.open(this.name, 2);
         let expired = false;
         const timer = setTimeout(() => {
           expired = true;
           this.opening = null;
           reject(new Error(tr("Offline storage could not be opened.")));
         }, 5000);
-        request.onupgradeneeded = () =>
-          request.result
-            .createObjectStore("services", { keyPath: "key" })
-            .createIndex("user", "user");
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          for (const name of ["services", "practice"])
+            if (!db.objectStoreNames.contains(name))
+              db.createObjectStore(name, { keyPath: "key" }).createIndex(
+                "user",
+                "user",
+              );
+        };
         request.onerror = () => {
           clearTimeout(timer);
           this.opening = null;
@@ -94,6 +105,41 @@ export class OfflineServiceStore {
         };
       });
     return this.opening;
+  }
+  async listPractice(user: string): Promise<SavedPractice[]> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const request = db
+        .transaction("practice")
+        .objectStore("practice")
+        .index("user")
+        .getAll(user);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+  async putPractice(record: SavedPractice) {
+    const db = await this.open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("practice", "readwrite");
+      const table = tx.objectStore("practice");
+      const previous = table.get(record.key);
+      previous.onsuccess = () => {
+        const old: SavedPractice | undefined = previous.result;
+        const arrangements = new Map(
+          old?.song.arrangements.map((arr) => [arr.id, arr]),
+        );
+        for (const arr of record.song.arrangements)
+          arrangements.set(arr.id, arr);
+        table.put({
+          ...record,
+          song: { ...record.song, arrangements: [...arrangements.values()] },
+          pdfs: { ...old?.pdfs, ...record.pdfs },
+        });
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = tx.onerror = () => reject(tx.error);
+    });
   }
   async list(user: string): Promise<SavedService[]> {
     const db = await this.open();

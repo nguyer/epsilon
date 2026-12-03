@@ -1,4 +1,5 @@
 import { t as tr } from "../i18n";
+import { downloadPracticeChart } from "../offline/download";
 import { OfflineServiceSettings } from "../offline/OfflineServices";
 import { useServiceCache } from "../offline/useServiceCache";
 import {
@@ -6,6 +7,7 @@ import {
   offlineChanges,
   verifyService,
   type SavedService,
+  type SavedPractice,
 } from "../offline/store";
 import { isConnectionError, reportOffline } from "../offline/account";
 import {
@@ -47,6 +49,7 @@ import { AppBrand, AccountToolbar } from "../AppHeader";
 import {
   useEffect,
   useLayoutEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -65,10 +68,12 @@ import { useArrangementChoices } from "./arrangement-choices";
 import { prepareAudioBeginning } from "../audio/preparation";
 import { audioCache } from "../audio/range-cache";
 import type { SavedAudio } from "../audio/device-store";
-import { serviceAudioSaved } from "./offline-status";
+import { serviceAudioSaved, trackDownloaded } from "./offline-status";
 import { RehearsalPlayer } from "../RehearsalPlayer";
 import { ChartsPlayback } from "./charts-playback";
 import { PlaybackBar } from "../PlaybackBar";
+import { useChartPads } from "./ChartPads";
+import { ChartMixerTabs, type ChartMixerControls } from "./ChartMixerTabs";
 import { ReaderMotion } from "./reader-motion";
 import type { ReaderSelection, ReaderSong } from "./reader-pages";
 import { MusicPage } from "./MusicPage";
@@ -173,7 +178,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   const [practice, setPractice] = useState<{
     song: Song;
     arrangementId: string;
+    pdfs?: Record<string, Blob>;
   } | null>(null);
+  const [savedPractice, setSavedPractice] = useState<SavedPractice[]>();
   const [browse, setBrowse] = useState(() =>
     practiceSongId() ? "songs" : "services",
   );
@@ -266,7 +273,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   );
   const cacheOnly = offline || !!snapshot;
   const playbackEnabled = tracksEnabled;
-  const trackDownloads = useTrackDownloads(playbackEnabled && !cacheOnly);
   const [savedAudio, setSavedAudio] = useState<SavedAudio[]>([]);
   useEffect(() => {
     if (!tracksEnabled) return;
@@ -286,6 +292,33 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       audioCache.changes.removeEventListener("change", refresh);
     };
   }, [tracksEnabled, user.id]);
+  useEffect(() => {
+    if (!offline) return;
+    let active = true;
+    void offlineServices
+      .listPractice(user.id)
+      .then((items) => {
+        if (active) setSavedPractice(items);
+      })
+      .catch(() => {
+        if (active) setSavedPractice([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [offline, user.id, savedAudio]);
+  const practiceCatalog = savedPractice?.flatMap(({ song }) => {
+    const arrangements = song.arrangements
+      .filter((arr) =>
+        arrangementTracks(arr).some(({ resources }) =>
+          trackDownloaded(resources, savedAudio),
+        ),
+      )
+      .map(summarizeArrangement);
+    return arrangements.length
+      ? [{ id: song.id, title: song.title, author: song.author, arrangements }]
+      : [];
+  });
   useLayoutEffect(() => () => playback.select(null), [playback]);
   useLayoutEffect(() => {
     playback.select(
@@ -305,6 +338,32 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     (a) => a.id === item?.arrangementId,
   );
   const activeKey = item?.scheduledKey ?? arrangement?.musicalKey;
+  const [mixerExpanded, setMixerExpanded] = useState(false);
+  const [mixerTab, setMixerTab] = useState<ChartMixerControls["tab"]>("track");
+  const emptyMixerId = useId();
+  const pads = useChartPads({
+    userId: user.id,
+    song: item?.id,
+    arrangementId: item?.arrangementId ?? undefined,
+    musicalKey: activeKey,
+    playbackEnabled,
+    offline: cacheOnly,
+    savedAudio,
+    createPlayer: playback.createPlayer,
+  });
+  useEffect(
+    () => pads.activate(mixerExpanded && mixerTab === "pad"),
+    [mixerExpanded, mixerTab],
+  );
+  const chartMixer: ChartMixerControls = {
+    expanded: mixerExpanded,
+    toggle: () => setMixerExpanded((open) => !open),
+    tab: mixerTab,
+    choose: setMixerTab,
+    panel: pads.panel,
+    button: pads.button,
+    notice: pads.notice,
+  };
   const activeCapoKey =
     plan && item ? capoKey(plan.id, item.id) : arrangement?.id;
   const songCache = useRef(new Map<string, Promise<Song>>());
@@ -398,7 +457,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       if (practiceSongId()) return;
       if (id && (!plan || (offline && !snapshotRef.current)))
         void selectService(id, true);
-      if (offline && !list.length)
+      if (offline && !list.length && !savedPractice?.length)
         setError(
           tr(
             "No services are cached for this account. Open a service while connected first.",
@@ -410,7 +469,12 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     return () => {
       active = false;
     };
-  }, [offline, user.id, offline ? downloads : null]);
+  }, [
+    offline,
+    user.id,
+    offline ? downloads : null,
+    offline && !!savedPractice?.length,
+  ]);
   useEffect(() => {
     let active = true;
     if (item?.songId && !practice) {
@@ -443,10 +507,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   }, [offline, snapshot?.service.id]);
   useEffect(() => {
     const id = practiceSongId();
-    if (id && !practice) {
-      if (offline) setError(tr("Connect to browse the song library."));
-      else void selectPracticeSong(id, undefined, undefined, true);
-    }
+    if (id && (!practice || (offline && !practice.pdfs)))
+      void selectPracticeSong(id, undefined, undefined, true);
   }, [offline, user.id]);
   async function selectPracticeSong(
     id: string,
@@ -472,7 +534,17 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     setPlan(null);
     setPreparedItem(null);
     try {
-      const detail = previous?.song ?? (await readChart<Song>(`/songs/${id}`));
+      const saved = offline
+        ? (await offlineServices.listPractice(user.id)).find(
+            ({ song }) => song.id === id,
+          )
+        : undefined;
+      if (offline && !saved && !previous)
+        throw new Error(tr("This song is not downloaded on this device."));
+      const detail =
+        previous?.song ??
+        saved?.song ??
+        (await readChart<Song>(`/songs/${id}`));
       if (epoch !== requestEpoch.current) return;
       const arr = practiceArrangement(
         detail.arrangements,
@@ -501,7 +573,11 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         page: restore ? Math.max(0, Number(params.get("page")) || 0) : 0,
       };
       setReaderSelection(currentPage.current);
-      setPractice({ song: detail, arrangementId: arr.id });
+      setPractice({
+        song: detail,
+        arrangementId: arr.id,
+        pdfs: saved?.pdfs ?? previous?.pdfs,
+      });
       if (!restore)
         writeRoute(`/charts/songs/${id}`, {
           arrangement: arr.id,
@@ -755,30 +831,82 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   const tailControls = previousTrack
     ? { title: previousTrack.title, stop: playback.stopTail }
     : undefined;
-  const offlineResources = useMemo(() => {
-    if (!plan) return null;
-    const found = [];
-    for (const entry of plan.items.filter(
-      (entry) => entry.kind === "song" && entry.arrangementId,
-    )) {
+  const serviceAudio = useMemo(() => {
+    if (!plan) return [];
+    return plan.items.flatMap((entry) => {
+      if (entry.kind !== "song" || !entry.arrangementId) return [];
       const value =
         neighbors[entry.id] ??
         (song?.itemId === entry.id ? song.song : undefined);
-      const arr = value?.arrangements.find(
-        (arr) => arr.id === entry.arrangementId,
+      const arrangement = value?.arrangements.find(
+        ({ id }) => id === entry.arrangementId,
       );
-      if (!arr) return null;
-      found.push(
-        ...arrangementForKey(arr, entry.scheduledKey).resources.filter(
-          (resource) =>
-            resource.kind === "stem" || resource.kind === "practice",
-        ),
-      );
-    }
-    return [
-      ...new Map(found.map((resource) => [resource.id, resource])).values(),
-    ];
+      if (!arrangement) return [null];
+      return [
+        {
+          target: {
+            arrangementId: arrangement.id,
+            musicalKey: entry.scheduledKey ?? arrangement.musicalKey,
+          },
+          tracks: arrangementTracks(
+            arrangementForKey(arrangement, entry.scheduledKey),
+          ),
+        },
+      ];
+    });
   }, [plan, neighbors, song]);
+  const serviceEntries = serviceAudio.filter((entry) => entry !== null);
+  const currentTarget =
+    arrangement && activeKey
+      ? { arrangementId: arrangement.id, musicalKey: activeKey }
+      : undefined;
+  const offlineResources = serviceAudio.includes(null)
+    ? null
+    : [
+        ...new Map(
+          serviceEntries.flatMap(({ tracks }) =>
+            tracks.flatMap(({ resources }) =>
+              resources.map((resource) => [resource.id, resource] as const),
+            ),
+          ),
+        ).values(),
+      ];
+  const trackPads = currentTarget ? pads.resourcesFor([currentTarget]) : [];
+  const servicePads = pads.resourcesFor(
+    serviceEntries
+      .filter(({ tracks }) => tracks.length)
+      .map(({ target }) => target),
+  );
+  const downloadedTargets = serviceEntries
+    .filter(({ tracks }) =>
+      tracks.some(({ resources }) => trackDownloaded(resources, savedAudio)),
+    )
+    .map(({ target }) => target);
+  if (
+    currentTarget &&
+    arrangement &&
+    arrangementTracks(arrangementForKey(arrangement, item?.scheduledKey)).some(
+      ({ resources }) => trackDownloaded(resources, savedAudio),
+    )
+  )
+    downloadedTargets.push(currentTarget);
+  const pendingPads = pads
+    .resourcesFor(downloadedTargets)
+    .filter((part) => !serviceAudioSaved([part], savedAudio));
+  const practiceChart = practice
+    ? (signal: AbortSignal) =>
+        downloadPracticeChart(
+          user.id,
+          practice.song,
+          practice.arrangementId,
+          signal,
+        )
+    : undefined;
+  const trackDownloads = useTrackDownloads(
+    playbackEnabled && !cacheOnly,
+    pendingPads,
+    practiceChart,
+  );
   const audioArrangement =
     arrangement && track
       ? { ...arrangement, resources: track.resources }
@@ -807,7 +935,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     return {
       capo,
       lyricsOnly,
-      pdfs: snapshot?.pdfs,
+      pdfs: snapshot?.pdfs ?? (offline ? practice?.pdfs : undefined),
       musicalKey,
       sourceKey: arr?.musicalKey,
       itemId: entry.id,
@@ -957,6 +1085,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   <ChartSongBrowser
                     active={browse === "songs"}
                     offline={offline}
+                    saved={practiceCatalog}
                     selected={practice?.song.id}
                     arrangementId={practice?.arrangementId}
                     resourceId={readerSongs[index]?.resourceId ?? null}
@@ -1116,12 +1245,13 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               </div>
             )}
           </div>
-          {playbackEnabled && item && (
+          {playbackEnabled && (item || pads.active) && (
             <footer className="musician-audio">
-              {audioArrangement && track && trackReady ? (
+              {item && audioArrangement && track && trackReady ? (
                 <RehearsalPlayer
                   key={[item.id, audioArrangement.id, track.id].join(":")}
                   arrangement={audioArrangement}
+                  chartMixer={chartMixer}
                   playbackActions={
                     <TrackMenus
                       choices={tracks.map(
@@ -1144,11 +1274,14 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                       track={{
                         resources: audioArrangement.resources,
                         arrangementIds: [audioArrangement.id],
+                        pads: trackPads,
+                        chart: practiceChart,
                       }}
                       service={
                         plan
                           ? {
                               resources: offlineResources,
+                              pads: servicePads,
                               arrangementIds: queue.flatMap(
                                 ({ arrangementId }) =>
                                   arrangementId ? [arrangementId] : [],
@@ -1185,9 +1318,36 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   cacheOnly={cacheOnly}
                 />
               ) : (
-                <section className="player musician-player">
+                <section
+                  className={
+                    "player musician-player" +
+                    (mixerExpanded ? " expanded" : "")
+                  }
+                >
+                  <div
+                    id={emptyMixerId}
+                    className="player-mixer-viewport"
+                    inert={!mixerExpanded}
+                  >
+                    <div className="player-mixer-panel">
+                      <ChartMixerTabs {...chartMixer} />
+                      {mixerTab === "pad" ? (
+                        pads.panel
+                      ) : (
+                        <p className="pad-track-empty">
+                          {tr("No track ready to play.")}
+                        </p>
+                      )}
+                    </div>
+                  </div>
                   <PlaybackBar
                     dock
+                    padButton={pads.button}
+                    padNotice={pads.notice}
+                    mixerAvailable
+                    expanded={mixerExpanded}
+                    mixerId={emptyMixerId}
+                    toggleMixer={chartMixer.toggle}
                     previousTrack={tailControls}
                     playbackActions={
                       <DisabledTrackMenus downloads={trackDownloads} />

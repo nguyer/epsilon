@@ -18,6 +18,16 @@ export function serviceAudioSaved(
     )
   );
 }
+export function trackDownloaded(
+  resources: readonly Resource[],
+  files: readonly SavedAudio[],
+) {
+  // Legacy saved files predate the explicit download flag.
+  return serviceAudioSaved(
+    resources,
+    files.filter((file) => file.downloaded !== false),
+  );
+}
 export const storageSize = (bytes: number) =>
   bytes >= 1024 ** 3
     ? `${(bytes / 1024 ** 3).toFixed(1)} GB`

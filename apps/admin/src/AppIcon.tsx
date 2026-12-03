@@ -2,6 +2,7 @@ const paths: Record<string, string> = {
   hamburger: "M4 6h16M4 12h16M4 18h16",
   display: "M3 4h18v13H3ZM8 21h8m-4-4v4",
   audio: "M4 9h4l5-4v14l-5-4H4Z M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10",
+  pianoKeys: "M3 4h18v16H3ZM9 4v7H7V4m10 0v7h-2V4m-7 7v9m4-16v16m4-9v9",
   pedal: "M10 3h4v3h3l2 4v10H5V10l2-4h3ZM8 12h8m-8 4h8",
   chevronRight: "m9 6 6 6-6 6",
   back: "m14 5-7 7 7 7M7 12h14",
@@ -15,7 +16,6 @@ const paths: Record<string, string> = {
   play: "m8 4 12 8-12 8Z",
   pause: "M8 5v14M16 5v14",
   stop: "M6 6h12v12H6Z",
-  stopPrevious: "M11 7h10v10H11ZM7 8l-4 4 4 4",
   chevronUp: "m6 15 6-6 6 6",
   chevronDown: "m6 9 6 6 6-6",
   bible:
@@ -54,10 +54,16 @@ const paths: Record<string, string> = {
   user: "M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0M4 21v-2a8 8 0 0 1 16 0v2",
 };
 export function AppIcon({ name }: { name: string }) {
+  const previous =
+    name === "stopPrevious"
+      ? "stop"
+      : name === "pianoKeysPrevious"
+        ? "pianoKeys"
+        : undefined;
   return (
     <svg
-      className="app-icon"
-      viewBox="0 0 24 24"
+      className={previous ? "app-icon app-icon-with-arrow" : "app-icon"}
+      viewBox={previous ? "-3 0 32 24" : "0 0 24 24"}
       aria-hidden="true"
       focusable="false"
       fill="none"
@@ -66,7 +72,12 @@ export function AppIcon({ name }: { name: string }) {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {name === "more" ? (
+      {previous ? (
+        <>
+          <path d="M6 8l-4 4 4 4M2 12h4" />
+          <path d={paths[previous]} transform="translate(5 0)" />
+        </>
+      ) : name === "more" ? (
         <g fill="currentColor" stroke="none">
           <circle cx="5" cy="12" r="1.65" />
           <circle cx="12" cy="12" r="1.65" />

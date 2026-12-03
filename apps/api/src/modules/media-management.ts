@@ -6,6 +6,7 @@ import {
   songs,
   arrangements,
   resources,
+  pads,
   serviceItems,
   slideRecords,
   type Database,
@@ -25,7 +26,7 @@ const name = z
 const fail = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
 const songActive = sql`exists(select 1 from ${songs} where ${songs.id}=${arrangements.songId} and ${songs.deletedAt} is null)`;
-const parentActive = sql`exists(select 1 from ${arrangements} inner join ${songs} on ${songs.id}=${arrangements.songId} where ${arrangements.id}=${resources.arrangementId} and ${arrangements.deletedAt} is null and ${songs.deletedAt} is null)`;
+const parentActive = sql`(${resources.padId} is not null or exists(select 1 from ${arrangements} inner join ${songs} on ${songs.id}=${arrangements.songId} where ${arrangements.id}=${resources.arrangementId} and ${arrangements.deletedAt} is null and ${songs.deletedAt} is null))`;
 const kindSchema = z.enum([
   "media",
   "folder",
@@ -83,7 +84,7 @@ export async function mediaManagement(
       })),
     ];
     if (music) {
-      const [ss, aa, rr] = await Promise.all([
+      const [ss, aa, rr, padParts] = await Promise.all([
         db.select().from(songs).where(isNotNull(songs.deletedAt)),
         db
           .select({ a: arrangements, title: songs.title })
@@ -108,6 +109,11 @@ export async function mediaManagement(
               isNull(songs.deletedAt),
             ),
           ),
+        db
+          .select({ r: resources, name: pads.name })
+          .from(resources)
+          .innerJoin(pads, eq(pads.id, resources.padId))
+          .where(isNotNull(resources.deletedAt)),
       ]);
       entries.push(
         ...ss.map((s) => ({
@@ -129,6 +135,13 @@ export async function mediaManagement(
           kind: "resource" as const,
           name: r.name,
           context: `${title} · ${arrangement}`,
+          deletedAt: r.deletedAt!,
+        })),
+        ...padParts.map(({ r, name }) => ({
+          id: r.id,
+          kind: "resource" as const,
+          name: r.name,
+          context: name,
           deletedAt: r.deletedAt!,
         })),
       );

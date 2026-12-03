@@ -288,6 +288,20 @@
       "when": 1796181367524,
       "tag": "0040_split_audio_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796328334990,
+      "tag": "0041_pads",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796330267493,
+      "tag": "0042_remove_pad_part_assignments",
+      "breakpoints": true
     }
   ]
 }

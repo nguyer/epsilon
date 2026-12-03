@@ -29,6 +29,7 @@ import {
   preferenceWriter,
   loadAudioPreferences,
   loadPartRoutes,
+  subscribePartRoutes,
   changeOfflineMix,
   type SaveState,
 } from "./audio/preferences";
@@ -41,6 +42,10 @@ import {
   preferredRoute,
 } from "./audio/routing";
 import { PlaybackBar } from "./PlaybackBar";
+import {
+  ChartMixerTabs,
+  type ChartMixerControls,
+} from "./musician/ChartMixerTabs";
 import {
   reconnectPreferences,
   mixForOutputs,
@@ -66,6 +71,7 @@ export function RehearsalPlayer({
   beforePlay,
   previousTrack,
   playbackActions,
+  chartMixer,
   cueControls,
   playCue,
   onEnded,
@@ -85,6 +91,7 @@ export function RehearsalPlayer({
   beforePlay?: () => void;
   previousTrack?: { title: string; stop: () => void };
   playbackActions?: ReactNode;
+  chartMixer?: ChartMixerControls;
   cueControls?: Ref<PlaybackCueHandle>;
   playCue?: number;
   onEnded?: () => void;
@@ -116,7 +123,8 @@ export function RehearsalPlayer({
   const stems = arrangement.resources
     .filter((r) => r.kind === (audioMode === "practice" ? "practice" : "stem"))
     .slice(0, audioMode === "practice" ? 1 : undefined);
-  const [expanded, setExpanded] = useState(false);
+  const [localExpanded, setExpanded] = useState(false);
+  const expanded = chartMixer?.expanded ?? localExpanded;
   const mixerId = useId();
   const [soloTracks, setSoloTracks] = useState(() => new Set<string>());
   useEffect(() => {
@@ -229,6 +237,23 @@ export function RehearsalPlayer({
   useLayoutEffect(() => {
     if (ready) engine.current?.setSoloTracks(soloTracks);
   }, [ready, soloTracks]);
+  const latestDefaults = useRef<PartRouting | undefined>(undefined);
+  useEffect(() => {
+    latestDefaults.current = undefined;
+    if (!user) return;
+    return subscribePartRoutes(user.id, preferenceApp, (next) => {
+      latestDefaults.current = next;
+      setDefaultRoutes(next);
+    });
+  }, [user?.id, preferenceApp]);
+  useLayoutEffect(() => {
+    const player = engine.current;
+    if (!ready || !player) return;
+    for (const stem of stems) {
+      if (!routes[stem.id] || routes[stem.id] === "default")
+        player.updateDefaultRoute(stem.id, defaultRoute(stem));
+    }
+  }, [ready, defaultRoutes, routes, arrangement, audioMode]);
   function toggleSolo(id: string) {
     const next = new Set(soloTracks);
     const solo = !next.delete(id);
@@ -295,14 +320,17 @@ export function RehearsalPlayer({
       ]);
       controller.signal.throwIfAborted();
       if (current !== generation.current) return;
-      const settings = mixForOutputs(stems, preferences, player.outputChannels);
+      const resolved = latestDefaults.current
+        ? { ...preferences, defaults: latestDefaults.current }
+        : preferences;
+      const settings = mixForOutputs(stems, resolved, player.outputChannels);
       player.setArrangementLevel(arrangement.playbackGainDb ?? 0);
       player.applyMix(
         settings,
         Object.fromEntries(
           stems.map((stem) => [
             stem.id,
-            preferredRoute(stem, preferences.defaults, preferences.arrangement),
+            preferredRoute(stem, resolved.defaults, resolved.arrangement),
           ]),
         ),
       );
@@ -310,7 +338,7 @@ export function RehearsalPlayer({
         preferences.arrangement.masterMuted ? 0 : settings.master,
       );
       setMasterMuted(preferences.arrangement.masterMuted);
-      setDefaultRoutes(preferences.defaults);
+      setDefaultRoutes(resolved.defaults);
       setMaster(settings.master);
       setSoloTracks(
         new Set(
@@ -486,7 +514,10 @@ export function RehearsalPlayer({
               {tr("Close player")}
             </button>
           </div>
-          {ready && (
+          {chartMixer && <ChartMixerTabs {...chartMixer} />}
+          {chartMixer?.tab === "pad" ? (
+            chartMixer.panel
+          ) : ready ? (
             <div className="mixer-console">
               <div className="mixer" aria-label={tr("Stem channels")}>
                 {orderedMixerChannels(stems).map(
@@ -615,6 +646,10 @@ export function RehearsalPlayer({
                 </button>
               </div>
             </div>
+          ) : (
+            chartMixer && (
+              <p className="pad-track-empty">{tr("No track ready to play.")}</p>
+            )
           )}
         </div>
       </div>
@@ -683,7 +718,12 @@ export function RehearsalPlayer({
           playbackActions={playbackActions}
           expanded={expanded}
           mixerId={mixerId}
-          toggleMixer={() => setExpanded((open) => !open)}
+          padButton={chartMixer?.button}
+          padNotice={chartMixer?.notice}
+          mixerAvailable={!!chartMixer || (ready && !loading)}
+          toggleMixer={
+            chartMixer?.toggle ?? (() => setExpanded((open) => !open))
+          }
         />
       )}
     </section>

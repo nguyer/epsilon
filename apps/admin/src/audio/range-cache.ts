@@ -273,6 +273,8 @@ export class AudioRangeCache {
     });
     signal.throwIfAborted();
     if (persistRequired) {
+      if (epoch !== this.epoch)
+        throw new DOMException("Audio cache changed", "AbortError");
       if (!user)
         throw new Error(tr("Sign in before saving audio on this device."));
       if (!(await this.store.put({ key, file: file.key, data }, file)))
@@ -282,12 +284,31 @@ export class AudioRangeCache {
     }
     return data;
   }
+  private async offlineBlock(
+    resource: Resource,
+    index: number,
+    signal: AbortSignal,
+  ) {
+    const key = this.file(resource).key + ":" + index;
+    const epoch = this.epoch;
+    const data = this.user
+      ? (this.memory.get(key) ?? (await this.store.get(key)))
+      : undefined;
+    signal.throwIfAborted();
+    if (epoch !== this.epoch)
+      throw new DOMException("Audio cache changed", "AbortError");
+    const { start, end } = audioBlock(index, resource.bytes);
+    if (data?.byteLength !== end - start + 1)
+      throw new Error(tr("This audio file is not saved on this device."));
+    return data;
+  }
   async range(
     resource: Resource,
     start: number,
     end: number,
     signal: AbortSignal,
     priority: AudioPriority = "playback",
+    cacheOnly = false,
   ) {
     if (
       !Number.isSafeInteger(start) ||
@@ -304,7 +325,9 @@ export class AudioRangeCache {
       index++
     ) {
       const bounds = audioBlock(index, resource.bytes),
-        data = await this.block(resource, index, signal, priority);
+        data = cacheOnly
+          ? await this.offlineBlock(resource, index, signal)
+          : await this.block(resource, index, signal, priority);
       const first = Math.max(start, bounds.start),
         last = Math.min(end, bounds.end);
       output.set(
@@ -321,28 +344,39 @@ export class AudioRangeCache {
   ) {
     if (!this.user)
       throw new Error(tr("Sign in before saving audio on this device."));
+    const epoch = this.epoch;
+    const check = () => {
+      signal.throwIfAborted();
+      if (epoch !== this.epoch)
+        throw new DOMException("Audio cache changed", "AbortError");
+    };
     const unique = [...new Map(resources.map((r) => [r.id, r])).values()],
       total = unique.reduce((sum, r) => sum + r.bytes, 0);
     let done = 0;
     const saved = await this.store.files(this.user);
     for (const resource of unique) {
-      signal.throwIfAborted();
-      const file = saved.find((file) => file.key === this.file(resource).key);
+      check();
+      const key = this.file(resource).key;
+      const file = saved.find((file) => file.key === key);
       if (
         file?.savedBlocks === audioBlockCount(resource.bytes) &&
         file.savedBytes === resource.bytes
       ) {
         done += resource.bytes;
         progress(done, total, resource.name);
-        continue;
-      }
-      for (let index = 0; index < audioBlockCount(resource.bytes); index++) {
-        signal.throwIfAborted();
-        const bounds = audioBlock(index, resource.bytes);
-        await this.block(resource, index, signal, "background", true);
-        done += bounds.end - bounds.start + 1;
-        progress(done, total, resource.name);
-      }
+      } else
+        for (let index = 0; index < audioBlockCount(resource.bytes); index++) {
+          check();
+          const bounds = audioBlock(index, resource.bytes);
+          await this.block(resource, index, signal, "background", true);
+          done += bounds.end - bounds.start + 1;
+          progress(done, total, resource.name);
+        }
+      check();
+      if (!(await this.store.markDownloaded(key)))
+        throw new Error(
+          tr("Device storage is full or unavailable. Audio can still stream."),
+        );
     }
     this.changes.dispatchEvent(new Event("change"));
   }

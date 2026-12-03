@@ -37,8 +37,13 @@ export function ArrangementResources({
   action,
   upload,
   changeTag,
+  pad = false,
 }: {
-  arrangement: Arrangement;
+  arrangement: Pick<
+    Arrangement,
+    "id" | "musicalKey" | "resources" | "trashedResources" | "keyTags"
+  >;
+  pad?: boolean;
   busy: boolean;
   action?: ResourceAction;
   upload?: UploadArrangementResources;
@@ -47,7 +52,7 @@ export function ArrangementResources({
   const [selected, setSelected] = useState<MusicalKey>();
   const [newKey, setNewKey] = useState<MusicalKey>();
   const [addingKey, setAddingKey] = useState(false);
-  const [kind, setKind] = useState<Resource["kind"]>("pdf");
+  const [kind, setKind] = useState<Resource["kind"]>(pad ? "stem" : "pdf");
   const used = new Set(
     arrangement.resources.map(
       (file) => file.musicalKey ?? arrangement.musicalKey,
@@ -55,7 +60,7 @@ export function ArrangementResources({
   );
   for (const key of keys) if (arrangement.keyTags?.[key]?.length) used.add(key);
   if (newKey) used.add(newKey);
-  if (!used.size) used.add(arrangement.musicalKey);
+  if (!used.size && !pad) used.add(arrangement.musicalKey);
   const visibleKeys = keys.filter((key) => used.has(key));
   const musicalKey =
     selected && used.has(selected)
@@ -79,7 +84,7 @@ export function ArrangementResources({
             id: key,
             label: musicalKeyLabel(key),
           }))}
-          value={musicalKey}
+          value={musicalKey ?? ""}
           choose={(key) => setSelected(musicalKeyInput.parse(key))}
           disabled={busy}
           label={tr("Resource keys")}
@@ -120,30 +125,37 @@ export function ArrangementResources({
           </select>
         </label>
       )}
-      <div className="resource-key-tags">
-        <TagEditor
-          key={musicalKey}
-          tags={arrangement.keyTags?.[musicalKey]}
-          label={tr("Add tag for key {v0}", {
-            v0: musicalKeyLabel(musicalKey),
-          })}
-          target={{ arrangementId: arrangement.id, musicalKey }}
+      {!pad && musicalKey && (
+        <div className="resource-key-tags">
+          <TagEditor
+            key={musicalKey}
+            tags={arrangement.keyTags?.[musicalKey]}
+            label={tr("Add tag for key {v0}", {
+              v0: musicalKeyLabel(musicalKey),
+            })}
+            target={{ arrangementId: arrangement.id, musicalKey }}
+            disabled={busy}
+            change={changeTag}
+          />
+        </div>
+      )}
+      {(!pad || musicalKey) && <h4>{tr(pad ? "Pad parts" : "Resources")}</h4>}
+      {!pad && (
+        <WorkspaceTabs
+          items={types.map(({ id, label }) => ({ id, label: tr(label) }))}
+          value={kind}
+          choose={(id) => {
+            const type = types.find((type) => type.id === id);
+            if (type) setKind(type.id);
+          }}
           disabled={busy}
-          change={changeTag}
+          label={tr("Resource type")}
         />
-      </div>
-      <h4>{tr("Resources")}</h4>
-      <WorkspaceTabs
-        items={types.map(({ id, label }) => ({ id, label: tr(label) }))}
-        value={kind}
-        choose={(id) => {
-          const type = types.find((type) => type.id === id);
-          if (type) setKind(type.id);
-        }}
-        disabled={busy}
-        label={tr("Resource type")}
-      />
-      {upload && (
+      )}
+      {upload && pad && !musicalKey && (
+        <p>{tr("Add a key to upload pad parts.")}</p>
+      )}
+      {upload && musicalKey && (
         <ResourceUpload
           key={[musicalKey, kind].join(":")}
           musicalKey={musicalKey}
@@ -156,6 +168,7 @@ export function ArrangementResources({
         <ResourceList
           resources={visible}
           trashed={arrangement.trashedResources ?? []}
+          assignPart={!pad}
           busy={busy}
           action={action}
         />

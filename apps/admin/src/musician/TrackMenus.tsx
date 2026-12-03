@@ -3,7 +3,7 @@ import type { Resource } from "@church/music-model";
 import type { SavedAudio } from "../audio/device-store";
 import { ActionPopover, type PopoverAction } from "../SidebarItemMenu";
 import { t as tr } from "../i18n";
-import { serviceAudioSaved } from "./offline-status";
+import { trackDownloaded } from "./offline-status";
 import type { useTrackDownloads } from "./ServiceAudioCache";
 
 export function TrackMenus({
@@ -20,21 +20,35 @@ export function TrackMenus({
   selected: string;
   choose: (id: string) => void;
   downloads: ReturnType<typeof useTrackDownloads>;
-  track: { resources: Resource[]; arrangementIds: string[] };
-  service?: { resources: Resource[] | null; arrangementIds: string[] };
+  track: {
+    resources: Resource[];
+    arrangementIds: string[];
+    pads?: Resource[];
+    chart?: (signal: AbortSignal) => Promise<void>;
+  };
+  service?: {
+    resources: Resource[] | null;
+    arrangementIds: string[];
+    pads?: Resource[];
+  };
   savedAudio: SavedAudio[];
   cacheOnly: boolean;
 }) {
   const downloadActions: PopoverAction[] = [];
   function downloadAction(
     id: string,
-    scope: { resources: Resource[] | null; arrangementIds: string[] },
+    scope: {
+      resources: Resource[] | null;
+      arrangementIds: string[];
+      pads?: Resource[];
+      chart?: (signal: AbortSignal) => Promise<void>;
+    },
     saveLabel: string,
     clearLabel: string,
   ) {
     const { resources, arrangementIds } = scope;
     const clear =
-      serviceAudioSaved(resources ?? [], savedAudio) ||
+      trackDownloaded(resources ?? [], savedAudio) ||
       (cacheOnly &&
         !!resources?.some(({ id }) =>
           savedAudio.some((file) => file.id === id),
@@ -45,7 +59,14 @@ export function TrackMenus({
       icon: clear ? "trash" : "download",
       disabled: downloads.busy || !resources?.length || (cacheOnly && !clear),
       choose: () => {
-        if (resources) void downloads.run(resources, arrangementIds, clear);
+        if (resources)
+          void downloads.run(
+            resources,
+            arrangementIds,
+            clear,
+            scope.pads,
+            scope.chart,
+          );
       },
     };
   }

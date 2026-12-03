@@ -1106,3 +1106,42 @@ test("cue fade completion follows the audio clock and can be cancelled", (test) 
   test.mock.timers.tick(1500);
   assert.equal(finish.mock.callCount(), 1);
 });
+
+test("a default route can move an already-playing stem without restarting playback", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (input, init) => compressedResponse(input, init);
+  const context = new FakeContext();
+  const engine = new RehearsalEngine(context as unknown as AudioContext);
+  try {
+    await engine.load(
+      [
+        {
+          id: "1",
+          name: "Test.mp3",
+          kind: "stem",
+          mime: "audio/mpeg",
+          bytes: 5,
+        },
+      ],
+      new AbortController().signal,
+      () => {},
+    );
+    await engine.play();
+    const source = context.sources[0];
+    engine.updateDefaultRoute("1", { kind: "mono", channel: 2 });
+    assert.equal(engine.playing, true);
+    assert.equal(context.sources.length, 1);
+    assert.equal(context.sources[0], source);
+    assert.ok(
+      context.nodes.some((node) =>
+        node.connections.some(
+          ([target, , channel]) =>
+            (target as FakeNode).kind === "merger4" && channel === 2,
+        ),
+      ),
+    );
+  } finally {
+    engine.dispose();
+    globalThis.fetch = original;
+  }
+});

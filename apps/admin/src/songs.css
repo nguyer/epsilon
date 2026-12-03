@@ -18,6 +18,10 @@
 .song-details-form {
   margin-bottom: 24px;
 }
+.pad-form-actions {
+  display: flex;
+  gap: 8px;
+}
 .song-details-form h2 {
   margin-top: 0;
 }

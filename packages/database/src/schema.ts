@@ -59,14 +59,19 @@ export const arrangements = pgTable(
     check("bpm_range", sql`${t.bpm} between 20 and 300`),
   ],
 );
+export const pads = pgTable("pads", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull(),
+});
 export const resources = pgTable(
   "resources",
   {
     id: uuid().primaryKey().defaultRandom(),
     musicalKey: text("musical_key").notNull(),
-    arrangementId: uuid("arrangement_id")
-      .notNull()
-      .references(() => arrangements.id, { onDelete: "cascade" }),
+    arrangementId: uuid("arrangement_id").references(() => arrangements.id, {
+      onDelete: "cascade",
+    }),
+    padId: uuid("pad_id").references(() => pads.id, { onDelete: "cascade" }),
     kind: text().notNull(),
     part: text(),
     name: text().notNull(),
@@ -80,9 +85,18 @@ export const resources = pgTable(
   },
   (t) => [
     index("resource_arrangement_idx").on(t.arrangementId),
+    index("resource_pad_idx").on(t.padId),
+    check(
+      "resource_owner",
+      sql`(${t.arrangementId} is not null and ${t.padId} is null) or (${t.arrangementId} is null and ${t.padId} is not null and ${t.kind} = 'stem')`,
+    ),
     check(
       "resource_part",
       sql`${t.part} is null or (${t.kind} = 'stem' and ${t.part} in ('click','guide','reference','acoustic-guitar','electric-guitar','bass','drums','percussion','piano','keys','strings','brass','woodwinds','background-vocals','tenor','alto','fx'))`,
+    ),
+    check(
+      "pad_resource_uncategorized",
+      sql`${t.padId} is null or ${t.part} is null`,
     ),
     check("resource_kind", sql`${t.kind} in ('pdf','stem','practice')`),
   ],

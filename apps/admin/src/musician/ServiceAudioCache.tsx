@@ -21,9 +21,15 @@ export const arrangementAudio = (
     scheduledKey ?? arrangement.musicalKey,
     choice,
   )?.resources ?? [];
-export function useTrackDownloads(enabled: boolean) {
+export function useTrackDownloads(
+  enabled: boolean,
+  pendingPads: Resource[] = [],
+  practiceChart?: (signal: AbortSignal) => Promise<void>,
+) {
   const user = useCurrentUser();
   const controller = useRef<AbortController | null>(null);
+  const attemptedPads = useRef(new Set<string>());
+  const padKey = ({ id, bytes }: Resource) => id + ":" + bytes;
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [progress, setProgress] = useState<number | null>(null);
@@ -35,8 +41,16 @@ export function useTrackDownloads(enabled: boolean) {
     resources: Resource[],
     arrangementIds: string[],
     clear: boolean,
+    pads: Resource[] = [],
+    chart?: (signal: AbortSignal) => Promise<void>,
   ) {
-    if (!resources.length || controller.current || (!clear && !enabled)) return;
+    if (
+      (!resources.length && !pads.length) ||
+      controller.current ||
+      (!clear && !enabled)
+    )
+      return;
+    if (!clear) for (const pad of pads) attemptedPads.current.add(padKey(pad));
     setBusy(true);
     setError("");
     const abort = new AbortController();
@@ -46,6 +60,7 @@ export function useTrackDownloads(enabled: boolean) {
         await audioCache.clear(resources);
       } else {
         setProgress(0);
+        if (chart) await chart(abort.signal);
         await navigator.storage?.persist?.().catch(() => false);
         const mixes = [...new Set(arrangementIds)];
         const mixSignal = AbortSignal.any([
@@ -66,19 +81,37 @@ export function useTrackDownloads(enabled: boolean) {
           cacheMixes(),
           cacheMixes(),
         ]);
-        await audioCache.save(resources, abort.signal, (done, total) =>
-          setProgress(total ? done / total : 0),
+        await audioCache.save(
+          [...resources, ...pads],
+          abort.signal,
+          (done, total) => setProgress(total ? done / total : 0),
         );
         await warmMixes;
       }
     } catch (e) {
       if (!abort.signal.aborted) setError((e as Error).message);
     } finally {
+      // Interrupted jobs may have completed some files before aborting.
+      audioCache.changes.dispatchEvent(new Event("change"));
       setBusy(false);
       setProgress(null);
       controller.current = null;
     }
   }
+  useEffect(() => {
+    if (!enabled) {
+      attemptedPads.current.clear();
+      return;
+    }
+    if (busy || controller.current) return;
+    const wanted = new Set(pendingPads.map(padKey));
+    for (const key of attemptedPads.current)
+      if (!wanted.has(key)) attemptedPads.current.delete(key);
+    const needed = pendingPads.filter(
+      (pad) => !attemptedPads.current.has(padKey(pad)),
+    );
+    if (needed.length) void run([], [], false, needed, practiceChart);
+  }, [enabled, busy, pendingPads, practiceChart]);
   return {
     busy,
     progress,

@@ -21,6 +21,9 @@ export function PlaybackBar({
   preferenceStatus,
   audioNotice,
   previousTrack,
+  padButton,
+  padNotice,
+  mixerAvailable = ready && !loading,
   playbackActions,
   expanded = false,
   mixerId,
@@ -41,6 +44,9 @@ export function PlaybackBar({
   audioNotice?: string;
   previousTrack?: { title: string; stop: () => void };
   playbackActions?: ReactNode;
+  padButton?: ReactNode;
+  padNotice?: string;
+  mixerAvailable?: boolean;
   expanded?: boolean;
   mixerId?: string;
   toggleMixer?: () => void;
@@ -83,6 +89,7 @@ export function PlaybackBar({
       >
         {dock ? <AppIcon name="stop" /> : tr("Stop")}
       </button>
+      {padButton}
       {previousTrack && <StopPreviousTrack {...previousTrack} />}
       <label className="player-seek">
         {!dock && <span>{tr("Playback position")}</span>}
@@ -124,6 +131,11 @@ export function PlaybackBar({
       <span className="audio-connection-notice" role="status">
         {audioNotice}
       </span>
+      {padNotice && (
+        <span className="audio-connection-notice" role="alert">
+          {padNotice}
+        </span>
+      )}
       {playbackActions}
       {dock && (
         <button
@@ -132,7 +144,7 @@ export function PlaybackBar({
           data-no-press-feedback
           aria-label={expanded ? tr("Collapse mixer") : tr("Expand mixer")}
           title={expanded ? tr("Collapse mixer") : tr("Expand mixer")}
-          disabled={!ready || loading || !toggleMixer}
+          disabled={!mixerAvailable || !toggleMixer}
           aria-expanded={expanded}
           aria-controls={mixerId}
           onClick={toggleMixer}

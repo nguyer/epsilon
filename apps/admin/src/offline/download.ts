@@ -3,6 +3,7 @@ import type { ServiceDetail, ServiceType } from "@church/planning-model";
 import {
   storedChartMark,
   type Song,
+  type Resource,
   type StoredChartMark,
 } from "@church/music-model";
 import { chartIdentity } from "../musician/annotations";
@@ -75,23 +76,7 @@ export async function downloadService(
           pdfs[resource.id] = cached;
           continue;
         }
-        const response = await request(`/api/resources/${resource.id}`, {
-          signal,
-        });
-        if (!response.ok)
-          throw new Error(
-            tr("Could not download {v0}.", { v0: resource.name }),
-          );
-        const blob = await response.blob();
-        if (
-          !blob.size ||
-          blob.size !== resource.bytes ||
-          (await blob.slice(0, 5).text()) !== "%PDF-"
-        )
-          throw new Error(
-            tr("The PDF {v0} is incomplete or invalid.", { v0: resource.name }),
-          );
-        pdfs[resource.id] = blob;
+        pdfs[resource.id] = await downloadChartPdf(resource, signal, request);
       }
     }
   }
@@ -137,4 +122,49 @@ export async function downloadService(
   // One transaction publishes the new complete copy; a failed download preserves the old one.
   await store.put(record, acknowledged);
   return record;
+}
+
+async function downloadChartPdf(
+  resource: Resource,
+  signal: AbortSignal,
+  request: typeof fetch = fetch,
+) {
+  const response = await request("/api/resources/" + resource.id, { signal });
+  if (!response.ok)
+    throw new Error(tr("Could not download {v0}.", { v0: resource.name }));
+  const blob = await response.blob();
+  if (
+    !blob.size ||
+    blob.size !== resource.bytes ||
+    (await blob.slice(0, 5).text()) !== "%PDF-"
+  )
+    throw new Error(
+      tr("The PDF {v0} is incomplete or invalid.", { v0: resource.name }),
+    );
+  return blob;
+}
+
+export async function downloadPracticeChart(
+  user: string,
+  song: Song,
+  arrangementId: string,
+  signal: AbortSignal,
+) {
+  const arrangement = song.arrangements.find(({ id }) => id === arrangementId);
+  if (!arrangement) return;
+  const pdfs: Record<string, Blob> = {};
+  for (const resource of arrangement.resources)
+    if (resource.kind === "pdf")
+      pdfs[resource.id] = await downloadChartPdf(resource, signal);
+  signal.throwIfAborted();
+  await offlineServices.putPractice({
+    key: savedServiceKey(user, song.id),
+    user,
+    song: {
+      ...song,
+      trashedArrangements: [],
+      arrangements: [{ ...arrangement, trashedResources: [] }],
+    },
+    pdfs,
+  });
 }

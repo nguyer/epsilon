@@ -1,5 +1,10 @@
 import { t as tr } from "../i18n";
 import { fadeToSilence, restoreCueGain } from "./cue-fade";
+import {
+  padEnvelope,
+  padEnvelopeValue,
+  type PadEnvelope,
+} from "./pad-envelope";
 import { connectWavChunk } from "./chunk-playback";
 import {
   rehearsalMixInput,
@@ -10,7 +15,7 @@ import {
   type RehearsalMix,
   type OutputRoute,
 } from "@church/music-model";
-import { playbackRoute } from "./routing";
+import { playbackRoute, routeValue } from "./routing";
 import { audioCache } from "./range-cache";
 import { isWav, streamTiming } from "./preparation";
 import { openWav, wavBuffer, type WavInfo, type WavChunk } from "./wav";
@@ -64,6 +69,8 @@ export class RehearsalEngine {
   private startedAt = 0;
   private command = 0;
   private disposed = false;
+  private looping = false;
+  private loopEnvelope?: PadEnvelope;
   playing = false;
   duration = 0;
   buffering = false;
@@ -136,20 +143,27 @@ export class RehearsalEngine {
     resources: Resource[],
     signal: AbortSignal,
     progress: (count: number) => void,
+    looping?: { cacheOnly?: boolean },
   ) {
+    const loop = looping !== undefined;
+    this.looping = loop;
     if (resources.length > 32)
       throw new Error(tr("Playback supports up to 32 stems per arrangement."));
     if (
-      resources.filter((r) => !isWav(r)).reduce((sum, r) => sum + r.bytes, 0) >
+      resources
+        .filter((r) => loop || !isWav(r))
+        .reduce((sum, r) => sum + r.bytes, 0) >
       250 * 1024 * 1024
     )
       throw new Error(
         tr(
-          "Compressed audio exceeds the 250 MB loading limit. Use PCM WAV stems for large arrangements.",
+          loop
+            ? "Pad parts exceed the 250 MB loading limit."
+            : "Compressed audio exceeds the 250 MB loading limit. Use PCM WAV stems for large arrangements.",
         ),
       );
-    const decodedBudget = resources.some(isWav) ? 128 : 512;
-    const wavs = resources.filter(isWav),
+    const decodedBudget = !loop && resources.some(isWav) ? 128 : 512;
+    const wavs = loop ? [] : resources.filter(isWav),
       headers = new Map<string, WavInfo>();
     let nextHeader = 0;
     await Promise.all(
@@ -165,11 +179,18 @@ export class RehearsalEngine {
     for (const resource of resources) {
       signal.throwIfAborted();
       let buffer: AudioBuffer | undefined, wav: WavInfo | undefined;
-      if (isWav(resource)) wav = headers.get(resource.id)!;
+      if (!loop && isWav(resource)) wav = headers.get(resource.id)!;
       else {
         try {
           buffer = await this.context.decodeAudioData(
-            await audioCache.range(resource, 0, resource.bytes - 1, signal),
+            await audioCache.range(
+              resource,
+              0,
+              resource.bytes - 1,
+              signal,
+              "playback",
+              looping?.cacheOnly,
+            ),
           );
         } catch (error) {
           signal.throwIfAborted();
@@ -184,7 +205,9 @@ export class RehearsalEngine {
         if (memory > decodedBudget * 1024 * 1024)
           throw new Error(
             tr(
-              "Decoded compressed audio exceeds the {v0} MB loading budget. Use PCM WAV stems for large arrangements.",
+              loop
+                ? "Decoded pad audio exceeds the {v0} MB loading budget."
+                : "Decoded compressed audio exceeds the {v0} MB loading budget. Use PCM WAV stems for large arrangements.",
               { v0: decodedBudget },
             ),
           );
@@ -224,6 +247,38 @@ export class RehearsalEngine {
       progress(this.tracks.size);
     }
     if (!this.duration) throw new Error(tr("No playable audio found"));
+    if (loop) {
+      // Every layer repeats on the same sample. Short exports get silence to
+      // the end of the longest layer, so they cannot drift on later repeats.
+      const tracks = [...this.tracks.values()];
+      const length = Math.max(...tracks.map(({ buffer }) => buffer!.length));
+      if (
+        tracks.reduce(
+          (bytes, { buffer }) => bytes + length * buffer!.numberOfChannels * 4,
+          0,
+        ) >
+        decodedBudget * 1024 * 1024
+      )
+        throw new Error(
+          tr("Decoded pad audio exceeds the {v0} MB loading budget.", {
+            v0: decodedBudget,
+          }),
+        );
+      for (const track of tracks) {
+        const buffer = track.buffer!;
+        if (buffer.length === length) continue;
+        const padded = this.context.createBuffer(
+          buffer.numberOfChannels,
+          length,
+          buffer.sampleRate,
+        );
+        for (let channel = 0; channel < buffer.numberOfChannels; channel++)
+          padded.copyToChannel(buffer.getChannelData(channel), channel);
+        track.buffer = padded;
+        track.duration = padded.duration;
+      }
+      return;
+    }
     const bytesPerSecond = [...this.tracks.values()].reduce(
       (sum, track) =>
         sum + (track.wav ? track.wav.sampleRate * track.wav.channels * 4 : 0),
@@ -263,7 +318,11 @@ export class RehearsalEngine {
         : this.offset,
     );
   }
-  async play() {
+  async play(loopCue?: {
+    seconds: number;
+    eased: boolean;
+    started?: (when: number) => void;
+  }) {
     if (this.playing || this.buffering || !this.duration || this.disposed)
       return;
     const command = ++this.command;
@@ -277,7 +336,7 @@ export class RehearsalEngine {
         tr("Audio is suspended. Tap Play again to enable audio."),
       );
     this.refreshOutputChannels();
-    restoreCueGain(this.cueGain.gain, this.context.currentTime);
+    if (!loopCue) restoreCueGain(this.cueGain.gain, this.context.currentTime);
     if (this.offset >= this.duration) this.offset = 0;
     if (this.streaming) {
       await this.playStream(command);
@@ -287,7 +346,9 @@ export class RehearsalEngine {
     this.startedAt = when;
     this.playing = true;
     try {
+      if (loopCue) this.fadeLoop(0, 1, when, loopCue.seconds, loopCue.eased);
       this.startBufferedTracks(when, command);
+      loopCue?.started?.(when);
     } catch (error) {
       this.pause();
       throw error;
@@ -298,6 +359,7 @@ export class RehearsalEngine {
       if (track.wav || this.offset >= track.duration) continue;
       const source = this.context.createBufferSource();
       source.buffer = track.buffer!;
+      source.loop = this.looping;
       source.connect(track.gain);
       source.onended = () => {
         source.disconnect();
@@ -331,6 +393,52 @@ export class RehearsalEngine {
     }
     this.sourceEnvelopes.clear();
     this.sources = [];
+  }
+  private fadeLoop(
+    from: number,
+    to: number,
+    at: number,
+    seconds: number,
+    eased: boolean,
+  ) {
+    const { gain } = this.cueGain;
+    this.loopEnvelope = padEnvelope(from, to, at, seconds, eased);
+    if (!seconds) {
+      gain.setValueAtTime(to, at);
+      return;
+    }
+    gain.setValueAtTime(from, at);
+    for (const { when, value } of this.loopEnvelope.points)
+      gain.linearRampToValueAtTime(value, when);
+  }
+  releaseLoop(
+    seconds: number,
+    eased: boolean,
+    dispose: () => void,
+    at = this.context.currentTime,
+  ) {
+    if (!this.playing || !this.sources.length) {
+      dispose();
+      return;
+    }
+    // A stop during fade-in must begin at the current level.
+    const now = this.context.currentTime;
+    const from = this.loopEnvelope
+      ? padEnvelopeValue(this.loopEnvelope, at)
+      : 1;
+    const { gain } = this.cueGain;
+    const current = this.loopEnvelope
+      ? padEnvelopeValue(this.loopEnvelope, now)
+      : 1;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(current, now);
+    if (at > now && seconds) gain.linearRampToValueAtTime(from, at);
+    this.fadeLoop(from, 0, at, seconds, eased);
+    for (const source of this.sources) source.stop(at + seconds);
+    this.sources[0].onended = () => {
+      this.playing = false;
+      dispose();
+    };
   }
   fadeForCue(seconds: number) {
     if (!this.playing || !seconds) return null;
@@ -540,8 +648,11 @@ export class RehearsalEngine {
     );
   }
   setRoute(id: string, route: OutputRoute) {
-    if (this.playing || this.buffering)
+    if (!this.looping && (this.playing || this.buffering))
       throw new Error(tr("Pause playback before changing output routing."));
+    this.connectRoute(id, route);
+  }
+  private connectRoute(id: string, route: OutputRoute) {
     const first = route.kind === "mono" ? route.channel : route.firstChannel;
     const last = first + (route.kind === "stereo" ? 1 : 0);
     if (!Number.isInteger(first) || first < 0 || last >= this.outputChannels)
@@ -562,6 +673,18 @@ export class RehearsalEngine {
   setPreferredRoute(id: string, input: OutputRoute) {
     const preferred = outputRouteInput.parse(input);
     this.setRoute(id, playbackRoute(preferred, this.outputChannels));
+    this.preferredRoutes.set(id, preferred);
+  }
+  /** A saved default can reroute an existing stem without stopping its sources. */
+  updateDefaultRoute(id: string, preferred: OutputRoute) {
+    const previous = this.preferredRoutes.get(id);
+    const active = playbackRoute(preferred, this.outputChannels);
+    if (
+      !previous ||
+      routeValue(active) !==
+        routeValue(playbackRoute(previous, this.outputChannels))
+    )
+      this.connectRoute(id, active);
     this.preferredRoutes.set(id, preferred);
   }
   /** Rebuild the actual bus when this context exposes a different channel count.
