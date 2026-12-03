@@ -63,7 +63,10 @@ export async function registerThemes(
   app.post("/api/slides/themes", async (req, reply) => {
     const user = await operator(req),
       data = input.parse(req.body);
-    await validateMedia(db, [data.style.backgroundMedia]);
+    await validateMedia(db, [
+      data.style.backgroundMedia,
+      data.style.watermark?.image,
+    ]);
     try {
       const theme = await db.transaction(async (tx) => {
         await tx
@@ -93,7 +96,10 @@ export async function registerThemes(
         400,
         "The Default theme keeps its name. Its style can be edited.",
       );
-    await validateMedia(db, [data.style.backgroundMedia]);
+    await validateMedia(db, [
+      data.style.backgroundMedia,
+      data.style.watermark?.image,
+    ]);
     try {
       const theme = await db.transaction(async (tx) => {
         await tx

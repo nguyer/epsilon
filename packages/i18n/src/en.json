@@ -1229,5 +1229,20 @@
   "Start loop": "Start loop",
   "Stop loop": "Stop loop",
   "Style": "Style",
-  "Reset timer style": "Reset timer style"
+  "Reset timer style": "Reset timer style",
+  "Auto advance": "Auto advance",
+  "Watermark": "Watermark",
+  "Show watermark": "Show watermark",
+  "Clear watermark": "Clear watermark",
+  "Change watermark image": "Change watermark image",
+  "Choose watermark image": "Choose watermark image",
+  "Remove watermark": "Remove watermark",
+  "Corner": "Corner",
+  "Top left": "Top left",
+  "Top right": "Top right",
+  "Bottom left": "Bottom left",
+  "Bottom right": "Bottom right",
+  "Opacity": "Opacity",
+  "Size": "Size",
+  "Distance from edge": "Distance from edge"
 }

@@ -9,6 +9,9 @@ import {
   slideResources,
   styleInput,
   themeAppearanceInput,
+  themeChanges,
+  resolveThemeStyle,
+  watermarkInput,
   themeOverridesInput,
   defaultStyle,
   outputForSlide,
@@ -90,7 +93,7 @@ test("timed slides use stable references, wrap the loop, and exit into the next 
   assert.equal(
     automationTarget(
       room,
-      blackoutOutput(room.items, last, { blank: true }),
+      blackoutOutput(room, last, { blank: true }),
       "timer",
       7000,
     ),
@@ -261,4 +264,92 @@ test("slide, theme and countdown styles accept font sizes through 200", () => {
     200,
   );
   assert.equal(slideAudioActionsInput.safeParse(actions(201)).success, false);
+});
+
+test("watermark cues persist across items and use the cueing item's background transition", () => {
+  const { room, item } = fixture();
+  const watermark = watermarkInput.parse({
+    image: { id: "11111111-1111-4111-8111-111111111111", kind: "image" },
+  });
+  const [first, last] = item.slides;
+  item.style = { ...defaultStyle, watermark };
+  item.audioActions = slideAudioActionsInput.parse({
+    timing: { slides: { [first.id]: { watermark: "show" } } },
+  });
+  const live = outputForSlide(room, item, first, emptyOutput);
+  assert.deepEqual(live.watermark, watermark);
+  assert.deepEqual(live.watermarkTransition, {
+    backgroundTransition: defaultStyle.backgroundTransition,
+    backgroundTransitionMs: defaultStyle.backgroundTransitionMs,
+  });
+  assert.deepEqual(outputForSlide(room, item, last, live).watermark, watermark);
+  assert.deepEqual(slideResources(room.items)[0].media, [watermark.image]);
+
+  const next = room.items[1];
+  const [nextSlide] = next.slides;
+  const cue = { itemId: next.id, slideId: nextSlide.id };
+  // The audience snapshot can be reloaded after the item that showed the watermark is removed.
+  room.items = [next];
+  const nextLive = localCue(room, JSON.parse(JSON.stringify(live)), cue);
+  assert.equal(nextLive?.itemId, next.id);
+  assert.deepEqual(nextLive?.watermark, watermark);
+  assert.deepEqual(nextLive?.watermarkTransition, live.watermarkTransition);
+
+  next.style = {
+    ...defaultStyle,
+    backgroundTransition: "fade-through",
+    backgroundTransitionMs: 1200,
+    watermark: { ...watermark, corner: "top-left" },
+  };
+  next.audioActions = slideAudioActionsInput.parse({
+    timing: { slides: { [nextSlide.id]: { watermark: "show" } } },
+  });
+  const repeated = localCue(room, live, cue);
+  assert.deepEqual(repeated?.watermark, watermark);
+  assert.deepEqual(repeated?.watermarkTransition, live.watermarkTransition);
+
+  next.style.watermark!.image = {
+    ...watermark.image,
+    id: "22222222-2222-4222-8222-222222222222",
+  };
+  const blackedOut = blackoutOutput(room, repeated!, { blank: true });
+  const resumed = localCue(room, blackedOut, { blank: false });
+  assert.equal(resumed?.blank, false);
+  assert.deepEqual(resumed?.watermark, watermark);
+  assert.deepEqual(resumed?.watermarkTransition, live.watermarkTransition);
+  const replacement = localCue(room, live, cue);
+  assert.deepEqual(replacement?.watermark, next.style.watermark);
+  const transition = {
+    backgroundTransition: "fade-through",
+    backgroundTransitionMs: 1200,
+  };
+  assert.deepEqual(replacement?.watermarkTransition, transition);
+
+  next.audioActions.timing!.slides[nextSlide.id].watermark = "clear";
+  const cleared = localCue(room, live, cue);
+  assert.ok(cleared);
+  assert.equal(cleared.watermark, undefined);
+  assert.deepEqual(cleared.watermarkTransition, transition);
+});
+
+test("service items can override or remove a theme watermark", () => {
+  const watermark = watermarkInput.parse({
+    image: { id: "11111111-1111-4111-8111-111111111111", kind: "image" },
+  });
+  const theme = themeAppearanceInput.parse({ watermark });
+  const overrides = themeChanges({ ...defaultStyle, watermark }, defaultStyle);
+  assert.deepEqual(overrides, { watermark: null });
+  assert.deepEqual(
+    resolveThemeStyle(
+      defaultStyle,
+      { themeId: "default", overrides: {} },
+      theme,
+    ).watermark,
+    watermark,
+  );
+  assert.equal(
+    resolveThemeStyle(defaultStyle, { themeId: "default", overrides }, theme)
+      .watermark,
+    undefined,
+  );
 });

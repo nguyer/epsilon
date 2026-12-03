@@ -1229,5 +1229,20 @@
   "Start loop": "Inicio del bucle",
   "Stop loop": "Fin del bucle",
   "Style": "Estilo",
-  "Reset timer style": "Restablecer estilo del temporizador"
+  "Reset timer style": "Restablecer estilo del temporizador",
+  "Auto advance": "Avance automático",
+  "Watermark": "Marca de agua",
+  "Show watermark": "Mostrar marca de agua",
+  "Clear watermark": "Ocultar marca de agua",
+  "Change watermark image": "Cambiar imagen de marca de agua",
+  "Choose watermark image": "Elegir imagen de marca de agua",
+  "Remove watermark": "Quitar marca de agua",
+  "Corner": "Esquina",
+  "Top left": "Arriba a la izquierda",
+  "Top right": "Arriba a la derecha",
+  "Bottom left": "Abajo a la izquierda",
+  "Bottom right": "Abajo a la derecha",
+  "Opacity": "Opacidad",
+  "Size": "Tamaño",
+  "Distance from edge": "Distancia desde el borde"
 }

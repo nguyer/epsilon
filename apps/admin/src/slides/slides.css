@@ -808,14 +808,17 @@
 }
 .slide-tile > .slide-action-badges {
   position: absolute;
-  inset: 8px auto auto 8px;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
   z-index: 1;
   display: flex;
+  flex-direction: column;
   gap: 4px;
   margin: 0;
 }
-.slide-tile > .slide-loop-badge {
-  inset: 8px 8px auto auto;
+.slide-tile > .slide-action-badges-right {
+  inset-inline-start: auto;
+  inset-inline-end: 8px;
 }
 .slide-action-badge {
   display: grid;

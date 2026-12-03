@@ -8,9 +8,9 @@ export type BackgroundLayer = {
   sequential?: boolean;
   blackout?: boolean;
 };
-export function requestBackground(
-  current: BackgroundLayer[],
-  next: BackgroundLayer,
+export function requestBackground<Layer extends BackgroundLayer>(
+  current: Layer[],
+  next: Layer,
   animate: boolean,
 ) {
   if (current.at(-1)?.key === next.key) return current;
@@ -20,8 +20,8 @@ export function requestBackground(
   if (visible.key === next.key) return [visible];
   return [visible, next];
 }
-export function revealBackground(
-  current: BackgroundLayer[],
+export function revealBackground<Layer extends BackgroundLayer>(
+  current: Layer[],
   readyKey: string,
   targetKey: string,
 ) {
@@ -31,7 +31,10 @@ export function revealBackground(
     layer.key === readyKey ? { ...layer, visible: true } : layer,
   );
 }
-export function finishBackground(current: BackgroundLayer[], key: string) {
+export function finishBackground<Layer extends BackgroundLayer>(
+  current: Layer[],
+  key: string,
+) {
   return current.at(-1)?.key === key && current.at(-1)?.visible
     ? current.slice(-1)
     : current;

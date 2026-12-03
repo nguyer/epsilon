@@ -26,6 +26,7 @@ const fields: Record<string, keyof ThemeOverrides> = {
   "Text background opacity": "textBackgroundOpacity",
   Background: "backgroundMedia",
   "Background color": "background",
+  Watermark: "watermark",
   Bold: "fontWeight",
   Italic: "italic",
   "All caps": "allCaps",

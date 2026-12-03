@@ -210,3 +210,31 @@
 .slide-canvas .pdf-slide-page {
   object-fit: contain;
 }
+
+.slide-watermark,
+.slide-watermark > div {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.slide-watermark {
+  z-index: 3;
+}
+.slide-watermark .watermark-image {
+  position: absolute;
+}
+.slide-watermark .slide-media {
+  object-fit: contain;
+}
+.slide-watermark .top-left .slide-media {
+  object-position: left top;
+}
+.slide-watermark .top-right .slide-media {
+  object-position: right top;
+}
+.slide-watermark .bottom-left .slide-media {
+  object-position: left bottom;
+}
+.slide-watermark .bottom-right .slide-media {
+  object-position: right bottom;
+}

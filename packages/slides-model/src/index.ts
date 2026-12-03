@@ -4,6 +4,22 @@ export const mediaReference = z
   .object({ id: z.string().uuid(), kind: z.enum(["image", "video"]) })
   .strict();
 export type MediaReference = z.infer<typeof mediaReference>;
+export const watermarkCorners = [
+  "top-left",
+  "top-right",
+  "bottom-left",
+  "bottom-right",
+] as const;
+export const watermarkInput = z
+  .object({
+    image: mediaReference.extend({ kind: z.literal("image") }),
+    corner: z.enum(watermarkCorners).default("bottom-right"),
+    opacity: z.number().int().min(0).max(100).default(65),
+    size: z.number().int().min(1).max(50).default(15),
+    inset: z.number().int().min(0).max(25).default(4),
+  })
+  .strict();
+export type Watermark = z.infer<typeof watermarkInput>;
 export const slideMediaReference = z.union([
   mediaReference,
   z
@@ -37,6 +53,7 @@ const slideReference = z.string().min(1).max(100);
 const slideTimingInput = z
   .object({
     advanceSeconds: seconds.optional(),
+    watermark: z.enum(["show", "clear"]).optional(),
     videoEnd: z.enum(["hold", "advance", "black"]).optional(),
     countdown: z
       .object({
@@ -243,6 +260,7 @@ const styleSchema = z
       .regex(/^#[0-9a-f]{6}$/i)
       .default("#101820"),
     backgroundMedia: mediaReference.optional(),
+    watermark: watermarkInput.optional(),
     breaks: z.array(z.number().int().min(1).max(10000)).max(1000).default([]),
   })
   .strict();
@@ -301,13 +319,14 @@ export const appearanceKeys = Object.keys(
 ) as (keyof ThemeAppearance)[];
 export type ThemeOverrides = Omit<
   Partial<ThemeAppearance>,
-  "backgroundMedia"
-> & { backgroundMedia?: MediaReference | null };
+  "backgroundMedia" | "watermark"
+> & { backgroundMedia?: MediaReference | null; watermark?: Watermark | null };
 export const themeOverridesInput = z
   .record(z.string(), z.unknown())
   .superRefine((data, ctx) => {
     for (const [key, value] of Object.entries(data)) {
-      if (key === "backgroundMedia" && value === null) continue;
+      if ((key === "backgroundMedia" || key === "watermark") && value === null)
+        continue;
       const schema = themeAppearanceInput.shape[key as keyof ThemeAppearance];
       if (
         !appearanceKeys.includes(key as keyof ThemeAppearance) ||
@@ -387,6 +406,7 @@ export function resolveThemeStyle(
 ): SlideStyle {
   const appearance = { ...base, ...binding.overrides };
   if (appearance.backgroundMedia === null) delete appearance.backgroundMedia;
+  if (appearance.watermark === null) delete appearance.watermark;
   return styleInput.parse({
     ...appearance,
     breaks: local.breaks,
@@ -400,7 +420,10 @@ export function themeChanges(
   for (const key of appearanceKeys)
     if (JSON.stringify(previous[key]) !== JSON.stringify(next[key]))
       changed[key] =
-        key === "backgroundMedia" && next[key] === undefined ? null : next[key];
+        (key === "backgroundMedia" || key === "watermark") &&
+        next[key] === undefined
+          ? null
+          : next[key];
   return changed as ThemeOverrides;
 }
 export type ChordAt = { column: number; chord: string };
@@ -755,7 +778,13 @@ export type DeckItem = {
   slides: Slide[];
   style: SlideStyle;
 };
+export type BackgroundTransition = Pick<
+  SlideStyle,
+  "backgroundTransition" | "backgroundTransitionMs"
+>;
 export type OutputState = {
+  watermark?: Watermark;
+  watermarkTransition?: BackgroundTransition;
   countdownAt?: number | null;
   countdown?: CountdownPresentation;
   automation?: SlideAutomation;
@@ -776,13 +805,24 @@ export type OutputState = {
 };
 
 export function blackoutOutput(
-  items: DeckItem[],
+  room: Room,
   previous: OutputState,
   cue: { blank: boolean; itemId?: string },
 ): OutputState {
+  let frame = previous;
+  if (!cue.blank && previous.blank) {
+    const item = room.items.find(({ id }) => id === previous.itemId);
+    const slide = item?.slides.find(({ id }) => id === previous.slideId);
+    if (item && slide) {
+      frame = outputForSlide(room, item, slide, previous);
+      // Restoring the screen resumes the previous overlay without re-running its cue.
+      frame.watermark = previous.watermark;
+      frame.watermarkTransition = previous.watermarkTransition;
+    }
+  }
   const style =
-    items.find(({ id }) => id === (cue.itemId ?? previous.itemId))?.style ??
-    previous.style;
+    room.items.find(({ id }) => id === (cue.itemId ?? frame.itemId))?.style ??
+    frame.style;
   const {
     contentTransition,
     contentTransitionMs,
@@ -790,9 +830,9 @@ export function blackoutOutput(
     backgroundTransitionMs,
   } = style;
   return {
-    ...previous,
+    ...frame,
     blank: cue.blank,
-    automation: cue.blank ? undefined : previous.automation,
+    automation: cue.blank ? undefined : frame.automation,
     blackoutTransition: {
       contentTransition,
       contentTransitionMs,
@@ -1059,9 +1099,27 @@ export function outputForSlide(
     confidence.nextLine = firstLine?.text ?? "";
     confidence.nextChords = firstLine?.chords;
   }
+  const shown = previous.watermark;
+  const requested =
+    timing?.watermark === "show" ? item.style.watermark : undefined;
+  const watermark =
+    timing?.watermark === "clear"
+      ? undefined
+      : requested && requested.image.id !== shown?.image.id
+        ? requested
+        : shown;
+  const watermarkTransition =
+    watermark !== shown
+      ? {
+          backgroundTransition: item.style.backgroundTransition,
+          backgroundTransitionMs: item.style.backgroundTransitionMs,
+        }
+      : previous.watermarkTransition;
   return {
     itemId: item.id,
     slideId: slide.id,
+    ...(watermark && { watermark }),
+    ...(watermarkTransition && { watermarkTransition }),
     text: slide.text,
     media: slide.media,
     style: item.style,
@@ -1177,7 +1235,11 @@ export function slideResources(items: DeckItem[]): SlideResources {
       ...(countdownFonts.length ? { countdownFonts } : {}),
       media: [
         ...new Map(
-          [item.style.backgroundMedia, ...item.slides.map((s) => s.media)]
+          [
+            item.style.backgroundMedia,
+            item.style.watermark?.image,
+            ...item.slides.map((s) => s.media),
+          ]
             .filter((m): m is SlideMedia => !!m)
             .map((m) => [m.id, m]),
         ).values(),

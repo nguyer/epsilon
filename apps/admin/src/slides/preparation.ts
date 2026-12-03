@@ -7,6 +7,7 @@ import {
   type SlideMedia,
   type SlideResources,
   type SlideStyle,
+  type Watermark,
 } from "@church/slides-model";
 
 import { cachedAsset, cachedAssetRecord } from "./asset-store.js";
@@ -20,15 +21,19 @@ import {
 } from "./presentation-font";
 
 type Frame = {
+  blank?: boolean;
   style: SlideStyle;
   media?: SlideMedia;
   countdown?: CountdownPresentation;
+  watermark?: Watermark;
 };
 function frameMedia(frame?: Frame) {
   if (!frame) return [];
+  if (frame.blank) return frame.watermark ? [frame.watermark.image] : [];
   return [
     frame.media?.kind === "video" ? undefined : frame.style.backgroundMedia,
     frame.media,
+    frame.watermark?.image,
   ].filter((value): value is SlideMedia => !!value);
 }
 
@@ -92,10 +97,11 @@ export function usePresentationMedia(
   paused = false,
   streamUncached = false,
 ) {
-  const frameFont = frame && slideFont(frame.style);
+  const visibleFrame = frame?.blank ? undefined : frame;
+  const frameFont = visibleFrame && slideFont(visibleFrame.style);
   const frameTimerFont =
-    frame?.countdown &&
-    slideFont(countdownTextStyle(frame.style, frame.countdown));
+    visibleFrame?.countdown &&
+    slideFont(countdownTextStyle(visibleFrame.style, visibleFrame.countdown));
   const centerFont = centerStyle && slideFont(centerStyle);
   const currentMedia = frameMedia(frame);
   const assets = new Map<string, Asset>();
@@ -264,7 +270,8 @@ export function usePresentationMedia(
     frameReady:
       (!frameFont || ready.has(frameFont)) &&
       (!frameTimerFont || ready.has(frameTimerFont)) &&
-      currentMedia.every((media) => ready.has(mediaUrl(media))),
+      (!!frame?.blank ||
+        currentMedia.every((media) => ready.has(mediaUrl(media)))),
     done: [...assets.keys()].filter((url) => ready.has(url)).length,
     total: assets.size,
     partial:

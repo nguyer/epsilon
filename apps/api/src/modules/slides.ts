@@ -576,6 +576,8 @@ export async function slides(
       };
       await validateMedia(db, [
         mediaData.style?.backgroundMedia,
+        mediaData.style?.watermark?.image,
+        link?.overrides.watermark?.image,
         ...(link?.overrides.backgroundMedia
           ? [link.overrides.backgroundMedia]
           : []),
@@ -720,11 +722,7 @@ export async function slides(
     const target = reason ? automationTarget(current, output, reason) : input;
     if (!target) return current.live;
     if ("blank" in target && target.blank !== undefined) {
-      const item = current.items.find(({ id }) => id === output.itemId);
-      const slide = item?.slides.find(({ id }) => id === output.slideId);
-      if (!target.blank && output.blank && item && slide)
-        output = outputForSlide(current, item, slide, output);
-      output = blackoutOutput(current.items, output, {
+      output = blackoutOutput(current, output, {
         blank: target.blank,
         itemId: target.itemId,
       });

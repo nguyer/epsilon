@@ -27,6 +27,7 @@ import {
   SlideBackground,
   usePresentationAsset,
 } from "./SlideBackground";
+import { SlideWatermark } from "./SlideWatermark";
 import { PdfSlide } from "./PdfSlide";
 import { mediaUrl } from "@church/slides-model";
 import { textAppearance } from "./text-style";
@@ -46,6 +47,8 @@ type SlideCanvasProps = {
   cueKey?: string;
   countdownAt?: number | null;
   countdown?: CountdownPresentation;
+  watermark?: OutputState["watermark"];
+  watermarkTransition?: OutputState["watermarkTransition"];
   onVideoEnded?: () => void;
 };
 type ContentFrame = Pick<
@@ -236,6 +239,14 @@ export function SlideCanvas(props: SlideCanvasProps) {
             />
           );
         })}
+      <SlideWatermark
+        watermark={blank ? undefined : props.watermark}
+        transition={
+          props.watermarkTransition
+            ? (blackoutTransition ?? props.watermarkTransition)
+            : undefined
+        }
+      />
     </div>
   );
 }

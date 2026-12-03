@@ -9,6 +9,8 @@ import {
   audioActionsFor,
   slideAudioActionsInput,
   slideFontSizeRange,
+  watermarkCorners,
+  watermarkInput,
   countdownText,
   itemTiming,
   loopRange,
@@ -170,7 +172,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     const [dragging, setDragging] = useState(false),
       [confirm, setConfirm] = useState<"reload" | "discard" | null>(null);
     const [mediaPicker, setMediaPicker] = useState<
-      "slide" | "background" | null
+      "slide" | "background" | "watermark" | null
     >(null);
     const [addMenu, setAddMenu] = useState(false);
     const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
@@ -440,6 +442,32 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     function remove(id: string) {
       commit(removeSlide(base, historyRef.current.current, id));
     }
+    function changeSlideTiming(
+      slideId: string,
+      update: (value: SlideTiming) => SlideTiming,
+    ) {
+      const draft =
+        historyRef.current.current.document.audioActions ?? audioDraft;
+      const stale =
+        item.kind === "song" && draft.sourceHash !== item.sourceHash;
+      const timing = stale ? undefined : draft.timing;
+      const slides = { ...timing?.slides };
+      const current = update(slides[slideId] ?? {});
+      if (Object.values(current).some((value) => value !== undefined))
+        slides[slideId] = current;
+      else delete slides[slideId];
+      changeActions({
+        ...draft,
+        ...(stale
+          ? {
+              startSlideId: undefined,
+              stopSlideId: undefined,
+              sourceHash: item.sourceHash,
+            }
+          : {}),
+        timing: { ...timing, slides },
+      });
+    }
     function thumbnailMenu(slide: Slide, number: number) {
       const actions: PopoverAction[] = [];
       if (mutable)
@@ -468,6 +496,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         );
       if (saveAudioActions) {
         const current = audioActionOnSlide(audioItem, slide.id);
+        const slideTiming = timing?.slides[slide.id];
         actions.push({
           id: "actions",
           label: tr("Actions"),
@@ -507,6 +536,51 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                     slide.id,
                   ),
                 ),
+            })),
+            ...(slideTiming?.countdown || slide.media?.kind === "video"
+              ? [
+                  {
+                    id: "auto-advance",
+                    label: tr("Auto advance"),
+                    icon: "forward",
+                    selected: slideTiming?.countdown
+                      ? slideTiming.countdown.advance
+                      : slideTiming?.videoEnd === "advance",
+                    disabled: !connected || removed,
+                    choose: () =>
+                      changeSlideTiming(slide.id, (current) =>
+                        current.countdown
+                          ? {
+                              ...current,
+                              countdown: {
+                                ...current.countdown,
+                                advance: !current.countdown.advance,
+                              },
+                            }
+                          : {
+                              ...current,
+                              videoEnd:
+                                current.videoEnd === "advance"
+                                  ? undefined
+                                  : "advance",
+                            },
+                      ),
+                  },
+                ]
+              : []),
+            ...(["show", "clear"] as const).map((action) => ({
+              id: "watermark-" + action,
+              label: tr(
+                action === "show" ? "Show watermark" : "Clear watermark",
+              ),
+              icon: action === "show" ? "media" : "close",
+              selected: slideTiming?.watermark === action,
+              disabled: !connected || removed,
+              choose: () =>
+                changeSlideTiming(slide.id, (value) => ({
+                  ...value,
+                  watermark: value.watermark === action ? undefined : action,
+                })),
             })),
           ],
         });
@@ -704,6 +778,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       window.addEventListener("keydown", keydown);
       return () => window.removeEventListener("keydown", keydown);
     }, [dragging, mutable, selected, slides, writer, mediaPicker, addMenu]);
+    const watermark = frame.document.style.watermark;
     const format = (
       <section className="editor-format" aria-label={tr("Slide formatting")}>
         {themeMode && <h2>{tr("Style")}</h2>}
@@ -1111,6 +1186,103 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             )}
           </div>
         </details>
+        <details className="format-section" aria-label={tr("Watermark")}>
+          <summary>{tr("Watermark")}</summary>
+          <div className="format-section-body">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setMediaPicker("watermark")}
+            >
+              {tr(
+                frame.document.style.watermark
+                  ? "Change watermark image"
+                  : "Choose watermark image",
+              )}
+            </button>
+            {watermark && (
+              <>
+                <label>
+                  {tr("Corner")}
+                  <select
+                    value={watermark.corner}
+                    onChange={(event) => {
+                      const corner = watermarkCorners.find(
+                        (value) => value === event.target.value,
+                      );
+                      if (corner)
+                        style({
+                          ...frame.document.style,
+                          watermark: { ...watermark, corner },
+                        });
+                    }}
+                  >
+                    {watermarkCorners.map((corner, index) => (
+                      <option key={corner} value={corner}>
+                        {tr(
+                          [
+                            "Top left",
+                            "Top right",
+                            "Bottom left",
+                            "Bottom right",
+                          ][index],
+                        )}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <NumericSlider
+                  label={tr("Opacity")}
+                  unit="%"
+                  min={0}
+                  max={100}
+                  value={watermark.opacity}
+                  change={(opacity) =>
+                    style({
+                      ...frame.document.style,
+                      watermark: { ...watermark, opacity },
+                    })
+                  }
+                />
+                <NumericSlider
+                  label={tr("Size")}
+                  unit="%"
+                  min={1}
+                  max={50}
+                  value={watermark.size}
+                  change={(size) =>
+                    style({
+                      ...frame.document.style,
+                      watermark: { ...watermark, size },
+                    })
+                  }
+                />
+                <NumericSlider
+                  label={tr("Distance from edge")}
+                  unit="%"
+                  min={0}
+                  max={25}
+                  value={watermark.inset}
+                  change={(inset) =>
+                    style({
+                      ...frame.document.style,
+                      watermark: { ...watermark, inset },
+                    })
+                  }
+                />
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() =>
+                    style({ ...frame.document.style, watermark: undefined })
+                  }
+                >
+                  {tr("Remove watermark")}
+                </button>
+              </>
+            )}
+          </div>
+        </details>
         <details className="format-section">
           <summary>{tr("Transitions")}</summary>
           <div className="format-section-body">
@@ -1337,6 +1509,27 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             />
           )}
         </ModalPresence>
+        <ModalPresence>
+          {mediaPicker === "watermark" && (
+            <MediaPicker
+              kind="image"
+              token={mediaToken}
+              close={() => setMediaPicker(null)}
+              choose={(image) => {
+                if (image.kind !== "image") return;
+                const current = historyRef.current.current.document.style;
+                style({
+                  ...current,
+                  watermark: watermarkInput.parse({
+                    ...current.watermark,
+                    image,
+                  }),
+                });
+                setMediaPicker(null);
+              }}
+            />
+          )}
+        </ModalPresence>
         <div className="editor-toolbar">
           <h2>{base.title}</h2>
           <span role="status" className={`autosave-status ${saveStatus.state}`}>
@@ -1458,6 +1651,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             {selected ? (
               <SlideCanvas
                 media={selected.media}
+                watermark={frame.document.style.watermark}
                 countdown={selectedCountdown}
                 cueKey={selected.id}
                 text={

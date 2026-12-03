@@ -198,7 +198,7 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
   // The controller prepares the full presentation. The output only needs the current frame.
   const preparation = usePresentationMedia(
     [],
-    frame.blank ? undefined : frame,
+    frame,
     undefined,
     !!local?.active || !navigator.onLine,
     false,
@@ -993,7 +993,7 @@ export function SlidesApp({
   const hasLiveFrame = !!live.itemId && !!live.slideId;
   const preparation = usePresentationMedia(
     presentationResources,
-    hasLiveFrame ? (live.blank ? undefined : live) : firstPresentationFrame,
+    hasLiveFrame ? live : firstPresentationFrame,
     item?.style,
     localMode,
     cachePaused,

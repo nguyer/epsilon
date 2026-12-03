@@ -23,13 +23,11 @@ export function SlideActionBadges({
         timing.videoEnd !== "hold"
       ? timing.videoEnd === "advance"
       : timing?.advanceSeconds !== undefined;
+  const watermark = timing?.watermark;
   return (
     <>
-      {(advances || audio) && (
+      {(audio || watermark) && (
         <span className="slide-action-badges">
-          {advances && (
-            <Badge icon="forward" label={tr("Advances automatically")} />
-          )}
           {audio && (
             <Badge
               id={id}
@@ -41,11 +39,22 @@ export function SlideActionBadges({
               )}
             />
           )}
+          {watermark && (
+            <Badge
+              icon={watermark === "show" ? "media" : "close"}
+              label={tr(
+                watermark === "show" ? "Show watermark" : "Clear watermark",
+              )}
+            />
+          )}
         </span>
       )}
-      {looped && (
-        <span className="slide-action-badges slide-loop-badge">
-          <Badge icon="loop" label={tr("In slide loop")} />
+      {(looped || advances) && (
+        <span className="slide-action-badges slide-action-badges-right">
+          {looped && <Badge icon="loop" label={tr("In slide loop")} />}
+          {advances && (
+            <Badge icon="forward" label={tr("Advances automatically")} />
+          )}
         </span>
       )}
     </>

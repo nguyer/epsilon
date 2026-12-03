@@ -26,19 +26,9 @@ export function localCue(
     { blank: boolean; itemId?: string } | { itemId: string; slideId: string },
 ): OutputState | null {
   if (room.service.isTemplate) return null;
-  const item = room.items.find(
-    ({ id }) => id === ("blank" in cue ? previous.itemId : cue.itemId),
-  );
-  const slide = item?.slides.find(
-    ({ id }) => id === ("blank" in cue ? previous.slideId : cue.slideId),
-  );
-  if ("blank" in cue) {
-    const frame =
-      !cue.blank && previous.blank && item && slide
-        ? outputForSlide(room, item, slide, previous)
-        : previous;
-    return blackoutOutput(room.items, frame, cue);
-  }
+  if ("blank" in cue) return blackoutOutput(room, previous, cue);
+  const item = room.items.find(({ id }) => id === cue.itemId);
+  const slide = item?.slides.find(({ id }) => id === cue.slideId);
   return item && slide ? outputForSlide(room, item, slide, previous) : null;
 }
 
@@ -146,6 +136,7 @@ export class OfflinePresentations {
             ...resources,
             live?.media,
             live?.style.backgroundMedia,
+            live?.watermark?.image,
           ]) {
             if (!asset) continue;
             media.add(mediaUrl(asset));
