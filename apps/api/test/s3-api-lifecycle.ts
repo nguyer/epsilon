@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { connect, slideOperators } from "@church/database";
 import { eq } from "drizzle-orm";
 import { buildApp } from "./auth-fixture.js";
-test("S3 projection upload, public ranges, restart, quota rejection, and permanent deletion", async () => {
+test("S3 media lifecycle preserves public image and authenticated audio downloads", async () => {
   const connection = connect(process.env.TEST_DATABASE_URL!);
   const directory = await mkdtemp(join(tmpdir(), "s3-api-"));
   const name = "s3-" + randomUUID().slice(0, 12);
@@ -17,7 +17,7 @@ test("S3 projection upload, public ranges, restart, quota rejection, and permane
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVZkAAAAASUVORK5CYII=",
     "base64",
   );
-  const upload = (token: string) =>
+  const upload = (token: string, data = png, mime = "image/png") =>
     app.inject({
       method: "POST",
       url: "/api/media/assets",
@@ -27,9 +27,9 @@ test("S3 projection upload, public ranges, restart, quota rejection, and permane
       },
       payload: Buffer.concat([
         Buffer.from(
-          '--s3-boundary\r\nContent-Disposition: form-data; name="file"; filename="photo.png"\r\nContent-Type: image/png\r\n\r\n',
+          `--s3-boundary\r\nContent-Disposition: form-data; name="file"; filename="upload"\r\nContent-Type: ${mime}\r\n\r\n`,
         ),
-        png,
+        data,
         Buffer.from("\r\n--s3-boundary--\r\n"),
       ]),
     });
@@ -82,6 +82,50 @@ test("S3 projection upload, public ranges, restart, quota rejection, and permane
       (await app.inject(`/api/media/assets/${id}/content`)).statusCode,
       404,
     );
+    // main added audio uploads with authentication and private cache headers.
+    // These checks must survive the storage-adapter conflict resolution.
+    const wav = Buffer.from(
+      "524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000",
+      "hex",
+    );
+    const audio = await upload(token, wav, "audio/wav");
+    assert.equal(audio.statusCode, 201, audio.body);
+    assert.equal(audio.json().kind, "audio");
+    const audioId = audio.json().id;
+    const audioUrl = `/api/media/assets/${audioId}/content`;
+    assert.equal((await app.inject(audioUrl)).statusCode, 401);
+    assert.equal(
+      (await app.inject({ url: audioUrl, headers: { range: "bytes=1-4" } }))
+        .statusCode,
+      401,
+    );
+    const audioContent = await app.inject({ url: audioUrl, headers });
+    assert.equal(audioContent.statusCode, 200);
+    assert.equal(audioContent.headers["cache-control"], "private, no-store");
+    assert.deepEqual(audioContent.rawPayload, wav);
+    const audioRange = await app.inject({
+      url: audioUrl,
+      headers: { ...headers, range: "bytes=1-4" },
+    });
+    assert.equal(audioRange.statusCode, 206);
+    assert.deepEqual(audioRange.rawPayload, wav.subarray(1, 5));
+    assert.equal(
+      (
+        await app.inject({
+          method: "DELETE",
+          url: `/api/media/assets/${audioId}`,
+          headers,
+        })
+      ).statusCode,
+      200,
+    );
+    const audioDeleted = await app.inject({
+      method: "POST",
+      url: "/api/media/trash/delete",
+      headers,
+      payload: { confirm: true, items: [{ id: audioId, kind: "media" }] },
+    });
+    assert.equal(audioDeleted.statusCode, 200, audioDeleted.body);
   } finally {
     await app.close();
     await connection.db
