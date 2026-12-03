@@ -12,7 +12,17 @@ import {
   songs,
   slideRecords,
 } from "@church/database";
-import { eq, and, asc, desc, gt, isNull, isNotNull, sql } from "drizzle-orm";
+import {
+  eq,
+  and,
+  asc,
+  desc,
+  gt,
+  isNull,
+  isNotNull,
+  sql,
+  inArray,
+} from "drizzle-orm";
 import { z } from "zod";
 import {
   serviceInput,
@@ -122,17 +132,21 @@ async function copyItem(
 ) {
   const id = randomUUID();
   await tx.insert(serviceItems).values({ ...source, id, serviceId, position });
-  const [record] = await tx
+  const records = await tx
     .select()
     .from(slideRecords)
-    .where(eq(slideRecords.key, `item:${source.id}`));
-  if (record)
-    await tx.insert(slideRecords).values({
-      ...record,
-      key: `item:${id}`,
-      revision: 1,
-      updatedAt: new Date(),
-    });
+    .where(
+      inArray(slideRecords.key, [`item:${source.id}`, `audio:${source.id}`]),
+    );
+  if (records.length)
+    await tx.insert(slideRecords).values(
+      records.map((record) => ({
+        ...record,
+        key: `${record.key.split(":")[0]}:${id}`,
+        revision: 1,
+        updatedAt: new Date(),
+      })),
+    );
 }
 
 async function copyItems(tx: Tx, sourceId: string, targetId: string) {

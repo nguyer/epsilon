@@ -6,6 +6,7 @@ export const SidebarRow = forwardRef<
     detail: ReactNode;
     icon?: ReactNode;
     selected: boolean;
+    pointerSelectionOnly?: boolean;
     onClick: () => void;
   } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title" | "onClick">
 >(function SidebarRow(
@@ -16,6 +17,8 @@ export const SidebarRow = forwardRef<
     selected,
     disabled,
     onClick,
+    onKeyDown,
+    pointerSelectionOnly = false,
     className = "",
     ...buttonProps
   },
@@ -29,6 +32,16 @@ export const SidebarRow = forwardRef<
       aria-current={selected ? "page" : undefined}
       disabled={disabled}
       onClick={onClick}
+      onKeyDown={(event) => {
+        if (
+          pointerSelectionOnly &&
+          ["Enter", " ", "ArrowUp", "ArrowDown"].includes(event.key)
+        ) {
+          event.preventDefault();
+          return;
+        }
+        onKeyDown?.(event);
+      }}
     >
       <span className="service-item-title">
         {icon}

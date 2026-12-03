@@ -1,4 +1,5 @@
 import { t as tr } from "../i18n";
+import { AudioPartRouting } from "../AudioPartRouting";
 import type { KeepAwakeSetting } from "../useKeepAwake";
 import { ClearCachedServicesButton } from "../offline/ClearCachedServicesButton";
 import { SettingsAppearance, SettingsView } from "../SettingsView";
@@ -50,6 +51,10 @@ export function SlidesSettings({
             )}
           </>
         ),
+        audio:
+          navigation.open && navigation.page === "audio" ? (
+            <AudioPartRouting app="slides" />
+          ) : null,
         offline: <ClearCachedServicesButton clear={clearCachedServices} />,
       }}
     />

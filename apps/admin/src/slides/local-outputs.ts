@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import {
   audienceOutput,
+  automationTarget,
   confidenceOutput,
   type ConfidenceState,
   type OutputState,
   type Room,
 } from "@church/slides-model";
-import { moveSlide, type Cursor, type Direction } from "./navigation";
+import {
+  moveSlide,
+  type Cursor,
+  type Direction,
+  type PresentationKey,
+} from "./navigation";
 import { localCue } from "./offline-presentation";
 
 const localCheckpointEvent = "epsilon-slides-local-checkpoint";
@@ -106,35 +112,67 @@ export function advanceOutput(
   return { output, cursor: { itemId, slideId, armed } };
 }
 
+function controlledCheckpoint(
+  serviceId: string,
+  controlKey: string,
+  room: Room,
+) {
+  if (room.service.id !== serviceId || room.service.isTemplate) return;
+  const current = readCheckpoint(checkpointKey(serviceId));
+  if (!current?.outputs || !current.controller || !current.cursor) return;
+  try {
+    if (
+      localStorage.getItem(controlStorageKey(serviceId, controlKey)) ===
+      current.controller
+    )
+      return { ...current, outputs: current.outputs, cursor: current.cursor };
+  } catch {
+    // The controller relay can still handle keys without a checkpoint.
+  }
+}
+
+export function localOutputLooping(
+  serviceId: string,
+  controlKey: string,
+  room: Room,
+) {
+  const current = controlledCheckpoint(serviceId, controlKey, room);
+  if (!current) return null;
+  return (
+    !current.outputs.audience.blank &&
+    !!current.outputs.audience.automation?.loop
+  );
+}
+
 export function navigateLocalOutput(
   serviceId: string,
   controlKey: string,
   room: Room,
-  direction: Direction,
+  command: PresentationKey,
 ) {
-  if (room.service.id !== serviceId || room.service.isTemplate) return false;
+  const current = controlledCheckpoint(serviceId, controlKey, room);
+  if (!current) return false;
   const key = checkpointKey(serviceId);
-  const current = readCheckpoint(key);
-  if (!current?.outputs || !current.controller || !current.cursor) return false;
-  try {
-    if (
-      localStorage.getItem(controlStorageKey(serviceId, controlKey)) !==
-      current.controller
-    )
-      return false;
-  } catch {
-    return false;
-  }
-  const next = advanceOutput(
-    room,
-    {
-      ...current.outputs.audience,
-      confidence: current.outputs.confidence,
-    },
-    current.cursor,
-    direction,
-  );
-  if (!next) return true;
+  const live = {
+    ...current.outputs.audience,
+    confidence: current.outputs.confidence,
+  };
+  const target =
+    command === "black"
+      ? { blank: true, itemId: current.cursor.itemId }
+      : command === "exit-loop"
+        ? automationTarget(room, live, "exit-loop")
+        : undefined;
+  const next = target
+    ? {
+        output: localCue(room, live, target),
+        cursor:
+          "slideId" in target ? { ...target, armed: null } : current.cursor,
+      }
+    : command === 1 || command === -1
+      ? advanceOutput(room, live, current.cursor, command)
+      : undefined;
+  if (!next?.output) return true;
   const bus = open(serviceId);
   try {
     return !!writeCheckpoint(

@@ -1,5 +1,8 @@
 import { t as tr } from "./i18n";
 
+export const mediaAudioAccept =
+  ".mp3,.wav,.m4a,.flac,.ogg,.opus,audio/mpeg,audio/wav,audio/mp4,audio/flac,audio/ogg";
+
 export type MediaUploadSettings = { mediaUploadLimitMb: number };
 
 export function validateMediaUpload(files: File[], limitMb: number) {

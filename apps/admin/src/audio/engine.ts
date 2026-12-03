@@ -1,4 +1,5 @@
 import { t as tr } from "../i18n";
+import { fadeToSilence, restoreCueGain } from "./cue-fade";
 import { connectWavChunk } from "./chunk-playback";
 import {
   rehearsalMixInput,
@@ -48,6 +49,7 @@ export class RehearsalEngine {
   private tones = new Set<{ source: OscillatorNode; gain: GainNode }>();
   private meters = new Map<string, LevelMeter>();
   private master: GainNode;
+  private readonly cueGain: GainNode;
   private masterVolume = 0.5;
   private arrangementLevelDb = 0;
   private merger: ChannelMergerNode;
@@ -124,7 +126,11 @@ export class RehearsalEngine {
     this.master.channelInterpretation = "discrete";
     this.master.gain.value = 0.5;
     this.merger.connect(this.master);
-    this.master.connect(context.destination);
+    this.cueGain = context.createGain();
+    this.cueGain.channelCountMode = "max";
+    this.cueGain.channelInterpretation = "discrete";
+    this.master.connect(this.cueGain);
+    this.cueGain.connect(destination);
   }
   async load(
     resources: Resource[],
@@ -271,6 +277,7 @@ export class RehearsalEngine {
         tr("Audio is suspended. Tap Play again to enable audio."),
       );
     this.refreshOutputChannels();
+    restoreCueGain(this.cueGain.gain, this.context.currentTime);
     if (this.offset >= this.duration) this.offset = 0;
     if (this.streaming) {
       await this.playStream(command);
@@ -324,6 +331,10 @@ export class RehearsalEngine {
     }
     this.sourceEnvelopes.clear();
     this.sources = [];
+  }
+  fadeForCue(seconds: number) {
+    if (!this.playing || !seconds) return null;
+    return fadeToSilence(this.cueGain.gain, this.context.currentTime, seconds);
   }
   stop() {
     this.pause();
@@ -750,6 +761,7 @@ export class RehearsalEngine {
     this.tracks.clear();
     this.preferredRoutes.clear();
     this.master.disconnect();
+    this.cueGain.disconnect();
     this.merger.disconnect();
     if (this.releaseContext) this.releaseContext();
     else void this.context.close().catch(() => {});

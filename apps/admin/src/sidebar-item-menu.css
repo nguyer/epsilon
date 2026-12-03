@@ -30,3 +30,6 @@ button.sidebar-item-more svg {
 .sidebar-item-menu:popover-open {
   display: grid;
 }
+.sidebar-item-submenu {
+  max-height: calc(100dvh - 8px);
+}

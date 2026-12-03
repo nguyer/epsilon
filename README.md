@@ -259,6 +259,22 @@ Showing a different service item starts its elapsed timer; moving between slides
 
 The monitor receives read-only WebSocket updates, without polling or operator drafts. Clocks redraw locally each second. Its URL uses the same trusted-network access as the audience output; audience messages omit the confidence metadata. Fullscreen is available when permitted by the browser, with a clear message if unavailable.
 
+### Audio playback and actions in Slides
+
+Select a song item to load tracks for its scheduled arrangement and key. The center dock uses the same transport and multitrack mixer as Charts. Use the track menu when several tracks are available.
+
+For another service item, open **Edit → Actions → + Track** to build an ordered playlist from Songs or Media. The same Actions tab lets you choose a start slide, an optional stop slide, and a fade-out duration. Changes save automatically and use the editor’s **Undo** history. Actions are saved per service item and are copied when an item is duplicated or a service is created from a template.
+
+In the controller toolbar, select the speaker icon labeled **Use this device for audio** once. Play and stop icons mark the slide thumbnails that trigger audio. Only that device plays service audio. Audio cues follow slides sent live from any controller, and previewing another slide leaves playback alone. A Stop audio cue uses the fade-out duration from the item that owns the playing track, even when the cue is on a later item. Audio continues when you advance to another service item. Stop it from the playback bar or with a Stop audio cue. A Play audio cue leaves the track already playing alone. Toggle the speaker icon off to release the audio device before switching controllers.
+
+In **Actions → Timing**, set a slide to advance after a delay or choose what happens when a foreground video ends. Enable a **Slide loop** to repeat an inclusive range with a default time per slide. **Exit loop**, Enter, or a quick double press of Right Arrow takes the first slide after that range. Escape blacks out the audience output. For a countdown, add a **Countdown slide** from the slide picker and choose a duration or the scheduled service start, using the server’s timezone. Countdowns hold at zero by default. Duration-based countdowns start when the slide goes live. The **Start loop** and **Stop loop** commands in a thumbnail’s Actions submenu set the same boundaries as the sidebar. For countdowns, type above or below the numbers in the slide preview, and **Style → Countdown timer style** to change the digits independently. The timer uses CMG Sans Mono Digits by default.
+
+Timing follows the live slide. The server advances connected presentations once for all outputs. An offline controller can advance a cached presentation locally. The Live View popout linked from a controller reports when its video finishes. When no linked popout is open, the controller uses the live preview.
+
+Migration `0039_slides_media_audio` enables audio uploads in Media. Rebuild the frontend and restart the API after applying it. Slides audio currently requires a server connection.
+
+Slides and Charts save separate mixes for each user and arrangement, including output routes, volume, mute, solo, and master settings. Configure default part outputs in each app under **Settings → Audio**. The split audio preferences migration copies existing mixes and default outputs into both apps once.
+
 ### Images and videos in Slides
 
 In a non-song item's editor, **+ → Text slide** adds a blank editable slide. **+ → Image/video slide** opens the shared media picker and adds the selected file as a slide. Media slides support the existing autosave, undo, delete and reorder controls. Images/videos fit inside the slide without cropping; any remaining space uses the item's solid background. Song slides remain generated from ChordPro and cannot have media slides inserted into their lyric sequence.

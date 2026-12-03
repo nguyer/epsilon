@@ -4,6 +4,7 @@ import {
   routingPartIds,
   stemPartLabels,
   type PartRouting,
+  type AudioPreferenceApp,
 } from "@church/music-model";
 import { loadPartRoutes, savePartRoute } from "./audio/preferences";
 import { routeValue, parseRoute } from "./audio/routing";
@@ -23,7 +24,11 @@ export function RouteOptions({ channels = 32 }: { channels?: number }) {
     </>
   );
 }
-export function AudioPartRouting() {
+export function AudioPartRouting({
+  app = "charts",
+}: {
+  app?: AudioPreferenceApp;
+}) {
   const [routes, setRoutes] = useState<PartRouting>({}),
     [loaded, setLoaded] = useState(false),
     [busy, setBusy] = useState(false),
@@ -31,7 +36,7 @@ export function AudioPartRouting() {
     [saved, setSaved] = useState(false);
   useEffect(() => {
     let active = true;
-    void loadPartRoutes()
+    void loadPartRoutes(app)
       .then((value) => {
         if (active) {
           setRoutes(value.routes);
@@ -44,7 +49,7 @@ export function AudioPartRouting() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [app]);
   return (
     <section className="audio-part-routing">
       <h2>{tr("Default audio outputs")}</h2>
@@ -74,7 +79,7 @@ export function AudioPartRouting() {
                 setBusy(true);
                 setError("");
                 setSaved(false);
-                void savePartRoute(part, parseRoute(event.target.value))
+                void savePartRoute(part, parseRoute(event.target.value), app)
                   .then((value) => {
                     setRoutes(value.routes);
                     setSaved(true);

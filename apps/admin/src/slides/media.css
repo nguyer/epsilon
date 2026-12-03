@@ -145,7 +145,7 @@
   z-index: 1;
   pointer-events: none;
 }
-.slide-canvas-editable .slide-text-layout > [contenteditable] {
+.slide-canvas-editable .slide-text-layout [contenteditable] {
   pointer-events: auto;
 }
 .slide-content-layer > .slide-text {

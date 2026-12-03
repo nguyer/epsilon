@@ -173,6 +173,38 @@ test("late snapshots and HTTP acknowledgements never roll live output backwards"
   assert.equal(applySnapshot(current, null), null);
 });
 
+test("a stale snapshot cannot restore a removed slide audio track", () => {
+  const current = room(3),
+    incoming = room(3);
+  const entry: Room["items"][number] = {
+    id: "item",
+    title: "Welcome",
+    kind: "other",
+    arrangementId: null,
+    sourceHash: "",
+    lines: [],
+    warnings: [],
+    record: record(0),
+    slides: [],
+    style: defaultStyle,
+  };
+  const removed = { playlist: [], fadeSeconds: 0 };
+  const restored = {
+    playlist: [{ source: "media" as const, id: "track" }],
+    fadeSeconds: 0,
+  };
+  current.items = [{ ...entry, audioRevision: 2, audioActions: removed }];
+  incoming.items = [{ ...entry, audioRevision: 1, audioActions: restored }];
+  assert.deepEqual(
+    applySnapshot(current, incoming)?.items[0].audioActions,
+    removed,
+  );
+  incoming.items[0].audioRevision = 3;
+  assert.deepEqual(
+    applySnapshot(current, incoming)?.items[0].audioActions,
+    restored,
+  );
+});
 test("service changes reuse one socket, reject stale updates and reconnect to the latest service", () => {
   const t = setup(),
     socket = t.sockets[0];

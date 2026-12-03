@@ -1,12 +1,13 @@
 import { t as tr } from "../i18n";
 import { useEffect, useState } from "react";
 import type { Song } from "@church/music-model";
-import type { ServiceItemInput } from "@church/planning-model";
+import type { ServiceItem, ServiceItemInput } from "@church/planning-model";
 import { api } from "../api";
 import { ItemForm } from "../ServiceItemForm";
 import { Modal } from "./Modal";
 export function AddServiceItem({
   revision,
+  value,
   template = false,
   busy,
   save,
@@ -14,6 +15,7 @@ export function AddServiceItem({
   close,
 }: {
   revision: number;
+  value?: ServiceItem;
   template?: boolean;
   busy: boolean;
   save: (item: ServiceItemInput, revision: number) => Promise<void>;
@@ -42,7 +44,11 @@ export function AddServiceItem({
     };
   }, []);
   return (
-    <Modal title={tr("Add service item")} close={close} busy={busy}>
+    <Modal
+      title={tr(value ? "Edit service item" : "Add service item")}
+      close={close}
+      busy={busy}
+    >
       {loading && <p role="status">{tr("Loading songs…")}</p>}
       {error && (
         <p className="error" role="alert">
@@ -68,6 +74,7 @@ export function AddServiceItem({
       )}
       {!loading && (
         <ItemForm
+          value={value}
           template={template}
           songs={songs}
           busy={busy || conflict}

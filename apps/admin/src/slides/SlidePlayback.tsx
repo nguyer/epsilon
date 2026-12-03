@@ -1,0 +1,616 @@
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import { AppIcon } from "../AppIcon";
+import type { Song } from "@church/music-model";
+import {
+  audioActionOnSlide,
+  audioActionsFor,
+  mediaUrl,
+  type DeckItem,
+  type OutputState,
+  type SlideAudio,
+} from "@church/slides-model";
+import { ActionPopover } from "../SidebarItemMenu";
+import { api } from "../api";
+import { t as tr } from "../i18n";
+import { arrangementTracks } from "../musician/chart-music";
+import { PlaybackBar } from "../PlaybackBar";
+import { RehearsalPlayer, type PlaybackCueHandle } from "../RehearsalPlayer";
+import { afterCueFade, fadeToSilence, restoreCueGain } from "../audio/cue-fade";
+import { RehearsalEngine } from "../audio/engine";
+import { AudioTrackLabel, trackName } from "./SlideAudioControls";
+import "../musician/musician.css";
+
+type AudioDevice = { clientId: string; name: string };
+type AudioCommand = { action: "start" | "stop"; id: number };
+
+export function SlideAudioToggle({
+  owner = false,
+  device = null,
+  disabled,
+  onClick,
+}: {
+  owner?: boolean;
+  device?: AudioDevice | null;
+  disabled: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="secondary slides-audio-toggle"
+      aria-label={tr("Use this device for audio")}
+      aria-pressed={owner}
+      title={
+        owner
+          ? tr("Release audio device")
+          : device
+            ? tr("Audio on {v0}", { v0: device.name })
+            : tr("Use this device for audio")
+      }
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <AppIcon name="audio" />
+    </button>
+  );
+}
+
+function playbackSources(item: DeckItem, song?: Song, attached?: SlideAudio) {
+  const arrangementId =
+    attached?.source === "songs" ? attached.arrangementId : item.arrangementId;
+  const arrangement = song?.arrangements.find(({ id }) => id === arrangementId);
+  const all = arrangement ? arrangementTracks(arrangement) : [];
+  const tracks =
+    attached?.source === "songs"
+      ? all.filter(({ id }) => id === attached.trackId)
+      : all.filter(
+          ({ musicalKey }) =>
+            musicalKey === (item.scheduledKey || arrangement?.musicalKey),
+        );
+  return { arrangement, tracks };
+}
+
+function usePlaybackSong(songId?: string | null) {
+  const [result, setResult] = useState<{ id: string; song?: Song }>();
+  useEffect(() => {
+    if (!songId) return;
+    const controller = new AbortController();
+    void api<Song>(`/songs/${songId}`, "GET", undefined, controller.signal)
+      .then((song) => {
+        if (!controller.signal.aborted) setResult({ id: songId, song });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResult({ id: songId });
+      });
+    return () => controller.abort();
+  }, [songId]);
+  return result?.id === songId ? result : undefined;
+}
+
+export function SlideAudioDock({
+  items,
+  audioRemovalItemId,
+  selected,
+  live,
+  connected,
+  clientId,
+  device,
+  claim,
+  toolbarSlot,
+}: {
+  items: DeckItem[];
+  audioRemovalItemId: string | null;
+  selected?: DeckItem;
+  live: OutputState;
+  connected: boolean;
+  clientId: string;
+  device: AudioDevice | null;
+  claim: (active: boolean) => void;
+  toolbarSlot: HTMLElement | null;
+}) {
+  const owner = connected && device?.clientId === clientId;
+  const context = useRef<AudioContext | null>(null);
+  const transport = useRef<PlaybackCueHandle>(null);
+  const [error, setError] = useState("");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [command, setCommand] = useState<AudioCommand>();
+  const sequence = useRef(0);
+  const lastCue = useRef<string | null>(null);
+  const fading = useRef<(() => void) | null>(null);
+  const active = items.find(({ id }) => id === activeId);
+  const liveItem = items.find(({ id }) => id === live.itemId);
+  const desired = liveItem ?? selected;
+  const desiredRef = useRef(desired);
+  desiredRef.current = desired;
+  const eligible = (item: DeckItem | undefined) =>
+    item &&
+    item.id !== audioRemovalItemId &&
+    (item.kind === "song"
+      ? !!item.songId
+      : audioActionsFor(item).playlist.length > 0);
+  const activeHasAudio = !!eligible(active);
+  const selectedSong = usePlaybackSong(
+    connected && selected?.kind === "song" ? selected.songId : undefined,
+  )?.song;
+  const hasSelectedAudio =
+    selected &&
+    selected.id !== audioRemovalItemId &&
+    (selected.kind === "song"
+      ? playbackSources(selected, selectedSong).tracks.length > 0
+      : audioActionsFor(selected).playlist.length > 0);
+  useEffect(
+    () => () => {
+      void context.current?.close().catch(() => {});
+    },
+    [],
+  );
+  useEffect(
+    () => () => {
+      fading.current?.();
+    },
+    [],
+  );
+  function cancelFade() {
+    fading.current?.();
+    fading.current = null;
+  }
+  function stop(seconds: number, after?: () => void) {
+    cancelFade();
+    setCommand({ action: "stop", id: ++sequence.current });
+    const player = transport.current;
+    const finish = () => {
+      fading.current = null;
+      player?.stop();
+      after?.();
+    };
+    const endsAt = player?.fade(seconds);
+    if (endsAt != null && context.current)
+      fading.current = afterCueFade(context.current, endsAt, finish);
+    else finish();
+  }
+  function followLiveItem() {
+    const id = desiredRef.current?.id ?? null;
+    if (id !== activeId) setActiveId(id);
+  }
+  function idle() {
+    cancelFade();
+    setCommand(undefined);
+    followLiveItem();
+  }
+  useEffect(() => {
+    if (!owner) {
+      cancelFade();
+      setActiveId(null);
+      setCommand(undefined);
+      lastCue.current = null;
+      return;
+    }
+    const cue =
+      !live.blank && liveItem && live.slideId
+        ? liveItem.id + ":" + live.slideId
+        : null;
+    const action =
+      cue && cue !== lastCue.current && liveItem
+        ? audioActionOnSlide(liveItem, live.slideId)
+        : null;
+    if (action === "stop" && liveItem) {
+      lastCue.current = cue;
+      stop(active ? audioActionsFor(active).fadeSeconds : 0, followLiveItem);
+      return;
+    }
+    const playing =
+      activeHasAudio &&
+      (fading.current !== null || transport.current?.isActive());
+    if (active?.id !== desired?.id) {
+      if (playing) {
+        // The cue belongs to the current live slide. Leaving its audio running
+        // must not queue a second track behind it.
+        lastCue.current = cue;
+        return;
+      }
+      cancelFade();
+      setCommand(undefined);
+      followLiveItem();
+      return;
+    }
+    if (!activeHasAudio) {
+      cancelFade();
+      setCommand(undefined);
+    }
+    lastCue.current = cue;
+    if (activeHasAudio && action === "start" && !playing)
+      setCommand({ action: "start", id: ++sequence.current });
+  }, [
+    owner,
+    active?.id,
+    activeHasAudio,
+    desired?.id,
+    live.itemId,
+    live.slideId,
+    live.blank,
+  ]);
+  return (
+    <div className="slides-audio-dock">
+      {toolbarSlot &&
+        createPortal(
+          <SlideAudioToggle
+            owner={owner}
+            device={device}
+            disabled={!connected || !hasSelectedAudio || (!!device && !owner)}
+            onClick={() => {
+              if (owner) {
+                stop(0);
+                claim(false);
+                return;
+              }
+              setError("");
+              try {
+                context.current ??= new AudioContext({
+                  latencyHint: "playback",
+                });
+                void context.current
+                  .resume()
+                  .catch(() => setError(tr("Could not start audio playback.")));
+                claim(true);
+              } catch {
+                setError(tr("Could not start audio playback."));
+              }
+            }}
+          />,
+          toolbarSlot,
+        )}
+      {device && (
+        <span className="audio-connection-notice" role="status">
+          {owner
+            ? tr("Audio on this device")
+            : tr("Audio on {v0}", { v0: device.name })}
+        </span>
+      )}
+      {error && (
+        <p role="alert" className="slides-audio-error">
+          {error}
+        </p>
+      )}
+      {owner && active && activeHasAudio && context.current && (
+        <ItemPlayback
+          key={
+            active.id + ":" + JSON.stringify(audioActionsFor(active).playlist)
+          }
+          item={active}
+          context={context.current}
+          cueControls={transport}
+          command={command}
+          canAdvance={() => fading.current === null}
+          onIdle={idle}
+        />
+      )}
+    </div>
+  );
+}
+
+function ItemPlayback({
+  item,
+  context,
+  cueControls,
+  command,
+  canAdvance,
+  onIdle,
+}: {
+  item: DeckItem;
+  context: AudioContext;
+  cueControls: Ref<PlaybackCueHandle>;
+  command?: AudioCommand;
+  canAdvance: () => boolean;
+  onIdle: () => void;
+}) {
+  const { playlist, loop } = audioActionsFor(item);
+  const [selection, setSelection] = useState({
+    index: 0,
+    replay: 0,
+    command,
+    auto: command?.action === "start",
+  });
+  const current =
+    selection.command === command
+      ? selection
+      : {
+          ...selection,
+          index: command?.action === "start" ? 0 : selection.index,
+          command,
+          auto: command?.action === "start",
+        };
+  if (selection !== current) setSelection(current);
+  const attached = playlist[current.index];
+  const start = current.auto ? (command?.id ?? 0) + current.replay : undefined;
+  const ended = () => {
+    if (!canAdvance()) return;
+    const next = current.index + 1;
+    if (next >= playlist.length && !loop) {
+      onIdle();
+      return;
+    }
+    setSelection({
+      ...current,
+      index: next < playlist.length ? next : 0,
+      replay: current.replay + 1,
+      auto: true,
+    });
+  };
+  const controls = {
+    cueControls,
+    context,
+    playCue: start,
+    onEnded: ended,
+    onStop: onIdle,
+    playlistPosition: attached
+      ? tr("{v0} of {v1}", { v0: current.index + 1, v1: playlist.length })
+      : undefined,
+  };
+  return attached?.source === "media" ? (
+    <MediaPlayback key={current.index} id={attached.id} {...controls} />
+  ) : (
+    <SongPlayback
+      key={current.index}
+      item={item}
+      attached={attached}
+      {...controls}
+    />
+  );
+}
+type PlayerCueProps = {
+  context: AudioContext;
+  cueControls: Ref<PlaybackCueHandle>;
+  playCue?: number;
+  onEnded: () => void;
+  onStop: () => void;
+  playlistPosition?: string;
+};
+function TrackStatus({
+  position,
+  children,
+}: {
+  position?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span className="slides-playlist-position">
+      {position && <>{position} · </>}
+      {children}
+    </span>
+  );
+}
+function SongPlayback({
+  item,
+  attached,
+  context,
+  cueControls,
+  playCue,
+  onEnded,
+  onStop,
+  playlistPosition,
+}: PlayerCueProps & { item: DeckItem; attached?: SlideAudio }) {
+  const songId = attached?.source === "songs" ? attached.songId : item.songId;
+  const [selected, setSelected] = useState("");
+  const result = usePlaybackSong(songId);
+  const song = result?.song;
+  const error = result && !song;
+  const { arrangement, tracks } = playbackSources(item, song, attached);
+  const track = tracks.find(({ id }) => id === selected) ?? tracks[0];
+  if (!arrangement || !track) {
+    return error || (attached && song) ? (
+      <p className="slides-audio-error" role="alert">
+        {tr("Audio track is unavailable.")}
+      </p>
+    ) : null;
+  }
+  return (
+    <footer
+      className="slides-audio musician-audio"
+      aria-label={tr("Audio playback")}
+    >
+      <TrackStatus position={playlistPosition}>
+        {attached?.source === "songs" && song
+          ? tr("{v0} · {v1}", { v0: song.title, v1: trackName(track) })
+          : trackName(track)}
+      </TrackStatus>
+      <RehearsalPlayer
+        key={track.id}
+        preferenceApp="slides"
+        createPlayer={() => new RehearsalEngine(context, () => {})}
+        cueControls={cueControls}
+        playCue={playCue}
+        onEnded={onEnded}
+        onStop={onStop}
+        arrangement={{ ...arrangement, resources: track.resources }}
+        close={() => {}}
+        dock
+        autoLoad
+        audioMode={track.kind === "stem" ? "stems" : "practice"}
+        playbackActions={
+          tracks.length > 1 ? (
+            <ActionPopover
+              label={tr("Choose track")}
+              icon="more"
+              className="charts-track-menu"
+              actions={tracks.map((choice) => ({
+                id: choice.id,
+                label: trackName(choice),
+                icon: "music",
+                selected: choice.id === track.id,
+                choose: () => setSelected(choice.id),
+              }))}
+            />
+          ) : undefined
+        }
+      />
+    </footer>
+  );
+}
+
+function MediaPlayback({
+  id,
+  context,
+  cueControls,
+  playCue,
+  onEnded,
+  onStop,
+  playlistPosition,
+}: PlayerCueProps & { id: string }) {
+  const player = useRef<HTMLAudioElement>(null);
+  const nodes = useRef<{
+    source: MediaElementAudioSourceNode;
+    gain: GainNode;
+  } | null>(null);
+  const handled = useRef<number | undefined>(undefined);
+  const command = useRef(0);
+  const starting = useRef<number | undefined>(undefined);
+  function attach(audio: HTMLAudioElement) {
+    if (nodes.current) return;
+    const source = context.createMediaElementSource(audio);
+    const gain = context.createGain();
+    source.connect(gain);
+    gain.connect(context.destination);
+    nodes.current = { source, gain };
+  }
+  async function start(audio: HTMLAudioElement) {
+    const current = ++command.current;
+    starting.current = current;
+    try {
+      setError("");
+      attach(audio);
+      const gain = nodes.current?.gain.gain;
+      if (gain) restoreCueGain(gain, context.currentTime);
+      await context.resume();
+      if (current === command.current) await audio.play();
+    } catch {
+      if (current === command.current)
+        setError(tr("Could not start audio playback."));
+    } finally {
+      if (starting.current === current) starting.current = undefined;
+    }
+  }
+  const [state, setState] = useState({
+    ready: false,
+    playing: false,
+    position: 0,
+    duration: 0,
+  });
+  const [error, setError] = useState("");
+  function sync() {
+    const audio = player.current;
+    if (audio)
+      setState({
+        ready:
+          audio.readyState >= HTMLMediaElement.HAVE_METADATA && !audio.error,
+        playing: !audio.paused && !audio.ended,
+        position: audio.currentTime,
+        duration: Number.isFinite(audio.duration) ? audio.duration : 0,
+      });
+  }
+  useEffect(() => {
+    const audio = player.current;
+    return () => {
+      ++command.current;
+      audio?.pause();
+      nodes.current?.source.disconnect();
+      nodes.current?.gain.disconnect();
+    };
+  }, []);
+  function stop() {
+    ++command.current;
+    starting.current = undefined;
+    if (!player.current) return;
+    player.current.pause();
+    if (player.current.readyState) player.current.currentTime = 0;
+    sync();
+  }
+  useImperativeHandle(cueControls, () => ({
+    isActive: () => {
+      const audio = player.current;
+      return (
+        starting.current !== undefined ||
+        !!(audio && !audio.paused && !audio.ended)
+      );
+    },
+    stop,
+    fade(seconds) {
+      const gain = nodes.current?.gain.gain;
+      if (!gain || !player.current || player.current.paused || !seconds)
+        return null;
+      return fadeToSilence(gain, context.currentTime, seconds);
+    },
+  }));
+  useEffect(() => {
+    const audio = player.current;
+    if (
+      audio &&
+      state.ready &&
+      playCue !== undefined &&
+      handled.current !== playCue
+    ) {
+      handled.current = playCue;
+      stop();
+      void start(audio);
+    }
+  }, [state.ready, playCue]);
+  return (
+    <footer
+      className="slides-audio musician-audio"
+      aria-label={tr("Audio playback")}
+    >
+      <TrackStatus position={playlistPosition}>
+        <AudioTrackLabel audio={{ source: "media", id }} />
+      </TrackStatus>
+      <section className="player musician-player">
+        <audio
+          ref={player}
+          src={mediaUrl({ id })}
+          preload="metadata"
+          onLoadedMetadata={sync}
+          onDurationChange={sync}
+          onPlay={sync}
+          onPause={sync}
+          onTimeUpdate={sync}
+          onEnded={() => {
+            stop();
+            onEnded();
+          }}
+          onError={() => {
+            sync();
+            setError(tr("Audio track is unavailable."));
+          }}
+        />
+        <PlaybackBar
+          dock
+          {...state}
+          stopPlayback={() => {
+            stop();
+            onStop();
+          }}
+          togglePlayback={() => {
+            const audio = player.current;
+            if (!audio) return;
+            if (audio.paused) void start(audio);
+            else audio.pause();
+          }}
+          seek={(value) => {
+            if (player.current) player.current.currentTime = value;
+          }}
+        />
+      </section>
+      {error && (
+        <p role="alert" className="slides-audio-error">
+          {error}
+        </p>
+      )}
+    </footer>
+  );
+}

@@ -1,0 +1,264 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  automationTarget,
+  blackoutOutput,
+  confidenceOutput,
+  countdownText,
+  countdownTextStyle,
+  slideResources,
+  styleInput,
+  themeAppearanceInput,
+  themeOverridesInput,
+  defaultStyle,
+  outputForSlide,
+  slideAudioActionsInput,
+  type DeckItem,
+  type Room,
+} from "@church/slides-model";
+import { setSlideLoopBoundary } from "../src/slides/editor-state";
+import { emptyOutput, localCue } from "../src/slides/offline-presentation";
+
+function fixture() {
+  const record = {
+    key: "item",
+    revision: 1,
+    data: null,
+    updatedBy: "operator",
+    updatedAt: "",
+  };
+  const item: DeckItem = {
+    id: "first-item",
+    kind: "other",
+    title: "Announcements",
+    arrangementId: null,
+    sourceHash: "chart",
+    lines: [],
+    warnings: [],
+    style: defaultStyle,
+    record,
+    slides: ["first", "last"].map((id) => ({ id, text: id, section: "" })),
+    audioActions: slideAudioActionsInput.parse({
+      timing: {
+        slides: { first: { advanceSeconds: 2 } },
+        loop: { first: "first", last: "last", seconds: 4 },
+      },
+    }),
+  };
+  const next = {
+    ...item,
+    id: "next-item",
+    audioActions: undefined,
+    slides: [{ id: "next-slide", text: "Welcome", section: "" }],
+  };
+  const room: Room = {
+    service: {
+      id: "service",
+      title: "Service",
+      revision: 1,
+      archivedAt: null,
+      startsAt: 10000,
+    },
+    items: [item, next],
+    peers: [],
+    live: record,
+  };
+  return { room, item };
+}
+
+test("timed slides use stable references, wrap the loop, and exit into the next item", () => {
+  const { room, item } = fixture();
+  const first = outputForSlide(room, item, item.slides[0], emptyOutput, 1000);
+  assert.equal(first.automation?.at, 3000);
+  assert.equal(automationTarget(room, first, "timer", 2999), undefined);
+  assert.deepEqual(automationTarget(room, first, "timer", 3000), {
+    itemId: item.id,
+    slideId: "last",
+  });
+  const last = outputForSlide(room, item, item.slides[1], first, 3000);
+  assert.equal(last.automation?.at, 7000);
+  assert.deepEqual(last.automation?.loop, { position: 2, length: 2 });
+  assert.equal(confidenceOutput(last).nextLine, "first");
+  assert.deepEqual(automationTarget(room, last, "timer", 7000), {
+    itemId: item.id,
+    slideId: "first",
+  });
+  assert.deepEqual(automationTarget(room, last, "exit-loop"), {
+    itemId: "next-item",
+    slideId: "next-slide",
+  });
+  assert.equal(
+    automationTarget(
+      room,
+      blackoutOutput(room.items, last, { blank: true }),
+      "timer",
+      7000,
+    ),
+    undefined,
+  );
+  item.kind = "song";
+  assert.equal(
+    outputForSlide(room, item, item.slides[1], last, 3000).automation,
+    undefined,
+  );
+});
+
+test("countdowns hold at zero or advance from a shared duration or service deadline", () => {
+  const { room, item } = fixture();
+  const countdown = { mode: "duration" as const, seconds: 6, advance: false };
+  item.audioActions = slideAudioActionsInput.parse({
+    timing: { slides: { first: { countdown } } },
+  });
+  const frame = outputForSlide(room, item, item.slides[0], emptyOutput, 2000);
+  assert.equal(frame.countdownAt, 8000);
+  assert.equal(frame.automation, undefined);
+  assert.equal(confidenceOutput(frame).countdownAt, 8000);
+  assert.equal(countdownText(frame.countdownAt!, 5001), "00:03");
+  assert.equal(countdownText(frame.countdownAt!, 9000), "00:00");
+  item.audioActions.timing!.slides.first.countdown = {
+    ...countdown,
+    mode: "service",
+    advance: true,
+  };
+  const offline = localCue(room, emptyOutput, {
+    itemId: item.id,
+    slideId: "first",
+  });
+  assert.equal(offline?.countdownAt, 10000);
+  const future = outputForSlide(room, item, item.slides[0], emptyOutput, 6000);
+  assert.equal(future.automation?.at, 10000);
+  const started = outputForSlide(
+    room,
+    item,
+    item.slides[0],
+    emptyOutput,
+    11000,
+  );
+  assert.equal(started.automation?.at, 12000);
+});
+
+test("only a foreground video's finish can trigger its advance or blackout action", () => {
+  const { room, item } = fixture();
+  item.audioActions = slideAudioActionsInput.parse({
+    timing: { slides: { first: { videoEnd: "black" } } },
+  });
+  const slide = item.slides[0];
+  assert.equal(
+    outputForSlide(room, item, slide, emptyOutput).automation,
+    undefined,
+  );
+  slide.media = { id: "11111111-1111-4111-8111-111111111111", kind: "video" };
+  const frame = outputForSlide(room, item, slide, emptyOutput, 1000);
+  assert.equal(frame.automation?.videoStartedAt, 1000);
+  assert.deepEqual(automationTarget(room, frame, "video"), {
+    itemId: item.id,
+    blank: true,
+  });
+  item.audioActions.timing!.slides.first.videoEnd = "hold";
+  assert.equal(
+    outputForSlide(room, item, slide, emptyOutput).automation,
+    undefined,
+  );
+  item.audioActions.timing!.slides.first.videoEnd = "advance";
+  assert.deepEqual(
+    automationTarget(
+      room,
+      outputForSlide(room, item, slide, emptyOutput),
+      "video",
+    ),
+    { itemId: item.id, slideId: "last" },
+  );
+});
+
+test("countdown labels and independent digit style persist without overriding label typography", () => {
+  const { room, item } = fixture();
+  item.style = {
+    ...defaultStyle,
+    fontSize: 48,
+    italic: true,
+    foreground: "#abc123",
+  };
+  const config = {
+    above: "Service begins in",
+    below: "Please find a seat",
+    style: { fontSize: 88, font: "google:Barlow", foreground: "#eeff00" },
+  } as const;
+  item.audioActions = slideAudioActionsInput.parse({
+    timing: {
+      slides: {
+        first: {
+          countdown: {
+            mode: "duration",
+            seconds: 30,
+            advance: false,
+            ...config,
+          },
+        },
+      },
+    },
+  });
+  const frame = outputForSlide(room, item, item.slides[0], emptyOutput, 1000);
+  assert.deepEqual(frame.countdown, config);
+  assert.equal(frame.style.fontSize, 48);
+  assert.equal(countdownTextStyle(frame.style, {}).font, "cmg-mono-digits");
+  assert.equal(countdownTextStyle(frame.style, frame.countdown!).fontSize, 88);
+  assert.equal(countdownTextStyle(frame.style, frame.countdown!).italic, true);
+  assert.equal(confidenceOutput(frame).countdownLabels?.below, config.below);
+  assert.equal(
+    slideResources([item])[0].countdownFonts?.[0].font,
+    "google:Barlow",
+  );
+});
+
+test("slide context shortcuts set inclusive loop boundaries and repair crossed ranges", () => {
+  const { item } = fixture();
+  const draft = slideAudioActionsInput.parse({});
+  const start = setSlideLoopBoundary(draft, item, item.slides, "first", "last");
+  assert.deepEqual(start.timing?.loop, {
+    first: "last",
+    last: "last",
+    seconds: 5,
+  });
+  const stop = setSlideLoopBoundary(start, item, item.slides, "last", "first");
+  assert.deepEqual(stop.timing?.loop, {
+    first: "first",
+    last: "first",
+    seconds: 5,
+  });
+  assert.equal(
+    setSlideLoopBoundary(stop, item, item.slides, "first", "first").timing
+      ?.loop,
+    undefined,
+  );
+});
+
+test("slide, theme and countdown styles accept font sizes through 200", () => {
+  for (const schema of [
+    styleInput,
+    themeAppearanceInput,
+    themeOverridesInput,
+  ]) {
+    assert.equal(schema.parse({ fontSize: 200 }).fontSize, 200);
+    assert.equal(schema.safeParse({ fontSize: 201 }).success, false);
+  }
+  const actions = (fontSize: number) => ({
+    timing: {
+      slides: {
+        timer: {
+          countdown: {
+            mode: "duration",
+            seconds: 60,
+            advance: false,
+            style: { fontSize },
+          },
+        },
+      },
+    },
+  });
+  assert.equal(
+    slideAudioActionsInput.parse(actions(200)).timing?.slides.timer.countdown
+      ?.style?.fontSize,
+    200,
+  );
+  assert.equal(slideAudioActionsInput.safeParse(actions(201)).success, false);
+});

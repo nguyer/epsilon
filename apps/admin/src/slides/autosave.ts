@@ -38,7 +38,9 @@ export class AutoSave<T> {
     this.desired = structuredClone(data);
     if (this.timer !== undefined) this.clock.cancel(this.timer);
     if (this.stopped || this.blocked) return;
-    this.status({ state: this.pending ? "pending" : "saved" });
+    this.status({
+      state: this.writing ? "saving" : this.pending ? "pending" : "saved",
+    });
     if (this.pending)
       this.timer = this.clock.schedule(() => {
         this.timer = undefined;
@@ -90,6 +92,9 @@ export class AutoSave<T> {
   retry() {
     this.blocked = false;
     return this.flush();
+  }
+  activate() {
+    this.stopped = false;
   }
   dispose() {
     this.stopped = true;

@@ -1,6 +1,6 @@
 import {
   blackoutOutput,
-  confidenceForSlide,
+  outputForSlide,
   defaultStyle,
   mediaThumbnailUrl,
   mediaUrl,
@@ -26,19 +26,20 @@ export function localCue(
     { blank: boolean; itemId?: string } | { itemId: string; slideId: string },
 ): OutputState | null {
   if (room.service.isTemplate) return null;
-  if ("blank" in cue) return blackoutOutput(room.items, previous, cue);
-  const item = room.items.find(({ id }) => id === cue.itemId);
-  const slide = item?.slides.find(({ id }) => id === cue.slideId);
-  if (!item || !slide) return null;
-  return {
-    itemId: item.id,
-    slideId: slide.id,
-    text: slide.text,
-    media: slide.media,
-    style: item.style,
-    blank: false,
-    confidence: confidenceForSlide(room.items, item.id, slide.id, previous),
-  };
+  const item = room.items.find(
+    ({ id }) => id === ("blank" in cue ? previous.itemId : cue.itemId),
+  );
+  const slide = item?.slides.find(
+    ({ id }) => id === ("blank" in cue ? previous.slideId : cue.slideId),
+  );
+  if ("blank" in cue) {
+    const frame =
+      !cue.blank && previous.blank && item && slide
+        ? outputForSlide(room, item, slide, previous)
+        : previous;
+    return blackoutOutput(room.items, frame, cue);
+  }
+  return item && slide ? outputForSlide(room, item, slide, previous) : null;
 }
 
 type SavedPresentation = {

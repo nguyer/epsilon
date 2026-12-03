@@ -10,6 +10,7 @@ import {
 import { and, eq, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import {
+  audioPreferenceAppInput,
   partRoutingInput,
   partRoutingPatch,
   arrangementAudioInput,
@@ -17,6 +18,9 @@ import {
 } from "@church/music-model";
 import type { peopleAuth } from "./people.js";
 const uuid = z.string().uuid();
+const scopeQuery = z
+  .object({ app: audioPreferenceAppInput.default("charts") })
+  .strict();
 const fail = (statusCode: number, message: string): never => {
   throw Object.assign(new Error(message), { statusCode });
 };
@@ -40,25 +44,36 @@ export async function audioPreferences(
     if (!row) fail(404, "Arrangement not found.");
   }
   app.get("/api/audio-preferences", async (req) => {
-    const user = await auth.requireApps(req, "charts");
+    const { app: scope } = scopeQuery.parse(req.query);
+    const user = await auth.requireApps(req, scope);
     const [row] = await db
       .select()
       .from(audioUserDefaults)
-      .where(eq(audioUserDefaults.userId, user.id));
+      .where(
+        and(
+          eq(audioUserDefaults.userId, user.id),
+          eq(audioUserDefaults.app, scope),
+        ),
+      );
     return { routes: partRoutingInput.parse(row?.routes ?? {}) };
   });
   app.patch("/api/audio-preferences", async (req) => {
-    const user = await auth.requireApps(req, "charts"),
+    const { app: scope } = scopeQuery.parse(req.query);
+    const user = await auth.requireApps(req, scope),
       patch = partRoutingPatch.parse(req.body);
+    const condition = and(
+      eq(audioUserDefaults.userId, user.id),
+      eq(audioUserDefaults.app, scope),
+    );
     return db.transaction(async (tx) => {
       await tx
         .insert(audioUserDefaults)
-        .values({ userId: user.id })
+        .values({ userId: user.id, app: scope })
         .onConflictDoNothing();
       const [row] = await tx
         .select()
         .from(audioUserDefaults)
-        .where(eq(audioUserDefaults.userId, user.id))
+        .where(condition)
         .for("update");
       const routes = partRoutingInput.parse(row.routes);
       if (patch.route === null) delete routes[patch.part];
@@ -66,14 +81,15 @@ export async function audioPreferences(
       await tx
         .update(audioUserDefaults)
         .set({ routes, updatedAt: new Date() })
-        .where(eq(audioUserDefaults.userId, user.id));
+        .where(condition);
       return { routes };
     });
   });
   app.get<{ Params: { id: string } }>(
     "/api/audio-preferences/arrangements/:id",
     async (req) => {
-      const user = await auth.requireApps(req, "charts"),
+      const { app: scope } = scopeQuery.parse(req.query);
+      const user = await auth.requireApps(req, scope),
         id = uuid.parse(req.params.id);
       await activeArrangement(id);
       const [row] = await db
@@ -83,6 +99,7 @@ export async function audioPreferences(
           and(
             eq(audioArrangementPreferences.userId, user.id),
             eq(audioArrangementPreferences.arrangementId, id),
+            eq(audioArrangementPreferences.app, scope),
           ),
         );
       return arrangementAudioInput.parse(row?.data ?? {});
@@ -91,7 +108,8 @@ export async function audioPreferences(
   app.patch<{ Params: { id: string } }>(
     "/api/audio-preferences/arrangements/:id",
     async (req) => {
-      const user = await auth.requireApps(req, "charts"),
+      const { app: scope } = scopeQuery.parse(req.query);
+      const user = await auth.requireApps(req, scope),
         id = uuid.parse(req.params.id),
         patch = arrangementAudioPatch.parse(req.body);
       await activeArrangement(id);
@@ -113,11 +131,12 @@ export async function audioPreferences(
       return db.transaction(async (tx) => {
         await tx
           .insert(audioArrangementPreferences)
-          .values({ userId: user.id, arrangementId: id })
+          .values({ userId: user.id, arrangementId: id, app: scope })
           .onConflictDoNothing();
         const condition = and(
           eq(audioArrangementPreferences.userId, user.id),
           eq(audioArrangementPreferences.arrangementId, id),
+          eq(audioArrangementPreferences.app, scope),
         );
         const [row] = await tx
           .select()

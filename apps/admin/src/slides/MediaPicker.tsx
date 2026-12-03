@@ -1,6 +1,10 @@
-import { validateMediaUpload, type MediaUploadSettings } from "../media-upload";
+import {
+  mediaAudioAccept,
+  validateMediaUpload,
+  type MediaUploadSettings,
+} from "../media-upload";
 import { t as tr, localizeMessage } from "../i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   mediaUrl,
   type MediaAssetReference,
@@ -21,12 +25,22 @@ type Asset = MediaAssetReference & {
 };
 type Listing = { folders: Folder[]; assets: Asset[]; breadcrumbs: Folder[] };
 type PickerProps = {
-  kind?: "visual" | "image" | "video";
+  toolbar?: ReactNode;
   token: string;
   close: () => void;
 } & (
-  | { multiple?: false; choose: (media: MediaReference) => void }
   | {
+      kind?: "visual" | "image" | "video";
+      multiple?: false;
+      choose: (media: MediaReference) => void;
+    }
+  | {
+      kind: "audio";
+      multiple?: false;
+      choose: (media: Asset & { kind: "audio" }) => void;
+    }
+  | {
+      kind?: never;
       multiple: true;
       maxSelection: number;
       choose: (media: SlideMedia[]) => void;
@@ -34,7 +48,7 @@ type PickerProps = {
 );
 export function MediaPicker(props: PickerProps) {
   const { token, close } = props;
-  const kind = props.multiple ? "all" : (props.kind ?? "visual");
+  const kind = props.multiple ? "slides" : (props.kind ?? "visual");
   const [folder, setFolder] = useState<string | null>(null),
     [listing, setListing] = useState<Listing>({
       folders: [],
@@ -158,8 +172,12 @@ export function MediaPicker(props: PickerProps) {
       : selection;
     if (!chosen.length) return;
     if (!props.multiple) {
-      const { id, kind } = chosen[0];
-      if (kind !== "pdf") props.choose({ id, kind });
+      const asset = chosen[0];
+      if (props.kind === "audio") {
+        if (asset.kind === "audio") props.choose({ ...asset, kind: "audio" });
+      } else if (asset.kind === "image" || asset.kind === "video") {
+        props.choose({ id: asset.id, kind: asset.kind });
+      }
       return;
     }
     setBusy(true);
@@ -189,7 +207,7 @@ export function MediaPicker(props: PickerProps) {
             );
           for (let page = 1; page <= pages; page++)
             additions.push({ id, kind, page });
-        } else additions.push({ id, kind });
+        } else if (kind !== "audio") additions.push({ id, kind });
         if (additions.length > props.maxSelection)
           throw new Error(
             tr(
@@ -208,13 +226,16 @@ export function MediaPicker(props: PickerProps) {
   return (
     <Modal
       title={
-        props.multiple
-          ? tr("Choose images, videos or PDFs")
-          : tr("Choose image or video")
+        props.kind === "audio"
+          ? tr("Choose audio track")
+          : props.multiple
+            ? tr("Choose images, videos or PDFs")
+            : tr("Choose image or video")
       }
       close={close}
       busy={busy}
     >
+      {props.toolbar}
       <div className="media-toolbar">
         <MediaBreadcrumbs
           folders={listing.breadcrumbs}
@@ -239,13 +260,15 @@ export function MediaPicker(props: PickerProps) {
           hidden
           multiple
           accept={
-            kind === "all"
-              ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm,application/pdf,.pdf"
-              : kind === "image"
-                ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg"
-                : kind === "video"
-                  ? "video/mp4,video/webm"
-                  : "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm"
+            kind === "audio"
+              ? mediaAudioAccept
+              : kind === "slides"
+                ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm,application/pdf,.pdf"
+                : kind === "image"
+                  ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg"
+                  : kind === "video"
+                    ? "video/mp4,video/webm"
+                    : "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm"
           }
           onChange={(e) => void uploadFiles(e.target.files)}
         />
@@ -312,7 +335,9 @@ export function MediaPicker(props: PickerProps) {
                     ? tr("Video")
                     : asset.kind === "pdf"
                       ? tr("PDF")
-                      : tr("Image")}{" "}
+                      : asset.kind === "audio"
+                        ? tr("Audio")
+                        : tr("Image")}{" "}
                   · {(asset.bytes / 1024 / 1024).toFixed(1)} {tr("MB")}
                 </small>
               </button>
@@ -324,9 +349,11 @@ export function MediaPicker(props: PickerProps) {
         )}
       </div>
       <p className="media-help">
-        {props.multiple
-          ? tr("PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB")
-          : tr("PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB")}
+        {props.kind === "audio"
+          ? tr("MP3, WAV, M4A, FLAC or Ogg audio")
+          : props.multiple
+            ? tr("PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB")
+            : tr("PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB")}
       </p>
       {props.multiple && overLimit && (
         <p className="media-help" role="status">
@@ -349,7 +376,11 @@ export function MediaPicker(props: PickerProps) {
               : selection.length > 1
                 ? tr("Add {v0} slides", { v0: selection.length })
                 : tr("Add slide")
-            : tr("Use selected media")}
+            : tr(
+                props.kind === "audio"
+                  ? "Use selected track"
+                  : "Use selected media",
+              )}
         </button>
       </div>
     </Modal>

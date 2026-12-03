@@ -14,6 +14,9 @@ import {
   slideFont,
 } from "./presentation-font";
 import {
+  countdownText,
+  countdownTextStyle,
+  type CountdownPresentation,
   defaultStyle,
   type OutputState,
   type SlideMedia,
@@ -39,12 +42,36 @@ type SlideCanvasProps = {
   label: string;
   editable?: boolean;
   onChange?: (text: string) => void;
+  onCountdownTextChange?: (position: "above" | "below", text: string) => void;
   cueKey?: string;
+  countdownAt?: number | null;
+  countdown?: CountdownPresentation;
+  onVideoEnded?: () => void;
 };
-type ContentFrame = Pick<SlideCanvasProps, "media" | "text" | "style"> & {
+type ContentFrame = Pick<
+  SlideCanvasProps,
+  "media" | "text" | "style" | "countdown"
+> & {
   key: string;
   blank: boolean;
 };
+
+function useCountdownClock(deadline?: number | null) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (deadline == null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function update() {
+      const time = Date.now();
+      setNow(time);
+      const left = deadline! - time;
+      if (left > 0) timer = setTimeout(update, (left % 1000 || 1000) + 5);
+    }
+    update();
+    return () => clearTimeout(timer);
+  }, [deadline]);
+  return now;
+}
 
 export function SlideCanvas(props: SlideCanvasProps) {
   const {
@@ -58,9 +85,21 @@ export function SlideCanvas(props: SlideCanvasProps) {
     playMedia = false,
     cueKey,
   } = props;
+  const editing = editable || !!props.onCountdownTextChange;
+  const now = useCountdownClock(props.countdownAt);
   const key = blank ? "blackout" : (cueKey ?? "current");
   const transitions = blackoutTransition ?? style;
-  const frame = { key, style, text, media, blank };
+  const frame = {
+    key,
+    style,
+    countdown: props.countdown,
+    text:
+      props.countdownAt !== undefined
+        ? countdownText(props.countdownAt, now)
+        : text,
+    media,
+    blank,
+  };
   const [previous, setPrevious] = useState<ContentFrame>(frame);
   const [fade, setFade] = useState<{
     from: ContentFrame;
@@ -82,7 +121,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
     const from = fade && !fade.ready ? fade.from : previous;
     const animate =
       cueKey &&
-      !editable &&
+      !editing &&
       from.key !== key &&
       duration > 0 &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -101,7 +140,8 @@ export function SlideCanvas(props: SlideCanvasProps) {
     );
   } else if (
     previous.style !== style ||
-    previous.text !== text ||
+    previous.text !== frame.text ||
+    previous.countdown !== frame.countdown ||
     previous.media !== media
   ) {
     setPrevious(frame);
@@ -126,8 +166,8 @@ export function SlideCanvas(props: SlideCanvasProps) {
   const phaseDuration = activeFade ? activeFade.duration - delay : undefined;
   return (
     <div
-      className={`slide-canvas ${editable ? "slide-canvas-editable" : ""}`}
-      role={editable ? "group" : "img"}
+      className={`slide-canvas ${editing ? "slide-canvas-editable" : ""}`}
+      role={editing ? "group" : "img"}
       aria-label={label}
       style={{
         background:
@@ -161,8 +201,12 @@ export function SlideCanvas(props: SlideCanvasProps) {
               {...props}
               media={layer.media}
               text={layer.text}
+              countdown={layer.countdown}
               style={layer.style}
               editable={!outgoing && editable}
+              onCountdownTextChange={
+                outgoing ? undefined : props.onCountdownTextChange
+              }
               mutedMedia={outgoing || props.mutedMedia}
               outgoing={outgoing}
               fadeClass={
@@ -198,12 +242,15 @@ export function SlideCanvas(props: SlideCanvasProps) {
 
 function SlideContent({
   text,
+  countdown,
   style,
   editable = false,
   onChange,
+  onCountdownTextChange,
   media,
   playMedia = false,
   mutedMedia = false,
+  onVideoEnded,
   cueKey,
   outgoing = false,
   fadeClass,
@@ -218,9 +265,12 @@ function SlideContent({
   ready?: () => void;
 }) {
   const font = slideFont(style);
+  const timerStyle = countdown ? countdownTextStyle(style, countdown) : style;
+  const timerFont = countdown && slideFont(timerStyle);
   const pdfUrl = media?.kind === "pdf" ? mediaUrl(media) : undefined;
   const pdf = usePresentationAsset(pdfUrl ?? "", !!cueKey);
   const fontAsset = usePresentationAsset(font ?? "", !!cueKey);
+  const timerFontAsset = usePresentationAsset(timerFont ?? "", !!cueKey);
   const prepared = useContext(PresentationAssets);
   const pdfSource =
     pdfUrl &&
@@ -250,13 +300,8 @@ function SlideContent({
     if (pdfUrl && !pdfSource && pdf) reportReady.current?.();
   }, [pdfUrl, pdfSource, pdf?.source]);
   const box = useRef<HTMLDivElement>(null),
-    content = useRef<HTMLSpanElement>(null),
     textLayout = useRef<HTMLDivElement>(null),
     textViewport = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (editable && content.current && content.current.textContent !== text)
-      content.current.textContent = text;
-  }, [text, editable]);
   useEffect(() => {
     if (!box.current || !textLayout.current || !textViewport.current) return;
     const fit = () => {
@@ -297,6 +342,8 @@ function SlideContent({
     style.fontSize,
     style.font,
     fontAsset,
+    timerFontAsset,
+    countdown,
     standaloneFont,
     style.bold,
     style.fontWeight,
@@ -308,18 +355,31 @@ function SlideContent({
     style.outlineWidth,
     style.textBackgroundOpacity,
     editable,
+    !!onCountdownTextChange,
   ]);
-  function changed() {
-    if (content.current) {
-      const originalTransform = content.current.style.textTransform;
-      content.current.style.textTransform = "none";
-      const raw = content.current.innerText.replace(/\r\n/g, "\n");
-      content.current.style.textTransform = originalTransform;
-      if (raw.length > 2000) content.current.innerText = raw.slice(0, 2000);
-      onChange?.(raw.slice(0, 2000));
-    }
-  }
   const hasText = text.trim().length > 0;
+  function caption(position: "above" | "below") {
+    const label = tr(
+      position === "above" ? "Text above timer" : "Text below timer",
+    );
+    const value = countdown?.[position] ?? "";
+    if (!onCountdownTextChange && !value.trim()) return null;
+    return (
+      <div className="countdown-part">
+        <SlideText
+          text={value}
+          style={style}
+          label={label}
+          placeholder={label}
+          onChange={
+            onCountdownTextChange
+              ? (text) => onCountdownTextChange(position, text)
+              : undefined
+          }
+        />
+      </div>
+    );
+  }
   return (
     <div
       ref={box}
@@ -350,6 +410,7 @@ function SlideContent({
           playing={playMedia}
           silent={mutedMedia}
           onReady={ready}
+          onEnded={outgoing ? undefined : onVideoEnded}
         />
       )}
       {(hasText || editable) && (
@@ -363,52 +424,115 @@ function SlideContent({
               overflowWrap: style.shrinkWithoutWrapping ? "normal" : undefined,
             }}
           >
-            <span
-              style={{
-                ...textAppearance(
-                  hasText ? style : { ...style, textBackgroundOpacity: 0 },
-                ),
-              }}
-              ref={content}
-              contentEditable={editable ? "plaintext-only" : undefined}
-              suppressContentEditableWarning
-              role={editable ? "textbox" : undefined}
-              aria-label={editable ? tr("Slide text") : undefined}
-              aria-multiline={editable ? true : undefined}
-              tabIndex={editable ? 0 : undefined}
-              onInput={editable ? changed : undefined}
-              onPaste={
-                editable
-                  ? (e) => {
-                      e.preventDefault();
-                      const selection = window.getSelection();
-                      if (!selection?.rangeCount) return;
-                      const range = selection.getRangeAt(0);
-                      if (
-                        !content.current?.contains(
-                          range.commonAncestorContainer,
-                        )
-                      )
-                        return;
-                      range.deleteContents();
-                      const node = document.createTextNode(
-                        e.clipboardData.getData("text/plain"),
-                      );
-                      range.insertNode(node);
-                      range.setStartAfter(node);
-                      range.collapse(true);
-                      selection.removeAllRanges();
-                      selection.addRange(range);
-                      changed();
-                    }
-                  : undefined
-              }
-            >
-              {editable ? undefined : text}
-            </span>
+            {countdown ? (
+              <>
+                {caption("above")}
+                <div className="countdown-part">
+                  <span
+                    className="countdown-digits"
+                    style={{
+                      ...textAppearance(timerStyle),
+                      color: timerStyle.foreground,
+                      fontSize: `${timerStyle.fontSize / style.fontSize}em`,
+                    }}
+                  >
+                    {text}
+                  </span>
+                </div>
+                {caption("below")}
+              </>
+            ) : (
+              <SlideText
+                text={text}
+                style={style}
+                label={tr("Slide text")}
+                onChange={editable ? onChange : undefined}
+              />
+            )}
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+function SlideText({
+  text,
+  style,
+  label,
+  placeholder,
+  onChange,
+}: {
+  text: string;
+  style: SlideStyle;
+  label: string;
+  placeholder?: string;
+  onChange?: (text: string) => void;
+}) {
+  const content = useRef<HTMLSpanElement>(null);
+  const editing = !!onChange;
+
+  function readText(node: HTMLSpanElement) {
+    const transform = node.style.textTransform;
+    node.style.textTransform = "none";
+    const raw = node.innerText.replace(/\r\n/g, "\n");
+    node.style.textTransform = transform;
+    return raw;
+  }
+
+  useLayoutEffect(() => {
+    const node = content.current;
+    if (editing && node && readText(node) !== text) node.textContent = text;
+  }, [text, editing]);
+
+  function changed() {
+    const node = content.current;
+    if (!node) return;
+    const raw = readText(node);
+    const value = raw.slice(0, 2000);
+    if (raw !== value) node.textContent = value;
+    onChange?.(value);
+  }
+
+  return (
+    <span
+      ref={content}
+      style={textAppearance(
+        text.trim() ? style : { ...style, textBackgroundOpacity: 0 },
+      )}
+      className={editing && placeholder ? "countdown-text-editor" : undefined}
+      data-placeholder={editing && !text ? placeholder : undefined}
+      contentEditable={editing ? "plaintext-only" : undefined}
+      suppressContentEditableWarning
+      role={editing ? "textbox" : undefined}
+      aria-label={editing ? label : undefined}
+      aria-multiline={editing || undefined}
+      tabIndex={editing ? 0 : undefined}
+      onInput={editing ? changed : undefined}
+      onPaste={
+        editing
+          ? (event) => {
+              event.preventDefault();
+              const selection = window.getSelection();
+              if (!selection?.rangeCount) return;
+              const range = selection.getRangeAt(0);
+              if (!content.current?.contains(range.commonAncestorContainer))
+                return;
+              range.deleteContents();
+              const node = document.createTextNode(
+                event.clipboardData.getData("text/plain"),
+              );
+              range.insertNode(node);
+              range.setStartAfter(node);
+              range.collapse(true);
+              selection.removeAllRanges();
+              selection.addRange(range);
+              changed();
+            }
+          : undefined
+      }
+    >
+      {editing ? undefined : text}
+    </span>
   );
 }

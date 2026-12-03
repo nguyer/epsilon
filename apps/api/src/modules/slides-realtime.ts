@@ -19,6 +19,7 @@ type Client = {
   user?: User;
   tokenHash?: string;
   peer?: Peer;
+  audioDevice?: boolean;
   alive: boolean;
   refreshing: boolean;
   refreshNeeded: boolean;
@@ -30,6 +31,7 @@ type Client = {
 export const liveCueInput = z
   .object({
     revision: z.number().int().min(0),
+    automation: z.enum(["video", "exit-loop"]).optional(),
     blank: z.boolean().optional(),
     itemId: z.string().uuid().optional(),
     slideId: z.string().max(100).optional(),
@@ -132,7 +134,18 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
   }
   function broadcastPresence(serviceId: string | null) {
     if (!serviceId) return;
-    const event = { type: "presence", serviceId, peers: peers(serviceId) };
+    const host = [...clients.values()].find(
+      (client) => client.serviceId === serviceId && client.audioDevice,
+    );
+    const audioDevice = host?.peer
+      ? { clientId: host.peer.clientId, name: host.peer.name }
+      : null;
+    const event = {
+      type: "presence",
+      serviceId,
+      peers: peers(serviceId),
+      audioDevice,
+    };
     for (const client of clients.values())
       if (client.role === "controller" && client.serviceId === serviceId)
         send(client, event);
@@ -154,8 +167,11 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
           const permitted =
             !serviceId ||
             ((await deps.canSeeService?.(client.user, serviceId)) ?? true);
-          if (!permitted && version === client.subscriptionVersion)
+          if (!permitted && version === client.subscriptionVersion) {
             client.serviceId = null;
+            client.audioDevice = false;
+            broadcastPresence(serviceId);
+          }
           const [services, room, themes] = await Promise.all([
             deps.catalog(client.user),
             serviceId && permitted
@@ -318,6 +334,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
             }
             const previous = client.serviceId;
             client.serviceId = data.serviceId;
+            client.audioDevice = false;
             client.subscriptionVersion++;
             client.peer = {
               ...client.peer,
@@ -327,6 +344,26 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
             };
             broadcastPresence(previous);
             await refresh(client);
+            broadcastPresence(client.serviceId);
+            return;
+          }
+          if (message.type === "audio-device") {
+            const data = z
+              .object({
+                type: z.literal("audio-device"),
+                serviceId: z.uuid(),
+                active: z.boolean(),
+              })
+              .strict()
+              .parse(message);
+            if (client.serviceId !== data.serviceId) return;
+            const occupied = [...clients.values()].some(
+              (other) =>
+                other !== client &&
+                other.serviceId === client.serviceId &&
+                other.audioDevice,
+            );
+            if (!data.active || !occupied) client.audioDevice = data.active;
             broadcastPresence(client.serviceId);
             return;
           }
@@ -410,6 +447,14 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
   });
   return {
     peers,
+    hasViewers(serviceId: string) {
+      return [...clients.values()].some(
+        (client) =>
+          client.role &&
+          client.serviceId === serviceId &&
+          client.socket.readyState === WebSocket.OPEN,
+      );
+    },
     changed() {
       for (const client of clients.values())
         if (

@@ -29,6 +29,8 @@ import {
   songs,
   arrangements,
   slideRecords,
+  resources,
+  mediaAssets,
 } from "@church/database";
 import { eq, and, gt, inArray, asc, desc, isNull } from "drizzle-orm";
 import { z } from "zod";
@@ -43,7 +45,9 @@ import {
   type ThemeBinding,
   type ThemeAppearance,
   blackoutOutput,
+  automationTarget,
   confidenceForSlide,
+  outputForSlide,
   nextConfidenceLine,
   nextConfidenceCue,
   audienceOutput,
@@ -56,6 +60,9 @@ import {
   type RecordState,
   type OutputState,
   type SlideStyle,
+  type SlideAudio,
+  audioActionsFor,
+  slideAudioActionsInput,
 } from "@church/slides-model";
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -122,6 +129,7 @@ export async function slides(
         chart: arrangements.chart,
         sourceKey: arrangements.musicalKey,
         songTitle: songs.title,
+        songId: songs.id,
       })
       .from(serviceItems)
       .leftJoin(arrangements, eq(serviceItems.arrangementId, arrangements.id))
@@ -130,11 +138,12 @@ export async function slides(
       .orderBy(asc(serviceItems.position));
     const keys = [
       `live:${serviceId}`,
-      ...rows.map((r) =>
-        r.item.arrangementId
-          ? songRecordKey(r.item.arrangementId, service.serviceTypeId)
-          : `item:${r.item.id}`,
-      ),
+      ...rows.flatMap(({ item }) => [
+        item.arrangementId
+          ? songRecordKey(item.arrangementId, service.serviceTypeId)
+          : `item:${item.id}`,
+        `audio:${item.id}`,
+      ]),
     ];
     const records = await db
       .select()
@@ -143,7 +152,7 @@ export async function slides(
     const catalog = await themeCatalog(db);
     if (!catalog.themes.some((theme) => theme.id === serviceThemeId))
       serviceThemeId = churchDefaultThemeId;
-    const items = rows.map(({ item, chart, sourceKey, songTitle }) => {
+    const items = rows.map(({ item, chart, sourceKey, songTitle, songId }) => {
       const key = item.arrangementId
           ? songRecordKey(item.arrangementId, service.serviceTypeId)
           : `item:${item.id}`,
@@ -187,6 +196,9 @@ export async function slides(
       const custom = customInput.safeParse(
         saved.data ?? { slides: [], style: defaultStyle },
       );
+      const storedAudio = records.find((r) => r.key === `audio:${item.id}`);
+      const audioActions =
+        storedAudio && slideAudioActionsInput.parse(storedAudio.data);
       const storedBinding =
         config?.theme ??
         (!saved.data
@@ -241,6 +253,14 @@ export async function slides(
           : undefined,
         kind: item.kind,
         arrangementId: item.arrangementId,
+        songId,
+        scheduledKey: item.scheduledKey,
+        ...(audioActions
+          ? { audioActions, audioRevision: storedAudio!.revision }
+          : {}),
+        ...(item.kind !== "song" && custom.success && custom.data.audio
+          ? { audio: custom.data.audio }
+          : {}),
         sourceHash,
         theme: binding,
         themeBase: theme?.style,
@@ -270,7 +290,7 @@ export async function slides(
       records.find((r) => r.key === `live:${serviceId}`),
     );
     const old = live.data as OutputState | null;
-    if (old?.confidence)
+    if (old?.confidence && !old.automation?.loop)
       live.data = {
         ...old,
         confidence: {
@@ -299,6 +319,12 @@ export async function slides(
         serviceTypeId: service.serviceTypeId,
         revision: service.revision,
         archivedAt: service.archivedAt?.toISOString() ?? null,
+        startsAt:
+          service.serviceDate && service.startTime
+            ? new Date(
+                service.serviceDate + "T" + service.startTime + ":00",
+              ).getTime()
+            : undefined,
       },
       items,
       live,
@@ -383,6 +409,50 @@ export async function slides(
         "Someone else saved changes here. Your draft is kept. Reload this editor before saving again.",
       );
     });
+  }
+  async function validateAudio(audio: SlideAudio) {
+    const matched =
+      audio.source === "media"
+        ? await db
+            .select({ id: mediaAssets.id })
+            .from(mediaAssets)
+            .where(
+              and(
+                eq(mediaAssets.id, audio.id),
+                eq(mediaAssets.kind, "audio"),
+                isNull(mediaAssets.deletedAt),
+              ),
+            )
+            .limit(1)
+        : await db
+            .select({ id: resources.id })
+            .from(resources)
+            .innerJoin(
+              arrangements,
+              eq(arrangements.id, resources.arrangementId),
+            )
+            .innerJoin(songs, eq(songs.id, arrangements.songId))
+            .where(
+              and(
+                eq(arrangements.id, audio.arrangementId),
+                eq(songs.id, audio.songId),
+                isNull(resources.deletedAt),
+                isNull(arrangements.deletedAt),
+                isNull(songs.deletedAt),
+                audio.trackId.startsWith("multitrack:")
+                  ? and(
+                      eq(resources.kind, "stem"),
+                      eq(resources.musicalKey, audio.trackId.slice(11)),
+                    )
+                  : and(
+                      eq(resources.kind, "practice"),
+                      eq(resources.id, audio.trackId),
+                    ),
+              ),
+            )
+            .limit(1);
+    if (!matched.length)
+      throw new ErrorResponse(400, "Audio track is unavailable.");
   }
   app.get<{ Params: { id: string } }>(
     "/api/slides/services/:id",
@@ -482,7 +552,15 @@ export async function slides(
           style,
           ...(linked.success ? { theme: linked.data.theme } : {}),
         };
-      } else data = customInput.parse(input.data);
+      } else {
+        const custom = customInput.parse(input.data);
+        const audio = custom.audio;
+        // Existing attachments may be in Trash; only validate when choosing a new one.
+        if (audio && JSON.stringify(audio) !== JSON.stringify(item.audio)) {
+          await validateAudio(audio);
+        }
+        data = custom;
+      }
       const link = (data as { theme?: ThemeBinding }).theme;
       if (link) {
         const catalog = await themeCatalog(db);
@@ -506,12 +584,128 @@ export async function slides(
       return save(item.record.key, input.revision, data, user.name);
     },
   );
+  app.put<{ Params: { id: string; itemId: string } }>(
+    "/api/slides/services/:id/items/:itemId/audio-actions",
+    async (req) => {
+      const user = await operator(req);
+      const current = await room(uuid.parse(req.params.id));
+      const item = current.items.find(
+        ({ id }) => id === uuid.parse(req.params.itemId),
+      );
+      if (!item) throw new ErrorResponse(404, "Service item no longer exists.");
+      if (current.service.archivedAt)
+        throw new ErrorResponse(
+          409,
+          "Restore the service before editing slides.",
+        );
+      const { revision, data } = z
+        .object({
+          revision: z.number().int().min(0),
+          data: slideAudioActionsInput,
+        })
+        .strict()
+        .parse(req.body);
+      if (
+        item.kind === "song" &&
+        (data.playlist.length || data.sourceHash !== item.sourceHash)
+      )
+        throw new ErrorResponse(
+          409,
+          "The library chart changed. Reload this editor to review the new lyrics.",
+        );
+      for (const id of [data.startSlideId, data.stopSlideId])
+        if (id && !item.slides.some((slide) => slide.id === id))
+          throw new ErrorResponse(
+            409,
+            "An audio cue refers to a slide that changed or was removed.",
+          );
+      const existing = new Set(
+        audioActionsFor(item).playlist.map((audio) => JSON.stringify(audio)),
+      );
+      const additions = new Map(
+        data.playlist.map((audio) => [JSON.stringify(audio), audio]),
+      );
+      for (const [key, audio] of additions)
+        if (!existing.has(key)) await validateAudio(audio);
+      return save(`audio:${item.id}`, revision, data, user.name);
+    },
+  );
+  const slideTimers = new Map<
+    string,
+    { revision: number; timer?: ReturnType<typeof setTimeout> }
+  >();
+  app.addHook("onClose", async () => {
+    for (const { timer } of slideTimers.values()) clearTimeout(timer);
+    slideTimers.clear();
+  });
+
+  function scheduleAdvance(
+    serviceId: string,
+    saved: RecordState,
+    output: OutputState,
+    user: { name: string },
+  ) {
+    const previous = slideTimers.get(serviceId);
+    if (previous && previous.revision >= saved.revision) return;
+    clearTimeout(previous?.timer);
+    const at = !output.blank ? output.automation?.at : undefined;
+    if (at === undefined) {
+      slideTimers.delete(serviceId);
+      return;
+    }
+    const entry: { revision: number; timer?: ReturnType<typeof setTimeout> } = {
+      revision: saved.revision,
+    };
+    slideTimers.set(serviceId, entry);
+    const deadline = at;
+    function wait() {
+      entry.timer = setTimeout(
+        async () => {
+          if (slideTimers.get(serviceId) !== entry) return;
+          if (!hub.hasViewers(serviceId)) {
+            slideTimers.delete(serviceId);
+            return;
+          }
+          if (Date.now() < deadline) {
+            wait();
+            return;
+          }
+          try {
+            await takeLive(
+              serviceId,
+              { revision: saved.revision },
+              user,
+              undefined,
+              "timer",
+            );
+          } catch (error) {
+            if (!(
+              error instanceof ErrorResponse &&
+              [404, 409].includes(error.statusCode)
+            ))
+              app.log.error(
+                { err: error, serviceId },
+                "Could not advance timed slide",
+              );
+          } finally {
+            if (slideTimers.get(serviceId) === entry)
+              slideTimers.delete(serviceId);
+          }
+        },
+        Math.max(0, Math.min(deadline - Date.now(), 2147483647)),
+      );
+      entry.timer.unref();
+    }
+    wait();
+  }
+
   async function takeLive(
     serviceId: string,
     input: LiveCue,
     user: { name: string },
     originClientId?: string,
-  ) {
+    timer?: "timer",
+  ): Promise<RecordState> {
     const current = await room(serviceId);
     if (current.service.isTemplate)
       throw new ErrorResponse(
@@ -520,41 +714,41 @@ export async function slides(
       );
     let output: OutputState =
       (current.live.data as OutputState | null) ?? blank;
-    if (input.blank !== undefined)
+    if (input.revision !== current.live.revision)
+      throw new ErrorResponse(409, "The live slide changed. Try again.");
+    const reason = timer ?? input.automation;
+    const target = reason ? automationTarget(current, output, reason) : input;
+    if (!target) return current.live;
+    if ("blank" in target && target.blank !== undefined) {
+      const item = current.items.find(({ id }) => id === output.itemId);
+      const slide = item?.slides.find(({ id }) => id === output.slideId);
+      if (!target.blank && output.blank && item && slide)
+        output = outputForSlide(current, item, slide, output);
       output = blackoutOutput(current.items, output, {
-        blank: input.blank,
-        itemId: input.itemId,
+        blank: target.blank,
+        itemId: target.itemId,
       });
-    else {
-      const item = current.items.find((i) => i.id === input.itemId),
-        slide = item?.slides.find((s) => s.id === input.slideId);
+    } else {
+      const item = current.items.find((entry) => entry.id === target.itemId);
+      const slide = item?.slides.find(
+        (entry) =>
+          entry.id === ("slideId" in target ? target.slideId : undefined),
+      );
       if (!item || !slide)
         throw new ErrorResponse(
           409,
           "That slide changed or was removed. Select it again.",
         );
       if (
-        item.record.revision !== input.itemRevision ||
-        item.sourceHash !== input.sourceHash
+        !reason &&
+        (item.record.revision !== input.itemRevision ||
+          item.sourceHash !== input.sourceHash)
       )
         throw new ErrorResponse(
           409,
           "This slide changed. Review it before sending it live.",
         );
-      output = {
-        itemId: item.id,
-        slideId: slide.id,
-        text: slide.text,
-        media: slide.media,
-        style: item.style,
-        blank: false,
-        confidence: confidenceForSlide(
-          current.items,
-          item.id,
-          slide.id,
-          output,
-        ),
-      };
+      output = outputForSlide(current, item, slide, output);
     }
     const result = await save(
       current.live.key,
@@ -562,7 +756,8 @@ export async function slides(
       output,
       user.name,
     );
-    hub.live(current.service.id, result, originClientId);
+    hub.live(current.service.id, result, reason ? undefined : originClientId);
+    scheduleAdvance(current.service.id, result, output, user);
     return result;
   }
   app.put<{ Params: { id: string } }>(

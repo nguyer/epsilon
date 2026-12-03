@@ -287,10 +287,13 @@ export const partRoutingInput = z.partialRecord(
   outputRouteInput,
 );
 export type PartRouting = Partial<Record<RoutingPart, OutputRoute>>;
+export const audioPreferenceAppInput = z.enum(["charts", "slides"]);
+export type AudioPreferenceApp = z.infer<typeof audioPreferenceAppInput>;
 export const personalStemInput = z
   .object({
     volume: mixerGainInput.optional(),
     muted: z.boolean().optional(),
+    solo: z.boolean().optional(),
     route: outputRouteInput.optional(),
   })
   .strict();
@@ -310,6 +313,7 @@ export const arrangementAudioPatch = z.union([
       resourceId: z.string().uuid(),
       volume: mixerGainInput.optional(),
       muted: z.boolean().optional(),
+      solo: z.boolean().optional(),
       route: outputRouteInput.nullable().optional(),
     })
     .strict()
@@ -317,6 +321,7 @@ export const arrangementAudioPatch = z.union([
       (value) =>
         value.volume !== undefined ||
         value.muted !== undefined ||
+        value.solo !== undefined ||
         value.route !== undefined,
       "Choose a preference to update",
     ),

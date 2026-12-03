@@ -429,6 +429,7 @@ test("authenticated controllers switch services on one connection without leakin
     output: async () => ({ revision: 0, output: room(a).live.data }),
   });
   let inbox: Inbox | undefined;
+  let rival: Inbox | undefined;
   try {
     await app.listen({ host: "127.0.0.1", port: 0 });
     const address = app.server.address() as any;
@@ -446,18 +447,48 @@ test("authenticated controllers switch services on one connection without leakin
       clientId: "tab",
     });
     assert.equal((await snapshot).room.service.id, a);
+    rival = new Inbox(new WebSocket(ws.url));
+    await once(rival.socket, "open");
+    const rivalReady = rival.wait((e) => e.type === "snapshot");
+    rival.send({
+      type: "subscribe",
+      role: "controller",
+      serviceId: a,
+      token: "test-token",
+      clientId: "rival",
+    });
+    await rivalReady;
+    const claimed = rival.wait(
+      (e) => e.type === "presence" && e.audioDevice?.clientId === "tab",
+    );
+    inbox.send({ type: "audio-device", serviceId: a, active: true });
+    await claimed;
+    const refused = rival.wait(
+      (e) => e.type === "presence" && e.audioDevice?.clientId === "tab",
+    );
+    rival.send({ type: "audio-device", serviceId: a, active: true });
+    await refused;
+    const released = rival.wait(
+      (e) => e.type === "presence" && e.audioDevice === null,
+    );
     const start = performance.now();
     snapshot = inbox.wait(
       (e) => e.type === "snapshot" && e.room?.service.id === b,
     );
     inbox.send({ type: "select-service", serviceId: b });
     await snapshot;
+    await released;
+    const claimedByRival = rival.wait(
+      (e) => e.type === "presence" && e.audioDevice?.clientId === "rival",
+    );
+    rival.send({ type: "audio-device", serviceId: a, active: true });
+    await claimedByRival;
     console.log(
       `Service switch on existing socket: ${Math.round(performance.now() - start)} ms`,
     );
-    assert.equal(authentications, 1);
+    assert.equal(authentications, 2);
     assert.equal(ws.readyState, WebSocket.OPEN);
-    assert.equal(realtime.peers(a).length, 0);
+    assert.equal(realtime.peers(a).length, 1);
     assert.equal(realtime.peers(b).length, 1);
     const next = inbox.wait((e) => e.type === "live" && e.serviceId === b);
     realtime.live(a, { ...room(a).live, revision: 99 });
@@ -472,9 +503,10 @@ test("authenticated controllers switch services on one connection without leakin
     );
     inbox.send({ type: "select-service", serviceId: a });
     await snapshot;
-    assert.equal(authentications, 1);
+    assert.equal(authentications, 2);
   } finally {
     inbox?.close();
+    rival?.close();
     await app.close();
   }
 });
@@ -552,3 +584,144 @@ test("a remembered controller session stays connected and logout still closes it
     await app.close();
   }
 });
+
+test(
+  "one server timer drives live slide loops and exit across connected outputs",
+  {
+    skip: !process.env.TEST_DATABASE_URL,
+  },
+  async () => {
+    const connection = connect(process.env.TEST_DATABASE_URL!);
+    const dir = await mkdtemp(join(tmpdir(), "slides-timing-"));
+    const app = await buildApp(connection.db, dir);
+    const name = "timing-" + randomUUID().slice(0, 12);
+    const keys: string[] = [];
+    let serviceId: string | undefined;
+    let audience: Inbox | undefined;
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/slides/auth/register",
+        payload: { name, password: "temporary-test-password" },
+      });
+      const headers = { authorization: "Bearer " + login.json().token };
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/services",
+        headers,
+        payload: {
+          title: "Timing fixture",
+          serviceDate: "2026-11-22",
+          startTime: "10:30",
+        },
+      });
+      assert.equal(created.statusCode, 201, created.body);
+      const plan = created.json();
+      serviceId = plan.id;
+      const added = await app.inject({
+        method: "POST",
+        url: "/api/services/" + serviceId + "/items",
+        headers,
+        payload: {
+          revision: plan.revision,
+          item: { kind: "other", title: "Announcements" },
+        },
+      });
+      assert.equal(added.statusCode, 201, added.body);
+      const itemId = added.json().items[0].id;
+      const base = "/api/slides/services/" + serviceId;
+      keys.push("live:" + serviceId, "item:" + itemId, "audio:" + itemId);
+      const [first, last, exit] = [randomUUID(), randomUUID(), randomUUID()];
+      const document = await app.inject({
+        method: "PUT",
+        url: base + "/items/" + itemId,
+        headers,
+        payload: {
+          revision: 0,
+          sourceHash: "",
+          data: {
+            style: defaultStyle,
+            slides: [first, last, exit].map((id) => ({ id, text: id })),
+          },
+        },
+      });
+      assert.equal(document.statusCode, 200, document.body);
+      const actions = await app.inject({
+        method: "PUT",
+        url: base + "/items/" + itemId + "/audio-actions",
+        headers,
+        payload: {
+          revision: 0,
+          data: {
+            playlist: [],
+            fadeSeconds: 0,
+            timing: { slides: {}, loop: { first, last, seconds: 1 } },
+          },
+        },
+      });
+      assert.equal(actions.statusCode, 200, actions.body);
+      const room = (
+        await app.inject({ method: "GET", url: base, headers })
+      ).json();
+      assert.ok(room.service.startsAt);
+      const address = await app.listen({ port: 0, host: "127.0.0.1" });
+      audience = new Inbox(
+        new WebSocket(address.replace("http:", "ws:") + "/api/slides/socket"),
+      );
+      await once(audience.socket, "open");
+      const ready = audience.wait((event) => event.type === "output");
+      audience.send({ type: "subscribe", role: "audience", serviceId });
+      await ready;
+      const looped = audience.wait(
+        (event) =>
+          event.type === "output" &&
+          event.output.slideId === first &&
+          event.revision === 2,
+      );
+      const live = await app.inject({
+        method: "PUT",
+        url: base + "/live",
+        headers,
+        payload: {
+          revision: 0,
+          itemId,
+          slideId: last,
+          itemRevision: document.json().revision,
+          sourceHash: room.items[0].sourceHash,
+        },
+      });
+      assert.equal(live.statusCode, 200, live.body);
+      assert.equal((await looped).output.automation.loop.position, 1);
+      const left = await app.inject({
+        method: "PUT",
+        url: base + "/live",
+        headers,
+        payload: { revision: 2, automation: "exit-loop" },
+      });
+      assert.equal(left.statusCode, 200, left.body);
+      assert.equal(left.json().data.slideId, exit);
+      await new Promise((resolve) => setTimeout(resolve, 1150));
+      const final = (
+        await app.inject({ method: "GET", url: base, headers })
+      ).json();
+      assert.equal(final.live.revision, 3);
+      assert.equal(final.live.data.slideId, exit);
+    } finally {
+      audience?.close();
+      await app.close();
+      if (keys.length)
+        await connection.db
+          .delete(slideRecords)
+          .where(inArray(slideRecords.key, keys));
+      if (serviceId)
+        await connection.db
+          .delete(services)
+          .where(inArray(services.id, [serviceId]));
+      await connection.db
+        .delete(slideOperators)
+        .where(inArray(slideOperators.name, [name]));
+      await connection.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

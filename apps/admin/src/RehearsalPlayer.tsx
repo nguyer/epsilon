@@ -2,6 +2,8 @@ import { t as tr } from "./i18n";
 import {
   useEffect,
   useId,
+  useImperativeHandle,
+  type Ref,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -11,6 +13,7 @@ import {
 import {
   type Arrangement,
   type ArrangementAudioPatch,
+  type AudioPreferenceApp,
   type PartRouting,
 } from "@church/music-model";
 import { RehearsalEngine, type OutputRoute } from "./audio/engine";
@@ -25,6 +28,7 @@ import { RouteOptions } from "./AudioPartRouting";
 import {
   preferenceWriter,
   loadAudioPreferences,
+  loadPartRoutes,
   changeOfflineMix,
   type SaveState,
 } from "./audio/preferences";
@@ -42,12 +46,18 @@ import {
   mixForOutputs,
   type ReconnectSnapshot,
 } from "./audio/reconnection";
+export type PlaybackCueHandle = {
+  isActive: () => boolean;
+  stop: () => void;
+  fade: (seconds: number) => number | null;
+};
 export function RehearsalPlayer({
   arrangement,
   close,
   dock = false,
   autoLoad = false,
   audioMode = "stems",
+  preferenceApp = "charts",
   cacheOnly = false,
   onPrepared,
   beforeLoad,
@@ -56,12 +66,17 @@ export function RehearsalPlayer({
   beforePlay,
   previousTrack,
   playbackActions,
+  cueControls,
+  playCue,
+  onEnded,
+  onStop,
 }: {
   arrangement: Arrangement;
   close: () => void;
   dock?: boolean;
   autoLoad?: boolean;
   audioMode?: "stems" | "practice";
+  preferenceApp?: AudioPreferenceApp;
   cacheOnly?: boolean;
   onPrepared?: () => void;
   beforeLoad?: (signal: AbortSignal) => Promise<void>;
@@ -70,11 +85,15 @@ export function RehearsalPlayer({
   beforePlay?: () => void;
   previousTrack?: { title: string; stop: () => void };
   playbackActions?: ReactNode;
+  cueControls?: Ref<PlaybackCueHandle>;
+  playCue?: number;
+  onEnded?: () => void;
+  onStop?: () => void;
 }) {
   const user = useCurrentUser();
   const writer = useMemo(
-    () => preferenceWriter(user?.id ?? "", arrangement.id),
-    [user?.id, arrangement.id],
+    () => preferenceWriter(user?.id ?? "", arrangement.id, preferenceApp),
+    [user?.id, arrangement.id, preferenceApp],
   );
   const [preferenceStatus, setPreferenceStatus] = useState<SaveState>("saved"),
     [defaultRoutes, setDefaultRoutes] = useState<PartRouting>({});
@@ -90,7 +109,8 @@ export function RehearsalPlayer({
     };
   }, [writer, cacheOnly]);
   function saveMix(patch: ArrangementAudioPatch) {
-    if (cacheOnly && user) changeOfflineMix(user.id, arrangement.id, patch);
+    if (cacheOnly && user)
+      changeOfflineMix(user.id, arrangement.id, patch, preferenceApp);
     else writer.enqueue(patch);
   }
   const stems = arrangement.resources
@@ -108,6 +128,10 @@ export function RehearsalPlayer({
   const [loading, setLoading] = useState(false),
     [ready, setReady] = useState(false),
     [progress, setProgress] = useState(0);
+  const endCallback = useRef(onEnded);
+  endCallback.current = onEnded;
+  const reachedEnd = useRef(false);
+  const handledCue = useRef<number | undefined>(undefined);
   const [error, setError] = useState(""),
     [position, setPosition] = useState(0),
     [playing, setPlaying] = useState(false),
@@ -145,6 +169,7 @@ export function RehearsalPlayer({
             stem.id,
             {
               ...(mix[stem.id] ?? { volume: 1, muted: false }),
+              solo: soloTracks.has(stem.id),
               ...(routes[stem.id] && routes[stem.id] !== "default"
                 ? { route: parseRoute(routes[stem.id]) }
                 : {}),
@@ -177,6 +202,13 @@ export function RehearsalPlayer({
         setPlaying(engine.current.playing);
         setBuffering(engine.current.buffering);
         if (engine.current.runtimeError) setError(engine.current.runtimeError);
+        const finished =
+          !engine.current.playing &&
+          !engine.current.buffering &&
+          engine.current.duration > 0 &&
+          engine.current.position >= engine.current.duration;
+        if (finished && !reachedEnd.current) endCallback.current?.();
+        reachedEnd.current = finished;
       }
     }, 100);
     return () => {
@@ -198,11 +230,11 @@ export function RehearsalPlayer({
     if (ready) engine.current?.setSoloTracks(soloTracks);
   }, [ready, soloTracks]);
   function toggleSolo(id: string) {
-    setSoloTracks((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+    const next = new Set(soloTracks);
+    const solo = !next.delete(id);
+    if (solo) next.add(id);
+    setSoloTracks(next);
+    saveMix({ resourceId: id, solo });
   }
   async function load(restore = recovery.current) {
     const current = ++generation.current;
@@ -232,7 +264,11 @@ export function RehearsalPlayer({
       if (!user)
         throw new Error(tr("Sign in before loading audio preferences."));
       const refreshed =
-        restore && !cacheOnly ? await reconnectPreferences(restore) : restore;
+        restore && !cacheOnly
+          ? await reconnectPreferences(restore, () =>
+              loadPartRoutes(preferenceApp),
+            )
+          : restore;
       controller.signal.throwIfAborted();
       const reuse = previous?.refreshOutputChannels() ?? false;
       if (!reuse) previous?.dispose();
@@ -254,6 +290,7 @@ export function RehearsalPlayer({
               arrangement.id,
               controller.signal,
               cacheOnly,
+              preferenceApp,
             ),
       ]);
       controller.signal.throwIfAborted();
@@ -275,6 +312,13 @@ export function RehearsalPlayer({
       setMasterMuted(preferences.arrangement.masterMuted);
       setDefaultRoutes(preferences.defaults);
       setMaster(settings.master);
+      setSoloTracks(
+        new Set(
+          stems
+            .filter(({ id }) => preferences.arrangement.tracks[id]?.solo)
+            .map(({ id }) => id),
+        ),
+      );
       setMix(
         Object.fromEntries(
           Object.entries(settings.tracks).map(([id, track]) => [
@@ -371,6 +415,19 @@ export function RehearsalPlayer({
     setPosition(0);
   }
   useChartAction("stop", stopPlayback);
+  useImperativeHandle(cueControls, () => ({
+    isActive: () =>
+      working || !!(engine.current?.playing || engine.current?.buffering),
+    stop: stopPlayback,
+    fade: (seconds) => engine.current?.fadeForCue(seconds) ?? null,
+  }));
+  useEffect(() => {
+    if (ready && playCue !== undefined && handledCue.current !== playCue) {
+      handledCue.current = playCue;
+      stopPlayback();
+      void act(play);
+    }
+  }, [ready, playCue]);
   function changeTrack(id: string, volume: number, muted: boolean) {
     setMix((previous) => ({ ...previous, [id]: { volume, muted } }));
     engine.current?.setTrack(id, volume, muted);
@@ -612,7 +669,10 @@ export function RehearsalPlayer({
           togglePlayback={() =>
             void act((p) => (playing ? p.pause() : play(p)))
           }
-          stopPlayback={stopPlayback}
+          stopPlayback={() => {
+            stopPlayback();
+            onStop?.();
+          }}
           seek={(seconds) => {
             setPosition(seconds);
             void act((p) => p.seek(seconds));

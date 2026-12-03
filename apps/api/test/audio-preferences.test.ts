@@ -43,8 +43,9 @@ test(
     }
     try {
       const music = await account(["songs"]),
-        a = await account(["charts"]),
-        b = await account(["charts"]);
+        a = await account(["charts", "slides"]),
+        b = await account(["charts"]),
+        slidesOnly = await account(["slides"]);
       const create = await app.inject({
         method: "POST",
         url: "/api/songs",
@@ -218,6 +219,104 @@ test(
           })
         ).statusCode,
         400,
+      );
+      const slidesMix = url + "?app=slides";
+      const slidesDefaults = "/api/audio-preferences?app=slides";
+      assert.equal(
+        (await app.inject({ url: slidesMix, headers: b })).statusCode,
+        403,
+      );
+      assert.equal(
+        (await app.inject({ url, headers: slidesOnly })).statusCode,
+        403,
+      );
+      assert.equal(
+        (await app.inject({ url: slidesMix, headers: slidesOnly })).statusCode,
+        200,
+      );
+      assert.equal(
+        (await app.inject({ url: url + "?app=other", headers: a })).statusCode,
+        400,
+      );
+      assert.deepEqual(
+        (await app.inject({ url: slidesMix, headers: a })).json(),
+        {
+          master: 1,
+          masterMuted: false,
+          tracks: {},
+        },
+      );
+      const slidesRoute = { kind: "mono", channel: 1 };
+      const independentChanges = await Promise.all([
+        app.inject({
+          method: "PATCH",
+          url: slidesDefaults,
+          headers: a,
+          payload: { part: "guide", route: slidesRoute },
+        }),
+        app.inject({
+          method: "PATCH",
+          url: slidesMix,
+          headers: a,
+          payload: {
+            resourceId,
+            volume: 0.9,
+            muted: false,
+            solo: true,
+            route: slidesRoute,
+          },
+        }),
+        app.inject({
+          method: "PATCH",
+          url: slidesMix,
+          headers: a,
+          payload: { master: 0.8 },
+        }),
+        app.inject({
+          method: "PATCH",
+          url: slidesMix,
+          headers: a,
+          payload: { masterMuted: true },
+        }),
+        app.inject({
+          method: "PATCH",
+          url,
+          headers: a,
+          payload: { resourceId, solo: false },
+        }),
+      ]);
+      assert.ok(
+        independentChanges.every(({ statusCode }) => statusCode === 200),
+      );
+      assert.deepEqual(
+        (await app.inject({ url: slidesMix, headers: a })).json(),
+        {
+          master: 0.8,
+          masterMuted: true,
+          tracks: {
+            [resourceId]: {
+              volume: 0.9,
+              muted: false,
+              solo: true,
+              route: slidesRoute,
+            },
+          },
+        },
+      );
+      assert.deepEqual((await app.inject({ url, headers: a })).json(), {
+        master: 0.65,
+        masterMuted: false,
+        tracks: { [resourceId]: { volume: 0.4, muted: true, solo: false } },
+      });
+      assert.deepEqual(
+        (await app.inject({ url: slidesDefaults, headers: a })).json(),
+        { routes: { guide: slidesRoute } },
+      );
+      assert.deepEqual(
+        (
+          await app.inject({ url: "/api/audio-preferences", headers: a })
+        ).json(),
+        { routes: { guide: { kind: "mono", channel: 3 } } },
       );
       const after = (
         await app.inject({ url: `/api/songs/${song.id}`, headers: b })

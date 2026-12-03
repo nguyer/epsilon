@@ -297,7 +297,10 @@ export const mediaAssets = pgTable(
   },
   (t) => [
     index("media_folder_assets_idx").on(t.folderId),
-    check("media_asset_kind", sql`${t.kind} in ('image','video','pdf')`),
+    check(
+      "media_asset_kind",
+      sql`${t.kind} in ('image','video','pdf','audio')`,
+    ),
     check("media_asset_bytes", sql`${t.bytes}>0`),
   ],
 );
@@ -356,15 +359,28 @@ export const slideThemeCatalog = pgTable("slide_theme_catalog", {
   revision: integer().notNull().default(1),
 });
 
-export const audioUserDefaults = pgTable("audio_user_defaults", {
-  userId: uuid("user_id")
-    .primaryKey()
-    .references(() => slideOperators.id, { onDelete: "cascade" }),
-  routes: jsonb("routes").notNull().default({}),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const audioUserDefaults = pgTable(
+  "audio_user_defaults",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => slideOperators.id, { onDelete: "cascade" }),
+    app: text("app", { enum: ["charts", "slides"] })
+      .notNull()
+      .default("charts"),
+    routes: jsonb("routes").notNull().default({}),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    primaryKey({
+      name: "audio_user_defaults_app_pk",
+      columns: [t.userId, t.app],
+    }),
+    check("audio_user_defaults_app", sql`${t.app} in ('charts','slides')`),
+  ],
+);
 export const audioArrangementPreferences = pgTable(
   "audio_arrangement_preferences",
   {
@@ -375,13 +391,24 @@ export const audioArrangementPreferences = pgTable(
     arrangementId: uuid("arrangement_id")
       .notNull()
       .references(() => arrangements.id, { onDelete: "cascade" }),
+    app: text("app", { enum: ["charts", "slides"] })
+      .notNull()
+      .default("charts"),
     data: jsonb("data").notNull().default({ master: 1, tracks: {} }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (t) => [
-    uniqueIndex("audio_arrangement_user_unique").on(t.userId, t.arrangementId),
+    uniqueIndex("audio_arrangement_user_app_unique").on(
+      t.userId,
+      t.arrangementId,
+      t.app,
+    ),
+    check(
+      "audio_arrangement_preferences_app",
+      sql`${t.app} in ('charts','slides')`,
+    ),
   ],
 );
 

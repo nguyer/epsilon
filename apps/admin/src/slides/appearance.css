@@ -1,3 +1,20 @@
+html:has(.slides-console[data-appearance="dark"]) {
+  background-color: #000;
+  color-scheme: dark;
+}
+html:has(.slides-console[data-appearance="light"]) {
+  background-color: #f2f2ef;
+  color-scheme: light;
+}
+.slides-console {
+  min-width: 0;
+  width: 100%;
+  overflow-x: clip;
+}
+.slides-console .slides-live {
+  border-inline-end: 0;
+}
+
 /* Controller appearance is scoped here; audience canvases retain their own colors. */
 .slides-app[data-appearance] {
   --surface: #f2f2ef;
@@ -139,11 +156,9 @@
   min-height: 90px;
 }
 .slides-app[data-appearance] .add-slide-circle,
-.slides-app[data-appearance] .remove-slide-x,
 .slides-app[data-appearance] .slide-drag-handle {
   border-radius: 50%;
 }
-.slides-app[data-appearance] .remove-slide-x,
 .slides-app[data-appearance] .slide-drag-handle {
   min-height: 32px;
 }
@@ -344,8 +359,10 @@
 }
 .editor-split {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
 }
 .slides-console[data-appearance] .editor-split .editor-preview {
@@ -401,8 +418,10 @@
   outline-offset: -2px;
 }
 .editor-slide-list {
+  min-width: 0;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   padding: 12px 20px 20px;
   -webkit-overflow-scrolling: touch;
@@ -727,7 +746,12 @@
 }
 .slides-console .slides-live .controller-clock {
   flex-shrink: 0;
-  margin-top: 4px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+.slides-console .slides-live .slides-live-timing {
+  flex-shrink: 0;
+  margin-block: 4px;
 }
 
 .slide-themes {

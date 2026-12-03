@@ -4,6 +4,7 @@ import {
   partRoutingInput,
   type ArrangementAudioPatch,
   type ArrangementAudioPreferences,
+  type AudioPreferenceApp,
   type PartRouting,
 } from "@church/music-model";
 export type SaveState = "saved" | "saving" | "error";
@@ -99,13 +100,14 @@ function token() {
   }
 }
 async function request<T>(
+  app: AudioPreferenceApp,
   path: string,
   method = "GET",
   body?: unknown,
   auth = token(),
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch(`/api/audio-preferences${path}`, {
+  const response = await fetch(`/api/audio-preferences${path}?app=${app}`, {
     method,
     signal,
     headers: {
@@ -121,9 +123,13 @@ async function request<T>(
     );
   return data;
 }
-const defaultsKey = (userId: string) => `epsilon.audio.defaults:${userId}`;
-const arrangementKey = (userId: string, id: string) =>
-  `epsilon.audio.mix:${userId}:${id}`;
+// Keep the existing Charts keys so previously downloaded tracks retain their mix.
+const cachePrefix = (app: AudioPreferenceApp) =>
+  app === "charts" ? "epsilon.audio" : "epsilon.audio.slides";
+const defaultsKey = (app: AudioPreferenceApp, userId: string) =>
+  `${cachePrefix(app)}.defaults:${userId}`;
+const arrangementKey = (app: AudioPreferenceApp, userId: string, id: string) =>
+  `${cachePrefix(app)}.mix:${userId}:${id}`;
 
 function readCached(key: string): unknown {
   try {
@@ -139,9 +145,13 @@ function writeCached(key: string, value: unknown) {
     /* Audio can play without a stored mix. */
   }
 }
-function cachedArrangement(userId: string, arrangementId: string) {
+function cachedArrangement(
+  app: AudioPreferenceApp,
+  userId: string,
+  arrangementId: string,
+) {
   const cached = arrangementAudioInput.safeParse(
-    readCached(arrangementKey(userId, arrangementId)),
+    readCached(arrangementKey(app, userId, arrangementId)),
   );
   return cached.success ? cached.data : arrangementAudioInput.parse({});
 }
@@ -149,8 +159,9 @@ export function changeOfflineMix(
   userId: string,
   arrangementId: string,
   patch: ArrangementAudioPatch,
+  app: AudioPreferenceApp = "charts",
 ) {
-  const mix = cachedArrangement(userId, arrangementId);
+  const mix = cachedArrangement(app, userId, arrangementId);
   if ("resourceId" in patch) {
     const { resourceId, route, ...changes } = patch;
     const track = { ...mix.tracks[resourceId], ...changes };
@@ -158,23 +169,28 @@ export function changeOfflineMix(
     else if (route !== undefined) track.route = route;
     mix.tracks[resourceId] = track;
   } else Object.assign(mix, patch);
-  writeCached(arrangementKey(userId, arrangementId), mix);
+  writeCached(arrangementKey(app, userId, arrangementId), mix);
 }
 
 const writers = new Map<string, PreferenceWriter>();
-export function preferenceWriter(userId: string, arrangementId: string) {
-  const key = `${userId}:${arrangementId}`;
+export function preferenceWriter(
+  userId: string,
+  arrangementId: string,
+  app: AudioPreferenceApp = "charts",
+) {
+  const key = arrangementKey(app, userId, arrangementId);
   let writer = writers.get(key);
   if (!writer) {
     const auth = token();
     writer = new PreferenceWriter(async (patch) => {
       const mix = await request<ArrangementAudioPreferences>(
+        app,
         `/arrangements/${arrangementId}`,
         "PATCH",
         patch,
         auth,
       );
-      writeCached(arrangementKey(userId, arrangementId), mix);
+      writeCached(arrangementKey(app, userId, arrangementId), mix);
     });
     writers.set(key, writer);
   }
@@ -185,26 +201,35 @@ export async function loadAudioPreferences(
   arrangementId: string,
   signal: AbortSignal,
   cacheOnly = false,
+  app: AudioPreferenceApp = "charts",
 ) {
   if (cacheOnly) {
     signal.throwIfAborted();
     const defaults = partRoutingInput.safeParse(
-      readCached(defaultsKey(userId)),
+      readCached(defaultsKey(app, userId)),
     );
     return {
       defaults: defaults.success ? defaults.data : {},
-      arrangement: cachedArrangement(userId, arrangementId),
+      arrangement: cachedArrangement(app, userId, arrangementId),
     };
   }
-  if (!(await preferenceWriter(userId, arrangementId).flush()))
+  if (!(await preferenceWriter(userId, arrangementId, app).flush()))
     throw new Error(
       tr(
         "Your latest audio preferences could not be saved. Check the connection and try loading again.",
       ),
     );
   const [defaults, arrangement] = await Promise.all([
-    request<{ routes: PartRouting }>("", "GET", undefined, undefined, signal),
+    request<{ routes: PartRouting }>(
+      app,
+      "",
+      "GET",
+      undefined,
+      undefined,
+      signal,
+    ),
     request<ArrangementAudioPreferences>(
+      app,
       `/arrangements/${arrangementId}`,
       "GET",
       undefined,
@@ -216,10 +241,17 @@ export async function loadAudioPreferences(
     defaults: partRoutingInput.parse(defaults.routes),
     arrangement: arrangementAudioInput.parse(arrangement),
   };
-  writeCached(defaultsKey(userId), preferences.defaults);
-  writeCached(arrangementKey(userId, arrangementId), preferences.arrangement);
+  writeCached(defaultsKey(app, userId), preferences.defaults);
+  writeCached(
+    arrangementKey(app, userId, arrangementId),
+    preferences.arrangement,
+  );
   return preferences;
 }
-export const loadPartRoutes = () => request<{ routes: PartRouting }>("");
-export const savePartRoute = (part: string, route: unknown) =>
-  request<{ routes: PartRouting }>("", "PATCH", { part, route });
+export const loadPartRoutes = (app: AudioPreferenceApp = "charts") =>
+  request<{ routes: PartRouting }>(app, "");
+export const savePartRoute = (
+  part: string,
+  route: unknown,
+  app: AudioPreferenceApp = "charts",
+) => request<{ routes: PartRouting }>(app, "", "PATCH", { part, route });

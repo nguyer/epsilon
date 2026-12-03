@@ -513,7 +513,7 @@
   grid-row: 1;
   min-width: 0;
 }
-.responsive-shell .slides-console .shared-slides-layout > .slides-work,
+.responsive-shell .slides-console .shared-slides-layout > .slides-center,
 .responsive-shell .slides-console .slide-themes > .theme-editor {
   grid-column: 2;
 }
@@ -555,6 +555,7 @@
     gap: 4px;
   }
   .responsive-shell .platform-app header .account-toolbar > button,
+  .responsive-shell .platform-app header .slides-audio-toolbar-slot > button,
   .responsive-shell .platform-app header .account-menu-toggle {
     width: 36px;
     height: 40px;

@@ -30,7 +30,11 @@ import {
   type MediaItem,
 } from "./media-selection";
 import { readMediaDrop } from "./media-drop-upload";
-import { validateMediaUpload, type MediaUploadSettings } from "./media-upload";
+import {
+  mediaAudioAccept,
+  validateMediaUpload,
+  type MediaUploadSettings,
+} from "./media-upload";
 import { MediaBreadcrumbs } from "./MediaBreadcrumbs";
 import { MediaThumbnail } from "./MediaThumbnail";
 import "./people.css";
@@ -557,7 +561,7 @@ export function MediaLibrary() {
                 type="file"
                 hidden
                 multiple
-                accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm,application/pdf,.pdf"
+                accept={`image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm,application/pdf,.pdf,${mediaAudioAccept}`}
                 onChange={(e) => {
                   const files = Array.from(e.target.files ?? []).map(
                     (file) => ({ file, path: [] }),
@@ -752,7 +756,9 @@ export function MediaLibrary() {
                                   ? tr("Video")
                                   : asset.kind === "pdf"
                                     ? tr("PDF")
-                                    : tr("Image")}{" "}
+                                    : asset.kind === "audio"
+                                      ? tr("Audio")
+                                      : tr("Image")}{" "}
                                 · {(asset.bytes / 1024 / 1024).toFixed(1)}{" "}
                                 {tr("MB")}
                               </small>

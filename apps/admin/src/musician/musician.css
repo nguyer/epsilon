@@ -1124,7 +1124,7 @@
   flex: 0 0 28px;
 }
 
-.musician-app .musician-player {
+:is(.musician-app, .slides-audio) .musician-player {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);

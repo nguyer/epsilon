@@ -10,7 +10,12 @@ import {
   type Resource,
 } from "@church/music-model";
 import { preferredRoute, playbackRoute } from "../src/audio/routing";
-import { PreferenceWriter } from "../src/audio/preferences";
+import {
+  changeOfflineMix,
+  loadAudioPreferences,
+  PreferenceWriter,
+  preferenceWriter,
+} from "../src/audio/preferences";
 test("filenames identify all requested parts, including aliases, numbered stems and Spanish accents", () => {
   const examples = {
     "01_Click.wav": "click",
@@ -209,4 +214,69 @@ test("failed mix saves retry automatically without replacing newer edits", async
   assert.equal(await writer.flush(), true);
   assert.deepEqual(saved, [{ master: 1.2 }]);
   assert.equal(writer.state, "saved");
+});
+
+test("offline mixes and pending writes are scoped independently for Charts and Slides", async () => {
+  const userId = "audio-fixture",
+    arrangementId = "00000000-0000-4000-8000-000000000002";
+  const resourceId = "00000000-0000-4000-8000-000000000003";
+  const cache = new Map<string, string>([
+    [
+      `epsilon.audio.mix:${userId}:${arrangementId}`,
+      JSON.stringify({ master: 0.5, tracks: {} }),
+    ],
+  ]);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => cache.get(key) ?? null,
+      setItem: (key: string, value: string) => cache.set(key, value),
+    },
+  });
+  try {
+    const signal = new AbortController().signal;
+    changeOfflineMix(
+      userId,
+      arrangementId,
+      { resourceId, solo: true, muted: true },
+      "slides",
+    );
+    changeOfflineMix(
+      userId,
+      arrangementId,
+      { resourceId, solo: false, volume: 0.8 },
+      "charts",
+    );
+    const charts = await loadAudioPreferences(
+      userId,
+      arrangementId,
+      signal,
+      true,
+    );
+    const slides = await loadAudioPreferences(
+      userId,
+      arrangementId,
+      signal,
+      true,
+      "slides",
+    );
+    assert.deepEqual(charts.arrangement, {
+      master: 0.5,
+      masterMuted: false,
+      tracks: { [resourceId]: { solo: false, volume: 0.8 } },
+    });
+    assert.deepEqual(slides.arrangement, {
+      master: 1,
+      masterMuted: false,
+      tracks: { [resourceId]: { solo: true, muted: true } },
+    });
+    assert.notEqual(
+      preferenceWriter(userId, arrangementId),
+      preferenceWriter(userId, arrangementId, "slides"),
+    );
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
 });

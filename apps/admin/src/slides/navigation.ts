@@ -38,21 +38,24 @@ export function moveSlide(
     show: false,
   };
 }
-export function arrowDirection(
-  event: {
-    key: string;
-    repeat: boolean;
-    altKey: boolean;
-    ctrlKey: boolean;
-    metaKey: boolean;
-    shiftKey: boolean;
-    defaultPrevented: boolean;
-  },
-  editing: boolean,
+type PresentationKeyEvent = {
+  key: string;
+  repeat: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  defaultPrevented: boolean;
+};
+export type PresentationKey = Direction | "exit-loop" | "black";
+
+export function presentationKey(
+  event: PresentationKeyEvent,
+  blocked: boolean,
   typing: boolean,
-): Direction | null {
+): PresentationKey | null {
   if (
-    editing ||
+    blocked ||
     typing ||
     event.repeat ||
     event.defaultPrevented ||
@@ -62,5 +65,52 @@ export function arrowDirection(
     event.shiftKey
   )
     return null;
-  return event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : null;
+  switch (event.key) {
+    case "ArrowRight":
+      return 1;
+    case "ArrowLeft":
+      return -1;
+    case "Enter":
+      return "exit-loop";
+    case "Escape":
+      return "black";
+    default:
+      return null;
+  }
+}
+
+export function arrowDirection(
+  event: PresentationKeyEvent,
+  editing: boolean,
+  typing: boolean,
+): Direction | null {
+  const key = presentationKey(event, editing, typing);
+  return key === 1 || key === -1 ? key : null;
+}
+
+export function loopKeys(dispatch: (key: PresentationKey) => void) {
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  function cancel() {
+    clearTimeout(pending);
+    pending = undefined;
+  }
+  return {
+    cancel,
+    handle(key: PresentationKey, looping: boolean) {
+      if (key === 1 && looping) {
+        if (pending === undefined) {
+          pending = setTimeout(() => {
+            pending = undefined;
+            dispatch(1);
+          }, 300);
+          return;
+        }
+        cancel();
+        dispatch("exit-loop");
+        return;
+      }
+      cancel();
+      if (key !== "exit-loop" || looping) dispatch(key);
+    },
+  };
 }

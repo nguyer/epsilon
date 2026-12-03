@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { AppIcon } from "./AppIcon";
 import "./sidebar-item-menu.css";
 
@@ -8,7 +8,11 @@ export type PopoverAction = {
   icon?: string;
   selected?: boolean;
   disabled?: boolean;
-} & ({ choose: () => void; href?: never } | { href: string; choose?: never });
+} & (
+  | { choose: () => void; href?: never; submenu?: never }
+  | { href: string; choose?: never; submenu?: never }
+  | { submenu: PopoverAction[]; choose?: never; href?: never }
+);
 
 export function SidebarItemMenu(props: {
   label: string;
@@ -38,6 +42,7 @@ export function ActionPopover({
 }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
+  const close = () => menu.current?.hidePopover();
   return (
     <>
       <button
@@ -79,46 +84,135 @@ export function ActionPopover({
         role="group"
         aria-label={label}
       >
-        {actions.map(
-          ({ id, label, icon, selected, disabled, choose, href }) => {
-            const contents = (
-              <>
-                {icon && icon !== "check" && <AppIcon name={icon} />}
-                {label}
-                {selected && (
-                  <span className="menu-item-check">
-                    <AppIcon name="check" />
-                  </span>
-                )}
-              </>
-            );
-            return href ? (
-              <a
-                key={id}
-                className="menu-item"
-                href={href}
-                onClick={() => menu.current?.hidePopover()}
-              >
-                {contents}
-              </a>
-            ) : (
-              <button
-                key={id}
-                type="button"
-                className="menu-item"
-                aria-pressed={selected}
-                disabled={disabled}
-                onClick={() => {
-                  menu.current?.hidePopover();
-                  choose?.();
-                }}
-              >
-                {contents}
-              </button>
-            );
-          },
-        )}
+        {actions.map((action) => (
+          <MenuItem key={action.id} action={action} close={close} />
+        ))}
       </div>
+    </>
+  );
+}
+
+function MenuItem({
+  action,
+  close,
+}: {
+  action: PopoverAction;
+  close: () => void;
+}) {
+  const { label, icon, selected, disabled, href, choose, submenu } = action;
+  const id = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const hasSubmenu = !!submenu;
+  useEffect(() => {
+    const button = trigger.current;
+    const child = panel.current;
+    const parent = button?.parentElement;
+    if (!button || !child || !parent) return;
+
+    let dismiss: ReturnType<typeof setTimeout> | undefined;
+    function cancelDismiss() {
+      clearTimeout(dismiss);
+      dismiss = undefined;
+    }
+    const onPointerOver = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse" || !(event.target instanceof Node))
+        return;
+      if (button.contains(event.target) || child.contains(event.target)) {
+        cancelDismiss();
+      } else if (dismiss === undefined && child.matches(":popover-open")) {
+        dismiss = setTimeout(() => {
+          dismiss = undefined;
+          child.hidePopover();
+        }, 500);
+      }
+    };
+    parent.addEventListener("pointerover", onPointerOver);
+    child.addEventListener("beforetoggle", cancelDismiss);
+    return () => {
+      cancelDismiss();
+      parent.removeEventListener("pointerover", onPointerOver);
+      child.removeEventListener("beforetoggle", cancelDismiss);
+    };
+  }, [hasSubmenu]);
+  function openSubmenu(trigger: HTMLButtonElement) {
+    const child = panel.current;
+    const parent = trigger.parentElement;
+    if (!child || !parent || child.matches(":popover-open")) return;
+    child.showPopover();
+    const row = trigger.getBoundingClientRect();
+    const bounds = parent.getBoundingClientRect();
+    const viewportWidth = document.documentElement.clientWidth;
+    const right = viewportWidth - bounds.right - 3;
+    const left = bounds.left - 3;
+    const width = child.offsetWidth;
+    const openRight = right >= width || right >= left;
+    const x = openRight ? bounds.right - 1 : bounds.left - width + 1;
+    child.style.left =
+      Math.max(4, Math.min(x, viewportWidth - width - 4)) + "px";
+    child.style.top =
+      Math.max(
+        4,
+        Math.min(row.top, window.innerHeight - child.offsetHeight - 4),
+      ) + "px";
+  }
+  const contents = (
+    <>
+      {icon && icon !== "check" && <AppIcon name={icon} />}
+      {label}
+      {(submenu || selected) && (
+        <span className="menu-item-check">
+          <AppIcon name={submenu ? "chevronRight" : "check"} />
+        </span>
+      )}
+    </>
+  );
+  if (href) {
+    return (
+      <a className="menu-item" href={href} onClick={close}>
+        {contents}
+      </a>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="menu-item"
+        aria-pressed={selected}
+        disabled={disabled}
+        ref={trigger}
+        popoverTarget={submenu ? id : undefined}
+        onPointerEnter={(event) => {
+          if (submenu && !disabled && event.pointerType === "mouse")
+            openSubmenu(event.currentTarget);
+        }}
+        onClick={(event) => {
+          if (!submenu) {
+            close();
+            choose?.();
+            return;
+          }
+          event.preventDefault();
+          openSubmenu(event.currentTarget);
+        }}
+      >
+        {contents}
+      </button>
+      {submenu && (
+        <div
+          id={id}
+          ref={panel}
+          popover="auto"
+          className="sidebar-item-menu sidebar-item-submenu menu-surface context-menu animated-picker"
+          role="group"
+          aria-label={label}
+        >
+          {submenu.map((item) => (
+            <MenuItem key={item.id} action={item} close={close} />
+          ))}
+        </div>
+      )}
     </>
   );
 }

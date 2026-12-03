@@ -1,7 +1,9 @@
 import { createContext, useEffect, useRef, useState } from "react";
 import {
+  countdownTextStyle,
   mediaUrl,
   mediaThumbnailUrl,
+  type CountdownPresentation,
   type SlideMedia,
   type SlideResources,
   type SlideStyle,
@@ -17,7 +19,11 @@ import {
   slideFont,
 } from "./presentation-font";
 
-type Frame = { style: SlideStyle; media?: SlideMedia };
+type Frame = {
+  style: SlideStyle;
+  media?: SlideMedia;
+  countdown?: CountdownPresentation;
+};
 function frameMedia(frame?: Frame) {
   if (!frame) return [];
   return [
@@ -87,6 +93,9 @@ export function usePresentationMedia(
   streamUncached = false,
 ) {
   const frameFont = frame && slideFont(frame.style);
+  const frameTimerFont =
+    frame?.countdown &&
+    slideFont(countdownTextStyle(frame.style, frame.countdown));
   const centerFont = centerStyle && slideFont(centerStyle);
   const currentMedia = frameMedia(frame);
   const assets = new Map<string, Asset>();
@@ -94,6 +103,7 @@ export function usePresentationMedia(
     if (url && !assets.has(url)) assets.set(url, { url, kind, urgent });
   }
   add(frameFont, "font", true);
+  add(frameTimerFont, "font", true);
   add(centerFont, "font", true);
   for (const media of currentMedia) add(mediaUrl(media), "media", true);
   for (const media of currentMedia) {
@@ -101,6 +111,7 @@ export function usePresentationMedia(
   }
   for (const item of resources) {
     add(slideFont(item.style), "font");
+    for (const font of item.countdownFonts ?? []) add(slideFont(font), "font");
     for (const media of item.media) {
       add(mediaUrl(media), "media");
       if (media.kind === "video") add(mediaThumbnailUrl(media), "media");
@@ -252,6 +263,7 @@ export function usePresentationMedia(
     centerReady: !centerFont || ready.has(centerFont),
     frameReady:
       (!frameFont || ready.has(frameFont)) &&
+      (!frameTimerFont || ready.has(frameTimerFont)) &&
       currentMedia.every((media) => ready.has(mediaUrl(media))),
     done: [...assets.keys()].filter((url) => ready.has(url)).length,
     total: assets.size,

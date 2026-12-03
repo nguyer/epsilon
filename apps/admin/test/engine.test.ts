@@ -1,3 +1,4 @@
+import { afterCueFade } from "../src/audio/cue-fade";
 import { chunkGuardFrames } from "../src/audio/chunk-playback";
 import { DeviceAudioStore } from "../src/audio/device-store";
 import { IDBFactory } from "fake-indexeddb";
@@ -28,6 +29,7 @@ type FakeNode = {
   connections: unknown[][];
   gain: {
     value: number;
+    cancelScheduledValues: (time: number) => void;
     setTargetAtTime: (value: number) => void;
     setValueAtTime: (...args: number[]) => void;
     linearRampToValueAtTime: (...args: number[]) => void;
@@ -50,6 +52,7 @@ class FakeContext {
       connections: [] as unknown[][],
       gain: {
         value: 1,
+        cancelScheduledValues: () => {},
         setTargetAtTime: (value: number) => {
           node.gain.value = value;
         },
@@ -962,6 +965,7 @@ test("mixed compressed/WAV stems do not restart compressed audio at chunk bounda
       new AbortController().signal,
       () => {},
     );
+    const nodesBeforePlayback = context.nodes.length;
     await engine.play();
     const compressed = () =>
       context.sources.filter(
@@ -979,14 +983,16 @@ test("mixed compressed/WAV stems do not restart compressed audio at chunk bounda
       1,
       "Buffered stems play as one continuous source even when other stems stream",
     );
-    const envelopes = context.nodes.filter(
-      (node) =>
-        node.kind === "gain" &&
-        node.connections.length === 1 &&
-        node.connections.some(
-          ([target]) => (target as FakeNode)?.kind === "gain",
-        ),
-    );
+    const envelopes = context.nodes
+      .slice(nodesBeforePlayback)
+      .filter(
+        (node) =>
+          node.kind === "gain" &&
+          node.connections.length === 1 &&
+          node.connections.some(
+            ([target]) => (target as FakeNode)?.kind === "gain",
+          ),
+      );
     assert.ok(envelopes.length > 1);
     engine.pause();
     assert.ok(envelopes.every((node) => node.connections.length === 0));
@@ -1048,4 +1054,55 @@ test("Charts keeps one outgoing song playing while the next starts on the shared
       Object.defineProperty(globalThis, "AudioContext", descriptor);
     else Reflect.deleteProperty(globalThis, "AudioContext");
   }
+});
+
+test("cue fades keep the output silent through teardown and restore gain on play", async (test) => {
+  const { engine, context } = await loaded();
+  try {
+    const output = context.nodes.find((node) =>
+      node.connections.some(([target]) => target === context.destination),
+    )!;
+    const setGain = test.mock.method(output.gain, "setValueAtTime");
+    const rampGain = test.mock.method(output.gain, "linearRampToValueAtTime");
+    await engine.play();
+    assert.equal(engine.fadeForCue(1), 11);
+    assert.equal(output.connections[0][0], context.destination);
+    assert.deepEqual(
+      rampGain.mock.calls.map(({ arguments: args }) => args),
+      [[0, 11]],
+    );
+    setGain.mock.resetCalls();
+    context.currentTime = 11.03;
+    engine.stop();
+    assert.equal(setGain.mock.callCount(), 0);
+    await engine.play();
+    assert.deepEqual(
+      setGain.mock.calls.map(({ arguments: args }) => args),
+      [[1, 11.03]],
+    );
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+
+test("cue fade completion follows the audio clock and can be cancelled", (test) => {
+  test.mock.timers.enable({ apis: ["setTimeout"] });
+  const clock = { currentTime: 10 };
+  const finish = test.mock.fn();
+  afterCueFade(clock, 11, finish);
+  clock.currentTime = 10.98;
+  test.mock.timers.tick(1025);
+  assert.equal(finish.mock.callCount(), 0);
+  clock.currentTime = 11;
+  test.mock.timers.tick(50);
+  assert.equal(finish.mock.callCount(), 0);
+  clock.currentTime = 11.03;
+  test.mock.timers.tick(50);
+  assert.equal(finish.mock.callCount(), 1);
+  const cancel = afterCueFade(clock, 12, finish);
+  cancel();
+  clock.currentTime = 13;
+  test.mock.timers.tick(1500);
+  assert.equal(finish.mock.callCount(), 1);
 });

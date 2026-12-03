@@ -123,12 +123,14 @@ export function MediaLayer({
   playing,
   silent = false,
   onReady,
+  onEnded,
 }: {
   media: MediaReference;
   background: boolean;
   playing: boolean;
   silent?: boolean;
   onReady?: () => void;
+  onEnded?: () => void;
 }) {
   const prepared = useContext(PresentationAssets);
   const original = mediaUrl(media);
@@ -193,6 +195,8 @@ export function MediaLayer({
   const videoHost = useRef<HTMLSpanElement>(null);
   const ready = useRef(onReady);
   ready.current = onReady;
+  const ended = useRef(onEnded);
+  ended.current = onEnded;
   useLayoutEffect(() => {
     if (media.kind !== "video" || !playing || !source || !videoHost.current)
       return;
@@ -211,6 +215,7 @@ export function MediaLayer({
     node.onloadeddata = frameReady;
     node.onplaying = frameReady;
     node.onerror = failed;
+    node.onended = () => ended.current?.();
     videoHost.current.appendChild(node);
     if (node.error) failed();
     if (node.readyState >= 2) frameReady();
@@ -232,6 +237,7 @@ export function MediaLayer({
       node.onloadeddata = null;
       node.onplaying = null;
       node.onerror = null;
+      node.onended = null;
       node.remove();
       video.current = null;
       releaseVideo(media, node, background, source);

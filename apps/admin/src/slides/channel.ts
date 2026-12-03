@@ -24,7 +24,12 @@ export type SlideEvent =
       record: RecordState;
       originClientId?: string;
     }
-  | { type: "presence"; serviceId: string; peers: Room["peers"] }
+  | {
+      type: "presence";
+      serviceId: string;
+      peers: Room["peers"];
+      audioDevice?: { name: string; clientId: string } | null;
+    }
   | {
       type: "confidence";
       serviceId: string;
@@ -39,6 +44,7 @@ export type SlideEvent =
     };
 type LiveCue = {
   revision: number;
+  automation?: "video" | "exit-loop";
   blank?: boolean;
   itemId?: string;
   slideId?: string;
@@ -64,21 +70,29 @@ export function applySnapshot(
   current: Room | null,
   incoming: Room | null,
 ): Room | null {
-  if (
-    current &&
-    incoming &&
-    current.service.id === incoming.service.id &&
-    current.service.revision > incoming.service.revision
-  )
+  if (!current || !incoming || current.service.id !== incoming.service.id)
+    return incoming;
+  if (current.service.revision > incoming.service.revision)
     return applyLive(current, incoming.live);
-  if (
-    current &&
-    incoming &&
-    current.service.id === incoming.service.id &&
-    current.live.revision > incoming.live.revision
-  )
-    return { ...incoming, live: current.live };
-  return incoming;
+  const savedAudio = new Map(current.items.map((item) => [item.id, item]));
+  return {
+    ...incoming,
+    live:
+      current.live.revision > incoming.live.revision
+        ? current.live
+        : incoming.live,
+    items: incoming.items.map((item) => {
+      const previous = savedAudio.get(item.id);
+      return previous &&
+        (previous.audioRevision ?? 0) > (item.audioRevision ?? 0)
+        ? {
+            ...item,
+            audioActions: previous.audioActions,
+            audioRevision: previous.audioRevision,
+          }
+        : item;
+    }),
+  };
 }
 export function openSlidesChannel(
   options: {
@@ -283,6 +297,22 @@ export function openSlidesChannel(
         cues.set(requestId, { timer, resolve, reject });
         current.send(JSON.stringify({ type: "take-live", requestId, cue }));
       });
+    },
+    audioDevice(active: boolean) {
+      if (
+        !ready ||
+        socket?.readyState !== 1 ||
+        subscription.role !== "controller" ||
+        !subscription.serviceId
+      )
+        return;
+      socket.send(
+        JSON.stringify({
+          type: "audio-device",
+          serviceId: subscription.serviceId,
+          active,
+        }),
+      );
     },
     selectService(serviceId: string | null) {
       if (

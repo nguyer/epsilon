@@ -5,6 +5,8 @@ const paths: Record<string, string> = {
   pedal: "M10 3h4v3h3l2 4v10H5V10l2-4h3ZM8 12h8m-8 4h8",
   chevronRight: "m9 6 6 6-6 6",
   back: "m14 5-7 7 7 7M7 12h14",
+  forward: "M4 12h16m-6-6 6 6-6 6",
+  loop: "M18 2l3 3-3 3M3 11V8a3 3 0 0 1 3-3h15M6 22l-3-3 3-3m15-3v3a3 3 0 0 1-3 3H3",
   transpose: "M8 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4",
   minus: "M5 12h14",
   close: "M6 6l12 12M18 6 6 18",

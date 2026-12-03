@@ -7,11 +7,16 @@ import {
   undoChange,
   reorderSlides,
   removeSlide,
+  duplicateSlide,
+  toggleSlideAudioCue,
   frameSlides,
   payload,
   type History,
 } from "../src/slides/editor-state";
 import {
+  audioActionOnSlide,
+  audioActionsFor,
+  slideAudioActionsInput,
   defaultStyle,
   lyricLines,
   lyricSlides,
@@ -274,4 +279,174 @@ test("the default autosave clock works with browser timer receiver rules", async
   writer.change("new");
   assert.equal(await writer.flush(), true);
   writer.dispose();
+});
+
+test("audio actions keep legacy attachments and only match live slides that still exist", () => {
+  const id = "88888888-8888-4888-8888-888888888888";
+  const item = {
+    id,
+    title: "Welcome",
+    kind: "other",
+    arrangementId: null,
+    sourceHash: "current",
+    audio: { source: "media", id },
+    record: record(1),
+    style: defaultStyle,
+    lines: [],
+    warnings: [],
+    slides: [
+      { id: "a", text: "First", section: "" },
+      { id: "b", text: "Last", section: "" },
+    ],
+  } satisfies DeckItem;
+  assert.deepEqual(audioActionsFor(item).playlist, [item.audio]);
+  assert.equal(slideAudioActionsInput.parse({}).loop, undefined);
+  const audioActions = slideAudioActionsInput.parse({
+    loop: true,
+    startSlideId: "a",
+    stopSlideId: "b",
+    fadeSeconds: 1.5,
+  });
+  assert.equal(audioActions.loop, true);
+  const configured = {
+    ...item,
+    audioActions,
+    slides: [...item.slides].reverse(),
+  };
+  assert.equal(audioActionOnSlide(configured, "a"), "start");
+  assert.equal(audioActionOnSlide(configured, "b"), "stop");
+  assert.equal(audioActionOnSlide({ ...configured, slides: [] }, "a"), null);
+  assert.equal(audioActionOnSlide({ ...configured, kind: "song" }, "a"), null);
+  assert.equal(
+    audioActionOnSlide(
+      {
+        ...configured,
+        kind: "song",
+        audioActions: { ...audioActions, sourceHash: "current" },
+      },
+      "a",
+    ),
+    "start",
+  );
+  assert.equal(
+    slideAudioActionsInput.safeParse({ startSlideId: "a", stopSlideId: "a" })
+      .success,
+    false,
+  );
+  assert.equal(
+    slideAudioActionsInput.safeParse({ fadeSeconds: 31 }).success,
+    false,
+  );
+});
+
+test("thumbnail operations copy slide content and toggle exclusive slide audio cues", () => {
+  const id = "88888888-8888-4888-8888-888888888888";
+  const media = { id, kind: "image" as const };
+  const item = {
+    id,
+    title: "Welcome",
+    kind: "other",
+    arrangementId: null,
+    sourceHash: "chart",
+    record: {
+      ...record(1),
+      data: { style: defaultStyle, slides: [{ id, text: "Welcome", media }] },
+    },
+    style: defaultStyle,
+    lines: [],
+    warnings: [],
+    slides: [{ id, text: "Welcome", media, section: "" }],
+  } satisfies DeckItem;
+  const frame = initialFrame(item);
+  const copy = duplicateSlide(item, frame, id, "another-slide");
+  assert.equal(copy.selected, "another-slide");
+  assert.deepEqual(copy.document.slides, [
+    { id, text: "Welcome", media },
+    { id: "another-slide", text: "Welcome", media },
+  ]);
+  assert.equal(frame.document.slides.length, 1);
+  assert.equal(
+    duplicateSlide({ ...item, kind: "song" }, frame, id, "another-slide"),
+    frame,
+  );
+  const draft = { playlist: [], fadeSeconds: 0 };
+  const start = toggleSlideAudioCue(draft, item, "start", id);
+  assert.equal(start.startSlideId, id);
+  const moved = toggleSlideAudioCue(start, item, "start", "another-slide");
+  assert.equal(moved.startSlideId, "another-slide");
+  const stop = toggleSlideAudioCue(moved, item, "stop", "another-slide");
+  assert.equal(stop.startSlideId, undefined);
+  assert.equal(stop.stopSlideId, "another-slide");
+  assert.deepEqual(
+    toggleSlideAudioCue(stop, item, "stop", "another-slide"),
+    draft,
+  );
+});
+
+test("Undo follows the edit order across audio actions and slide changes", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const audioActions = { playlist: [], fadeSeconds: 0, startSlideId: id };
+  const item = {
+    id,
+    title: "Welcome",
+    kind: "other",
+    arrangementId: null,
+    sourceHash: "",
+    record: {
+      ...record(1),
+      data: { style: defaultStyle, slides: [{ id, text: "Welcome" }] },
+    },
+    style: defaultStyle,
+    lines: [],
+    warnings: [],
+    slides: [{ id, text: "Welcome", section: "" }],
+    audioActions,
+  } satisfies DeckItem;
+  const original = initialFrame(item);
+  const withLoop = {
+    ...original,
+    document: {
+      ...original.document,
+      audioActions: { ...audioActions, loop: true },
+    },
+  };
+  const withoutSlide = removeSlide(item, withLoop, id);
+  let history = recordChange({ current: original, past: [] }, withLoop);
+  history = recordChange(history, withoutSlide);
+  assert.equal(history.current.document.audioActions?.startSlideId, undefined);
+  assert.equal(history.current.document.slides.length, 0);
+  assert.ok(!("audioActions" in payload(item, withLoop.document)));
+  history = undoChange(history);
+  assert.deepEqual(history.current, withLoop);
+  history = undoChange(history);
+  assert.deepEqual(history.current, original);
+});
+
+test("undoing an action during its save writes the restored action at the next revision", async () => {
+  const calls: { loop: boolean; revision: number }[] = [];
+  const c = clock();
+  let acknowledge!: (result: RecordState) => void;
+  const writer = new AutoSave(
+    0,
+    false,
+    (loop, revision) => {
+      calls.push({ loop, revision });
+      return revision === 0
+        ? new Promise((resolve) => {
+            acknowledge = resolve;
+          })
+        : Promise.resolve(record(revision + 1));
+    },
+    () => {},
+    c.clock,
+  );
+  writer.change(true);
+  const saving = writer.flush();
+  writer.change(false);
+  acknowledge(record(1));
+  assert.equal(await saving, true);
+  assert.deepEqual(calls, [
+    { loop: true, revision: 0 },
+    { loop: false, revision: 1 },
+  ]);
 });

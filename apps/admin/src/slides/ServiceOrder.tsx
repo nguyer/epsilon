@@ -6,7 +6,6 @@ import {
   DndContext,
   MouseSensor,
   TouchSensor,
-  KeyboardSensor,
   closestCenter,
   useSensor,
   useSensors,
@@ -16,7 +15,6 @@ import {
   SortableContext,
   useSortable,
   verticalListSortingStrategy,
-  sortableKeyboardCoordinates,
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -29,6 +27,7 @@ function OrderRow({
   disabled,
   canDuplicate,
   choose,
+  edit,
   duplicate,
   remove,
 }: {
@@ -37,11 +36,11 @@ function OrderRow({
   disabled: boolean;
   canDuplicate: boolean;
   choose: () => void;
+  edit: () => void;
   duplicate: () => void;
   remove: () => void;
 }) {
   const {
-    attributes,
     listeners,
     setNodeRef,
     setActivatorNodeRef,
@@ -57,8 +56,8 @@ function OrderRow({
     >
       <SidebarRow
         ref={setActivatorNodeRef}
-        {...attributes}
         {...listeners}
+        pointerSelectionOnly
         style={{ touchAction: "pan-y" }}
         selected={selected}
         title={item.title}
@@ -84,6 +83,7 @@ function OrderRow({
         <SidebarItemMenu
           label={tr("Actions for {v0}", { v0: item.title })}
           actions={[
+            { id: "edit", label: tr("Edit"), icon: "edit", choose: edit },
             {
               id: "duplicate",
               label: tr("Duplicate"),
@@ -109,6 +109,7 @@ export function ServiceOrder({
   canEdit,
   choose,
   add,
+  edit,
   duplicate,
   remove,
   reorder,
@@ -124,6 +125,7 @@ export function ServiceOrder({
   placeholder?: ReactNode;
   choose: (id: string) => void;
   add: () => void;
+  edit: (id: string) => void;
   duplicate: (id: string) => void;
   remove: (id: string) => void;
   reorder: (ids: string[], revision: number) => void;
@@ -132,9 +134,6 @@ export function ServiceOrder({
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, {
       activationConstraint: { delay: 250, tolerance: 8 },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
     }),
   );
   const drag = useRef<{ ids: string[]; revision: number } | null>(null);
@@ -180,6 +179,7 @@ export function ServiceOrder({
               disabled={!canEdit}
               canDuplicate={room.items.length < 200}
               choose={() => choose(item.id)}
+              edit={() => edit(item.id)}
               duplicate={() => duplicate(item.id)}
               remove={() => remove(item.id)}
             />
@@ -195,7 +195,7 @@ export function ServiceOrder({
           onClick={add}
         >
           <SlidesIcon name="add" />
-          {tr("Add item")}
+          {tr("Item")}
         </button>
       )}
     </aside>

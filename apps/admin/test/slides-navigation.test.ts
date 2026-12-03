@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import {
   moveSlide,
   arrowDirection,
+  presentationKey,
+  loopKeys,
+  type PresentationKey,
   type Cursor,
 } from "../src/slides/navigation";
 const items = [
@@ -130,4 +133,38 @@ test("keyboard navigation ignores typing, editing, held keys and shortcuts", () 
       null,
     );
   assert.equal(arrowDirection({ ...event, key: "Enter" }, false, false), null);
+});
+
+test("loop shortcuts distinguish paired and single right arrows", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const actions: PresentationKey[] = [];
+  const keys = loopKeys((action) => actions.push(action));
+  keys.handle(1, false);
+  keys.handle(1, true);
+  t.mock.timers.tick(200);
+  keys.handle(1, true);
+  t.mock.timers.tick(350);
+  assert.deepEqual(actions, [1, "exit-loop"]);
+  keys.handle(1, true);
+  t.mock.timers.tick(350);
+  assert.deepEqual(actions, [1, "exit-loop", 1]);
+  keys.handle(1, true);
+  keys.handle("black", true);
+  t.mock.timers.tick(350);
+  assert.deepEqual(actions, [1, "exit-loop", 1, "black"]);
+  const event = {
+    key: "Enter",
+    repeat: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    defaultPrevented: false,
+  };
+  assert.equal(presentationKey(event, false, false), "exit-loop");
+  assert.equal(
+    presentationKey({ ...event, key: "Escape" }, false, false),
+    "black",
+  );
+  assert.equal(presentationKey(event, true, false), null);
 });

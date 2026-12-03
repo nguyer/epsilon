@@ -9,6 +9,8 @@ import {
   connect,
   mediaAssets,
   mediaFolders,
+  resources,
+  songs,
   services,
   slideRecords,
   slideOperators,
@@ -16,6 +18,10 @@ import {
 import { defaultStyle } from "@church/slides-model";
 import { buildApp } from "./auth-fixture.js";
 import { mediaType } from "../src/modules/media.js";
+const wav = Buffer.from(
+  "524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000",
+  "hex",
+);
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVZkAAAAASUVORK5CYII=",
   "base64",
@@ -44,6 +50,15 @@ test("projection uploads identify supported file signatures and reject unsupport
     { kind: "image", mime: "image/svg+xml" },
   );
   assert.equal(mediaType(Buffer.from("RIFF0000WAVEaudio")), null);
+  assert.deepEqual(mediaType(wav), { kind: "audio", mime: "audio/wav" });
+  assert.deepEqual(mediaType(Buffer.from("ID3")), {
+    kind: "audio",
+    mime: "audio/mpeg",
+  });
+  assert.deepEqual(mediaType(Buffer.from("0000ftypM4A ")), {
+    kind: "audio",
+    mime: "audio/mp4",
+  });
   assert.equal(mediaType(Buffer.from("garbage")), null);
 });
 test(
@@ -59,6 +74,7 @@ test(
       assetIds: string[] = [],
       recordKeys: string[] = [];
     let serviceId = "",
+      songId = "",
       token = "";
     const auth = () => ({ authorization: `Bearer ${token}` });
     async function call(method: any, url: string, payload?: unknown) {
@@ -279,6 +295,41 @@ test(
           .rawPayload,
         png,
       );
+      const audioForm = multipart(wav, "welcome.wav");
+      const audioUpload = await app.inject({
+        method: "POST",
+        url: `/api/media/assets?folderId=${child.id}`,
+        ...audioForm,
+        headers: { ...audioForm.headers, ...auth() },
+      });
+      assert.equal(audioUpload.statusCode, 201, audioUpload.body);
+      const audioAsset = audioUpload.json();
+      assetIds.push(audioAsset.id);
+      const audio = { source: "media", id: audioAsset.id };
+      assert.equal(audioAsset.kind, "audio");
+      for (const [kind, expected] of [
+        ["audio", true],
+        ["slides", false],
+        ["visual", false],
+        ["all", true],
+      ] as const) {
+        const result = await call(
+          "GET",
+          `/api/media?folderId=${child.id}&kind=${kind}`,
+        );
+        assert.equal(
+          result.assets.some((a: { id: string }) => a.id === audio.id),
+          expected,
+        );
+      }
+      const audioContent = `/api/media/assets/${audio.id}/content`;
+      assert.equal((await app.inject({ url: audioContent })).statusCode, 401);
+      const audioRead = await app.inject({
+        url: audioContent,
+        headers: { ...auth(), range: "bytes=0-11" },
+      });
+      assert.equal(audioRead.statusCode, 206);
+      assert.deepEqual(audioRead.rawPayload, wav.subarray(0, 12));
       let plan = await call("POST", "/api/services", {
         title: name,
         serviceDate: "2026-11-22",
@@ -304,11 +355,20 @@ test(
         sourceHash: "",
         data: {
           style: { ...defaultStyle, backgroundMedia },
+          audio,
           slides: [{ id: slideId, text: "", media }, ...pdfPages],
         },
       });
       let room = await call("GET", path);
       assert.deepEqual(room.items[0].slides[0].media, media);
+      assert.deepEqual(room.items[0].audio, audio);
+      await call("PATCH", `/api/media/assets/${audio.id}`, {
+        name: "New welcome.wav",
+      });
+      assert.equal(
+        (await call("GET", `/api/media/assets/${audio.id}/audio`)).name,
+        "New welcome.wav",
+      );
       assert.deepEqual(
         room.items[0].slides
           .slice(1)
@@ -324,6 +384,7 @@ test(
       });
       const live = await call("GET", `/api/slides/output/${serviceId}`);
       assert.deepEqual(live.output.media, media);
+      assert.equal(live.output.audio, undefined);
       assert.deepEqual(live.output.style.backgroundMedia, backgroundMedia);
       await call("PUT", `${path}/live`, { revision: 1, blank: true });
       assert.deepEqual(
@@ -343,6 +404,22 @@ test(
         media,
         "Editing does not rewrite live snapshot",
       );
+      assert.equal((await call("GET", path)).items[0].audio, undefined);
+      const invalidAudio = await app.inject({
+        method: "PUT",
+        url: `${path}/items/${itemId}`,
+        headers: auth(),
+        payload: {
+          revision: 2,
+          sourceHash: "",
+          data: {
+            style: defaultStyle,
+            slides: [],
+            audio: { source: "media", id: asset.id },
+          },
+        },
+      });
+      assert.equal(invalidAudio.statusCode, 400);
       const invalid = await app.inject({
         method: "PUT",
         url: `${path}/items/${itemId}`,
@@ -363,8 +440,94 @@ test(
         },
       });
       assert.equal(invalid.statusCode, 400);
+      const song = await call("POST", "/api/songs", { title: name });
+      songId = song.id;
+      const arrangementId = song.arrangements[0].id;
+      await c.db.insert(resources).values({
+        arrangementId,
+        kind: "stem",
+        musicalKey: "F",
+        name: "Click.wav",
+        storageKey: `${name}-stem`,
+        mime: "audio/wav",
+        bytes: wav.length,
+      });
+      const fromSongs = {
+        source: "songs",
+        songId,
+        arrangementId,
+        trackId: "multitrack:F",
+      };
+      await call("PUT", `${path}/items/${itemId}`, {
+        revision: 2,
+        sourceHash: "",
+        data: {
+          style: defaultStyle,
+          slides: [{ id: slideId, text: "Start audio" }],
+          audio: fromSongs,
+        },
+      });
+      assert.deepEqual((await call("GET", path)).items[0].audio, fromSongs);
+      const wrongKey = await app.inject({
+        method: "PUT",
+        url: `${path}/items/${itemId}`,
+        headers: auth(),
+        payload: {
+          revision: 3,
+          sourceHash: "",
+          data: {
+            style: defaultStyle,
+            slides: [],
+            audio: { ...fromSongs, trackId: "multitrack:G" },
+          },
+        },
+      });
+      assert.equal(wrongKey.statusCode, 400);
+      const audioActionsPath = path + "/items/" + itemId + "/audio-actions";
+      const actions = {
+        playlist: [audio, fromSongs],
+        startSlideId: slideId,
+        fadeSeconds: 1.5,
+      };
+      recordKeys.push("audio:" + itemId);
+      const savedActions = await call("PUT", audioActionsPath, {
+        revision: 0,
+        data: actions,
+      });
+      assert.equal(savedActions.revision, 1);
+      const cueRoom = await call("GET", path);
+      assert.deepEqual(cueRoom.items[0].audioActions, actions);
+      assert.equal(cueRoom.items[0].record.revision, 3);
+      assert.equal(
+        (
+          await app.inject({
+            method: "PUT",
+            url: audioActionsPath,
+            headers: auth(),
+            payload: {
+              revision: 1,
+              data: { ...actions, stopSlideId: randomUUID() },
+            },
+          })
+        ).statusCode,
+        409,
+      );
+      const duplicate = await call(
+        "POST",
+        path + "/plan-items/" + itemId + "/duplicate",
+        { revision: cueRoom.service.revision },
+      );
+      const copied = duplicate.items.find(
+        (row: { id: string }) => row.id !== itemId,
+      );
+      recordKeys.push("item:" + copied.id, "audio:" + copied.id);
+      assert.deepEqual(copied.audioActions, actions);
       await app.close();
       app = await buildApp(c.db, dir);
+      assert.deepEqual(
+        (await call("GET", path)).items[0].audioActions,
+        actions,
+      );
       assert.deepEqual(
         (await call("GET", `/api/slides/output/${serviceId}`)).output.media,
         media,
@@ -377,6 +540,7 @@ test(
           .where(inArray(slideRecords.key, recordKeys));
       if (serviceId)
         await c.db.delete(services).where(eq(services.id, serviceId));
+      if (songId) await c.db.delete(songs).where(eq(songs.id, songId));
       if (assetIds.length)
         await c.db.delete(mediaAssets).where(inArray(mediaAssets.id, assetIds));
       for (const id of folderIds.reverse())

@@ -14,12 +14,22 @@ export function MediaThumbnail({
   className?: string;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
-  return media.kind === "pdf" || failed === media.id ? (
+  return media.kind === "pdf" ||
+    media.kind === "audio" ||
+    failed === media.id ? (
     <span
       className={`media-thumbnail-fallback ${className}`}
       aria-hidden="true"
     >
-      <SlidesIcon name={media.kind === "video" ? "video" : "other"} />
+      <SlidesIcon
+        name={
+          media.kind === "video"
+            ? "video"
+            : media.kind === "audio"
+              ? "song"
+              : "other"
+        }
+      />
     </span>
   ) : (
     <img

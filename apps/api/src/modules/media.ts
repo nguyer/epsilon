@@ -23,7 +23,9 @@ const uuid = z.string().uuid();
 const folderQuery = z
   .object({
     folderId: uuid.optional(),
-    kind: z.enum(["all", "visual", "image", "video"]).default("all"),
+    kind: z
+      .enum(["all", "slides", "visual", "image", "video", "audio"])
+      .default("all"),
   })
   .strict();
 const fail = (statusCode: number, message: string) =>
@@ -58,6 +60,30 @@ export function mediaType(bytes: Buffer) {
   if (/^%PDF-[0-9]\.[0-9]/.test(bytes.toString("ascii", 0, 8)))
     return { kind: "pdf", mime: "application/pdf" };
   if (looksLikeSvg(bytes)) return { kind: "image", mime: "image/svg+xml" };
+  if (
+    bytes.length >= 20 &&
+    bytes.toString("ascii", 0, 4) === "RIFF" &&
+    bytes.toString("ascii", 8, 12) === "WAVE"
+  )
+    return { kind: "audio", mime: "audio/wav" };
+  if (bytes.toString("ascii", 0, 4) === "fLaC")
+    return { kind: "audio", mime: "audio/flac" };
+  if (
+    bytes.toString("ascii", 0, 4) === "OggS" &&
+    (bytes.includes(Buffer.from("OpusHead")) ||
+      bytes.includes(Buffer.from("vorbis")))
+  )
+    return { kind: "audio", mime: "audio/ogg" };
+  if (
+    bytes.toString("ascii", 0, 3) === "ID3" ||
+    (bytes[0] === 0xff &&
+      (bytes[1] & 0xe0) === 0xe0 &&
+      (bytes[1] & 0x06) !== 0 &&
+      (bytes[1] & 0x18) !== 0x08)
+  )
+    return { kind: "audio", mime: "audio/mpeg" };
+  if (bytes.toString("ascii", 4, 12) === "ftypM4A ")
+    return { kind: "audio", mime: "audio/mp4" };
   return null;
 }
 export async function validateMedia(
@@ -189,7 +215,9 @@ export async function mediaLibrary(
         (a) =>
           query.kind === "all" ||
           a.kind === query.kind ||
-          (query.kind === "visual" && a.kind !== "pdf"),
+          (query.kind === "slides" && a.kind !== "audio") ||
+          (query.kind === "visual" &&
+            (a.kind === "image" || a.kind === "video")),
       ),
       breadcrumbs,
     };
@@ -257,11 +285,8 @@ export async function mediaLibrary(
       limits: { fileSize: limit + 1 },
       throwFileSizeLimit: false,
     });
-    if (!file) throw fail(400, "Choose an image, video or PDF to upload.");
-    if (file.mimetype.startsWith("audio/")) {
-      file.file.resume();
-      throw fail(415, "Choose an image, video or PDF.");
-    }
+    if (!file)
+      throw fail(400, "Choose an image, video, PDF or audio file to upload.");
     const id = randomUUID(),
       path = join(directory, id);
     let bytes = 0,
@@ -301,7 +326,7 @@ export async function mediaLibrary(
       if (!type || !bytes)
         throw fail(
           415,
-          "Choose a PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF file.",
+          "Choose a PNG, JPEG, GIF, WebP, SVG, MP4, WebM, PDF, MP3, WAV, M4A, FLAC or Ogg audio file.",
         );
       const name =
         file.filename
@@ -349,6 +374,23 @@ export async function mediaLibrary(
     }
   });
   app.get<{ Params: { id: string } }>(
+    "/api/media/assets/:id/audio",
+    async (req) => {
+      await operator(req);
+      const [asset] = await db
+        .select({ id: mediaAssets.id, name: mediaAssets.name })
+        .from(mediaAssets)
+        .where(
+          and(
+            eq(mediaAssets.id, uuid.parse(req.params.id)),
+            eq(mediaAssets.kind, "audio"),
+          ),
+        );
+      if (!asset) throw fail(404, "Audio track is unavailable.");
+      return asset;
+    },
+  );
+  app.get<{ Params: { id: string } }>(
     "/api/media/assets/:id/content",
     async (req, reply) => {
       const id = uuid.parse(req.params.id),
@@ -357,6 +399,7 @@ export async function mediaLibrary(
           .from(mediaAssets)
           .where(eq(mediaAssets.id, id));
       if (!asset) throw fail(404, "Media not found.");
+      if (asset.kind === "audio") await operator(req);
       const path = join(directory, id);
       const file = await stat(path).catch(() => null);
       if (!file) throw fail(404, "Media file not found.");
@@ -364,7 +407,12 @@ export async function mediaLibrary(
         .header("Content-Type", asset.mime)
         .header("X-Content-Type-Options", "nosniff")
         .header("Accept-Ranges", "bytes")
-        .header("Cache-Control", "public, max-age=31536000, immutable");
+        .header(
+          "Cache-Control",
+          asset.kind === "audio"
+            ? "private, no-store"
+            : "public, max-age=31536000, immutable",
+        );
       if (asset.mime === "application/pdf")
         reply.header("Content-Disposition", "attachment");
       if (asset.mime === "image/svg+xml")

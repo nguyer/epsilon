@@ -61,6 +61,7 @@ export function ServiceSelector({
               <div>
                 {groups[group.key].map((service) => (
                   <SidebarRow
+                    pointerSelectionOnly
                     key={service.id}
                     title={service.title}
                     selected={selected === service.id}
@@ -90,6 +91,7 @@ export function ServiceSelector({
               .sort((a, b) => a.title.localeCompare(b.title))
               .map((service) => (
                 <SidebarRow
+                  pointerSelectionOnly
                   key={service.id}
                   title={service.title}
                   selected={selected === service.id}

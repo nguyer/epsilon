@@ -1,3 +1,4 @@
+import { countdownText } from "@church/slides-model";
 import { t as tr } from "../i18n";
 import { useKeepAwake } from "../useKeepAwake";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -40,7 +41,18 @@ export function ConfidenceCanvas({
   }, []);
   const scale = Math.min(size.width / 1280, size.height / 720);
   const { rows, next, font } = confidenceLayout(
-    output,
+    output.countdownAt === undefined
+      ? output
+      : {
+          ...output,
+          lines: [
+            output.countdownLabels?.above,
+            countdownText(output.countdownAt, now),
+            output.countdownLabels?.below,
+          ]
+            .flatMap((value) => (value?.trim() ? value.split("\n") : []))
+            .map((text) => ({ text, chords: [] })),
+        },
     size.width,
     size.height,
   );

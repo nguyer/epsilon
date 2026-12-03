@@ -15,7 +15,108 @@ export const slideMediaReference = z.union([
     .strict(),
 ]);
 export type SlideMedia = z.infer<typeof slideMediaReference>;
-export type MediaAssetReference = Pick<SlideMedia, "id" | "kind">;
+export type MediaAssetReference = {
+  id: string;
+  kind: SlideMedia["kind"] | "audio";
+};
+export const slideAudioInput = z.discriminatedUnion("source", [
+  z.object({ source: z.literal("media"), id: z.uuid() }).strict(),
+  z
+    .object({
+      source: z.literal("songs"),
+      songId: z.uuid(),
+      arrangementId: z.uuid(),
+      trackId: z.union([z.uuid(), z.string().regex(/^multitrack:[A-G][b#]?$/)]),
+    })
+    .strict(),
+]);
+export type SlideAudio = z.infer<typeof slideAudioInput>;
+export const maxAudioTracks = 30;
+const seconds = z.number().int().min(1).max(86400);
+const slideReference = z.string().min(1).max(100);
+const slideTimingInput = z
+  .object({
+    advanceSeconds: seconds.optional(),
+    videoEnd: z.enum(["hold", "advance", "black"]).optional(),
+    countdown: z
+      .object({
+        mode: z.enum(["duration", "service"]),
+        seconds,
+        advance: z.boolean(),
+        above: z.string().max(2000).optional(),
+        below: z.string().max(2000).optional(),
+        style: z.lazy(() => countdownStyleInput).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type SlideTiming = z.infer<typeof slideTimingInput>;
+export type CountdownPresentation = Pick<
+  NonNullable<SlideTiming["countdown"]>,
+  "above" | "below" | "style"
+>;
+export type SlideAutomation = {
+  videoStartedAt?: number;
+  at?: number;
+  videoEnd?: "advance" | "black";
+  loop?: { position: number; length: number };
+};
+export type AutomationReason = "timer" | "video" | "exit-loop";
+export type SlideTarget =
+  { itemId: string; slideId: string } | { itemId?: string; blank: boolean };
+export const slideAudioActionsInput = z
+  .object({
+    playlist: z.array(slideAudioInput).max(maxAudioTracks).default([]),
+    loop: z.boolean().optional(),
+    timing: z
+      .object({
+        slides: z
+          .record(slideReference, slideTimingInput)
+          .refine((slides) => Object.keys(slides).length <= 500),
+        loop: z
+          .object({ first: slideReference, last: slideReference, seconds })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
+    startSlideId: z.string().min(1).max(100).optional(),
+    stopSlideId: z.string().min(1).max(100).optional(),
+    fadeSeconds: z.number().min(0).max(30).default(0),
+    sourceHash: z.string().max(100).optional(),
+  })
+  .strict()
+  .refine(
+    (data) => !data.startSlideId || data.startSlideId !== data.stopSlideId,
+    "Choose different slides for start and stop.",
+  );
+export type SlideAudioActions = z.infer<typeof slideAudioActionsInput>;
+export function audioActionsFor(item: DeckItem): SlideAudioActions {
+  return (
+    item.audioActions ?? {
+      playlist: item.audio ? [item.audio] : [],
+      fadeSeconds: 0,
+    }
+  );
+}
+export function audioActionOnSlide(
+  item: DeckItem,
+  slideId: string | null,
+): "start" | "stop" | null {
+  const actions = audioActionsFor(item);
+  if (
+    !slideId ||
+    (item.kind === "song" && actions.sourceHash !== item.sourceHash) ||
+    !item.slides.some((slide) => slide.id === slideId)
+  )
+    return null;
+  return actions.stopSlideId === slideId
+    ? "stop"
+    : actions.startSlideId === slideId
+      ? "start"
+      : null;
+}
 export const mediaUrl = (media: Pick<MediaAssetReference, "id">) =>
   `/api/media/assets/${media.id}/content`;
 export const mediaThumbnailUrl = (media: Pick<MediaAssetReference, "id">) =>
@@ -96,6 +197,7 @@ const slideFontInput = z.preprocess(
 export const transitionTypes = ["cut", "fade", "fade-through"] as const;
 const transitionType = z.enum(transitionTypes);
 const transitionMs = z.number().int().min(0).max(5000);
+export const slideFontSizeRange = { min: 24, max: 200 } as const;
 const styleSchema = z
   .object({
     linesPerSlide: z.number().int().min(1).max(8).default(4),
@@ -103,7 +205,12 @@ const styleSchema = z
     contentTransitionMs: transitionMs.default(500),
     backgroundTransition: transitionType.default("fade"),
     backgroundTransitionMs: transitionMs.default(1000),
-    fontSize: z.number().int().min(24).max(100).default(56),
+    fontSize: z
+      .number()
+      .int()
+      .min(slideFontSizeRange.min)
+      .max(slideFontSizeRange.max)
+      .default(56),
     font: slideFontInput.default(defaultSlideFont),
     allCaps: z.boolean().default(false),
     bold: z.boolean().default(false),
@@ -139,6 +246,16 @@ const styleSchema = z
     breaks: z.array(z.number().int().min(1).max(10000)).max(1000).default([]),
   })
   .strict();
+const countdownStyleInput = z
+  .object({
+    font: slideFontInput.optional(),
+    fontSize: styleSchema.shape.fontSize.removeDefault().optional(),
+    fontWeight: styleSchema.shape.fontWeight.removeDefault().optional(),
+    bold: z.boolean().optional(),
+    italic: z.boolean().optional(),
+    foreground: styleSchema.shape.foreground.removeDefault().optional(),
+  })
+  .strict();
 export const styleInput = z.preprocess((value) => {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const data = value as Record<string, unknown>;
@@ -148,6 +265,17 @@ export const styleInput = z.preprocess((value) => {
   return value;
 }, styleSchema);
 export type SlideStyle = z.infer<typeof styleInput>;
+export function countdownTextStyle(
+  style: SlideStyle,
+  countdown: CountdownPresentation,
+): SlideStyle {
+  return {
+    ...style,
+    font: "cmg-mono-digits",
+    fontWeight: 700,
+    ...countdown.style,
+  };
+}
 export const defaultStyle = styleInput.parse({});
 export function resolvedFontWeight(style: Partial<SlideStyle>) {
   return (
@@ -278,6 +406,8 @@ export function themeChanges(
 export type ChordAt = { column: number; chord: string };
 export type ConfidenceLine = { text: string; chords: ChordAt[] };
 export type ConfidenceState = {
+  countdownAt?: number | null;
+  countdownLabels?: Pick<CountdownPresentation, "above" | "below">;
   lines: ConfidenceLine[];
   nextLine: string;
   nextChords?: ChordAt[];
@@ -572,6 +702,7 @@ export function lyricSlides(lines: LyricLine[], style: SlideStyle) {
 export const maxCustomSlides = 50;
 export const customInput = z
   .object({
+    audio: slideAudioInput.optional(),
     slides: z
       .array(
         z
@@ -612,6 +743,11 @@ export type DeckItem = {
   title: string;
   kind: string;
   arrangementId: string | null;
+  songId?: string | null;
+  scheduledKey?: string | null;
+  audio?: SlideAudio;
+  audioActions?: SlideAudioActions;
+  audioRevision?: number;
   sourceHash: string;
   lines: LyricLine[];
   warnings: string[];
@@ -620,6 +756,9 @@ export type DeckItem = {
   style: SlideStyle;
 };
 export type OutputState = {
+  countdownAt?: number | null;
+  countdown?: CountdownPresentation;
+  automation?: SlideAutomation;
   media?: SlideMedia;
   itemId: string | null;
   slideId: string | null;
@@ -653,6 +792,7 @@ export function blackoutOutput(
   return {
     ...previous,
     blank: cue.blank,
+    automation: cue.blank ? undefined : previous.automation,
     blackoutTransition: {
       contentTransition,
       contentTransitionMs,
@@ -669,6 +809,7 @@ export type Room = {
     title: string;
     revision: number;
     archivedAt: string | null;
+    startsAt?: number;
   };
   items: DeckItem[];
   live: RecordState;
@@ -808,15 +949,192 @@ export function confidenceForSlide(
   };
 }
 export function confidenceOutput(output: OutputState): ConfidenceState {
-  return (
-    output.confidence ?? {
-      lines: output.text
-        ? output.text.split("\n").map((text) => ({ text, chords: [] }))
-        : [],
-      nextLine: "",
-      itemStartedAt: null,
-    }
+  const confidence = output.confidence ?? {
+    lines: output.text
+      ? output.text.split("\n").map((text) => ({ text, chords: [] }))
+      : [],
+    nextLine: "",
+    itemStartedAt: null,
+  };
+  return !output.blank && output.countdownAt !== undefined
+    ? {
+        ...confidence,
+        countdownAt: output.countdownAt,
+        countdownLabels: output.countdown && {
+          above: output.countdown.above,
+          below: output.countdown.below,
+        },
+      }
+    : confidence;
+}
+
+export function countdownText(at: number | null, now: number) {
+  if (at === null) return "--:--";
+  const seconds = Math.max(0, Math.ceil((at - now) / 1000));
+  const parts = [Math.floor(seconds / 60) % 60, seconds % 60];
+  if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
+  return parts.map((part) => String(part).padStart(2, "0")).join(":");
+}
+
+export function itemTiming(item: DeckItem) {
+  const actions = audioActionsFor(item);
+  if (item.kind !== "song" || actions.sourceHash === item.sourceHash)
+    return actions.timing;
+}
+
+export function loopRange(item: DeckItem) {
+  const loop = itemTiming(item)?.loop;
+  if (!loop) return;
+  const first = item.slides.findIndex(({ id }) => id === loop.first);
+  const last = item.slides.findIndex(({ id }) => id === loop.last);
+  if (first >= 0 && last >= first)
+    return { first, last, seconds: loop.seconds };
+}
+
+export function outputForSlide(
+  room: Room,
+  item: DeckItem,
+  slide: Slide,
+  previous: OutputState,
+  now = Date.now(),
+): OutputState {
+  const timing = itemTiming(item)?.slides[slide.id];
+  const range = loopRange(item);
+  const index = item.slides.findIndex(({ id }) => id === slide.id);
+  const loop =
+    range && index >= range.first && index <= range.last
+      ? {
+          position: index - range.first + 1,
+          length: range.last - range.first + 1,
+        }
+      : undefined;
+  const countdown = timing?.countdown;
+  const countdownAt = countdown
+    ? countdown.mode === "duration"
+      ? now + countdown.seconds * 1000
+      : (room.service.startsAt ?? null)
+    : undefined;
+  const laterItems = room.items.slice(
+    room.items.findIndex(({ id }) => id === item.id) + 1,
   );
+  const hasNext =
+    !!loop ||
+    index < item.slides.length - 1 ||
+    laterItems.some((entry) => entry.slides.length > 0);
+  const videoEnd =
+    slide.media?.kind === "video" &&
+    (timing?.videoEnd === "black" ||
+      (timing?.videoEnd === "advance" && hasNext))
+      ? timing.videoEnd
+      : undefined;
+  const seconds = timing?.advanceSeconds ?? (loop ? range?.seconds : undefined);
+  const at = !hasNext
+    ? undefined
+    : countdown
+      ? countdown.advance && countdownAt != null
+        ? Math.max(now + 1000, countdownAt)
+        : undefined
+      : videoEnd || seconds === undefined
+        ? undefined
+        : now + seconds * 1000;
+  const confidence = confidenceForSlide(
+    room.items,
+    item.id,
+    slide.id,
+    previous,
+  );
+  if (
+    range &&
+    loop &&
+    index === range.last &&
+    (at !== undefined || videoEnd === "advance")
+  ) {
+    const first = item.slides[range.first];
+    const firstLine = confidenceForSlide(
+      room.items,
+      item.id,
+      first.id,
+      previous,
+    ).lines[0];
+    confidence.nextLine = firstLine?.text ?? "";
+    confidence.nextChords = firstLine?.chords;
+  }
+  return {
+    itemId: item.id,
+    slideId: slide.id,
+    text: slide.text,
+    media: slide.media,
+    style: item.style,
+    blank: false,
+    ...(countdown && countdownAt !== undefined
+      ? {
+          countdownAt,
+          countdown: {
+            above: countdown.above,
+            below: countdown.below,
+            style: countdown.style,
+          },
+        }
+      : {}),
+    ...(at !== undefined || videoEnd || loop
+      ? {
+          automation: {
+            at,
+            videoEnd,
+            loop,
+            ...(videoEnd ? { videoStartedAt: now } : {}),
+          },
+        }
+      : {}),
+    confidence,
+  };
+}
+
+export function automationTarget(
+  room: Room,
+  output: OutputState,
+  reason: AutomationReason,
+  now = Date.now(),
+): SlideTarget | undefined {
+  const action = output.automation;
+  if (
+    !action ||
+    output.blank ||
+    room.service.archivedAt ||
+    room.service.isTemplate
+  )
+    return;
+  const index = room.items.findIndex(({ id }) => id === output.itemId);
+  const item = room.items[index];
+  const position =
+    item?.slides.findIndex(({ id }) => id === output.slideId) ?? -1;
+  if (!item || position < 0) return;
+  const range = loopRange(item);
+  const loop =
+    action.loop && range && position >= range.first && position <= range.last
+      ? range
+      : undefined;
+  if (reason === "exit-loop" && !loop) return;
+  if (reason === "timer" && (action.at === undefined || action.at > now))
+    return;
+  if (reason === "video") {
+    if (item.slides[position].media?.kind !== "video" || !action.videoEnd)
+      return;
+    if (action.videoEnd === "black") return { blank: true, itemId: item.id };
+  }
+  const next =
+    reason === "exit-loop" && loop
+      ? loop.last + 1
+      : loop && loop.last === position
+        ? loop.first
+        : position + 1;
+  const slide = item.slides[next];
+  if (slide) return { itemId: item.id, slideId: slide.id };
+  const nextItem = room.items
+    .slice(index + 1)
+    .find((entry) => entry.slides.length);
+  if (nextItem) return { itemId: nextItem.id, slideId: nextItem.slides[0].id };
+  if (reason === "exit-loop") return { blank: true, itemId: item.id };
 }
 export function audienceOutput(output: OutputState): OutputState {
   const { confidence, ...audience } = output;
@@ -836,17 +1154,34 @@ export type SlideResources = {
   id: string;
   style: SlideStyle;
   media: SlideMedia[];
+  countdownFonts?: Pick<
+    SlideStyle,
+    "font" | "bold" | "fontWeight" | "italic"
+  >[];
 }[];
 export function slideResources(items: DeckItem[]): SlideResources {
-  return items.map((item) => ({
-    id: item.id,
-    style: item.style,
-    media: [
-      ...new Map(
-        [item.style.backgroundMedia, ...item.slides.map((s) => s.media)]
-          .filter((m): m is SlideMedia => !!m)
-          .map((m) => [m.id, m]),
-      ).values(),
-    ],
-  }));
+  return items.map((item) => {
+    const timing = itemTiming(item);
+    const countdownFonts = item.slides.flatMap(({ id }) => {
+      const timer = timing?.slides[id]?.countdown;
+      if (!timer?.style) return [];
+      const { font, bold, fontWeight, italic } = countdownTextStyle(
+        item.style,
+        timer,
+      );
+      return [{ font, bold, fontWeight, italic }];
+    });
+    return {
+      id: item.id,
+      style: item.style,
+      ...(countdownFonts.length ? { countdownFonts } : {}),
+      media: [
+        ...new Map(
+          [item.style.backgroundMedia, ...item.slides.map((s) => s.media)]
+            .filter((m): m is SlideMedia => !!m)
+            .map((m) => [m.id, m]),
+        ).values(),
+      ],
+    };
+  });
 }

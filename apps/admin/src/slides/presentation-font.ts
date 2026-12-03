@@ -5,7 +5,9 @@ import {
 } from "@church/slides-model";
 import { cachedAsset, transaction } from "./asset-store.js";
 
-export function slideFont(style: SlideStyle) {
+export function slideFont(
+  style: Pick<SlideStyle, "font" | "bold" | "fontWeight" | "italic">,
+) {
   const family = googleFontFamily(style.font);
   if (!family) return;
   return (
