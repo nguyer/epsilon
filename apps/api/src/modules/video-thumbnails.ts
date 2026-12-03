@@ -14,6 +14,14 @@ export function createVideoThumbnails(
   ) => Promise<void> = async (_id, temporary, destination) => {
     await rename(temporary, destination);
   },
+  source: (
+    video: Video,
+  ) => Promise<{ path: string; release: () => Promise<void> }> = async (
+    video,
+  ) => ({
+    path: join(directory, "projection", video.id),
+    release: async () => {},
+  }),
 ) {
   const running = new Map<string, Promise<string>>();
   const waiting: (() => void)[] = [];
@@ -22,6 +30,7 @@ export function createVideoThumbnails(
     const folder = join(directory, "thumbnails");
     await mkdir(folder, { recursive: true });
     const temporary = join(folder, `${video.id}.${randomUUID()}.tmp`);
+    const input = await source(video);
     try {
       await execute(
         "ffmpeg",
@@ -40,7 +49,7 @@ export function createVideoThumbnails(
           "-f",
           video.mime === "video/mp4" ? "mov" : "matroska",
           "-i",
-          join(directory, "projection", video.id),
+          input.path,
           "-map",
           "0:v:0",
           "-frames:v",
@@ -67,6 +76,7 @@ export function createVideoThumbnails(
       return destination;
     } finally {
       await unlink(temporary).catch(() => {});
+      await input.release();
     }
   }
   function pump() {

@@ -9,7 +9,7 @@ import { people, peopleAuth } from "./modules/people.js";
 import Fastify from "fastify";
 import { RequestLogging } from "./request-logging.js";
 import multipart from "@fastify/multipart";
-import { sql } from "drizzle-orm";
+import { createReadinessCheck } from "./readiness.js";
 import type { Database } from "@church/database";
 import { ZodError } from "zod";
 import { mediaManagement } from "./modules/media-management.js";
@@ -17,9 +17,10 @@ import { library } from "./modules/library.js";
 import { slideFonts } from "./modules/slide-fonts.js";
 import { slides } from "./modules/slides.js";
 import { planning } from "./modules/planning.js";
+import { mediaQuotaBytes } from "./storage-quota.js";
 import { trustedProxies, booleanSetting } from "./runtime-config.js";
 export async function buildApp(db: Database, mediaDir: string) {
-  trustedProxies();
+  mediaQuotaBytes();
   booleanSetting("COOKIE_SECURE");
   booleanSetting("DISABLE_PUBLIC_REGISTRATION");
   const app = Fastify({
@@ -96,9 +97,10 @@ export async function buildApp(db: Database, mediaDir: string) {
       .send({ message: message("The request could not be completed") });
   });
   app.get("/api/health", async () => ({ status: "ok" }));
+  const checkReadiness = createReadinessCheck(db);
   app.get("/api/ready", async (_req, reply) => {
     try {
-      await db.execute(sql`select 1`);
+      await checkReadiness();
       return { status: "ok" };
     } catch {
       return reply.code(503).send({ status: "unavailable" });

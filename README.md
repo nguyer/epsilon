@@ -855,3 +855,7 @@ unused shell versions can be reclaimed safely. A normal homepage navigation or
 refresh uses the current online app; cached Charts navigation remains available
 offline. This prevents an older worker from holding the dashboard on a build that
 does not show current assignments. Downloaded service/audio data is not cleared.
+
+## Kubernetes and hosted deployments
+
+See the [public Helm chart](charts/epsilon/README.md) for single-replica Kubernetes deployment and the [storage and operations guide](docs/storage-operations.md) for S3, quotas, administrator initialization, and backup integration. Docker Compose remains supported with its existing defaults.

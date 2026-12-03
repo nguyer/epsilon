@@ -16,11 +16,11 @@ import {
 } from "@church/music-model";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { mkdir, stat, unlink } from "node:fs/promises";
+import { createMediaStorage, temporaryMediaFile } from "../storage.js";
+import { enforceStorageQuota } from "../storage-quota.js";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { createReadStream, createWriteStream } from "node:fs";
-import { join } from "node:path";
+import { createWriteStream } from "node:fs";
 const id = z.string().uuid();
 const songActive = sql`exists(select 1 from ${songs} where ${songs.id}=${arrangements.songId} and ${songs.deletedAt} is null)`;
 const parentActive = sql`exists(select 1 from ${arrangements} inner join ${songs} on ${songs.id}=${arrangements.songId} where ${arrangements.id}=${resources.arrangementId} and ${arrangements.deletedAt} is null and ${songs.deletedAt} is null)`;
@@ -29,6 +29,7 @@ export async function library(
   db: Database,
   mediaDir: string,
 ) {
+  const storage = createMediaStorage(mediaDir);
   libraryTagRoutes(app, db);
   app.get("/api/songs/charts", async () => {
     const rows = await db
@@ -349,8 +350,8 @@ export async function library(
     if (!allowed.includes(mime))
       return reply.code(400).send({ message: "Unsupported file type" });
     const storageKey = randomUUID();
-    await mkdir(mediaDir, { recursive: true });
-    const path = join(mediaDir, storageKey);
+    const temporary = await temporaryMediaFile();
+    const path = temporary.path;
     let bytes = 0,
       prefix = Buffer.alloc(0);
     try {
@@ -386,7 +387,9 @@ export async function library(
         seconds && Number.isFinite(seconds) && seconds <= 14400
           ? Math.ceil(seconds)
           : null;
+      await storage.putFile(storageKey, path, mime);
       const row = await db.transaction(async (tx) => {
+        await enforceStorageQuota(tx, bytes);
         const [arr] = await tx
           .select({ id: arrangements.id, musicalKey: arrangements.musicalKey })
           .from(arrangements)
@@ -435,8 +438,10 @@ export async function library(
       });
       return reply.code(201).send(row);
     } catch (e) {
-      await unlink(path).catch(() => {});
+      await storage.delete(storageKey).catch(() => {});
       throw e;
+    } finally {
+      await temporary.release();
     }
   });
   app.patch<{ Params: { id: string } }>(
@@ -525,8 +530,7 @@ export async function library(
           ),
         );
       if (!row) return reply.code(404).send({ message: "Resource not found" });
-      const path = join(mediaDir, row.storageKey),
-        size = (await stat(path)).size;
+      const size = await storage.size(row.storageKey);
       reply.header("Accept-Ranges", "bytes");
       let start = 0,
         end = size - 1;
@@ -564,7 +568,9 @@ export async function library(
           `attachment; filename*=UTF-8''${encodeURIComponent(row.name)}`,
         )
         .type(row.mime)
-        .send(createReadStream(path, size ? { start, end } : undefined));
+        .send(
+          await storage.read(row.storageKey, size ? { start, end } : undefined),
+        );
     },
   );
 }

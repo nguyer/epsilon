@@ -26,14 +26,12 @@ export async function bootstrapAdmin(
         .length
     )
       return false; // Never reset credentials or promote an existing account.
-    await tx
-      .insert(slideOperators)
-      .values({
-        name,
-        passwordHash,
-        userType: "Admin",
-        mustChangePassword: true,
-      });
+    await tx.insert(slideOperators).values({
+      name,
+      passwordHash,
+      userType: "Admin",
+      mustChangePassword: true,
+    });
     return true;
   });
 }

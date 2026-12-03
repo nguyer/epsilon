@@ -1,3 +1,9 @@
+import {
+  createMediaStorage,
+  temporaryMediaFile,
+  materialize,
+} from "../storage.js";
+import { enforceStorageQuota } from "../storage-quota.js";
 import { createVideoThumbnails } from "./video-thumbnails.js";
 import { looksLikeSvg, prepareSvg, svgMaxBytes, svgPolicy } from "./svg.js";
 import { getMediaUploadSettings } from "./media-upload-settings.js";
@@ -6,14 +12,7 @@ import { mediaAssets, mediaFolders, type Database } from "@church/database";
 import { eq, isNull, asc, and, sql } from "drizzle-orm";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import {
-  mkdir,
-  unlink,
-  stat,
-  readFile,
-  writeFile,
-  rename,
-} from "node:fs/promises";
+import { mkdir, stat, readFile, writeFile, rename } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -110,7 +109,7 @@ export async function mediaLibrary(
   mediaDir: string,
   operator: (req: FastifyRequest) => Promise<unknown>,
 ) {
-  const directory = join(mediaDir, "projection");
+  const storage = createMediaStorage(mediaDir);
   const thumbnails = createVideoThumbnails(
     mediaDir,
     async (id, temporary, destination) => {
@@ -129,6 +128,7 @@ export async function mediaLibrary(
         await rename(temporary, destination);
       });
     },
+    async (video) => materialize(storage, `projection/${video.id}`),
   );
   app.get<{ Params: { id: string } }>(
     "/api/media/assets/:id/thumbnail",
@@ -287,12 +287,13 @@ export async function mediaLibrary(
     });
     if (!file)
       throw fail(400, "Choose an image, video, PDF or audio file to upload.");
-    const id = randomUUID(),
-      path = join(directory, id);
+    const id = randomUUID();
+    const temporary = await temporaryMediaFile();
+    const path = temporary.path;
     let bytes = 0,
       prefix = Buffer.alloc(0);
-    await mkdir(directory, { recursive: true });
     try {
+      await mkdir(join(mediaDir, "projection"), { recursive: true });
       await pipeline(
         file.file,
         new Transform({
@@ -334,7 +335,9 @@ export async function mediaLibrary(
           .at(-1)
           ?.replace(/[\x00-\x1f]/g, "")
           .slice(0, 200) || "Untitled media";
+      await storage.putFile(`projection/${id}`, path, type.mime);
       const asset = await db.transaction(async (tx) => {
+        await enforceStorageQuota(tx, bytes);
         await tx.execute(sql`select pg_advisory_xact_lock(9273421)`);
         if (
           folderId &&
@@ -369,8 +372,10 @@ export async function mediaLibrary(
       }
       return reply.code(201).send(asset);
     } catch (e) {
-      await unlink(path).catch(() => {});
+      await storage.delete(`projection/${id}`).catch(() => {});
       throw e;
+    } finally {
+      await temporary.release();
     }
   });
   app.get<{ Params: { id: string } }>(
@@ -400,8 +405,18 @@ export async function mediaLibrary(
           .where(eq(mediaAssets.id, id));
       if (!asset) throw fail(404, "Media not found.");
       if (asset.kind === "audio") await operator(req);
-      const path = join(directory, id);
-      const file = await stat(path).catch(() => null);
+      const key = `projection/${id}`;
+      const file = await storage
+        .size(key)
+        .then((size) => ({ size }))
+        .catch((error) => {
+          if (
+            error.code === "ENOENT" ||
+            error.$metadata?.httpStatusCode === 404
+          )
+            return null;
+          throw error;
+        });
       if (!file) throw fail(404, "Media file not found.");
       reply
         .header("Content-Type", asset.mime)
@@ -446,10 +461,10 @@ export async function mediaLibrary(
           .code(206)
           .header("Content-Range", `bytes ${start}-${end}/${file.size}`)
           .header("Content-Length", end - start + 1);
-        return reply.send(createReadStream(path, { start, end }));
+        return reply.send(await storage.read(key, { start, end }));
       }
       reply.header("Content-Length", file.size);
-      return reply.send(createReadStream(path));
+      return reply.send(await storage.read(key));
     },
   );
 }

@@ -118,3 +118,29 @@ test("both public registration routes can be closed before first account", async
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("slow readiness probes share one query and recover after an outage", async () => {
+  const { createReadinessCheck } = await import("../src/readiness.js");
+  let calls = 0,
+    resolve: () => void = () => {};
+  const db = {
+    execute: () => {
+      calls++;
+      return new Promise<void>((done) => {
+        resolve = done;
+      });
+    },
+  } as unknown as Database;
+  const check = createReadinessCheck(db, 20);
+  const result = await Promise.allSettled([check(), check()]);
+  assert.ok(result.every((r) => r.status === "rejected"));
+  assert.equal(calls, 1);
+  const recovery = check();
+  resolve();
+  await recovery;
+  const next = check();
+  await Promise.resolve();
+  resolve();
+  await next;
+  assert.equal(calls, 2);
+});

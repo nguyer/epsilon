@@ -12,8 +12,8 @@ import {
 } from "@church/database";
 import { and, eq, isNull, isNotNull, inArray, asc, sql } from "drizzle-orm";
 import { z } from "zod";
-import { unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { createMediaStorage, FilesystemStorage } from "../storage.js";
+import { storageUsage, mediaQuotaBytes } from "../storage-quota.js";
 import type { peopleAuth } from "./people.js";
 const uuid = z.string().uuid();
 const name = z
@@ -46,6 +46,17 @@ export async function mediaManagement(
   directory: string,
   auth: ReturnType<typeof peopleAuth>,
 ) {
+  const storage = createMediaStorage(directory);
+  app.get("/api/media/storage", async (req) => {
+    const actor = await auth.operator(req);
+    if (actor.userType !== "Admin")
+      throw fail(403, "Only Admins can view storage usage.");
+    return {
+      usedBytes: await storageUsage(db),
+      quotaBytes: mediaQuotaBytes() ?? null,
+    };
+  });
+
   const manage = (req: import("fastify").FastifyRequest) =>
     auth.requireApps(req, "media");
   const hasSongs = (u: { userType: string; appAccess: string[] }) =>
@@ -672,7 +683,10 @@ export async function mediaManagement(
       )
         continue;
       try {
-        await unlink(join(directory, entry.key));
+        // Thumbnails are a regenerable local cache for both storage drivers.
+        if (entry.key.startsWith("thumbnails/"))
+          await new FilesystemStorage(directory).delete(entry.key);
+        else await storage.delete(entry.key);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") continue;
       }

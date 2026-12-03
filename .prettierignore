@@ -5,3 +5,6 @@ pnpm-lock.yaml
 packages/database/drizzle/meta
 data
 work
+
+# Helm Go templates are validated by Helm, not the YAML formatter.
+charts/epsilon/templates/
