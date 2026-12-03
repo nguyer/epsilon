@@ -17,8 +17,13 @@ import { library } from "./modules/library.js";
 import { slideFonts } from "./modules/slide-fonts.js";
 import { slides } from "./modules/slides.js";
 import { planning } from "./modules/planning.js";
+import { trustedProxies, booleanSetting } from "./runtime-config.js";
 export async function buildApp(db: Database, mediaDir: string) {
+  trustedProxies();
+  booleanSetting("COOKIE_SECURE");
+  booleanSetting("DISABLE_PUBLIC_REGISTRATION");
   const app = Fastify({
+    trustProxy: trustedProxies(),
     logger: process.env.NODE_ENV !== "test",
     logController: new RequestLogging(),
     bodyLimit: 1024 * 1024,

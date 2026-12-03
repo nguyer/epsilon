@@ -1,3 +1,4 @@
+import { booleanSetting } from "../runtime-config.js";
 import { canSeeService } from "./service-visibility.js";
 import {
   getMediaUploadSettings,
@@ -22,7 +23,7 @@ const ordinarySessionMs = 8 * 3600000;
 const rememberedSessionMs = 30 * 24 * 3600000;
 const renewWithinMs = 7 * 24 * 3600000;
 const sessionCookie = (token: string, expiresAt: Date) =>
-  `church_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000))}`;
+  `church_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000))}${booleanSetting("COOKIE_SECURE") ? "; Secure" : ""}`;
 export const appNames = [
   "plans",
   "slides",
@@ -179,7 +180,9 @@ export async function people(
           .where(eq(systemSettings.id, "church"))
       )[0]?.present,
     ),
-    setup: !(await db.select({ id: users.id }).from(users).limit(1)).length,
+    setup:
+      !booleanSetting("DISABLE_PUBLIC_REGISTRATION") &&
+      !(await db.select({ id: users.id }).from(users).limit(1)).length,
   }));
   app.get("/api/auth/me", async (req, reply) => {
     const u = await auth.operator(req, true);
@@ -233,6 +236,11 @@ export async function people(
   const attempts = new Map<string, { count: number; until: number }>();
   for (const action of ["login", "register"]) {
     const handler = async (req: FastifyRequest, reply: any) => {
+      if (
+        action === "register" &&
+        booleanSetting("DISABLE_PUBLIC_REGISTRATION")
+      )
+        return fail(403, "Public registration is disabled.");
       const now = Date.now();
       for (const [k, v] of attempts) if (v.until < now) attempts.delete(k);
       const a = attempts.get(req.ip) ?? { count: 0, until: now + 60000 };
@@ -299,10 +307,7 @@ export async function people(
     const token = auth.token(req);
     if (token)
       await db.delete(sessions).where(eq(sessions.tokenHash, hash(token)));
-    reply.header(
-      "Set-Cookie",
-      "church_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
-    );
+    reply.header("Set-Cookie", sessionCookie("", new Date(0)));
     return { ok: true };
   };
   app.post("/api/auth/logout", logout);
@@ -555,7 +560,7 @@ export async function people(
     const path = req.url.split("?")[0];
     if (
       !path.startsWith("/api/") ||
-      /^\/api\/(health|runtime|auth(?:\/|$))/.test(path) ||
+      /^\/api\/(health|ready|runtime|auth(?:\/|$))/.test(path) ||
       path.startsWith("/api/slides/auth/") ||
       path.startsWith("/api/slides/output/") ||
       (path === "/api/slides/fonts/face" &&

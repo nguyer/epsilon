@@ -1,12 +1,21 @@
 import { migrate } from "drizzle-orm/postgres-js/migrator";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
 import { fileURLToPath } from "node:url";
-import { connect } from "./index.js";
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
-const connection = connect(process.env.DATABASE_URL);
+// One non-expiring connection holds the session lock across Drizzle's transaction.
+// Requires a direct connection or session pooling, never transaction pooling.
+const client = postgres(process.env.DATABASE_URL, {
+  max: 1,
+  idle_timeout: 0,
+  max_lifetime: 0,
+});
 try {
-  await migrate(connection.db, {
+  await client`select pg_advisory_lock(824109)`;
+  await migrate(drizzle(client), {
     migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)),
   });
 } finally {
-  await connection.close();
+  // Closing the connection also releases its lock, including on migration failure.
+  await client.end();
 }
