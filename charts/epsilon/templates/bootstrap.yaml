@@ -25,7 +25,7 @@ spec:
         - name: bootstrap
           image: {{ include "epsilon.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: [node, --import, tsx, apps/api/src/bootstrap-admin.ts]
+          command: [node, dist/bootstrap-admin.js]
           securityContext: {{- include "epsilon.containerSecurity" . | nindent 12 }}
           env:
             {{- include "epsilon.databaseEnv" . | nindent 12 }}

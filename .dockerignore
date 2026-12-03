@@ -13,3 +13,10 @@ work
 .github
 .codex
 .agents
+
+# These are not inputs to either production build stage.
+docs
+charts
+**/test
+**/*.test.*
+scripts/smoke-*

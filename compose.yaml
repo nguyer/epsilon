@@ -15,7 +15,7 @@ services:
       retries: 3
   migrate:
     build: .
-    command: ["node", "--import", "tsx", "packages/database/src/migrate.ts"]
+    command: ["node", "dist/migrate.js"]
     environment:
       DATABASE_URL: postgres://church:${POSTGRES_PASSWORD:-church}@db:5432/church
     depends_on:

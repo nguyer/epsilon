@@ -19,7 +19,7 @@ services:
     image: ${EPSILON_IMAGE:-ghcr.io/nguyer/epsilon:edge}
     init: true
     restart: "no"
-    command: ["node", "--import", "tsx", "packages/database/src/migrate.ts"]
+    command: ["node", "dist/migrate.js"]
     environment:
       DATABASE_URL: postgres://church:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment file}@db:5432/church
     healthcheck:

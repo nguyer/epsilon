@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "turbo dev",
-    "build": "turbo build",
+    "build": "turbo build && pnpm build:runtime",
     "typecheck": "turbo typecheck",
     "test": "turbo test && node --test scripts/device-preview.test.mjs",
     "device:preview": "node scripts/device-preview.mjs",
@@ -15,10 +15,14 @@
     "db:migrate": "pnpm --filter @church/database migrate",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:helm": "node scripts/test-helm.mjs"
+    "test:helm": "node scripts/test-helm.mjs",
+    "build:runtime": "node scripts/build-runtime.mjs",
+    "build:web": "pnpm --filter @church/admin exec vite build",
+    "test:packaging": "node --test scripts/packaging.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "esbuild": "^0.25.12",
     "prettier": "^3.6.0",
     "tsx": "^4.20.0",
     "turbo": "^2.5.0",

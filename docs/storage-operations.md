@@ -46,7 +46,7 @@ with a mounted Secret file and DATABASE_URL configured:
 
 ```sh
 BOOTSTRAP_ADMIN_NAME=admin BOOTSTRAP_ADMIN_PASSWORD_FILE=/run/secrets/password \
-  node --import tsx apps/api/src/bootstrap-admin.ts
+  node dist/bootstrap-admin.js
 ```
 
 Password files may have one trailing line ending. Use 16–200 characters. The command

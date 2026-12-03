@@ -24,7 +24,7 @@ spec:
         - name: migrate
           image: {{ include "epsilon.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: [node, --import, tsx, packages/database/src/migrate.ts]
+          command: [node, dist/migrate.js]
           securityContext: {{- include "epsilon.containerSecurity" . | nindent 12 }}
           env: {{- include "epsilon.databaseEnv" . | nindent 12 }}
           resources: {{- toYaml .Values.resources | nindent 12 }}

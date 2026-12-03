@@ -6,7 +6,20 @@ GitHub Actions builds the application and publishes it to `ghcr.io/nguyer/epsilo
 
 The **Checks** workflow runs on pushes, pull requests, and manual **Run workflow** requests. Before publication it runs formatting, migrations twice (checking repeatability), type checks, the full test suite, and a Docker Compose smoke test. That test starts a fresh database, runs migrations from the application image, verifies authentication, creates a song, uploads audio, reads a byte range, restarts the app, and confirms that the database and media survived. It also checks the runtime is not root. Test containers and volumes use a unique project and are removed afterward.
 
-Publishing is a separate job with `packages: write`; check and pull-request jobs only have read access. Publishing uses the automatic `GITHUB_TOKEN`, so no registry password or publishing secret needs to be added to the repository. The image has both `linux/amd64` and `linux/arm64` variants. The Compose smoke test runs on amd64; ARM device playback is a separate device test.
+The frontend is built once in the checks job and reused by both native container
+builds. AMD64 and ARM64 each run the full Compose container smoke test on their own
+architecture. Both paths verify compiled migrations, administrator initialization,
+authentication, media persistence, and the absence of development tools.
+
+For publishing events, architecture builds push uniquely named `candidate-...` images
+to GHCR, then pull and test their exact digests. These candidates are not release tags
+and may fail validation. Only after both architectures and all checks pass does the
+publication job combine the tested digests into the release manifest. It does not
+rebuild the application. Candidates retain build provenance and remain in the registry
+for diagnosis; remove obsolete candidate tags through package retention housekeeping.
+Pull requests and ordinary branch pushes build and test locally without publishing.
+The publisher uses the automatic `GITHUB_TOKEN`; no registry password is required.
+Native ARM builds require access to GitHub's `ubuntu-24.04-arm` runner.
 
 | Event                                         | Published tags                                                             |
 | --------------------------------------------- | -------------------------------------------------------------------------- |
@@ -73,3 +86,52 @@ EPSILON_IMAGE=epsilon:ci bash scripts/smoke-compose.sh
 ```
 
 The helper requires Bash, Node, Docker, and Compose with `--wait` support. On this WSL machine Docker is at `/snap/bin/docker` and its socket requires administrator access; run with suitable Docker permissions and `DOCKER_BIN=/snap/bin/docker` if it is not on PATH. The helper always creates its own uniquely named test project and removes only that project's containers/volumes. It does not use or wipe the development database.
+
+## Production packaging and build performance
+
+The runtime image contains compiled API/administrator/migration entrypoints,
+production Node dependencies, built frontend assets, Drizzle migration SQL and its
+journal, and FFmpeg. It does not need TypeScript, tsx, Vite, Turbo, or drizzle-kit.
+Development commands still use source TypeScript. Container commands are now:
+
+```sh
+node dist/server.js
+node dist/migrate.js
+node dist/bootstrap-admin.js
+```
+
+The image entrypoint translates the previous Compose commands (`node --import tsx`
+with the known server, migration, or bootstrap source path) to compiled entrypoints.
+Existing Compose deployments can therefore upgrade without installing a TypeScript
+loader. Kubernetes `command` overrides the image entrypoint, so use the matching chart
+revision. Migration SQL and its journal remain in the same image as the API.
+
+`pnpm build` produces the frontend and compiled backend. CI runs typechecking once,
+then uses `pnpm build:web` and `pnpm build:runtime` without repeating the same checks.
+Source tests no longer invoke dependency typechecking as an implicit prerequisite;
+`pnpm typecheck` remains a separate required CI gate.
+
+The Dockerfile installs frontend and API dependency graphs separately, so a frontend
+change does not invalidate the backend compilation layer. Production installation
+uses an importer derived from the API manifest and the original lockfile's package
+snapshots/integrity hashes, with a frozen offline install. Bundled workspace code
+does not need workspace symlinks in the final image. New external runtime imports
+must be declared in the API's production dependencies; the build checks this.
+
+A standalone `docker build .` still builds all required assets. To reproduce CI's
+frontend reuse path:
+
+```sh
+pnpm build:web
+mkdir -p work/web-assets/web
+cp -a apps/admin/dist/. work/web-assets/web/
+docker build --build-arg WEB_SOURCE=web-assets \
+  --build-context web-assets=./work/web-assets -t epsilon:ci .
+```
+
+BuildKit caches are separate for each architecture. Dependency cache mounts improve
+local rebuilds; GitHub's layer cache does not persist cache-mount contents by default.
+When CI restores the dependency layer but not its cache mount, the frozen production
+install must still work; see the artifact preparation described in the Dockerfile.
+Container jobs record uncompressed image sizes in their Actions summaries. Build
+durations are available in the Buildx summary. Compare cold and warm builds separately.

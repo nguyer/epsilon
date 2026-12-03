@@ -12,6 +12,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   library:
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
+      image: ${{ steps.release.outputs.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -43,7 +46,28 @@ jobs:
       - run: pnpm db:migrate
       - run: pnpm db:migrate
       - run: pnpm typecheck
-      - run: pnpm build
+      - run: pnpm build:web
+      - run: pnpm build:runtime
+      - run: pnpm test:packaging
+      - name: Save frontend for both container architectures
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend
+          path: apps/admin/dist/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Select image publication
+        id: release
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          if [[ "$EVENT_NAME" == workflow_dispatch || ( "$EVENT_NAME" == push && ( "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" || "$GITHUB_REF" == refs/tags/v* ) ) ]]; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
+          fi
       - run: pnpm test
 
   helm:
@@ -68,57 +92,115 @@ jobs:
       - run: pnpm test:helm
 
   container:
-    name: Container smoke test
+    name: Container smoke test (${{ matrix.arch }})
     needs: library
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build test image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend
+          path: work/web-assets/web
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Sign in for candidate images
+        if: needs.library.outputs.publish == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build once on native hardware
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
-          load: true
-          push: false
-          tags: epsilon:ci
-          cache-from: type=gha,scope=epsilon-container
-          cache-to: type=gha,mode=max,scope=epsilon-container
-      - name: Test Compose startup, migrations, uploads, and persistence
+          platforms: linux/${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          build-args: WEB_SOURCE=web-assets
+          build-contexts: web-assets=./work/web-assets
+          load: ${{ needs.library.outputs.publish != 'true' }}
+          push: ${{ needs.library.outputs.publish == 'true' }}
+          tags: ${{ needs.library.outputs.publish == 'true' && format('{0}:candidate-{1}-{2}-{3}', needs.library.outputs.image, github.run_id, github.run_attempt, matrix.arch) || 'epsilon:ci' }}
+          provenance: ${{ needs.library.outputs.publish == 'true' && 'mode=min' || 'false' }}
+          cache-from: type=gha,scope=epsilon-container-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=epsilon-container-${{ matrix.arch }}
+      - name: Pull exact candidate for smoke test
+        if: needs.library.outputs.publish == 'true'
+        env:
+          IMAGE: ${{ needs.library.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          docker pull "$IMAGE@$DIGEST"
+          docker tag "$IMAGE@$DIGEST" epsilon:ci
+      - name: Test Compose, compiled migrations, bootstrap, and persistence
         env:
           EPSILON_IMAGE: epsilon:ci
         run: bash scripts/smoke-compose.sh
+      - name: Record image size
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          bytes=$(docker image inspect epsilon:ci --format '{{.Size}}')
+          printf '### %s image\n\nUncompressed image size: %s bytes\n' "$ARCH" "$bytes" >> "$GITHUB_STEP_SUMMARY"
+      - name: Save tested digest
+        if: needs.library.outputs.publish == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p work/digests
+          printf '%s\n' "$DIGEST" > "work/digests/$ARCH.txt"
+      - uses: actions/upload-artifact@v4
+        if: needs.library.outputs.publish == 'true'
+        with:
+          name: digest-${{ matrix.arch }}
+          path: work/digests/*.txt
+          if-no-files-found: error
+          retention-days: 1
 
   publish:
-    name: Publish container image
+    name: Promote tested image digests
     needs: [library, container, helm]
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' &&
-       (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
-        startsWith(github.ref, 'refs/tags/v')))
+    if: needs.library.outputs.publish == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Image name
-        id: image
-        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@v4
         with:
-          platforms: arm64
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: work/digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - name: Image tags and labels
         id: metadata
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302
         with:
-          images: ${{ steps.image.outputs.name }}
+          images: ${{ needs.library.outputs.image }}
           flavor: latest=false
           tags: |
             type=raw,value=edge,enable=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
@@ -126,28 +208,13 @@ jobs:
             type=ref,event=branch
             type=ref,event=tag
             type=semver,pattern={{version}}
-      - name: Sign in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish Intel/AMD and ARM images
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.metadata.outputs.tags }}
-          labels: ${{ steps.metadata.outputs.labels }}
-          provenance: mode=min
-          cache-from: type=gha,scope=epsilon-container
-          cache-to: type=gha,mode=max,scope=epsilon-container
-      - name: Record published image
+      - name: Publish multi-architecture manifest without rebuilding
         env:
-          IMAGE_NAME: ${{ steps.image.outputs.name }}
-          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE_NAME: ${{ needs.library.outputs.image }}
           IMAGE_TAGS: ${{ steps.metadata.outputs.tags }}
-        run: |
-          printf 'Published image: `%s@%s`\n\nTags:\n\n```text\n%s\n```\n' "$IMAGE_NAME" "$IMAGE_DIGEST" "$IMAGE_TAGS" >> "$GITHUB_STEP_SUMMARY"
+        run: node scripts/promote-images.mjs work/digests
