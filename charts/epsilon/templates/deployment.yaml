@@ -1,0 +1,104 @@
+{{- if ne (int .Values.replicaCount) 1 }}{{ fail "Epsilon supports exactly one replica" }}{{ end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "epsilon.name" . }}
+  labels: {{- include "epsilon.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "epsilon.labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "epsilon.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "epsilon.podSecurity" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: epsilon
+          image: {{ include "epsilon.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- include "epsilon.containerSecurity" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 3001
+          env:
+            {{- include "epsilon.databaseEnv" . | nindent 12 }}
+            - name: MEDIA_STORAGE_DRIVER
+              value: {{ .Values.storage.driver | quote }}
+            {{- with .Values.storage.quotaBytes }}
+            - name: MEDIA_QUOTA_BYTES
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if eq .Values.storage.driver "s3" }}
+            - name: S3_ENDPOINT
+              value: {{ .Values.storage.s3.endpoint | quote }}
+            - name: S3_REGION
+              value: {{ required "storage.s3.region is required for S3" .Values.storage.s3.region | quote }}
+            - name: S3_BUCKET
+              value: {{ required "storage.s3.bucket is required for S3" .Values.storage.s3.bucket | quote }}
+            - name: S3_PREFIX
+              value: {{ .Values.storage.s3.prefix | quote }}
+            - name: S3_FORCE_PATH_STYLE
+              value: {{ .Values.storage.s3.forcePathStyle | quote }}
+            - name: S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "storage.existingSecret is required for S3" .Values.storage.existingSecret | quote }}
+                  key: S3_ACCESS_KEY_ID
+            - name: S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.storage.existingSecret | quote }}
+                  key: S3_SECRET_ACCESS_KEY
+            {{- end }}
+            - name: HOST
+              value: 0.0.0.0
+            - name: PORT
+              value: "3001"
+            - name: MEDIA_DIR
+              value: /app/data/media
+            - name: COOKIE_SECURE
+              value: {{ .Values.security.cookieSecure | quote }}
+            - name: TRUSTED_PROXIES
+              value: {{ .Values.security.trustedProxies | quote }}
+            - name: DISABLE_PUBLIC_REGISTRATION
+              value: "true"
+          startupProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: { path: /api/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: media, mountPath: /app/data/media }
+            - { name: temporary, mountPath: /tmp }
+      volumes:
+        - name: media
+          persistentVolumeClaim:
+            claimName: {{ .Values.media.existingClaim | default (include "epsilon.name" .) }}
+        - name: temporary
+          emptyDir:
+            sizeLimit: {{ .Values.temporaryStorage.sizeLimit }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

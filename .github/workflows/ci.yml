@@ -46,6 +46,27 @@ jobs:
       - run: pnpm build
       - run: pnpm test
 
+  helm:
+    name: Helm chart contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Helm
+        run: |
+          curl -fsSLO https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz
+          curl -fsSLO https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz.sha256sum
+          sha256sum --check helm-v3.17.3-linux-amd64.tar.gz.sha256sum
+          tar -xzf helm-v3.17.3-linux-amd64.tar.gz
+          sudo install linux-amd64/helm /usr/local/bin/helm
+      - run: helm lint charts/epsilon --set database.existingSecret=test
+      - run: pnpm test:helm
+
   container:
     name: Container smoke test
     needs: library
@@ -73,7 +94,7 @@ jobs:
 
   publish:
     name: Publish container image
-    needs: [library, container]
+    needs: [library, container, helm]
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' &&

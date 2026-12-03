@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "replicaCount": {
+      "const": 1
+    },
+    "database": {
+      "type": "object",
+      "required": ["existingSecret", "poolMax"],
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "minLength": 1
+        },
+        "poolMax": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "properties": {
+        "cookieSecure": {
+          "type": "boolean"
+        },
+        "trustedProxies": {
+          "type": "string"
+        }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "properties": {
+        "driver": {
+          "enum": ["filesystem", "s3"]
+        },
+        "quotaBytes": {
+          "anyOf": [
+            {
+              "const": ""
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

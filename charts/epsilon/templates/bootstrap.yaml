@@ -1,0 +1,62 @@
+{{- if .Values.bootstrap.existingSecret }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "epsilon.name" . }}-bootstrap
+  labels: {{- include "epsilon.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: {{- include "epsilon.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {{- include "epsilon.podSecurity" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: bootstrap
+          image: {{ include "epsilon.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [node, --import, tsx, apps/api/src/bootstrap-admin.ts]
+          securityContext: {{- include "epsilon.containerSecurity" . | nindent 12 }}
+          env:
+            {{- include "epsilon.databaseEnv" . | nindent 12 }}
+            - name: BOOTSTRAP_ADMIN_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.bootstrap.existingSecret | quote }}
+                  key: {{ .Values.bootstrap.nameKey | quote }}
+            - name: BOOTSTRAP_ADMIN_PASSWORD_FILE
+              value: /run/bootstrap/password
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: temporary, mountPath: /tmp }
+            - { name: bootstrap, mountPath: /run/bootstrap, readOnly: true }
+      volumes:
+        - name: bootstrap
+          secret:
+            secretName: {{ .Values.bootstrap.existingSecret | quote }}
+            items:
+              - key: {{ .Values.bootstrap.passwordKey | quote }}
+                path: password
+        - name: temporary
+          emptyDir:
+            sizeLimit: {{ .Values.temporaryStorage.sizeLimit }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

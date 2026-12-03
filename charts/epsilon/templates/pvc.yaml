@@ -1,0 +1,19 @@
+{{- if not .Values.media.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "epsilon.name" . }}
+  labels: {{- include "epsilon.labels" . | nindent 4 }}
+  {{- if .Values.media.retain }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if ne .Values.media.storageClass nil }}
+  storageClassName: {{ .Values.media.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.media.size }}
+{{- end }}

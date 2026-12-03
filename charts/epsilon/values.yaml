@@ -1,0 +1,56 @@
+# Pin a tested release tag or digest before production use.
+image:
+  repository: ghcr.io/nguyer/epsilon
+  tag: edge
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+replicaCount: 1
+database:
+  existingSecret: ""
+  urlKey: DATABASE_URL
+  poolMax: 5
+media:
+  existingClaim: ""
+  size: 20Gi
+  storageClass: null
+  # Retain church media across uninstall. Delete retained PVCs only after backup.
+  retain: true
+storage:
+  driver: filesystem
+  quotaBytes: ""
+  # Required for S3: keys S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY.
+  existingSecret: ""
+  s3:
+    endpoint: ""
+    region: ""
+    bucket: ""
+    prefix: ""
+    forcePathStyle: false
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tls: []
+security:
+  cookieSecure: true
+  # Comma-separated ingress proxy IPs/CIDRs; empty ignores forwarded headers.
+  trustedProxies: ""
+bootstrap:
+  # Optional existing Secret containing name and password. No values-file passwords.
+  existingSecret: ""
+  nameKey: name
+  passwordKey: password
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+temporaryStorage:
+  sizeLimit: 1Gi
+nodeSelector: {}
+tolerations: []
+affinity: {}

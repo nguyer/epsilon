@@ -14,13 +14,15 @@
     "db:generate": "pnpm --filter @church/database generate",
     "db:migrate": "pnpm --filter @church/database migrate",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test:helm": "node scripts/test-helm.mjs"
   },
   "devDependencies": {
+    "@types/node": "^22.0.0",
+    "prettier": "^3.6.0",
+    "tsx": "^4.20.0",
     "turbo": "^2.5.0",
     "typescript": "^5.9.0",
-    "tsx": "^4.20.0",
-    "@types/node": "^22.0.0",
-    "prettier": "^3.6.0"
+    "yaml": "^2.9.1"
   }
 }
