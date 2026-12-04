@@ -217,3 +217,102 @@ test("large offline downloads batch only missing blocks and keep the playback ca
   );
   assert.equal(calls.length, 3);
 });
+
+test(
+  "offline download fetches the next range before the previous cache write completes",
+  { timeout: 5000 },
+  async () => {
+    const track = { ...resource, bytes: 10 * 1024 * 1024 };
+    let releaseWrite!: () => void;
+    const holdFirstWrite = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+    let startFirstWrite!: () => void;
+    const firstWriteStarted = new Promise<void>((resolve) => {
+      startFirstWrite = resolve;
+    });
+    let startSecondFetch!: () => void;
+    const secondFetchStarted = new Promise<void>((resolve) => {
+      startSecondFetch = resolve;
+    });
+    let writes = 0;
+    const store = new DeviceAudioStore(new IDBFactory(), "overlapped-download");
+    const persist = store.putBatch.bind(store);
+    store.putBatch = async (...args) => {
+      if (++writes === 1) {
+        startFirstWrite();
+        await holdFirstWrite;
+      }
+      return persist(...args);
+    };
+    let requests = 0;
+    const cache = new AudioRangeCache(store, async (_, start, end) => {
+      if (++requests === 2) startSecondFetch();
+      return new ArrayBuffer(end - start + 1);
+    });
+    cache.setUser("singer");
+    const download = cache.save(
+      [track],
+      new AbortController().signal,
+      () => {},
+    );
+    try {
+      await firstWriteStarted;
+      await secondFetchStarted;
+      assert.equal(writes, 1);
+    } finally {
+      releaseWrite();
+    }
+    await download;
+    assert.equal((await cache.status()).bytes, track.bytes);
+  },
+);
+
+test(
+  "two offline transfers can start together while playback can still fetch a block",
+  { timeout: 5000 },
+  async () => {
+    const track = { ...resource, bytes: 18 * 1024 * 1024 };
+    const playing = { ...resource, id: "playing-track", bytes: 64 };
+    const store = new DeviceAudioStore(new IDBFactory(), "parallel-download");
+    let release!: () => void;
+    const holdDownloads = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let ready!: () => void;
+    const twoTransfersStarted = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    let active = 0;
+    let maximum = 0;
+    const cache = new AudioRangeCache(
+      store,
+      async (_resource, start, end, _signal, priority) => {
+        if (priority === "download") {
+          maximum = Math.max(maximum, ++active);
+          if (active === 2) ready();
+          await holdDownloads;
+          active--;
+        }
+        return new ArrayBuffer(end - start + 1);
+      },
+    );
+    cache.setUser("singer");
+    const signal = new AbortController().signal;
+    const download = cache.save([track], signal, () => {});
+    try {
+      await twoTransfersStarted;
+      await cache.range(playing, 0, 10, signal);
+      assert.equal(active, 2);
+    } finally {
+      release();
+    }
+    await download;
+    assert.equal(maximum, 2);
+    assert.equal(
+      (await cache.status()).files.find(({ id }) => id === track.id)
+        ?.savedBytes,
+      track.bytes,
+    );
+  },
+);

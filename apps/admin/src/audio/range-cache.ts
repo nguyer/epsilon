@@ -6,7 +6,13 @@ import {
   type AudioStore,
   type SavedAudio,
 } from "./device-store";
-export type AudioPriority = "playback" | "background";
+export type AudioPriority = "playback" | "background" | "download";
+export type AudioDownloadTiming = {
+  receivedBytes: number;
+  transferMs: number;
+  storageMs: number;
+  queueMs: number;
+};
 const headerBytes = 64 * 1024,
   blockBytes = 1024 * 1024,
   downloadBatchBlocks = 8;
@@ -44,7 +50,12 @@ async function download(
     signal,
     cache: "no-store",
     headers: { Range: `bytes=${start}-${end}` },
-    priority: priority === "background" ? "low" : "high",
+    priority:
+      priority === "playback"
+        ? "high"
+        : priority === "download"
+          ? "auto"
+          : "low",
   });
   if (
     response.status !== 206 ||
@@ -85,12 +96,12 @@ class NetworkQueue {
           }
           this.active++;
           const runningPriority = job.priority;
-          if (runningPriority === "background") this.background++;
+          if (runningPriority !== "playback") this.background++;
           void work()
             .then(resolve, reject)
             .finally(() => {
               this.active--;
-              if (runningPriority === "background") this.background--;
+              if (runningPriority !== "playback") this.background--;
               this.pump();
             });
         },
@@ -122,8 +133,10 @@ class NetworkQueue {
     while (this.active < 4) {
       let index = this.jobs.findIndex((job) => job.priority === "playback");
       if (index < 0) {
-        if (this.active || this.background) return;
-        index = this.jobs.findIndex((job) => job.priority === "background");
+        if (this.active > this.background || this.background >= 2) return;
+        index = this.jobs.findIndex((job) => job.priority === "download");
+        if (index < 0 && !this.background)
+          index = this.jobs.findIndex((job) => job.priority === "background");
       }
       if (index < 0) return;
       this.jobs.splice(index, 1)[0].run();
@@ -324,6 +337,7 @@ export class AudioRangeCache {
     resources: Resource[],
     signal: AbortSignal,
     progress: (done: number, total: number, name: string) => void,
+    reportTiming?: (timing: AudioDownloadTiming) => void,
   ) {
     if (!this.user)
       throw new Error(tr("Sign in before saving audio on this device."));
@@ -333,76 +347,174 @@ export class AudioRangeCache {
       if (epoch !== this.epoch)
         throw new DOMException("Audio cache changed", "AbortError");
     };
+    const timing: AudioDownloadTiming = {
+      receivedBytes: 0,
+      transferMs: 0,
+      storageMs: 0,
+      queueMs: 0,
+    };
+    type Phase = "transferMs" | "storageMs" | "queueMs";
+    const phases: Phase[] = ["transferMs", "storageMs", "queueMs"];
+    const periods = new Map(
+      phases.map((phase) => [phase, { active: 0, start: 0 }]),
+    );
+    function begin(phase: Phase) {
+      const period = periods.get(phase)!;
+      if (period.active++ === 0) period.start = performance.now();
+      let stopped = false;
+      return () => {
+        if (stopped) return;
+        stopped = true;
+        if (--period.active === 0)
+          timing[phase] += performance.now() - period.start;
+      };
+    }
+    function report() {
+      if (!reportTiming) return;
+      const snapshot = { ...timing };
+      const now = performance.now();
+      for (const phase of phases) {
+        const period = periods.get(phase)!;
+        if (period.active) snapshot[phase] += now - period.start;
+      }
+      reportTiming(snapshot);
+    }
+    async function measure<T>(phase: Phase, work: () => Promise<T>) {
+      const stop = begin(phase);
+      try {
+        return await work();
+      } finally {
+        stop();
+      }
+    }
     const unique = [...new Map(resources.map((r) => [r.id, r])).values()],
       total = unique.reduce((sum, r) => sum + r.bytes, 0);
     let done = 0;
-    const saved = new Map(
-      (await this.store.files(this.user)).map((file) => [file.key, file]),
+    const diskFiles = await measure("storageMs", () =>
+      this.store.files(this.user),
     );
-    for (const resource of unique) {
-      check();
-      const file = this.file(resource);
-      const existing = saved.get(file.key);
-      if (
-        existing?.savedBlocks === file.blocks &&
-        existing.savedBytes === file.bytes
-      ) {
-        done += resource.bytes;
-        progress(done, total, resource.name);
-      } else {
-        const stored = await this.store
-          .blockKeys(file.key)
-          .catch(() => new Set<string>());
-        const key = (index: number) => file.key + ":" + index;
-        for (let index = 0; index < file.blocks;) {
-          check();
-          const { start, end } = audioBlock(index, resource.bytes);
-          if (stored.has(key(index))) {
-            done += end - start + 1;
-            index++;
-            continue;
+    const saved = new Map(diskFiles.map((file) => [file.key, file]));
+    const download = new AbortController();
+    const downloadSignal = AbortSignal.any([signal, download.signal]);
+    let writing: Promise<void> | undefined;
+    try {
+      for (const resource of unique) {
+        check();
+        const file = this.file(resource);
+        const existing = saved.get(file.key);
+        if (
+          existing?.savedBlocks === file.blocks &&
+          existing.savedBytes === file.bytes
+        ) {
+          done += resource.bytes;
+          progress(done, total, resource.name);
+        } else {
+          const stored = await measure("storageMs", () =>
+            this.store.blockKeys(file.key),
+          ).catch(() => new Set<string>());
+          const key = (index: number) => file.key + ":" + index;
+          let index = 0;
+          const fetchNext = () => {
+            check();
+            while (index < file.blocks && stored.has(key(index))) {
+              const { start, end } = audioBlock(index++, resource.bytes);
+              done += end - start + 1;
+            }
+            if (index >= file.blocks) return;
+            const first = index++;
+            while (
+              index < file.blocks &&
+              index - first < downloadBatchBlocks &&
+              !stored.has(key(index))
+            )
+              index++;
+            const count = index - first;
+            const { start } = audioBlock(first, resource.bytes);
+            const { end } = audioBlock(index - 1, resource.bytes);
+            const dequeue = begin("queueMs");
+            const result = this.queue
+              .run("download", downloadSignal, async () => {
+                dequeue();
+                const data = await measure("transferMs", () =>
+                  this.fetcher(
+                    resource,
+                    start,
+                    end,
+                    downloadSignal,
+                    "download",
+                  ),
+                );
+                if (data.byteLength !== end - start + 1)
+                  throw new Error(
+                    tr("Incomplete audio range for {v0}.", {
+                      v0: resource.name,
+                    }),
+                  );
+                timing.receivedBytes += data.byteLength;
+                report();
+                return data;
+              })
+              .then(
+                (data) => ({ data }) as const,
+                (error: unknown) => {
+                  dequeue();
+                  return { error } as const;
+                },
+              );
+            return { first, count, start, result };
+          };
+          // At most two range requests and one storage write can be in flight.
+          for (let current = fetchNext(); current;) {
+            const next = fetchNext();
+            const [result] = await Promise.all([current.result, writing]);
+            check();
+            if ("error" in result) throw result.error;
+            const { data } = result;
+            const { first, count, start } = current;
+            const batch = Array.from({ length: count }, (_, offset) => {
+              const blockIndex = first + offset;
+              const bounds = audioBlock(blockIndex, resource.bytes);
+              return {
+                key: key(blockIndex),
+                file: file.key,
+                data: data.slice(bounds.start - start, bounds.end - start + 1),
+              };
+            });
+            writing = measure("storageMs", () =>
+              this.store.putBatch(batch, file),
+            ).then((written) => {
+              if (!written)
+                throw new Error(
+                  tr(
+                    "Device storage is full or unavailable. Audio can still stream.",
+                  ),
+                );
+              done += data.byteLength;
+              progress(done, total, resource.name);
+              report();
+            });
+            current = next;
           }
-          const first = index++;
-          while (
-            index < file.blocks &&
-            index - first < downloadBatchBlocks &&
-            !stored.has(key(index))
-          )
-            index++;
-          const last = audioBlock(index - 1, resource.bytes).end;
-          const data = await this.queue.run("background", signal, () =>
-            this.fetcher(resource, start, last, signal, "background"),
-          );
-          check();
-          if (data.byteLength !== last - start + 1)
-            throw new Error(
-              tr("Incomplete audio range for {v0}.", { v0: resource.name }),
-            );
-          const batch = Array.from({ length: index - first }, (_, offset) => {
-            const blockIndex = first + offset;
-            const bounds = audioBlock(blockIndex, resource.bytes);
-            return {
-              key: key(blockIndex),
-              file: file.key,
-              data: data.slice(bounds.start - start, bounds.end - start + 1),
-            };
-          });
-          if (!(await this.store.putBatch(batch, file)))
-            throw new Error(
-              tr(
-                "Device storage is full or unavailable. Audio can still stream.",
-              ),
-            );
-          done += data.byteLength;
+          await writing;
+          writing = undefined;
           progress(done, total, resource.name);
         }
-        progress(done, total, resource.name);
+        check();
+        if (
+          !(await measure("storageMs", () =>
+            this.store.markDownloaded(file.key),
+          ))
+        )
+          throw new Error(
+            tr(
+              "Device storage is full or unavailable. Audio can still stream.",
+            ),
+          );
       }
-      check();
-      if (!(await this.store.markDownloaded(file.key)))
-        throw new Error(
-          tr("Device storage is full or unavailable. Audio can still stream."),
-        );
+    } finally {
+      download.abort();
+      await writing?.catch(() => {});
+      report();
     }
     this.changes.dispatchEvent(new Event("change"));
   }

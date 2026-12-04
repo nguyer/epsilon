@@ -1438,7 +1438,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   settingsNav.clearChart();
                 }}
               />
-              <AudioDownloadSettings />
+              <AudioDownloadSettings timing={trackDownloads.timing} />
               <p className="muted">
                 {tr("Charts build {v0}", {
                   v0: import.meta.env.DEV

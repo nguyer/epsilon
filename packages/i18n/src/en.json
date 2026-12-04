@@ -1269,5 +1269,6 @@
   "Decoded pad audio exceeds the {v0} MB loading budget.": "Decoded pad audio exceeds the {v0} MB loading budget.",
   "This audio file is not saved on this device.": "This audio file is not saved on this device.",
   "No songs downloaded on this device.": "No songs downloaded on this device.",
-  "This song is not downloaded on this device.": "This song is not downloaded on this device."
+  "This song is not downloaded on this device.": "This song is not downloaded on this device.",
+  "{v0} received · Transfer {v1}s · Device storage {v2}s · Queued {v3}s": "{v0} received · Transfer {v1}s · Device storage {v2}s · Queued {v3}s"
 }
