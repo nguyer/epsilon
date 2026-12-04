@@ -8,7 +8,8 @@ import {
 } from "./device-store";
 export type AudioPriority = "playback" | "background";
 const headerBytes = 64 * 1024,
-  blockBytes = 1024 * 1024;
+  blockBytes = 1024 * 1024,
+  downloadBatchBlocks = 8;
 export function audioBlock(index: number, bytes: number) {
   const start = index === 0 ? 0 : headerBytes + (index - 1) * blockBytes;
   return {
@@ -189,7 +190,6 @@ export class AudioRangeCache {
     index: number,
     signal: AbortSignal,
     priority: AudioPriority,
-    persistRequired = false,
   ) {
     signal.throwIfAborted();
     const user = this.user,
@@ -200,13 +200,6 @@ export class AudioRangeCache {
     const memory = user ? this.memory.get(key) : undefined;
     if (memory) {
       this.remember(key, memory);
-      if (
-        persistRequired &&
-        !(await this.store.put({ key, file: file.key, data: memory }, file))
-      )
-        throw new Error(
-          tr("Device storage is full or unavailable. Audio can still stream."),
-        );
       return memory;
     }
     let entry = this.pending.get(key);
@@ -272,16 +265,6 @@ export class AudioRangeCache {
       if (signal.aborted) abort();
     });
     signal.throwIfAborted();
-    if (persistRequired) {
-      if (epoch !== this.epoch)
-        throw new DOMException("Audio cache changed", "AbortError");
-      if (!user)
-        throw new Error(tr("Sign in before saving audio on this device."));
-      if (!(await this.store.put({ key, file: file.key, data }, file)))
-        throw new Error(
-          tr("Device storage is full or unavailable. Audio can still stream."),
-        );
-    }
     return data;
   }
   private async offlineBlock(
@@ -353,27 +336,70 @@ export class AudioRangeCache {
     const unique = [...new Map(resources.map((r) => [r.id, r])).values()],
       total = unique.reduce((sum, r) => sum + r.bytes, 0);
     let done = 0;
-    const saved = await this.store.files(this.user);
+    const saved = new Map(
+      (await this.store.files(this.user)).map((file) => [file.key, file]),
+    );
     for (const resource of unique) {
       check();
-      const key = this.file(resource).key;
-      const file = saved.find((file) => file.key === key);
+      const file = this.file(resource);
+      const existing = saved.get(file.key);
       if (
-        file?.savedBlocks === audioBlockCount(resource.bytes) &&
-        file.savedBytes === resource.bytes
+        existing?.savedBlocks === file.blocks &&
+        existing.savedBytes === file.bytes
       ) {
         done += resource.bytes;
         progress(done, total, resource.name);
-      } else
-        for (let index = 0; index < audioBlockCount(resource.bytes); index++) {
+      } else {
+        const stored = await this.store
+          .blockKeys(file.key)
+          .catch(() => new Set<string>());
+        const key = (index: number) => file.key + ":" + index;
+        for (let index = 0; index < file.blocks;) {
           check();
-          const bounds = audioBlock(index, resource.bytes);
-          await this.block(resource, index, signal, "background", true);
-          done += bounds.end - bounds.start + 1;
+          const { start, end } = audioBlock(index, resource.bytes);
+          if (stored.has(key(index))) {
+            done += end - start + 1;
+            index++;
+            continue;
+          }
+          const first = index++;
+          while (
+            index < file.blocks &&
+            index - first < downloadBatchBlocks &&
+            !stored.has(key(index))
+          )
+            index++;
+          const last = audioBlock(index - 1, resource.bytes).end;
+          const data = await this.queue.run("background", signal, () =>
+            this.fetcher(resource, start, last, signal, "background"),
+          );
+          check();
+          if (data.byteLength !== last - start + 1)
+            throw new Error(
+              tr("Incomplete audio range for {v0}.", { v0: resource.name }),
+            );
+          const batch = Array.from({ length: index - first }, (_, offset) => {
+            const blockIndex = first + offset;
+            const bounds = audioBlock(blockIndex, resource.bytes);
+            return {
+              key: key(blockIndex),
+              file: file.key,
+              data: data.slice(bounds.start - start, bounds.end - start + 1),
+            };
+          });
+          if (!(await this.store.putBatch(batch, file)))
+            throw new Error(
+              tr(
+                "Device storage is full or unavailable. Audio can still stream.",
+              ),
+            );
+          done += data.byteLength;
           progress(done, total, resource.name);
         }
+        progress(done, total, resource.name);
+      }
       check();
-      if (!(await this.store.markDownloaded(key)))
+      if (!(await this.store.markDownloaded(file.key)))
         throw new Error(
           tr("Device storage is full or unavailable. Audio can still stream."),
         );

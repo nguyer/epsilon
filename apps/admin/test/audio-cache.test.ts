@@ -18,10 +18,10 @@ test("saved byte blocks survive a new reader, reassemble exact ranges and are pa
   cache.setUser("alice");
   const signal = new AbortController().signal;
   await cache.save([resource], signal, () => {});
-  assert.equal(calls.length, audioBlockCount(resource.bytes));
+  assert.deepEqual(calls, [{ start: 0, end: resource.bytes - 1 }]);
   const status = await cache.status();
   assert.equal(status.bytes, resource.bytes);
-  assert.equal(status.files[0].savedBlocks, status.files[0].blocks);
+  assert.equal(status.files[0].savedBlocks, audioBlockCount(resource.bytes));
   const reopened = new AudioRangeCache(store, async () => {
     throw new Error("Network is offline");
   });
@@ -69,6 +69,8 @@ test("unavailable or full device storage does not break streaming and cannot rep
   const store: AudioStore = {
     get: async () => null,
     put: async () => false,
+    putBatch: async () => false,
+    blockKeys: async () => new Set(),
     files: async () => [],
     markDownloaded: async () => false,
     clear: async () => {},
@@ -175,4 +177,43 @@ test("explicit downloads mark cached files and offline pad reads never use the n
     /not saved/,
   );
   assert.equal(requests, 1);
+});
+
+test("large offline downloads batch only missing blocks and keep the playback cache layout", async () => {
+  const track = { ...resource, bytes: 12 * 1024 * 1024 };
+  const store = new DeviceAudioStore(new IDBFactory(), "batched-download");
+  const calls: { start: number; end: number }[] = [];
+  const cache = new AudioRangeCache(store, async (_, start, end) => {
+    calls.push({ start, end });
+    return bytes(start, end);
+  });
+  const signal = new AbortController().signal;
+  cache.setUser("singer");
+  await cache.range(track, 0, 10, signal);
+  const history: number[] = [];
+  await cache.save([track], signal, (done) => history.push(done));
+  const headerSize = 64 * 1024;
+  const firstBatch = 8 * 1024 * 1024;
+  assert.deepEqual(calls, [
+    { start: 0, end: headerSize - 1 },
+    { start: headerSize, end: headerSize + firstBatch - 1 },
+    { start: headerSize + firstBatch, end: track.bytes - 1 },
+  ]);
+  assert.equal(history.at(-1), track.bytes);
+  assert.equal(
+    (await cache.status()).files[0].savedBlocks,
+    audioBlockCount(track.bytes),
+  );
+  assert.deepEqual(
+    await cache.range(
+      track,
+      headerSize - 5,
+      headerSize + 5,
+      signal,
+      "playback",
+      true,
+    ),
+    bytes(headerSize - 5, headerSize + 5),
+  );
+  assert.equal(calls.length, 3);
 });

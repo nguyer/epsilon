@@ -14,6 +14,8 @@ type Block = { key: string; file: string; data: ArrayBuffer };
 export interface AudioStore {
   get(key: string): Promise<ArrayBuffer | null>;
   put(block: Block, file: SavedAudio): Promise<boolean>;
+  blockKeys(file: string): Promise<Set<string>>;
+  putBatch(batch: Block[], file: SavedAudio): Promise<boolean>;
   markDownloaded(key: string): Promise<boolean>;
   files(user: string): Promise<SavedAudio[]>;
   clear(user: string, resourceIds?: readonly string[]): Promise<void>;
@@ -86,28 +88,57 @@ export class DeviceAudioStore implements AudioStore {
       return null;
     }
   }
-  async put(block: Block, file: SavedAudio) {
+  async blockKeys(file: string) {
+    const db = await this.open();
+    return await new Promise<Set<string>>((resolve, reject) => {
+      const tx = db.transaction("blocks", "readonly");
+      const request = tx.objectStore("blocks").index("file").getAllKeys(file);
+      request.onsuccess = () => resolve(new Set(request.result.map(String)));
+      request.onerror = () => reject(request.error);
+    });
+  }
+  put(block: Block, file: SavedAudio) {
+    return this.writeBlocks([block], file, true);
+  }
+  putBatch(batch: Block[], file: SavedAudio) {
+    return this.writeBlocks(batch, file, false);
+  }
+  private async writeBlocks(
+    batch: Block[],
+    file: SavedAudio,
+    replace: boolean,
+  ) {
     try {
       const db = await this.open();
       return await new Promise<boolean>((resolve, reject) => {
-        const tx = db.transaction(["blocks", "files"], "readwrite"),
-          blocks = tx.objectStore("blocks"),
-          files = tx.objectStore("files"),
-          old = blocks.get(block.key);
-        old.onsuccess = () => {
-          const meta = files.get(file.key);
-          meta.onsuccess = () => {
-            const previous = meta.result as SavedAudio | undefined;
-            blocks.put(block);
-            files.put({
-              ...file,
-              downloaded: previous ? previous.downloaded : false,
-              savedBlocks: (previous?.savedBlocks ?? 0) + (old.result ? 0 : 1),
-              savedBytes:
-                (previous?.savedBytes ?? 0) +
-                (old.result ? 0 : block.data.byteLength),
-            });
-          };
+        const tx = db.transaction(["blocks", "files"], "readwrite");
+        const blocks = tx.objectStore("blocks");
+        const files = tx.objectStore("files");
+        const meta = files.get(file.key);
+        meta.onsuccess = () => {
+          const previous = meta.result as SavedAudio | undefined;
+          let savedBlocks = previous?.savedBlocks ?? 0;
+          let savedBytes = previous?.savedBytes ?? 0;
+          let remaining = batch.length;
+          for (const block of batch) {
+            const old = blocks.getKey(block.key);
+            old.onsuccess = () => {
+              if (old.result === undefined) {
+                savedBlocks++;
+                savedBytes += block.data.byteLength;
+                blocks.put(block);
+              } else if (replace) {
+                blocks.put(block);
+              }
+              if (--remaining === 0)
+                files.put({
+                  ...file,
+                  downloaded: previous ? previous.downloaded : false,
+                  savedBlocks,
+                  savedBytes,
+                });
+            };
+          }
         };
         tx.oncomplete = () => resolve(true);
         tx.onabort = tx.onerror = () => reject(tx.error);
