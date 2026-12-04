@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 const eventName = "epsilon-browser-setting";
 export const chartsLightModeKey = "church.charts.lightMode";
+export const chartsLyricsOnlyKey = "church.charts.lyricsOnly";
 export const chartsTracksKey = "church.charts.tracksEnabled";
 export function readBooleanSetting(
   storage: Pick<Storage, "getItem">,

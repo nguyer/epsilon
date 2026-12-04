@@ -4,6 +4,7 @@ import {
   readBooleanSetting,
   chartsTracksKey,
   chartsLightModeKey,
+  chartsLyricsOnlyKey,
 } from "../src/browser-setting";
 import {
   readAppearance,
@@ -15,8 +16,11 @@ test("Charts preferences restore explicit choices and default to tracks enabled 
   const storage = { getItem: (key: string) => values.get(key) ?? null };
   assert.equal(readBooleanSetting(storage, chartsTracksKey, true), true);
   assert.equal(readBooleanSetting(storage, chartsLightModeKey, false), false);
+  assert.equal(readBooleanSetting(storage, chartsLyricsOnlyKey, false), false);
   values.set(chartsTracksKey, "false");
   values.set(chartsLightModeKey, "true");
+  values.set(chartsLyricsOnlyKey, "true");
+  assert.equal(readBooleanSetting(storage, chartsLyricsOnlyKey, false), true);
   assert.equal(readBooleanSetting(storage, chartsTracksKey, true), false);
   assert.equal(readBooleanSetting(storage, chartsLightModeKey, false), true);
   values.set(chartsTracksKey, "invalid");

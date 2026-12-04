@@ -13,6 +13,7 @@ import { isConnectionError, reportOffline } from "../offline/account";
 import {
   useBrowserBoolean,
   chartsLightModeKey,
+  chartsLyricsOnlyKey,
   chartsTracksKey,
 } from "../browser-setting";
 import { CapoMenu } from "./CapoMenu";
@@ -169,7 +170,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     chartsLightModeKey,
     false,
   );
-  const [lyricsOnly, setLyricsOnly] = useState(false);
+  const [lyricsOnly, setLyricsOnly] = useBrowserBoolean(
+    chartsLyricsOnlyKey,
+    false,
+  );
   const transition = useMemo(() => new ReaderMotion(), []);
   useEffect(() => () => transition.cancel(), [transition]);
   const [services, setServices] = useState<ServicePlan[]>([]),
