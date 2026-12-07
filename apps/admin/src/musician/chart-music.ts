@@ -31,6 +31,7 @@ export function summarizeArrangement(
   return {
     id: arrangement.id,
     name: arrangement.name,
+    albumArtVersion: arrangement.albumArtVersion,
     chart: !!arrangement.chart.trim(),
     pdfs: arrangement.resources.filter(({ kind }) => kind === "pdf"),
   };

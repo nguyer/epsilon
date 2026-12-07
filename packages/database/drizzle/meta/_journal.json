@@ -302,6 +302,13 @@
       "when": 1796330267493,
       "tag": "0042_remove_pad_part_assignments",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796677960870,
+      "tag": "0043_arrangement_artwork",
+      "breakpoints": true
     }
   ]
 }

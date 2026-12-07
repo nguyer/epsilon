@@ -104,7 +104,10 @@ export type Pad = {
   resources: Resource[];
   trashedResources: Resource[];
 };
+export type AlbumArt = { arrangementId: string; version: string };
+
 export type Arrangement = ArrangementInput & {
+  albumArtVersion?: string | null;
   deletedAt?: string | null;
   id: string;
   songId: string;
@@ -114,6 +117,7 @@ export type Arrangement = ArrangementInput & {
   keyTags?: Partial<Record<MusicalKey, LibraryTag[]>>;
 };
 export type Song = SongInput & {
+  albumArt?: AlbumArt[];
   id: string;
   tags?: LibraryTag[];
   arrangements: Arrangement[];
@@ -148,6 +152,7 @@ export const chartArrangementChoicesById = z.record(
 export type ChartArrangementSummary = {
   id: string;
   name: string;
+  albumArtVersion?: string | null;
   chart: boolean;
   pdfs: Pick<Resource, "id" | "name" | "musicalKey">[];
 };

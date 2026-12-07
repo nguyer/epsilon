@@ -3,10 +3,27 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connect, songs } from "@church/database";
+import { arrangementArtwork, connect, songs } from "@church/database";
 import { eq } from "drizzle-orm";
 import { buildApp } from "./auth-fixture.js";
 import { songInput, arrangementInput } from "@church/music-model";
+import { profilePhoto } from "../src/modules/profile-photo.js";
+
+const png = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVZkAAAAASUVORK5CYII=",
+  "base64",
+);
+
+test("album art normalizes repeat uploads and rejects unsupported images", async () => {
+  const artwork = await profilePhoto(png, true);
+  assert.deepEqual(artwork.subarray(0, 2), Buffer.from([0xff, 0xd8]));
+  assert.deepEqual(await profilePhoto(png, true), artwork);
+  await assert.rejects(profilePhoto(Buffer.from("<svg/>"), true), {
+    statusCode: 415,
+    message: "Choose PNG, JPEG or WebP album art.",
+  });
+});
+
 test("music input boundaries", () => {
   assert.equal(songInput.safeParse({ title: "   " }).success, false);
   assert.equal(
@@ -150,6 +167,11 @@ test(
       const uploaded = await upload("pdf", "application/pdf", pdf, "C#");
       assert.equal(uploaded.statusCode, 201);
       assert.equal(uploaded.json().musicalKey, "C#");
+      await c.db.insert(arrangementArtwork).values({
+        arrangementId: aid,
+        version: "fixture-artwork-version",
+        image: await profilePhoto(png, true),
+      });
       const catalog = await app.inject("/api/songs/charts");
       assert.equal(catalog.statusCode, 200);
       const listed = catalog
@@ -159,6 +181,7 @@ test(
         {
           id: aid,
           name: "Acoustic",
+          albumArtVersion: "fixture-artwork-version",
           chart: true,
           pdfs: [
             { id: uploaded.json().id, name: "resource.pdf", musicalKey: "C#" },

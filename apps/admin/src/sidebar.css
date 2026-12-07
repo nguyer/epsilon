@@ -1,5 +1,6 @@
 .responsive-shell {
   --sidebar-width: 260px;
+  --presentation-sidebar-width: min(300px, 85vw);
   --panel-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --sidebar-motion-duration: 240ms;
 }
@@ -185,6 +186,9 @@
   margin: 0;
   padding: 14px 12px;
 }
+.responsive-shell .slides-console {
+  --sidebar-width: var(--presentation-sidebar-width);
+}
 .responsive-shell .slides-console .slides-layout.shared-slides-layout {
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr) 300px;
 }
@@ -226,7 +230,7 @@
     top: 64px;
     bottom: 0;
     height: auto;
-    width: min(300px, 85vw);
+    width: var(--presentation-sidebar-width);
     z-index: 200;
   }
   .sidebar-scrim {
@@ -325,7 +329,7 @@
   .responsive-shell .app-sidebar,
   .responsive-shell .app-sidebar[data-open="false"] {
     overflow: visible;
-    width: min(300px, 85vw);
+    width: var(--presentation-sidebar-width);
     flex-basis: auto;
     transform: translateX(-100%);
     visibility: hidden;
@@ -486,6 +490,76 @@
   .sidebar-row-detail.with-icon {
   padding-left: 27px;
 }
+.responsive-shell
+  .platform-app[data-appearance]
+  .app-sidebar
+  .slides-sidebar-row:is(.service-order-item, .chart-song-row) {
+  display: grid;
+  grid-template-columns: var(--service-item-art-size) minmax(0, 1fr);
+  gap: 2px 8px;
+}
+.responsive-shell
+  .platform-app[data-appearance]
+  .app-sidebar
+  .sidebar-item-row:has(> .sidebar-item-more)
+  > .slides-sidebar-row:is(.service-order-item, .chart-song-row) {
+  padding-inline-end: 52px;
+}
+.responsive-shell
+  .app-sidebar
+  .slides-sidebar-row:is(.service-order-item, .chart-song-row)
+  .service-item-title {
+  display: contents;
+}
+.slides-sidebar-row:is(.service-order-item, .chart-song-row)
+  .service-item-title
+  > :not(strong) {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+.slides-sidebar-row:is(.service-order-item, .chart-song-row)
+  .service-item-title
+  > strong {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+}
+.responsive-shell
+  .platform-app[data-appearance]
+  .app-sidebar
+  .slides-sidebar-row:is(.service-order-item, .chart-song-row)
+  .sidebar-row-detail {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: start;
+  padding-inline-start: 0;
+}
+.responsive-shell
+  .platform-app[data-appearance]
+  .app-sidebar
+  .service-order-item {
+  block-size: 56px;
+  padding-block: 8px;
+  align-content: center;
+}
+.slides-sidebar-row:is(
+    .service-order-item,
+    .chart-song-row,
+    .chart-service-divider
+  )
+  .service-item-title
+  > span {
+  display: grid;
+  place-items: center;
+  inline-size: var(--service-item-art-size);
+  block-size: var(--service-item-art-size);
+}
+.service-order-item :is(.service-item-title > strong, .sidebar-row-detail) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .responsive-shell .app-sidebar .service-item-title .slides-icon {
   display: block;
   width: 19px;
@@ -495,6 +569,14 @@
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.responsive-shell
+  .app-sidebar
+  :is(.service-order-item, .chart-song-row, .chart-service-divider)
+  .service-item-title
+  .slides-icon {
+  width: var(--service-item-icon-size);
+  height: var(--service-item-icon-size);
 }
 .responsive-shell
   .platform-app[data-appearance]
@@ -580,7 +662,7 @@
 .responsive-shell .charts-layout > .app-sidebar[data-open="false"] {
   position: absolute;
   inset: 0 auto 0 0;
-  width: min(300px, 85vw);
+  width: var(--presentation-sidebar-width);
   height: 100%;
   flex: none;
   overflow: hidden;

@@ -28,6 +28,7 @@ import {
 } from "./ArrangementResources";
 import { writeRoute, routeId, type AppLeaveGuard } from "./routes";
 import { WorkspaceSidebar, WorkspaceTabs } from "./WorkspaceNavigation";
+import { AlbumArtwork } from "./AlbumArtwork";
 import { AppIcon } from "./AppIcon";
 import type { ResourceAction } from "./ResourceList";
 import "./songs.css";
@@ -448,6 +449,7 @@ export const SongsLibrary = forwardRef<AppLeaveGuard, { readOnly: boolean }>(
                 id: s.id,
                 label: s.title,
                 detail: s.author || undefined,
+                icon: <AlbumArtwork covers={s.albumArt ?? []} size="song" />,
               }))}
             selected={song?.id ?? trashedSong?.id}
             choose={(id) => {
@@ -711,6 +713,16 @@ export const SongsLibrary = forwardRef<AppLeaveGuard, { readOnly: boolean }>(
                         ref={arrangementEditor}
                         key={arrangement.id}
                         value={arrangement}
+                        changeArtwork={(file) =>
+                          run(async () => {
+                            const path =
+                              "/arrangements/" + arrangement.id + "/album-art";
+                            const body = file ? new FormData() : undefined;
+                            if (file) body?.append("file", file);
+                            await api(path, file ? "POST" : "DELETE", body);
+                            await Promise.all([reload(), refresh()]);
+                          })
+                        }
                         changeTag={readOnly ? undefined : changeTag}
                         busy={busy}
                         readOnly={readOnly}
@@ -892,6 +904,7 @@ const ArrangementEditor = forwardRef<
     save: (data: ArrangementInput) => Promise<boolean>;
     upload?: UploadArrangementResources;
     resourceAction?: ResourceAction;
+    changeArtwork?: (file?: File) => Promise<boolean>;
     changeTag?: ChangeLibraryTag;
     trash?: () => Promise<void>;
     readOnly?: boolean;
@@ -903,6 +916,7 @@ const ArrangementEditor = forwardRef<
     save,
     upload,
     resourceAction,
+    changeArtwork,
     changeTag,
     trash,
     readOnly = false,
@@ -916,6 +930,9 @@ const ArrangementEditor = forwardRef<
   );
   const { draft, setDraft } = edit;
   const form = useRef<HTMLFormElement>(null);
+  const artworkInput = useRef<HTMLInputElement>(null);
+  const [draggingArtwork, setDraggingArtwork] = useState(false);
+  const canDropArtwork = !readOnly && !busy && !!changeArtwork;
   async function saveCurrent() {
     if (!form.current?.reportValidity()) return false;
     if (draft.durationText && !/^\d{1,3}:[0-5]\d$/.test(draft.durationText))
@@ -977,6 +994,84 @@ const ArrangementEditor = forwardRef<
               </button>
             )}
           </div>
+          {value && (
+            <div className="arrangement-artwork">
+              <span
+                className="arrangement-artwork-drop"
+                data-dragging={canDropArtwork && draggingArtwork}
+                title={canDropArtwork ? tr("Drop an image here") : undefined}
+                onDragOver={(event) => {
+                  if (!event.dataTransfer.types.includes("Files")) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = canDropArtwork
+                    ? "copy"
+                    : "none";
+                  setDraggingArtwork(canDropArtwork);
+                }}
+                onDragLeave={() => setDraggingArtwork(false)}
+                onDrop={(event) => {
+                  if (!event.dataTransfer.types.includes("Files")) return;
+                  event.preventDefault();
+                  setDraggingArtwork(false);
+                  const file = event.dataTransfer.files[0];
+                  if (canDropArtwork && file) void changeArtwork?.(file);
+                }}
+              >
+                <AlbumArtwork
+                  size="editor"
+                  covers={
+                    value.albumArtVersion
+                      ? [
+                          {
+                            arrangementId: value.id,
+                            version: value.albumArtVersion,
+                          },
+                        ]
+                      : []
+                  }
+                />
+              </span>
+              <div>
+                <strong>{tr("Album art")}</strong>
+                {!readOnly && changeArtwork && (
+                  <div className="arrangement-artwork-actions">
+                    <input
+                      ref={artworkInput}
+                      type="file"
+                      hidden
+                      accept="image/png,image/jpeg,image/webp"
+                      aria-label={tr("Upload album art")}
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = "";
+                        if (file) void changeArtwork(file);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => artworkInput.current?.click()}
+                    >
+                      {tr(
+                        value.albumArtVersion
+                          ? "Replace album art"
+                          : "Upload album art",
+                      )}
+                    </button>
+                    {value.albumArtVersion && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => void changeArtwork()}
+                      >
+                        {tr("Remove album art")}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
           <div className="grid">
             <label>
               {tr("Name")}

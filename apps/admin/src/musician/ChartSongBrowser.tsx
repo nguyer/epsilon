@@ -3,12 +3,32 @@ import type {
   ChartArrangementSummary,
   ChartSongSummary,
 } from "@church/music-model";
+import { AlbumArtwork } from "../AlbumArtwork";
 import { api } from "../api";
 import { t as tr } from "../i18n";
 import { SidebarItemMenu } from "../SidebarItemMenu";
 import { SidebarRow } from "../slides/SidebarRow";
 import { SlidesIcon } from "../slides/SlidesIcon";
 import { musicChoices } from "./chart-music";
+
+export function ChartSongIcon({
+  arrangementId,
+  version,
+}: {
+  arrangementId?: string | null;
+  version?: string | null;
+}) {
+  const fallback = (
+    <span>
+      <SlidesIcon name="song" />
+    </span>
+  );
+  return arrangementId && version ? (
+    <AlbumArtwork covers={[{ arrangementId, version }]} fallback={fallback} />
+  ) : (
+    fallback
+  );
+}
 
 export function ChartMusicMenu({
   title,
@@ -129,8 +149,14 @@ export function ChartSongBrowser({
               return (
                 <div className="sidebar-item-row" key={arrangement.id}>
                   <SidebarRow
+                    className="chart-song-row"
                     title={song.title}
-                    icon={<SlidesIcon name="song" />}
+                    icon={
+                      <ChartSongIcon
+                        arrangementId={arrangement.id}
+                        version={arrangement.albumArtVersion}
+                      />
+                    }
                     detail={
                       song.author
                         ? tr("{v0} · {v1}", {

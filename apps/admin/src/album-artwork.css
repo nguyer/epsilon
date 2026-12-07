@@ -1,0 +1,57 @@
+:root {
+  --service-item-art-size: 36px;
+  --service-item-icon-size: 24px;
+}
+
+.album-artwork {
+  --album-art-size: var(--service-item-art-size);
+  position: relative;
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  inline-size: var(--album-art-size);
+  block-size: var(--album-art-size);
+  vertical-align: middle;
+  color: var(--muted);
+}
+
+.album-artwork-song {
+  --album-art-size: 36px;
+}
+
+.album-artwork-editor {
+  --album-art-size: 56px;
+}
+
+.album-artwork > img,
+.album-artwork > svg {
+  inline-size: var(--album-art-size);
+  block-size: var(--album-art-size);
+  border-radius: 4px;
+}
+
+.album-artwork > img {
+  display: block;
+  object-fit: cover;
+}
+
+.album-artwork > svg {
+  padding: 4px;
+  border: 1px solid currentColor;
+}
+
+.album-artwork:has(img + img) > img {
+  position: absolute;
+  inline-size: calc(var(--album-art-size) - 6px);
+  block-size: calc(var(--album-art-size) - 6px);
+}
+
+.album-artwork > img:first-child:not(:only-child) {
+  inset: auto 0 0 auto;
+  opacity: 0.75;
+}
+
+.album-artwork > img + img {
+  inset: 0 auto auto 0;
+  outline: 1px solid var(--surface, Canvas);
+}

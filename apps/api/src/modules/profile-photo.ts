@@ -1,9 +1,18 @@
 import { execFile } from "node:child_process";
 const fail = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
-export async function profilePhoto(bytes: Buffer): Promise<Buffer> {
-  if (!bytes.length || bytes.length > 5 * 1024 * 1024)
-    throw fail(413, "Profile pictures must be 5 MB or smaller.");
+export const squarePhotoLimit = 5 * 1024 * 1024;
+export async function profilePhoto(
+  bytes: Buffer,
+  albumArt = false,
+): Promise<Buffer> {
+  if (!bytes.length || bytes.length > squarePhotoLimit)
+    throw fail(
+      413,
+      albumArt
+        ? "Album art must be 5 MB or smaller."
+        : "Profile pictures must be 5 MB or smaller.",
+    );
   const codec = bytes
     .subarray(0, 8)
     .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
@@ -14,7 +23,13 @@ export async function profilePhoto(bytes: Buffer): Promise<Buffer> {
           bytes.toString("ascii", 8, 12) === "WEBP"
         ? "webp"
         : null;
-  if (!codec) throw fail(415, "Choose a PNG, JPEG or WebP profile picture.");
+  if (!codec)
+    throw fail(
+      415,
+      albumArt
+        ? "Choose PNG, JPEG or WebP album art."
+        : "Choose a PNG, JPEG or WebP profile picture.",
+    );
   try {
     const photo = await new Promise<Buffer>((resolve, reject) => {
       const child = execFile(
@@ -76,7 +91,9 @@ export async function profilePhoto(bytes: Buffer): Promise<Buffer> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT")
       throw fail(
         503,
-        "Profile picture processing is unavailable. Please try again later.",
+        albumArt
+          ? "Album art processing is unavailable. Please try again later."
+          : "Profile picture processing is unavailable. Please try again later.",
       );
     throw fail(
       415,

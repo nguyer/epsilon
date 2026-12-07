@@ -758,6 +758,7 @@ export type Slide = {
   end?: number;
 };
 export type DeckItem = {
+  albumArtVersion?: string | null;
   serviceDefaultThemeId?: string;
   theme?: ThemeBinding;
   themeBase?: ThemeAppearance;

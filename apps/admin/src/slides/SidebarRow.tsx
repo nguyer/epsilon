@@ -45,7 +45,7 @@ export const SidebarRow = forwardRef<
     >
       <span className="service-item-title">
         {icon}
-        <strong>{title}</strong>
+        <strong title={title}>{title}</strong>
       </span>
       <span className={`sidebar-row-detail ${icon ? "with-icon" : ""}`}>
         {detail}

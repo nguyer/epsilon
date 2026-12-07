@@ -108,6 +108,7 @@ export type ServicePlan = Omit<ServiceInput, "isTemplate" | "serviceTypeId"> & {
   staffingStatus?: StaffingStatus;
 };
 export type ServiceItem = ServiceItemInput & {
+  albumArtVersion?: string | null;
   id: string;
   serviceId: string;
   position: number;

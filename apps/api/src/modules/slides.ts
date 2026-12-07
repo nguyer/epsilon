@@ -28,6 +28,7 @@ import {
   serviceItems,
   songs,
   arrangements,
+  arrangementArtwork,
   slideRecords,
   resources,
   mediaAssets,
@@ -129,11 +130,16 @@ export async function slides(
         chart: arrangements.chart,
         sourceKey: arrangements.musicalKey,
         songTitle: songs.title,
+        albumArtVersion: arrangementArtwork.version,
         songId: songs.id,
       })
       .from(serviceItems)
       .leftJoin(arrangements, eq(serviceItems.arrangementId, arrangements.id))
       .leftJoin(songs, eq(arrangements.songId, songs.id))
+      .leftJoin(
+        arrangementArtwork,
+        eq(arrangementArtwork.arrangementId, arrangements.id),
+      )
       .where(eq(serviceItems.serviceId, serviceId))
       .orderBy(asc(serviceItems.position));
     const keys = [
@@ -152,7 +158,9 @@ export async function slides(
     const catalog = await themeCatalog(db);
     if (!catalog.themes.some((theme) => theme.id === serviceThemeId))
       serviceThemeId = churchDefaultThemeId;
-    const items = rows.map(({ item, chart, sourceKey, songTitle, songId }) => {
+    const items = rows.map((row) => {
+      const { item, chart, sourceKey, songTitle, songId, albumArtVersion } =
+        row;
       const key = item.arrangementId
           ? songRecordKey(item.arrangementId, service.serviceTypeId)
           : `item:${item.id}`,
@@ -253,6 +261,7 @@ export async function slides(
           : undefined,
         kind: item.kind,
         arrangementId: item.arrangementId,
+        albumArtVersion,
         songId,
         scheduledKey: item.scheduledKey,
         ...(audioActions

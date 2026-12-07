@@ -5,6 +5,7 @@ import type { Database } from "@church/database";
 import {
   songs,
   arrangements,
+  arrangementArtwork,
   resources,
   libraryTags,
   pads,
@@ -18,17 +19,19 @@ import {
   stemPartInput,
   inferStemPart,
   padInput,
+  type AlbumArt,
   type ChartSongSummary,
   type LibraryTag,
 } from "@church/music-model";
 import { z } from "zod";
 import type { peopleAuth } from "./people.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createMediaStorage, temporaryMediaFile } from "../storage.js";
 import { enforceStorageQuota } from "../storage-quota.js";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
+import { profilePhoto, squarePhotoLimit } from "./profile-photo.js";
 const id = z.string().uuid();
 const songActive = sql`exists(select 1 from ${songs} where ${songs.id}=${arrangements.songId} and ${songs.deletedAt} is null)`;
 const parentActive = sql`(${resources.padId} is not null or exists(select 1 from ${arrangements} inner join ${songs} on ${songs.id}=${arrangements.songId} where ${arrangements.id}=${resources.arrangementId} and ${arrangements.deletedAt} is null and ${songs.deletedAt} is null))`;
@@ -118,6 +121,7 @@ export async function library(
       .select({
         song: { id: songs.id, title: songs.title, author: songs.author },
         arrangement: { id: arrangements.id, name: arrangements.name },
+        albumArtVersion: arrangementArtwork.version,
         chart: sql<boolean>`coalesce(${arrangements.chart} ~ '[^[:space:]]', false)`,
         pdf: {
           id: resources.id,
@@ -129,6 +133,10 @@ export async function library(
       .leftJoin(
         arrangements,
         and(eq(arrangements.songId, songs.id), isNull(arrangements.deletedAt)),
+      )
+      .leftJoin(
+        arrangementArtwork,
+        eq(arrangementArtwork.arrangementId, arrangements.id),
       )
       .leftJoin(
         resources,
@@ -148,7 +156,7 @@ export async function library(
         asc(resources.id),
       );
     const catalog = new Map<string, ChartSongSummary>();
-    for (const { song, arrangement, chart, pdf } of rows) {
+    for (const { song, arrangement, albumArtVersion, chart, pdf } of rows) {
       let entry = catalog.get(song.id);
       if (!entry) {
         entry = { ...song, arrangements: [] };
@@ -157,7 +165,12 @@ export async function library(
       if (!arrangement) continue;
       let group = entry.arrangements.at(-1);
       if (group?.id !== arrangement.id) {
-        group = { ...arrangement, chart, pdfs: [] };
+        group = {
+          ...arrangement,
+          ...(albumArtVersion ? { albumArtVersion } : {}),
+          chart,
+          pdfs: [],
+        };
         entry.arrangements.push(group);
       }
       if (pdf)
@@ -202,7 +215,43 @@ export async function library(
       if (list) list.push(tag);
       else tags.set(songId, [tag]);
     }
-    return rows.map((song) => ({ ...song, tags: tags.get(song.id) ?? [] }));
+    const covers = await db
+      .select({
+        songId: arrangements.songId,
+        arrangementId: arrangementArtwork.arrangementId,
+        version: arrangementArtwork.version,
+      })
+      .from(arrangements)
+      .innerJoin(
+        arrangementArtwork,
+        eq(arrangementArtwork.arrangementId, arrangements.id),
+      )
+      .where(
+        and(
+          inArray(
+            arrangements.songId,
+            rows.map(({ id }) => id),
+          ),
+          trashed === "true" ? undefined : isNull(arrangements.deletedAt),
+        ),
+      )
+      .orderBy(asc(arrangements.name), asc(arrangements.id));
+    const artwork = new Map<string, AlbumArt[]>();
+    for (const { songId, ...cover } of covers) {
+      const list = artwork.get(songId) ?? [];
+      if (
+        list.length < 2 &&
+        !list.some(({ version }) => version === cover.version)
+      ) {
+        list.push(cover);
+        artwork.set(songId, list);
+      }
+    }
+    return rows.map((song) => ({
+      ...song,
+      tags: tags.get(song.id) ?? [],
+      albumArt: artwork.get(song.id) ?? [],
+    }));
   });
   for (const restore of [false, true])
     app.route<{ Params: { id: string } }>({
@@ -243,8 +292,15 @@ export async function library(
       .where(and(eq(songs.id, songId), isNull(songs.deletedAt)));
     if (!song) return reply.code(404).send({ message: "Song not found" });
     const rows = await db
-      .select()
+      .select({
+        arrangement: arrangements,
+        albumArtVersion: arrangementArtwork.version,
+      })
       .from(arrangements)
+      .leftJoin(
+        arrangementArtwork,
+        eq(arrangementArtwork.arrangementId, arrangements.id),
+      )
       .where(eq(arrangements.songId, songId))
       .orderBy(asc(arrangements.name));
     const links = await db
@@ -253,7 +309,7 @@ export async function library(
       .where(eq(libraryTags.songId, songId))
       .orderBy(asc(libraryTags.normalizedName));
     const all = await Promise.all(
-      rows.map(async (a) => {
+      rows.map(async ({ arrangement: a, albumArtVersion }) => {
         const tags: LibraryTag[] = [];
         const keyTags: Record<string, LibraryTag[]> = {};
         for (const { arrangementId, musicalKey, name, color } of links) {
@@ -277,6 +333,7 @@ export async function library(
           .where(eq(resources.arrangementId, a.id));
         return {
           ...a,
+          albumArtVersion,
           tags,
           keyTags,
           resources: files.filter((f) => !f.deletedAt),
@@ -337,6 +394,86 @@ export async function library(
       return row ?? reply.code(404).send({ message: "Arrangement not found" });
     },
   );
+  const artworkPath = "/api/arrangements/:id/album-art";
+  app.get<{ Params: { id: string; version: string } }>(
+    artworkPath + "/:version",
+    async (req, reply) => {
+      const [cover] = await db
+        .select({ image: arrangementArtwork.image })
+        .from(arrangementArtwork)
+        .where(
+          and(
+            eq(arrangementArtwork.arrangementId, id.parse(req.params.id)),
+            eq(arrangementArtwork.version, req.params.version),
+          ),
+        );
+      if (!cover)
+        return reply.code(404).send({ message: "Album art not found." });
+      return reply
+        .header("Cache-Control", "private, max-age=86400")
+        .header("X-Content-Type-Options", "nosniff")
+        .type("image/jpeg")
+        .send(cover.image);
+    },
+  );
+  app.post<{ Params: { id: string } }>(artworkPath, async (req, reply) => {
+    const arrangementId = id.parse(req.params.id);
+    const upload = await req.file({
+      limits: { fileSize: squarePhotoLimit, files: 1, fields: 0 },
+    });
+    if (!upload)
+      return reply
+        .code(400)
+        .send({ message: "Choose an image for album art." });
+    let bytes: Buffer;
+    try {
+      bytes = await upload.toBuffer();
+    } catch (error) {
+      if ((error as { code?: string }).code !== "FST_REQ_FILE_TOO_LARGE")
+        throw error;
+      return reply
+        .code(413)
+        .send({ message: "Album art must be 5 MB or smaller." });
+    }
+    if (upload.file.truncated)
+      return reply
+        .code(413)
+        .send({ message: "Album art must be 5 MB or smaller." });
+    const image = await profilePhoto(bytes, true);
+    const version = createHash("sha256").update(image).digest("hex");
+    const saved = await db.transaction(async (tx) => {
+      const [owner] = await tx
+        .select({ id: arrangements.id })
+        .from(arrangements)
+        .innerJoin(songs, eq(songs.id, arrangements.songId))
+        .where(
+          and(
+            eq(arrangements.id, arrangementId),
+            isNull(arrangements.deletedAt),
+            isNull(songs.deletedAt),
+          ),
+        )
+        .for("update");
+      if (!owner) return false;
+      await tx
+        .insert(arrangementArtwork)
+        .values({ arrangementId, version, image })
+        .onConflictDoUpdate({
+          target: arrangementArtwork.arrangementId,
+          set: { version, image },
+        });
+      return true;
+    });
+    return saved
+      ? { version }
+      : reply.code(404).send({ message: "Arrangement not found" });
+  });
+  app.delete<{ Params: { id: string } }>(artworkPath, async (req) => {
+    await db
+      .delete(arrangementArtwork)
+      .where(eq(arrangementArtwork.arrangementId, id.parse(req.params.id)));
+    return { version: null };
+  });
   for (const restore of [false, true]) {
     app.route<{ Params: { id: string } }>({
       method: restore ? "POST" : "DELETE",

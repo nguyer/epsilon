@@ -524,15 +524,15 @@
 .service-item-kind {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
+  width: var(--service-item-art-size);
+  height: var(--service-item-art-size);
+  flex: 0 0 var(--service-item-art-size);
   color: var(--muted);
   margin-top: 2px;
 }
 .service-item-kind .slides-icon {
-  width: 22px;
-  height: 22px;
+  width: var(--service-item-icon-size);
+  height: var(--service-item-icon-size);
   display: block;
   fill: none;
   stroke: currentColor;

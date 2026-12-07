@@ -59,6 +59,13 @@ export const arrangements = pgTable(
     check("bpm_range", sql`${t.bpm} between 20 and 300`),
   ],
 );
+export const arrangementArtwork = pgTable("arrangement_artwork", {
+  arrangementId: uuid("arrangement_id")
+    .primaryKey()
+    .references(() => arrangements.id, { onDelete: "cascade" }),
+  version: text().notNull(),
+  image: binary("image").notNull(),
+});
 export const pads = pgTable("pads", {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull(),

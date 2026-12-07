@@ -9,6 +9,7 @@ import {
   services,
   serviceItems,
   arrangements,
+  arrangementArtwork,
   songs,
   slideRecords,
 } from "@church/database";
@@ -49,6 +50,7 @@ async function detail(db: Pick<Database, "select">, serviceId: string) {
       item: serviceItems,
       songId: songs.id,
       songTitle: songs.title,
+      albumArtVersion: arrangementArtwork.version,
       arrangementName: arrangements.name,
       musicalKey: arrangements.musicalKey,
     })
@@ -56,6 +58,10 @@ async function detail(db: Pick<Database, "select">, serviceId: string) {
     .leftJoin(serviceItems, eq(serviceItems.serviceId, services.id))
     .leftJoin(arrangements, eq(serviceItems.arrangementId, arrangements.id))
     .leftJoin(songs, eq(arrangements.songId, songs.id))
+    .leftJoin(
+      arrangementArtwork,
+      eq(arrangementArtwork.arrangementId, arrangements.id),
+    )
     .where(eq(services.id, serviceId))
     .orderBy(asc(serviceItems.position));
   if (!rows.length) throw new RequestError(404, "Service not found");
@@ -70,6 +76,7 @@ async function detail(db: Pick<Database, "select">, serviceId: string) {
         ...row.item!,
         songId: row.songId,
         songTitle: row.songTitle,
+        albumArtVersion: row.albumArtVersion,
         arrangementName: row.arrangementName,
         musicalKey: row.item!.scheduledKey ?? row.musicalKey,
       })),

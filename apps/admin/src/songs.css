@@ -217,3 +217,60 @@
 .resource-upload :is(ul, p) {
   margin-block: 0;
 }
+
+.songs-workspace .people-list button:has(.album-artwork-song) {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  column-gap: 10px;
+}
+
+.songs-workspace .workspace-sidebar-item-heading:has(.album-artwork-song) {
+  display: contents;
+}
+
+.songs-workspace .album-artwork-song {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+.songs-workspace .people-list button:has(.album-artwork-song) > small {
+  grid-column: 2;
+  padding-left: 0;
+}
+
+.songs-workspace
+  .people-list
+  button:not(:has(> small))
+  .workspace-sidebar-item-label {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+.arrangement-artwork,
+.arrangement-artwork-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.arrangement-artwork {
+  margin-block: 12px;
+}
+
+.arrangement-artwork-drop {
+  display: inline-flex;
+  border-radius: 4px;
+}
+
+.arrangement-artwork-drop .album-artwork {
+  pointer-events: none;
+}
+
+.arrangement-artwork-drop[data-dragging="true"] {
+  outline: 2px dashed var(--cue);
+  outline-offset: 3px;
+}

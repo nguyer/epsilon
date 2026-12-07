@@ -21,7 +21,11 @@ import { AnnotationMenu } from "./AnnotationMenu";
 import type { AnnotationOptions } from "./AnnotationLayer";
 import { capoKey } from "./capo";
 import { WorkspaceTabs } from "../WorkspaceNavigation";
-import { ChartMusicMenu, ChartSongBrowser } from "./ChartSongBrowser";
+import {
+  ChartMusicMenu,
+  ChartSongBrowser,
+  ChartSongIcon,
+} from "./ChartSongBrowser";
 import {
   arrangementForKey,
   arrangementTracks,
@@ -1120,10 +1124,14 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                     return (
                       <div className="sidebar-item-row" key={entry.id}>
                         <SidebarRow
+                          className="chart-song-row"
                           title={title}
                           icon={
                             <span role="img" aria-label={entry.kind}>
-                              <SlidesIcon name={entry.kind} />
+                              <ChartSongIcon
+                                arrangementId={entry.arrangementId}
+                                version={entry.albumArtVersion}
+                              />
                             </span>
                           }
                           detail={

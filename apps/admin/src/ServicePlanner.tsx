@@ -1,3 +1,4 @@
+import { AlbumArtwork } from "./AlbumArtwork";
 import { useConfirmation } from "./Confirmation";
 import { ModalPresence } from "./slides/Modal";
 import { ServiceStaffing } from "./ServiceStaffing";
@@ -562,7 +563,21 @@ export function ServicePlanner({
                                   item.kind.slice(1),
                               )}
                             >
-                              <SlidesIcon name={item.kind} />
+                              {item.kind === "song" &&
+                              item.arrangementId &&
+                              item.albumArtVersion ? (
+                                <AlbumArtwork
+                                  covers={[
+                                    {
+                                      arrangementId: item.arrangementId,
+                                      version: item.albumArtVersion,
+                                    },
+                                  ]}
+                                  fallback={<SlidesIcon name="song" />}
+                                />
+                              ) : (
+                                <SlidesIcon name={item.kind} />
+                              )}
                             </span>
                             <div className="service-item-description">
                               <h3 id={"plan-item-title-" + item.id}>
