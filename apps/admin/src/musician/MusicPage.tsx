@@ -101,6 +101,7 @@ function Sheet({
             pageIndex={sheet.page}
             title={sheet.song.title}
             arrangementInfo={sheet.song.arrangementInfo}
+            albumArt={sheet.song.albumArt}
           />
         )
       )}

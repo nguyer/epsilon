@@ -395,7 +395,16 @@
   overflow: hidden;
 }
 .chord-chart-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   margin-bottom: 0;
+}
+.chord-chart-heading .album-artwork {
+  --album-art-size: 48px;
+}
+.chord-chart-heading-text {
+  min-width: 0;
 }
 .chord-chart-heading h2 {
   font:

@@ -240,6 +240,9 @@ export const slideOperators = pgTable(
       .notNull()
       .default(false),
     showAllServices: boolean("show_all_services").notNull().default(false),
+    chartsShowAlbumArt: boolean("charts_show_album_art")
+      .notNull()
+      .default(true),
     photoData: binary("photo_data"),
     photoVersion: uuid("photo_version"),
     language: text("language").$type<"en" | "es">(),

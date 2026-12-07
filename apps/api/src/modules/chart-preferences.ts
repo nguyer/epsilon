@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import {
   chartItemPreferences,
+  slideOperators,
   chartArrangementPreferences,
   songs,
   chartAnnotations,
@@ -25,6 +26,28 @@ export async function chartPreferences(
   db: Database,
   auth: ReturnType<typeof peopleAuth>,
 ) {
+  const displayPath = "/api/chart-preferences/display";
+  const displayInput = z.strictObject({ showAlbumArt: z.boolean() });
+  const display = { showAlbumArt: slideOperators.chartsShowAlbumArt };
+  app.get(displayPath, async (req, reply) => {
+    const user = await auth.requireApps(req, "charts");
+    const [preferences] = await db
+      .select(display)
+      .from(slideOperators)
+      .where(eq(slideOperators.id, user.id));
+    return reply.header("Cache-Control", "private, no-store").send(preferences);
+  });
+  app.patch(displayPath, async (req) => {
+    const user = await auth.requireApps(req, "charts");
+    const { showAlbumArt } = displayInput.parse(req.body);
+    const [preferences] = await db
+      .update(slideOperators)
+      .set({ chartsShowAlbumArt: showAlbumArt })
+      .where(eq(slideOperators.id, user.id))
+      .returning(display);
+    return preferences;
+  });
+
   const arrangementPath = "/api/chart-preferences/arrangements";
   app.get(arrangementPath, async (req, reply) => {
     const user = await auth.requireApps(req, "charts");

@@ -1,3 +1,4 @@
+import type { AlbumArt } from "@church/music-model";
 import { layoutChart } from "./chord-chart";
 import { readerPage } from "./reader-page";
 export type ReaderSong = {
@@ -6,6 +7,7 @@ export type ReaderSong = {
   arrangementInfo: string;
   identity: string;
   arrangementId?: string;
+  albumArt?: AlbumArt;
   chart: string;
   capo?: number;
   lyricsOnly?: boolean;

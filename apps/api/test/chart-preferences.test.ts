@@ -54,6 +54,41 @@ test(
       const a = await account(["charts"]),
         b = await account(["charts"]),
         blocked = await account(["songs"]);
+      const display = "/api/chart-preferences/display";
+      assert.deepEqual(
+        (await app.inject({ url: display, headers: a })).json(),
+        {
+          showAlbumArt: true,
+        },
+      );
+      const saved = await app.inject({
+        method: "PATCH",
+        url: display,
+        headers: a,
+        payload: { showAlbumArt: false },
+      });
+      assert.equal(saved.statusCode, 200, saved.body);
+      const secondDevice = randomBytes(24).toString("hex");
+      await c.db.insert(slideSessions).values({
+        operatorId: users[0],
+        tokenHash: createHash("sha256").update(secondDevice).digest("hex"),
+        expiresAt: new Date(Date.now() + 600000),
+      });
+      const loaded = await app.inject({
+        url: display,
+        headers: { authorization: "Bearer " + secondDevice },
+      });
+      assert.deepEqual(loaded.json(), { showAlbumArt: false });
+      assert.deepEqual(
+        (await app.inject({ url: display, headers: b })).json(),
+        {
+          showAlbumArt: true,
+        },
+      );
+      assert.equal(
+        (await app.inject({ url: display, headers: blocked })).statusCode,
+        403,
+      );
       const [song] = await c.db
         .insert(songs)
         .values({ title: "Capo test" })

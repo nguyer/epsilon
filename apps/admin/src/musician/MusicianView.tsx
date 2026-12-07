@@ -69,6 +69,7 @@ import {
   arrangementAudio,
 } from "./ServiceAudioCache";
 import { DisabledTrackMenus, TrackMenus } from "./TrackMenus";
+import { useChartDisplayPreferences } from "./chart-display-preferences";
 import { useArrangementChoices } from "./arrangement-choices";
 import { prepareAudioBeginning } from "../audio/preparation";
 import { audioCache } from "../audio/range-cache";
@@ -113,6 +114,7 @@ export function MusicianView(props: { exit: () => void }) {
 function MusicianWorkspace({ exit }: { exit: () => void }) {
   const user = useCurrentUser()!,
     offline = useOfflineSession();
+  const display = useChartDisplayPreferences(user.id, offline);
   const [snapshot, setSnapshot] = useState<SavedService | null>(null);
   const snapshotRef = useRef<SavedService | null>(null);
   const [downloads, setDownloads] = useState<SavedService[]>([]);
@@ -951,6 +953,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       resourceId: ready ? musicResource(arr, chosen, lyricsOnly, capo) : null,
       chart: arr?.chart ?? "",
       arrangementId: arr?.id,
+      albumArt:
+        display.showAlbumArt && arr?.albumArtVersion
+          ? { arrangementId: arr.id, version: arr.albumArtVersion }
+          : undefined,
       title: value?.title ?? entry.songTitle ?? tr("Song"),
       identity: arr ? `${arr.id}:${chartIdentity(arr.chart)}` : entry.id,
       arrangementInfo: arr
@@ -1402,6 +1408,22 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 />
                 {tr("Lyrics only")}
               </label>
+              <label className="app-setting-check">
+                <input
+                  type="checkbox"
+                  checked={display.showAlbumArt}
+                  disabled={display.disabled}
+                  onChange={(event) =>
+                    void display.change(event.target.checked)
+                  }
+                />
+                {tr("Show album art")}
+              </label>
+              {display.error && (
+                <p className="error" role="alert">
+                  {display.error}
+                </p>
+              )}
             </>
           ),
           audio: (

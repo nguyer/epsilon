@@ -1,0 +1,1 @@
+ALTER TABLE "slide_operators" ADD COLUMN "charts_show_album_art" boolean DEFAULT true NOT NULL;

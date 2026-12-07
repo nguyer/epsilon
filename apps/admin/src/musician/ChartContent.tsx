@@ -1,14 +1,18 @@
+import type { AlbumArt } from "@church/music-model";
+import { AlbumArtwork } from "../AlbumArtwork";
 import type { layoutChart } from "./chord-chart";
 export function ChartContent({
   layout,
   pageIndex,
   title,
   arrangementInfo,
+  albumArt,
 }: {
   layout: ReturnType<typeof layoutChart>;
   pageIndex: number;
   title: string;
   arrangementInfo: string;
+  albumArt?: AlbumArt;
 }) {
   return (
     <div
@@ -21,8 +25,11 @@ export function ChartContent({
           data-chart-row={-1}
           style={{ height: layout.header }}
         >
-          <h2>{title}</h2>
-          <p>{arrangementInfo}</p>
+          {albumArt && <AlbumArtwork covers={[albumArt]} fallback={<></>} />}
+          <div className="chord-chart-heading-text">
+            <h2>{title}</h2>
+            <p>{arrangementInfo}</p>
+          </div>
         </div>
       )}
       <div

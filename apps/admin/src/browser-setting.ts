@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 const eventName = "epsilon-browser-setting";
 export const chartsLightModeKey = "church.charts.lightMode";
 export const chartsLyricsOnlyKey = "church.charts.lyricsOnly";
@@ -45,14 +45,17 @@ export function useBrowserBoolean(key: string, fallback: boolean) {
       window.removeEventListener("storage", stored);
     };
   }, [key, fallback]);
-  function change(next: boolean) {
-    setValue(next);
-    try {
-      window.localStorage.setItem(key, String(next));
-    } catch {}
-    window.dispatchEvent(
-      new CustomEvent(eventName, { detail: { key, value: next } }),
-    );
-  }
+  const change = useCallback(
+    (next: boolean) => {
+      setValue(next);
+      try {
+        window.localStorage.setItem(key, String(next));
+      } catch {}
+      window.dispatchEvent(
+        new CustomEvent(eventName, { detail: { key, value: next } }),
+      );
+    },
+    [key],
+  );
   return [value, change] as const;
 }
