@@ -9,6 +9,8 @@ import { api } from "./api";
 import { t as tr } from "./i18n";
 import { AppIcon } from "./AppIcon";
 import { AnimatedDetails } from "./AnimatedDetails";
+import { TaggedPicker } from "./TaggedPicker";
+import { UserAvatar, type AvatarUser } from "./UserAvatar";
 import { StaffingIndicator } from "./StaffingIndicator";
 import { ActionPopover } from "./SidebarItemMenu";
 import "./staffing.css";
@@ -16,8 +18,18 @@ type Directory = {
   groups: { id: string; name: string }[];
   roles: { id: string; groupId: string; name: string }[];
   members: { userId: string; groupId: string; roleIds: string[] }[];
-  users: { id: string; name: string; firstName: string; lastName: string }[];
+  users: (AvatarUser & { name: string; firstName: string; lastName: string })[];
 };
+
+function personOption(id: string, user?: Directory["users"][number]) {
+  return {
+    id,
+    label: user
+      ? [user.firstName, user.lastName].filter(Boolean).join(" ") || user.name
+      : tr("Unavailable user"),
+    leading: <UserAvatar user={user} directory="scheduling" />,
+  };
+}
 export function ServiceStaffing({
   plan,
   changed,
@@ -248,37 +260,30 @@ export function ServiceStaffing({
                             : ""}
                         </strong>
                       </div>
-                      <label className="staffing-person">
-                        <span className="sr-only">{tr("Assigned person")}</span>
-                        <select
-                          aria-describedby={statusId}
+                      <div className="staffing-person">
+                        <TaggedPicker
+                          label={tr("Assigned person")}
+                          placeholder={tr("Unassigned")}
+                          hideLabel
+                          describedBy={statusId}
                           disabled={disabled}
                           value={slot.userId ?? ""}
-                          onChange={(e) =>
-                            void change(`/slots/${slot.id}`, "PUT", {
-                              userId: e.target.value || null,
+                          onChoose={(userId) =>
+                            void change("/slots/" + slot.id, "PUT", {
+                              userId: userId || null,
                             })
                           }
-                        >
-                          <option value="">{tr("Unassigned")}</option>
-                          {slot.userId &&
-                            !eligible.some((u) => u.id === slot.userId) && (
-                              <option value={slot.userId}>
-                                {assigned
-                                  ? [assigned.firstName, assigned.lastName]
-                                      .filter(Boolean)
-                                      .join(" ") || assigned.name
-                                  : tr("Unavailable user")}
-                              </option>
-                            )}
-                          {eligible.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {[u.firstName, u.lastName]
-                                .filter(Boolean)
-                                .join(" ") || u.name}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            { id: "", label: tr("Unassigned") },
+                            ...(slot.userId &&
+                            !eligible.some((u) => u.id === slot.userId)
+                              ? [personOption(slot.userId, assigned)]
+                              : []),
+                            ...eligible.map((user) =>
+                              personOption(user.id, user),
+                            ),
+                          ]}
+                        />
                         {statusId && (
                           <StaffingIndicator
                             id={statusId}
@@ -293,8 +298,7 @@ export function ServiceStaffing({
                             }
                           />
                         )}
-                        <AppIcon name="chevronDown" />
-                      </label>
+                      </div>
 
                       {!readOnly && (
                         <button

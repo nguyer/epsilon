@@ -192,6 +192,7 @@ export async function scheduling(
           name: users.name,
           firstName: users.firstName,
           lastName: users.lastName,
+          photoVersion: users.photoVersion,
         })
         .from(users)
         .where(eq(users.enabled, true))

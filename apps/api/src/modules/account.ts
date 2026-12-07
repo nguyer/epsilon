@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   slideOperators as users,
   slideSessions as sessions,
@@ -159,15 +159,16 @@ export async function accountSettings(
       .returning(profile);
     return saved;
   });
-  async function photo(
-    req: FastifyRequest,
-    reply: import("fastify").FastifyReply,
-    id: string,
-  ) {
+  async function photo(reply: FastifyReply, id: string, enabledOnly = false) {
     const [row] = await db
       .select({ photo: users.photoData })
       .from(users)
-      .where(eq(users.id, id));
+      .where(
+        and(
+          eq(users.id, id),
+          enabledOnly ? eq(users.enabled, true) : undefined,
+        ),
+      );
     if (!row?.photo) throw fail(404, "Profile picture not found.");
     return reply
       .header("Cache-Control", "private, no-store")
@@ -177,13 +178,20 @@ export async function accountSettings(
   }
   app.get("/api/auth/profile/photo", async (req, reply) => {
     const user = await auth.operator(req);
-    return photo(req, reply, user.id);
+    return photo(reply, user.id);
   });
   app.get<{ Params: { id: string } }>(
     "/api/people/users/:id/photo",
     async (req, reply) => {
       await auth.requireApps(req, "people");
-      return photo(req, reply, z.string().uuid().parse(req.params.id));
+      return photo(reply, z.string().uuid().parse(req.params.id));
+    },
+  );
+  app.get<{ Params: { id: string } }>(
+    "/api/scheduling/users/:id/photo",
+    async (req, reply) => {
+      await auth.requireApps(req, "plans");
+      return photo(reply, z.string().uuid().parse(req.params.id), true);
     },
   );
 }

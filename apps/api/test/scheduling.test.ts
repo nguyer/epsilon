@@ -1,16 +1,101 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { connect } from "@church/database";
+import { connect, slideOperators, slideSessions } from "@church/database";
 import { staffingStatus } from "@church/planning-model";
 import { buildApp } from "../src/app.js";
 import { serviceHasEnded, serviceEndTime } from "../src/modules/scheduling.js";
+test(
+  "scheduling photos are available to Plans without People access",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const c = connect(process.env.TEST_DATABASE_URL!);
+    const dir = await mkdtemp(join(tmpdir(), "scheduling-photo-test-"));
+    const users: string[] = [];
+    let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+    async function account(appAccess: string[]) {
+      const token = randomBytes(24).toString("hex");
+      const [user] = await c.db
+        .insert(slideOperators)
+        .values({
+          name: "staffing-image-" + token.slice(0, 12),
+          passwordHash: "fixture",
+          appAccess,
+        })
+        .returning({ id: slideOperators.id });
+      users.push(user.id);
+      await c.db.insert(slideSessions).values({
+        operatorId: user.id,
+        tokenHash: createHash("sha256").update(token).digest("hex"),
+        expiresAt: new Date(Date.now() + 600000),
+      });
+      return { id: user.id, headers: { authorization: "Bearer " + token } };
+    }
+    try {
+      app = await buildApp(c.db, dir);
+      const planner = await account(["plans"]);
+      const outsider = await account(["charts"]);
+      const version = randomUUID();
+      const photoData = Buffer.from([255, 216, 255]);
+      await c.db
+        .update(slideOperators)
+        .set({ photoData, photoVersion: version })
+        .where(eq(slideOperators.id, outsider.id));
+      const directory = await app.inject({
+        url: "/api/scheduling/directory",
+        headers: planner.headers,
+      });
+      assert.equal(directory.statusCode, 200);
+      assert.equal(
+        directory
+          .json()
+          .users.find(({ id }: { id: string }) => id === outsider.id)
+          .photoVersion,
+        version,
+      );
+      const url = "/api/scheduling/users/" + outsider.id + "/photo";
+      assert.equal((await app.inject(url)).statusCode, 401);
+      assert.equal(
+        (await app.inject({ url, headers: outsider.headers })).statusCode,
+        403,
+      );
+      const photo = await app.inject({ url, headers: planner.headers });
+      assert.equal(photo.statusCode, 200);
+      assert.deepEqual(photo.rawPayload, photoData);
+      assert.equal(
+        (
+          await app.inject({
+            url: "/api/people/users/" + outsider.id + "/photo",
+            headers: planner.headers,
+          })
+        ).statusCode,
+        403,
+      );
+      await c.db
+        .update(slideOperators)
+        .set({ enabled: false })
+        .where(eq(slideOperators.id, outsider.id));
+      assert.equal(
+        (await app.inject({ url, headers: planner.headers })).statusCode,
+        404,
+      );
+    } finally {
+      await app?.close();
+      if (users.length)
+        await c.db
+          .delete(slideOperators)
+          .where(inArray(slideOperators.id, users));
+      await c.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
 test("staffing summaries prioritize declines, missing people, confirmations, and empty requirements", () => {
   const confirmed = { userId: randomUUID(), status: "Confirmed" };
   assert.equal(staffingStatus([]), "empty");

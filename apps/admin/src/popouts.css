@@ -117,6 +117,14 @@
   margin-inline-start: auto;
 }
 
+select:not([multiple]):is(:not([size]), [size="1"]) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 @supports (appearance: base-select) and selector(::picker(select)) {
   :is(.platform-app, .slides-app)[data-appearance]
     select:not([multiple]):is(:not([size]), [size="1"]),
@@ -161,8 +169,8 @@
     background: color-mix(in srgb, var(--ink) 10%, transparent);
     color: var(--ink);
   }
-  .staffing-person > select::picker-icon {
-    display: none;
+  :is(.platform-app, .slides-app)[data-appearance] select::picker-icon {
+    flex-shrink: 0;
   }
 }
 

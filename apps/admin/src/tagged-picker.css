@@ -40,6 +40,15 @@
 }
 .tagged-picker-content {
   flex: 1;
+  overflow: hidden;
+}
+.tagged-picker-leading {
+  display: inline-flex;
+  flex: none;
+}
+.tagged-picker-leading .user-avatar {
+  width: 24px;
+  height: 24px;
 }
 .tagged-picker-name {
   flex: 1 1 0;

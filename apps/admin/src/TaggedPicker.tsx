@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { AppIcon } from "./AppIcon";
 import { t as tr } from "./i18n";
 import type { LibraryTag } from "@church/music-model";
@@ -8,6 +15,7 @@ import "./tagged-picker.css";
 type Option = {
   id: string;
   label: string;
+  leading?: ReactNode;
   tags?: LibraryTag[];
   badges?: { icon: string; label: string }[];
 };
@@ -28,6 +36,9 @@ function OptionContent({
 }) {
   return (
     <>
+      {option.leading && (
+        <span className="tagged-picker-leading">{option.leading}</span>
+      )}
       <span className="tagged-picker-name" id={labelId} title={option.label}>
         {option.label}
       </span>
@@ -71,6 +82,8 @@ export function TaggedPicker({
   disabled = false,
   searchLabel,
   emptyLabel,
+  hideLabel = false,
+  describedBy,
 }: {
   label: string;
   placeholder: string;
@@ -80,6 +93,8 @@ export function TaggedPicker({
   disabled?: boolean;
   searchLabel?: string;
   emptyLabel?: string;
+  hideLabel?: boolean;
+  describedBy?: string;
 }) {
   const id = useId();
   const listId = id + "-options";
@@ -100,6 +115,12 @@ export function TaggedPicker({
   const active =
     visible.find((option) => option.id === highlighted) ?? visible[0];
   const activeId = active && listId + "-" + active.id;
+  const descriptionIds = [
+    describedBy,
+    ...(selected?.badges?.map(({ icon }) => id + "-value-" + icon) ?? []),
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   function position() {
     if (!trigger.current || !popover.current) return;
@@ -203,7 +224,10 @@ export function TaggedPicker({
 
   return (
     <div className="tagged-picker">
-      <span id={id + "-label"} className="tagged-picker-label">
+      <span
+        id={id + "-label"}
+        className={hideLabel ? "sr-only" : "tagged-picker-label"}
+      >
         {label}
       </span>
       <button
@@ -212,11 +236,7 @@ export function TaggedPicker({
         className="secondary tagged-picker-trigger"
         disabled={disabled}
         aria-labelledby={id + "-label " + id + "-value"}
-        aria-describedby={
-          selected?.badges?.length
-            ? selected.badges.map(({ icon }) => id + "-value-" + icon).join(" ")
-            : undefined
-        }
+        aria-describedby={descriptionIds || undefined}
         aria-haspopup="listbox"
         aria-controls={listId}
         aria-expanded={open}

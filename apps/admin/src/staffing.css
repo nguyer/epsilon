@@ -108,26 +108,18 @@
   min-width: 0;
   margin: 0;
 }
-.staffing-person > select {
-  appearance: none;
-  padding-inline-end: 32px;
+.staffing-person > .tagged-picker {
+  margin: 0;
 }
-.staffing-person:has(> .staffing-indicator) > select {
-  padding-inline-end: 58px;
-}
-.staffing-person > :is(.staffing-indicator, .app-icon) {
-  position: absolute;
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
+.staffing-person:has(> .staffing-indicator) .tagged-picker-content {
+  padding-inline-end: 23px;
 }
 .staffing-person > .staffing-indicator {
-  inset-inline-end: 31px;
-}
-.staffing-person > .app-icon {
-  inset-inline-end: 10px;
-  width: 16px;
-  height: 16px;
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 34px;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 @container (max-width: 430px) {
   .staffing-slot {
@@ -136,9 +128,6 @@
   .staffing-slot .staffing-role-name {
     grid-column: 1 / -1;
   }
-}
-.staffing-slot select {
-  margin: 0;
 }
 .staffing-remove,
 .platform-app[data-appearance] .staffing-group-menu button.plan-more.secondary {
