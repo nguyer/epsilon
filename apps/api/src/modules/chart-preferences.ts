@@ -16,6 +16,7 @@ import {
   chartAnnotationDocument,
   chartAnnotationPatch,
   chartArrangementChoicePatch,
+  chartDisplayPreferencePatch,
   keyedMultitrack,
 } from "@church/music-model";
 import { z } from "zod";
@@ -27,8 +28,11 @@ export async function chartPreferences(
   auth: ReturnType<typeof peopleAuth>,
 ) {
   const displayPath = "/api/chart-preferences/display";
-  const displayInput = z.strictObject({ showAlbumArt: z.boolean() });
-  const display = { showAlbumArt: slideOperators.chartsShowAlbumArt };
+  const display = {
+    showAlbumArt: slideOperators.chartsShowAlbumArt,
+    accentColor: slideOperators.chartsAccentColor,
+    chordsUseAccentColor: slideOperators.chartsChordsUseAccentColor,
+  };
   app.get(displayPath, async (req, reply) => {
     const user = await auth.requireApps(req, "charts");
     const [preferences] = await db
@@ -39,10 +43,15 @@ export async function chartPreferences(
   });
   app.patch(displayPath, async (req) => {
     const user = await auth.requireApps(req, "charts");
-    const { showAlbumArt } = displayInput.parse(req.body);
+    const { showAlbumArt, accentColor, chordsUseAccentColor } =
+      chartDisplayPreferencePatch.parse(req.body);
     const [preferences] = await db
       .update(slideOperators)
-      .set({ chartsShowAlbumArt: showAlbumArt })
+      .set({
+        chartsShowAlbumArt: showAlbumArt,
+        chartsAccentColor: accentColor?.toLowerCase() ?? accentColor,
+        chartsChordsUseAccentColor: chordsUseAccentColor,
+      })
       .where(eq(slideOperators.id, user.id))
       .returning(display);
     return preferences;

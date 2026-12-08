@@ -93,7 +93,7 @@
 .page-turner button,
 .musician-song-nav button {
   background: transparent;
-  color: #245c4d;
+  color: var(--cue, #245c4d);
   padding: 4px 12px;
 }
 .music-frame {
@@ -195,7 +195,7 @@
   display: block;
 }
 .musician-list [aria-current="step"] {
-  outline: 2px solid #245c4d;
+  outline: 2px solid var(--cue, #245c4d);
 }
 .musician-welcome {
   margin: auto;
@@ -396,12 +396,13 @@
 }
 .chord-chart-heading {
   display: flex;
+  height: var(--chart-heading-height);
   align-items: flex-start;
   gap: 10px;
   margin-bottom: 0;
 }
 .chord-chart-heading .album-artwork {
-  --album-art-size: 48px;
+  --album-art-size: var(--chart-heading-height);
 }
 .chord-chart-heading-text {
   min-width: 0;
@@ -463,6 +464,9 @@
 .chart-chords {
   font-weight: 700;
   color: var(--cue);
+}
+.musician-app[data-chords-use-accent="false"] .chart-chords {
+  color: inherit;
 }
 .chart-lyrics {
   font-weight: 400;

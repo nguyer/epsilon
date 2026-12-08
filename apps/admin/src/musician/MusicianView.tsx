@@ -59,6 +59,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
 } from "react";
 import type { ServiceDetail, ServicePlan } from "@church/planning-model";
 import type { Song } from "@church/music-model";
@@ -69,7 +70,8 @@ import {
   arrangementAudio,
 } from "./ServiceAudioCache";
 import { DisabledTrackMenus, TrackMenus } from "./TrackMenus";
-import { useChartDisplayPreferences } from "./chart-display-preferences";
+import { AccentColorPicker } from "../AccentColorPicker";
+import { useChartDisplayPreferences } from "../display-preferences";
 import { useArrangementChoices } from "./arrangement-choices";
 import { prepareAudioBeginning } from "../audio/preparation";
 import { audioCache } from "../audio/range-cache";
@@ -971,7 +973,16 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     };
   });
   return (
-    <div className="musician-app">
+    <div
+      className="musician-app"
+      data-custom-accent={display.accentColor ? "true" : undefined}
+      data-chords-use-accent={display.chordsUseAccentColor}
+      style={
+        display.accentColor
+          ? ({ "--cue": display.accentColor } as CSSProperties)
+          : undefined
+      }
+    >
       <PedalCompatibilityInput />
       <header className="musician-top" inert={settings} aria-hidden={settings}>
         <AppBrand app="charts" />
@@ -1414,10 +1425,29 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   checked={display.showAlbumArt}
                   disabled={display.disabled}
                   onChange={(event) =>
-                    void display.change(event.target.checked)
+                    void display.change({ showAlbumArt: event.target.checked })
                   }
                 />
                 {tr("Show album art")}
+              </label>
+              <AccentColorPicker
+                color={display.accentColor}
+                defaultColor={lightMode ? "#245c4d" : "#ffb900"}
+                disabled={display.disabled}
+                change={(accentColor) => display.change({ accentColor })}
+              />
+              <label className="app-setting-check">
+                <input
+                  type="checkbox"
+                  checked={display.chordsUseAccentColor}
+                  disabled={display.disabled}
+                  onChange={(event) =>
+                    void display.change({
+                      chordsUseAccentColor: event.target.checked,
+                    })
+                  }
+                />
+                {tr("Chords use accent color")}
               </label>
               {display.error && (
                 <p className="error" role="alert">

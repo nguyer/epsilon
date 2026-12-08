@@ -243,6 +243,11 @@ export const slideOperators = pgTable(
     chartsShowAlbumArt: boolean("charts_show_album_art")
       .notNull()
       .default(true),
+    slidesAccentColor: text("slides_accent_color"),
+    chartsAccentColor: text("charts_accent_color"),
+    chartsChordsUseAccentColor: boolean("charts_chords_use_accent_color")
+      .notNull()
+      .default(true),
     photoData: binary("photo_data"),
     photoVersion: uuid("photo_version"),
     language: text("language").$type<"en" | "es">(),

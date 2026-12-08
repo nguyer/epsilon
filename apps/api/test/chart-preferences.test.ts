@@ -51,7 +51,7 @@ test(
       return { authorization: `Bearer ${token}` };
     }
     try {
-      const a = await account(["charts"]),
+      const a = await account(["charts", "slides"]),
         b = await account(["charts"]),
         blocked = await account(["songs"]);
       const display = "/api/chart-preferences/display";
@@ -59,6 +59,8 @@ test(
         (await app.inject({ url: display, headers: a })).json(),
         {
           showAlbumArt: true,
+          accentColor: null,
+          chordsUseAccentColor: true,
         },
       );
       const saved = await app.inject({
@@ -68,21 +70,62 @@ test(
         payload: { showAlbumArt: false },
       });
       assert.equal(saved.statusCode, 200, saved.body);
+      const accent = await app.inject({
+        method: "PATCH",
+        url: display,
+        headers: a,
+        payload: { accentColor: "#4A82CA", chordsUseAccentColor: false },
+      });
+      assert.equal(accent.statusCode, 200, accent.body);
+      const invalidAccent = await app.inject({
+        method: "PATCH",
+        url: display,
+        headers: a,
+        payload: { accentColor: "url(example)" },
+      });
+      assert.equal(invalidAccent.statusCode, 400);
       const secondDevice = randomBytes(24).toString("hex");
       await c.db.insert(slideSessions).values({
         operatorId: users[0],
         tokenHash: createHash("sha256").update(secondDevice).digest("hex"),
         expiresAt: new Date(Date.now() + 600000),
       });
+      const slidesDisplay = "/api/slides/preferences/display";
+      assert.deepEqual(
+        (await app.inject({ url: slidesDisplay, headers: a })).json(),
+        { accentColor: null },
+      );
+      const slidesAccent = await app.inject({
+        method: "PATCH",
+        url: slidesDisplay,
+        headers: a,
+        payload: { accentColor: "#9c603e" },
+      });
+      assert.equal(slidesAccent.statusCode, 200, slidesAccent.body);
+      const slidesOnSecondDevice = await app.inject({
+        url: slidesDisplay,
+        headers: { authorization: "Bearer " + secondDevice },
+      });
+      assert.deepEqual(slidesOnSecondDevice.json(), { accentColor: "#9c603e" });
+      assert.equal(
+        (await app.inject({ url: slidesDisplay, headers: b })).statusCode,
+        403,
+      );
       const loaded = await app.inject({
         url: display,
         headers: { authorization: "Bearer " + secondDevice },
       });
-      assert.deepEqual(loaded.json(), { showAlbumArt: false });
+      assert.deepEqual(loaded.json(), {
+        showAlbumArt: false,
+        accentColor: "#4a82ca",
+        chordsUseAccentColor: false,
+      });
       assert.deepEqual(
         (await app.inject({ url: display, headers: b })).json(),
         {
           showAlbumArt: true,
+          accentColor: null,
+          chordsUseAccentColor: true,
         },
       );
       assert.equal(

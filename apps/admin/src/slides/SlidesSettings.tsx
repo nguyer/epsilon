@@ -1,4 +1,6 @@
 import { t as tr } from "../i18n";
+import { AccentColorPicker } from "../AccentColorPicker";
+import type { useSlidesDisplayPreferences } from "../display-preferences";
 import { AudioPartRouting } from "../AudioPartRouting";
 import type { KeepAwakeSetting } from "../useKeepAwake";
 import { ClearCachedServicesButton } from "../offline/ClearCachedServicesButton";
@@ -12,6 +14,7 @@ export function SlidesSettings({
   appearance,
   change,
   saved,
+  display,
   clearCachedServices,
 }: {
   navigation: ReturnType<typeof useSettingsNavigation>;
@@ -19,6 +22,7 @@ export function SlidesSettings({
   appearance: Appearance;
   change: (value: Appearance) => void;
   saved: boolean;
+  display: ReturnType<typeof useSlidesDisplayPreferences>;
   clearCachedServices: () => Promise<void>;
 }) {
   return (
@@ -33,6 +37,17 @@ export function SlidesSettings({
         display: (
           <>
             <SettingsAppearance value={appearance} change={change} />
+            <AccentColorPicker
+              color={display.accentColor}
+              defaultColor={appearance === "dark" ? "#ffb900" : "#996400"}
+              disabled={display.disabled}
+              change={(accentColor) => display.change({ accentColor })}
+            />
+            {display.error && (
+              <p className="error" role="alert">
+                {display.error}
+              </p>
+            )}
             <label className="app-setting-check">
               <input
                 type="checkbox"

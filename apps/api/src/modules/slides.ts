@@ -30,6 +30,7 @@ import {
   arrangements,
   arrangementArtwork,
   slideRecords,
+  slideOperators,
   resources,
   mediaAssets,
 } from "@church/database";
@@ -38,6 +39,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import {
   churchDefaultThemeId,
+  slidesDisplayPreferences,
   chartChangedWarning,
   songRecordKey,
   themeBindingInput,
@@ -101,6 +103,26 @@ export async function slides(
     return u;
   };
   const operator = auth.operator;
+  const displayPath = "/api/slides/preferences/display";
+  const display = { accentColor: slideOperators.slidesAccentColor };
+  app.get(displayPath, async (req, reply) => {
+    const user = await operator(req);
+    const [preferences] = await db
+      .select(display)
+      .from(slideOperators)
+      .where(eq(slideOperators.id, user.id));
+    return reply.header("Cache-Control", "private, no-store").send(preferences);
+  });
+  app.patch(displayPath, async (req) => {
+    const user = await operator(req);
+    const { accentColor } = slidesDisplayPreferences.parse(req.body);
+    const [preferences] = await db
+      .update(slideOperators)
+      .set({ slidesAccentColor: accentColor?.toLowerCase() ?? null })
+      .where(eq(slideOperators.id, user.id))
+      .returning(display);
+    return preferences;
+  });
   await mediaLibrary(app, db, mediaDir, operator);
   await registerThemes(app, db, operator);
   app.addHook("onResponse", async (req, reply) => {
@@ -380,6 +402,7 @@ export async function slides(
       reply.statusCode < 300 &&
       !["GET", "HEAD"].includes(req.method) &&
       !path.startsWith("/api/slides/auth/") &&
+      path !== displayPath &&
       !/^\/api\/slides\/services\/[^/]+\/live$/.test(path)
     )
       hub.changed();

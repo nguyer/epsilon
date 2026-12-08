@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { AlbumArt } from "@church/music-model";
 import { AlbumArtwork } from "../AlbumArtwork";
 import type { layoutChart } from "./chord-chart";
@@ -23,7 +24,9 @@ export function ChartContent({
         <div
           className="chord-chart-heading"
           data-chart-row={-1}
-          style={{ height: layout.header }}
+          style={
+            { "--chart-heading-height": layout.header + "px" } as CSSProperties
+          }
         >
           {albumArt && <AlbumArtwork covers={[albumArt]} fallback={<></>} />}
           <div className="chord-chart-heading-text">

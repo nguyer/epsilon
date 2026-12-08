@@ -1,0 +1,1 @@
+ALTER TABLE "slide_operators" ADD COLUMN "slides_accent_color" text;

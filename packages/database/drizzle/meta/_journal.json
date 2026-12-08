@@ -316,6 +316,20 @@
       "when": 1796680272509,
       "tag": "0044_charts_show_album_art",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796693515468,
+      "tag": "0045_charts_accent_color",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796693854970,
+      "tag": "0046_slides_accent_color",
+      "breakpoints": true
     }
   ]
 }

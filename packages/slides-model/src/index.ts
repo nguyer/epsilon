@@ -1248,3 +1248,11 @@ export function slideResources(items: DeckItem[]): SlideResources {
     };
   });
 }
+
+export const slidesDisplayPreferences = z.strictObject({
+  accentColor: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .nullable(),
+});
+export type SlidesDisplayPreferences = z.infer<typeof slidesDisplayPreferences>;

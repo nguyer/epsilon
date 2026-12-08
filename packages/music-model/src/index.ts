@@ -144,6 +144,19 @@ export const chartArrangementChoicePatch = chartArrangementChoicesInput.refine(
 export type ChartArrangementChoices = z.infer<
   typeof chartArrangementChoicesInput
 >;
+export const chartDisplayPreferences = z.strictObject({
+  showAlbumArt: z.boolean(),
+  accentColor: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .nullable(),
+  chordsUseAccentColor: z.boolean(),
+});
+export const chartDisplayPreferencePatch = chartDisplayPreferences
+  .partial()
+  .refine((patch) => Object.values(patch).some((value) => value !== undefined));
+export type ChartDisplayPreferences = z.infer<typeof chartDisplayPreferences>;
+
 export const chartArrangementChoicesById = z.record(
   z.string().uuid(),
   chartArrangementChoicesInput,

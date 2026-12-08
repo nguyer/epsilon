@@ -62,6 +62,8 @@ import "./appearance.css";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
 import { Sidebar, SidebarLevels, SidebarBack, useSidebar } from "../Sidebar";
 import { useKeepAwake } from "../useKeepAwake";
+import { useSlidesDisplayPreferences } from "../display-preferences";
+import type { CSSProperties } from "react";
 import { SlidesSettings } from "./SlidesSettings";
 import { useSettingsNavigation } from "../settings-navigation";
 import { SlidesIcon } from "./SlidesIcon";
@@ -247,6 +249,7 @@ export function SlidesApp({
   const currentUser = useCurrentUser();
   const userId = currentUser!.id;
   const offline = useOfflineSession();
+  const display = useSlidesDisplayPreferences(userId, offline);
   const canPlan = canAccess(currentUser, "plans");
   const session = useMemo<Session | null>(() => {
     if (offline) return null;
@@ -1332,7 +1335,16 @@ export function SlidesApp({
       </div>
     );
   return (
-    <div className="slides-app slides-console" data-appearance={appearance}>
+    <div
+      className="slides-app slides-console"
+      data-appearance={appearance}
+      data-custom-accent={display.accentColor ? "true" : undefined}
+      style={
+        display.accentColor
+          ? ({ "--cue": display.accentColor } as CSSProperties)
+          : undefined
+      }
+    >
       <header className="slides-header" inert={settings} aria-hidden={settings}>
         <AppBrand app="slides" beforeLeave={leaveDraft} />
 
@@ -2014,6 +2026,7 @@ export function SlidesApp({
         appearance={appearance}
         change={changeAppearance}
         saved={appearanceSaved}
+        display={display}
         clearCachedServices={clearCachedServices}
       />
     </div>
