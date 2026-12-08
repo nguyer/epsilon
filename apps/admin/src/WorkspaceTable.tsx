@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { AppIcon } from "./AppIcon";
-import { followAppLink, openAppRoute } from "./routes";
+import { appLinkTarget, followAppLink, openAppRoute } from "./routes";
 import { t as tr } from "./i18n";
 
 export function WorkspaceList({
@@ -68,14 +68,21 @@ export function WorkspaceTable({
   headings,
   children,
   empty,
+  className,
 }: {
   label: string;
   headings: string[];
   children: ReactNode;
   empty?: string;
+  className?: string;
 }) {
   return (
-    <table className="song-library-table workspace-table" aria-label={label}>
+    <table
+      className={["song-library-table workspace-table", className]
+        .filter(Boolean)
+        .join(" ")}
+      aria-label={label}
+    >
       <thead>
         <tr>
           {headings.map((heading) => (
@@ -118,16 +125,27 @@ export function WorkspaceRecordLink({
 export function WorkspaceBack({
   href,
   label,
+  beforeNavigate,
 }: {
   href: string;
   label: string;
+  beforeNavigate?: () => Promise<boolean>;
 }) {
   return (
     <a
       className="workspace-back secondary song-library-back"
       href={href}
       aria-label={tr("Back to {v0}", { v0: label })}
-      onClick={(event) => followAppLink(event, false)}
+      onClick={(event) => {
+        const path = appLinkTarget(event, false);
+        if (!path) return;
+        event.preventDefault();
+        if (beforeNavigate) {
+          void beforeNavigate().then((allowed) => {
+            if (allowed) openAppRoute(path);
+          });
+        } else openAppRoute(path);
+      }}
     >
       <AppIcon name="back" />
       {label}

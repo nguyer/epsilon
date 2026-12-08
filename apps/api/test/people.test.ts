@@ -76,6 +76,17 @@ test(
       assert.equal(
         (
           await call(
+            "DELETE",
+            "/api/people/users/" + self.id.toUpperCase(),
+            undefined,
+            admin,
+          )
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await call(
             "PUT",
             `/api/people/users/${self.id}`,
             { name: "admin", userType: "User", appAccess: [], enabled: true },
@@ -134,6 +145,11 @@ test(
           rememberMe: true,
         })
       ).token;
+      assert.equal(
+        (await call("DELETE", "/api/people/users/" + user.id, undefined, v))
+          .statusCode,
+        403,
+      );
       assert.equal(
         (await call("GET", "/api/people", undefined, v)).statusCode,
         200,
@@ -365,6 +381,43 @@ test(
           (u: any) => u.name === "rollback-user",
         ),
         false,
+      );
+      const accountPath = "/api/people/users/" + user.id;
+      await ok(
+        "PUT",
+        accountPath,
+        {
+          name: user.name,
+          userType: "User",
+          appAccess: ["slides", "plans"],
+          enabled: true,
+        },
+        admin,
+      );
+      const activeSession = (
+        await ok("POST", "/api/auth/login", {
+          name: user.name,
+          password: "updated-password-long",
+        })
+      ).token;
+      await ok("DELETE", accountPath, undefined, admin);
+      const afterDeletion = await ok("GET", "/api/people", undefined, admin);
+      assert.ok(
+        !afterDeletion.users.some((u: { id: string }) => u.id === user.id),
+      );
+      assert.ok(
+        !afterDeletion.members.some(
+          (m: { userId: string }) => m.userId === user.id,
+        ),
+      );
+      assert.equal(
+        (await call("GET", "/api/auth/me", undefined, activeSession))
+          .statusCode,
+        401,
+      );
+      assert.equal(
+        (await call("DELETE", accountPath, undefined, admin)).statusCode,
+        404,
       );
       const cookieLogin = await call("POST", "/api/auth/login", {
         name: "admin",

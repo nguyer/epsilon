@@ -2,6 +2,7 @@
   -webkit-tap-highlight-color: transparent;
   --press-shade: rgb(0 0 0 / 16%);
   --button-min-height: 36px;
+  --square-checkbox-size: 22px;
   --button-padding: 5px 12px;
 }
 [data-appearance="dark"] {
@@ -680,6 +681,46 @@ input[type="checkbox"]:not(:where([data-square-checkbox])):checked {
     border-color: Highlight;
   }
 }
+/* Square checkboxes share the accent color and native input behavior. */
+input[type="checkbox"][data-square-checkbox] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: var(--square-checkbox-size);
+  height: var(--square-checkbox-size);
+  flex: 0 0 var(--square-checkbox-size);
+  padding: 0;
+  margin: 0;
+  border: 1.5px solid var(--line);
+  border-radius: 4px;
+  background: var(--control);
+}
+
+input[type="checkbox"][data-square-checkbox]:checked {
+  border-color: var(--cue);
+  background: var(--cue)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m4 10 4 4 8-8' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+input[type="checkbox"][data-square-checkbox]:not(:disabled) {
+  cursor: pointer;
+}
+
+@media (forced-colors: active) {
+  input[type="checkbox"][data-square-checkbox],
+  input[type="checkbox"][data-square-checkbox]:checked {
+    appearance: auto;
+    -webkit-appearance: auto;
+    border: 0;
+    background: none;
+  }
+}
+
+label > input[type="checkbox"][data-square-checkbox] {
+  order: 0;
+  margin-inline-start: 0;
+}
+
 input[type="checkbox"]:focus-visible:not(
     :where([data-input-modality="touch"] *)
   ) {

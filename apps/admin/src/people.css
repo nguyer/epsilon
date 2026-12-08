@@ -134,36 +134,172 @@
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
-.people-checks {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
-  gap: 0 24px;
+.people-access-panel {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--control);
 }
+
+.people-access-table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+}
+
+.people-access-table :is(th, td) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.people-access-table thead {
+  background: var(--panel);
+}
+
+.people-app-access-table :is(th, td):last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.people-app-access-table td:last-child {
+  text-align: end;
+}
+
+.people-access-table tbody tr:has(input:enabled) {
+  cursor: pointer;
+}
+
+.people-access-table tbody tr:has(:focus-visible),
+.people-access-table
+  tbody
+  tr:is(:hover, :has([data-pointer-hover])):not(
+    :where([data-input-modality="touch"] *)
+  ) {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.people-page .people-access-table label {
+  flex-direction: row;
+  align-items: center;
+  margin: 0;
+  font: inherit;
+  cursor: inherit;
+}
+
+.people-group-access-table :is(th, td):first-child {
+  width: 1%;
+  padding-inline-end: 4px;
+}
+
+.people-group-access-table th:first-child label {
+  inline-size: max-content;
+  max-inline-size: min(12rem, 30vw);
+}
+
+.people-group-access-table thead th:last-child {
+  width: 64px;
+}
+
+.people-group-access-table td:last-child {
+  text-align: end;
+}
+
+.people-role-row th {
+  font-weight: 400;
+}
+
+.people-access-table .people-role-row > :is(th, td) {
+  padding: 0;
+  border-bottom: 0;
+}
+
+.people-role-row[data-expanded="true"] {
+  box-shadow: inset 0 -1px var(--line);
+}
+
+.people-role-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.people-role-reveal > div {
+  min-height: 0;
+  overflow: clip;
+}
+
+.people-role-content {
+  padding: 8px 12px 9px;
+}
+
+.people-role-row[data-expanded="true"] .people-role-reveal {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .people-role-reveal {
+    transition:
+      grid-template-rows 190ms ease-out,
+      opacity 190ms ease-out;
+  }
+
+  @starting-style {
+    .people-role-row[data-expanded="true"] .people-role-reveal {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+}
+
+.people-user-actions,
+.people-user-actions > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.people-access-table .app-icon,
+.people-user-actions .app-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.people-users-table :is(th, td):last-child {
+  text-align: center;
+}
+
+.people-page input.people-user-enabled {
+  opacity: 1;
+  vertical-align: middle;
+  pointer-events: none;
+}
+
+.people-user-actions {
+  justify-content: space-between;
+}
+
 .people-memberships {
   max-height: clamp(180px, 32dvh, 400px);
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid #cdd8d1;
-  border-radius: 6px;
   margin: 12px 0 20px;
-  padding: 0 14px;
-  background: #fff;
 }
-.people-membership {
-  padding: 4px 0;
-  border-bottom: 1px solid #dbe3dd;
+
+.people-memberships .people-access-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
 }
-.people-membership:last-child {
+
+.people-access-table tbody:last-child tr:last-child :is(th, td) {
   border-bottom: 0;
 }
-.people-role-checks {
-  padding-left: 30px;
-  display: flex;
-  flex-direction: column;
-}
-.people-role-checks label {
-  margin: 7px 0;
-}
+
 .people-inline {
   display: flex;
   align-items: end;
@@ -364,6 +500,7 @@
 .workspace-table tbody tr:has(.workspace-record-link) {
   position: relative;
   z-index: 0;
+  cursor: pointer;
 }
 
 .workspace-record-link::after {

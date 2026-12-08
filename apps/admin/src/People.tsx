@@ -9,10 +9,20 @@ import {
   WorkspaceTable,
 } from "./WorkspaceTable";
 import { AppBrand, AccountToolbar } from "./AppHeader";
-import { useEffect, useLayoutEffect, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useCurrentUser } from "./auth";
 import { canAccess } from "./access";
-import { apps, openAppRoute, writeRoute } from "./routes";
+import { apps, openAppRoute, writeRoute, type AppLeaveGuard } from "./routes";
+import { AppIcon } from "./AppIcon";
 import "./people.css";
 type User = {
   id: string;
@@ -49,7 +59,28 @@ const displayName = (user: User) =>
 const userRoute = (id: string) => "/people?user=" + id;
 const groupRoute = (id: string) => groupsRoute + "&group=" + id;
 
-export function People({ route }: { route: string }) {
+const newUser: User = {
+  id: "",
+  name: "",
+  firstName: "",
+  lastName: "",
+  userType: "User",
+  appAccess: [],
+  enabled: true,
+};
+
+const sameChoices = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((value) => b.includes(value));
+
+export function People({
+  route,
+  editor,
+}: {
+  route: string;
+  editor?: RefObject<AppLeaveGuard | null>;
+}) {
+  const confirmAction = useConfirmation();
+  const skipUnload = useRef(false);
   const params = new URL(route, location.origin).searchParams;
   const tab = params.get("tab") === "groups" ? "groups" : "users";
   const selected = params.get("user");
@@ -68,13 +99,63 @@ export function People({ route }: { route: string }) {
     creating || Boolean(tab === "users" ? selected : selectedGroup);
   const protectedAccount =
     current?.userType !== "Admin" && draft?.userType === "Admin";
+  const canManagePeople = canAccess(current, "people");
+  const actorId = current?.id;
+  const savedUser = data?.users.find(({ id }) => id === selected);
+  const savedMembers =
+    data?.members.filter(({ userId }) => userId === selected) ?? [];
+  const editingUser = tab === "users" && showingDetail;
+  const dirty =
+    editingUser &&
+    !!draft &&
+    (() => {
+      const saved = savedUser ?? newUser;
+      return (
+        draft.name !== saved.name ||
+        draft.firstName !== saved.firstName ||
+        draft.lastName !== saved.lastName ||
+        draft.userType !== saved.userType ||
+        !sameChoices(draft.appAccess, saved.appAccess) ||
+        draft.enabled !== saved.enabled ||
+        !!pw ||
+        members.length !== savedMembers.length ||
+        members.some(({ groupId, roleIds }) => {
+          const existing = savedMembers.find(
+            (entry) => entry.groupId === groupId,
+          );
+          return !existing || !sameChoices(roleIds, existing.roleIds);
+        })
+      );
+    })();
+
+  async function beforeLeave() {
+    if (busy && editingUser) return false;
+    return (
+      !dirty ||
+      confirmAction(tr("Discard unsaved changes and leave this page?"))
+    );
+  }
+  useImperativeHandle(editor, () => ({
+    hasChanges: () => dirty || (busy && editingUser),
+    beforeLeave,
+  }));
+  useEffect(() => {
+    if (!dirty) return;
+    const unload = (event: BeforeUnloadEvent) => {
+      if (skipUnload.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", unload);
+    return () => window.removeEventListener("beforeunload", unload);
+  }, [dirty]);
+
   async function load() {
     setData(await request(""));
   }
   useEffect(() => {
-    if (canAccess(current, "people"))
-      void load().catch((e) => setError(e.message));
-  }, [current]);
+    if (canManagePeople) void load().catch((e) => setError(e.message));
+  }, [canManagePeople, actorId]);
   useEffect(() => {
     if (route === location.pathname + location.search) writeRoute(route);
   }, [route]);
@@ -89,15 +170,7 @@ export function People({ route }: { route: string }) {
       user
         ? { ...user, appAccess: [...user.appAccess] }
         : creating
-          ? {
-              id: "",
-              name: "",
-              firstName: "",
-              lastName: "",
-              userType: "User",
-              appAccess: [],
-              enabled: true,
-            }
+          ? newUser
           : null,
     );
     setPw("");
@@ -121,14 +194,38 @@ export function People({ route }: { route: string }) {
       setBusy(false);
     }
   }
+  async function deleteUser(user: User) {
+    if (!user.id || current?.userType !== "Admin" || user.id === current.id)
+      return;
+    if (
+      !(await confirmAction(
+        tr("Delete the account for {v0}?", { v0: displayName(user) }),
+      ))
+    )
+      return;
+    await run(async () => {
+      await request("/users/" + user.id, "DELETE");
+      setData(
+        (previous) =>
+          previous && {
+            ...previous,
+            users: previous.users.filter(({ id }) => id !== user.id),
+            members: previous.members.filter(
+              ({ userId }) => userId !== user.id,
+            ),
+          },
+      );
+      openAppRoute("/people", "replace");
+    });
+  }
   return (
     <div className="people-shell">
       <header>
-        <AppBrand app="people" />
-        <AccountToolbar />
+        <AppBrand app="people" beforeLeave={beforeLeave} />
+        <AccountToolbar beforeLeave={beforeLeave} />
       </header>
       <main className="people-page">
-        {!canAccess(current, "people") ? (
+        {!canManagePeople ? (
           <p>{tr("Ask an Admin to manage accounts and group assignments.")}</p>
         ) : (
           <>
@@ -151,6 +248,7 @@ export function People({ route }: { route: string }) {
                 ]}
                 active={tab}
                 disabled={busy}
+                beforeNavigate={beforeLeave}
               />
               <div className="workspace-panel">
                 {error && (
@@ -175,8 +273,14 @@ export function People({ route }: { route: string }) {
                   >
                     {tab === "users" ? (
                       <WorkspaceTable
+                        className="people-users-table"
                         label={tr("Users")}
-                        headings={[tr("Name"), tr("Username"), tr("Status")]}
+                        headings={[
+                          tr("Name"),
+                          tr("Username"),
+                          tr("User Type"),
+                          tr("Enabled"),
+                        ]}
                         empty={!data.users.length ? tr("No users.") : undefined}
                       >
                         {data.users.map((user) => (
@@ -188,7 +292,17 @@ export function People({ route }: { route: string }) {
                               </WorkspaceRecordLink>
                             </td>
                             <td>{user.name}</td>
-                            <td>{tr(user.enabled ? "Enabled" : "Disabled")}</td>
+                            <td>{tr(user.userType)}</td>
+                            <td>
+                              <input
+                                type="checkbox"
+                                data-square-checkbox
+                                className="people-user-enabled"
+                                aria-label={tr("Enabled")}
+                                checked={user.enabled}
+                                disabled
+                              />
+                            </td>
                           </tr>
                         ))}
                       </WorkspaceTable>
@@ -261,6 +375,7 @@ export function People({ route }: { route: string }) {
                           );
                           if (saved.id === current?.id) {
                             writeRoute(userRoute(saved.id));
+                            skipUnload.current = true;
                             location.reload();
                             return;
                           }
@@ -269,7 +384,11 @@ export function People({ route }: { route: string }) {
                         });
                       }}
                     >
-                      <WorkspaceBack label={tr("Users")} href="/people" />
+                      <WorkspaceBack
+                        label={tr("Users")}
+                        href="/people"
+                        beforeNavigate={beforeLeave}
+                      />
                       <div className="people-detail-heading">
                         <div className="people-user-heading">
                           <UserAvatar user={draft} />
@@ -286,8 +405,11 @@ export function People({ route }: { route: string }) {
                             type="checkbox"
                             disabled={busy || protectedAccount}
                             checked={draft.enabled}
-                            onChange={(e) =>
-                              setDraft({ ...draft, enabled: e.target.checked })
+                            onChange={(event) =>
+                              setDraft({
+                                ...draft,
+                                enabled: event.target.checked,
+                              })
                             }
                           />{" "}
                           {tr("Enabled")}
@@ -368,6 +490,7 @@ export function People({ route }: { route: string }) {
                           <label>
                             <input
                               type="checkbox"
+                              data-square-checkbox
                               checked={forcePassword}
                               disabled={!pw || draft.id === current?.id}
                               onChange={(event) =>
@@ -384,107 +507,162 @@ export function People({ route }: { route: string }) {
                               )}
                             </p>
                           ) : (
-                            <div className="people-checks">
-                              {apps.map((a) => {
-                                const key = a.path.slice(1);
-                                return (
-                                  <label key={key}>
-                                    <input
-                                      type="checkbox"
-                                      checked={draft.appAccess.includes(key)}
-                                      onChange={(e) =>
-                                        setDraft({
-                                          ...draft,
-                                          appAccess: e.target.checked
-                                            ? [...draft.appAccess, key]
-                                            : draft.appAccess.filter(
-                                                (k) => k !== key,
-                                              ),
-                                        })
-                                      }
-                                    />
-                                    {a.name}
-                                  </label>
-                                );
-                              })}
+                            <div className="people-access-panel">
+                              <table
+                                className="people-access-table people-app-access-table"
+                                aria-label={tr("App access")}
+                              >
+                                <thead>
+                                  <tr>
+                                    <th scope="col">{tr("App")}</th>
+                                    <th scope="col">{tr("Access")}</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {apps.map((app) => {
+                                    const key = app.path.slice(1);
+                                    return (
+                                      <PeopleSwitchRow
+                                        key={key}
+                                        heading={
+                                          <>
+                                            <AppIcon name={app.icon} />
+                                            {app.name}
+                                          </>
+                                        }
+                                        checked={draft.appAccess.includes(key)}
+                                        change={(checked) =>
+                                          setDraft({
+                                            ...draft,
+                                            appAccess: checked
+                                              ? [...draft.appAccess, key]
+                                              : draft.appAccess.filter(
+                                                  (app) => app !== key,
+                                                ),
+                                          })
+                                        }
+                                      />
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
                             </div>
                           )}
                         </fieldset>
                         <h3>{tr("Groups and roles")}</h3>
-                        {!data.groups.length && (
-                          <p>
-                            {tr("Create a group in Groups to assign people.")}
-                          </p>
-                        )}
-                        <div
-                          className="people-memberships"
-                          aria-label={tr("Group assignments")}
-                        >
-                          {data.groups.map((g) => {
-                            const m = members.find((m) => m.groupId === g.id);
-                            return (
-                              <div className="people-membership" key={g.id}>
-                                <label>
-                                  <input
-                                    type="checkbox"
-                                    checked={!!m}
-                                    onChange={(e) =>
-                                      setMembers(
-                                        e.target.checked
-                                          ? [
-                                              ...members,
-                                              {
-                                                groupId: g.id,
-                                                userId: draft.id,
-                                                roleIds: [],
-                                              },
-                                            ]
-                                          : members.filter(
-                                              (m) => m.groupId !== g.id,
-                                            ),
-                                      )
+                        {data.groups.length ? (
+                          <div
+                            className="people-access-panel people-memberships"
+                            role="region"
+                            aria-label={tr("Group assignments")}
+                            tabIndex={0}
+                          >
+                            <table
+                              className="people-access-table people-group-access-table"
+                              aria-label={tr("Groups and roles")}
+                            >
+                              <thead>
+                                <tr>
+                                  <th scope="col">{tr("Group")}</th>
+                                  <th scope="col">{tr("Role")}</th>
+                                  <th scope="col" aria-label={tr("Assigned")} />
+                                </tr>
+                              </thead>
+                              {data.groups.map((group) => {
+                                const member = members.find(
+                                  ({ groupId }) => groupId === group.id,
+                                );
+                                return (
+                                  <PeopleGroupRows
+                                    key={group.id}
+                                    expanded={!!member}
+                                    groupRow={
+                                      <PeopleSwitchRow
+                                        assignment="group"
+                                        heading={group.name}
+                                        checked={!!member}
+                                        change={(checked) =>
+                                          setMembers(
+                                            checked
+                                              ? [
+                                                  ...members,
+                                                  {
+                                                    groupId: group.id,
+                                                    userId: draft.id,
+                                                    roleIds: [],
+                                                  },
+                                                ]
+                                              : members.filter(
+                                                  ({ groupId }) =>
+                                                    groupId !== group.id,
+                                                ),
+                                          )
+                                        }
+                                      />
                                     }
-                                  />
-                                  {g.name}
-                                </label>
-                                {m && (
-                                  <div className="people-role-checks">
-                                    {data.roles
-                                      .filter((r) => r.groupId === g.id)
-                                      .map((r) => (
-                                        <label key={r.id}>
-                                          <input
-                                            type="checkbox"
-                                            checked={m.roleIds.includes(r.id)}
-                                            onChange={(e) =>
+                                    renderRoles={(expanded) =>
+                                      data.roles
+                                        .filter(
+                                          ({ groupId }) => groupId === group.id,
+                                        )
+                                        .map((role) => (
+                                          <PeopleSwitchRow
+                                            key={role.id}
+                                            assignment="role"
+                                            expanded={expanded}
+                                            heading={role.name}
+                                            checked={
+                                              member?.roleIds.includes(
+                                                role.id,
+                                              ) ?? false
+                                            }
+                                            change={(checked) =>
                                               setMembers(
-                                                members.map((v) =>
-                                                  v.groupId !== g.id
-                                                    ? v
+                                                members.map((entry) =>
+                                                  entry.groupId !== group.id
+                                                    ? entry
                                                     : {
-                                                        ...v,
-                                                        roleIds: e.target
-                                                          .checked
-                                                          ? [...v.roleIds, r.id]
-                                                          : v.roleIds.filter(
+                                                        ...entry,
+                                                        roleIds: checked
+                                                          ? [
+                                                              ...entry.roleIds,
+                                                              role.id,
+                                                            ]
+                                                          : entry.roleIds.filter(
                                                               (id) =>
-                                                                id !== r.id,
+                                                                id !== role.id,
                                                             ),
                                                       },
                                                 ),
                                               )
                                             }
                                           />
-                                          {r.name}
-                                        </label>
-                                      ))}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
+                                        ))
+                                    }
+                                  />
+                                );
+                              })}
+                            </table>
+                          </div>
+                        ) : (
+                          <p>
+                            {tr("Create a group in Groups to assign people.")}
+                          </p>
+                        )}
+                        <div className="people-user-actions">
+                          <button>{tr("Save user")}</button>
+                          {current?.userType === "Admin" && draft.id && (
+                            <button
+                              type="button"
+                              className="secondary"
+                              disabled={draft.id === current.id}
+                              onClick={() => void deleteUser(draft)}
+                            >
+                              <AppIcon name="trash" />
+                              {tr("Delete user")}
+                            </button>
+                          )}
                         </div>
-                        <button>{tr("Save user")}</button>
                       </fieldset>
                     </form>
                   ) : selected &&
@@ -550,6 +728,105 @@ export function People({ route }: { route: string }) {
     </div>
   );
 }
+function PeopleGroupRows({
+  expanded,
+  groupRow,
+  renderRoles,
+}: {
+  expanded: boolean;
+  groupRow: ReactNode;
+  renderRoles: (expanded: boolean) => ReactNode;
+}) {
+  const section = useRef<HTMLTableSectionElement>(null);
+  const [retained, setRetained] = useState(expanded);
+  if (expanded && !retained) setRetained(true);
+
+  useLayoutEffect(() => {
+    if (expanded || !retained) return;
+    const animations =
+      section.current?.querySelector(".people-role-reveal")?.getAnimations() ??
+      [];
+    if (!animations.length) {
+      setRetained(false);
+      return;
+    }
+    let closing = true;
+    void Promise.allSettled(
+      animations.map((animation) => animation.finished),
+    ).then(() => {
+      if (closing) setRetained(false);
+    });
+    return () => {
+      closing = false;
+    };
+  }, [expanded, retained]);
+
+  return (
+    <tbody ref={section}>
+      {groupRow}
+      {(expanded || retained) && renderRoles(expanded)}
+    </tbody>
+  );
+}
+
+function PeopleSwitchRow({
+  heading,
+  checked,
+  change,
+  assignment,
+  expanded = true,
+}: {
+  heading: ReactNode;
+  checked: boolean;
+  change: (checked: boolean) => void;
+  assignment?: "group" | "role";
+  expanded?: boolean;
+}) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const isRole = assignment === "role";
+  const reveal = (content: ReactNode) =>
+    isRole ? (
+      <div className="people-role-reveal">
+        <div>
+          <div className="people-role-content">{content}</div>
+        </div>
+      </div>
+    ) : (
+      content
+    );
+  return (
+    <tr
+      className={isRole ? "people-role-row" : undefined}
+      data-expanded={isRole ? expanded : undefined}
+      inert={!expanded}
+      onClick={(event) => {
+        if (
+          event.target instanceof Element &&
+          !event.target.closest("label, input")
+        )
+          input.current?.click();
+      }}
+    >
+      {isRole && <td />}
+      <th scope="row">{reveal(<label htmlFor={id}>{heading}</label>)}</th>
+      {assignment === "group" && <td />}
+      <td>
+        {reveal(
+          <input
+            id={id}
+            ref={input}
+            type="checkbox"
+            disabled={!expanded}
+            checked={checked}
+            onChange={(event) => change(event.target.checked)}
+          />,
+        )}
+      </td>
+    </tr>
+  );
+}
+
 function GroupEditor({
   group,
   roles,

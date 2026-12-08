@@ -442,8 +442,9 @@
 }
 
 /* Keep a real link in the service cell and extend its hit area to the row. */
-.song-history tbody tr {
+.song-history tbody tr:has(.song-history-link) {
   position: relative;
+  cursor: pointer;
 }
 
 .song-history-link::after {

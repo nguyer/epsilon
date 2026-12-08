@@ -118,7 +118,7 @@ if (canonical !== location.pathname + location.search)
   history.replaceState(history.state, "", canonical);
 function Root({ path, route, editor }: RouteProps) {
   if (path === "/") return <HomeRoute />;
-  if (path === "/people") return <People route={route} />;
+  if (path === "/people") return <People route={route} editor={editor} />;
   if (path === "/settings" || path === "/account")
     return <LanguageSettings system={path === "/settings"} />;
   if (path === "/media") return <MediaLibrary />;
@@ -186,7 +186,8 @@ function Application() {
         position !== previous &&
         position !== approvedPosition &&
         (location.pathname.split("/")[1] !== currentApp.current ||
-          currentApp.current === "songs") &&
+          currentApp.current === "songs" ||
+          currentApp.current === "people") &&
         guard?.hasChanges()
       ) {
         restoring = { position: previous, delta: position - previous };

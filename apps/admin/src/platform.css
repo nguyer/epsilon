@@ -102,7 +102,6 @@
     .service-setlist,
     .service-print,
     .resource,
-    .people-memberships,
     .musician-list,
     .musician-toolbar
   ):not(:where(.slides-app *)) {
@@ -116,7 +115,6 @@
   :where(
     .resources,
     .resource-row,
-    .people-membership,
     .service-tools,
     .people-tabs,
     .people-sidebar
@@ -175,9 +173,6 @@
 }
 .platform-app[data-appearance] .people-sidebar {
   background: var(--surface);
-}
-.platform-app[data-appearance] .people-memberships {
-  background: var(--control);
 }
 .platform-app[data-appearance] .people-list {
   padding-left: 0;

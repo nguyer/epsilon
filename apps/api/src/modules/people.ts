@@ -459,6 +459,30 @@ export async function people(
     if (result.revoked) auth.revokeUser(id);
     return result.user;
   });
+  app.delete<{ Params: { id: string } }>(
+    "/api/people/users/:id",
+    async (req) => {
+      const actor = await admin(req);
+      const id = z.uuid().parse(req.params.id).toLowerCase();
+      if (actor.id === id) fail(403, "You cannot delete your own account.");
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(824108)`);
+        const [manager] = await tx
+          .select({ enabled: users.enabled, userType: users.userType })
+          .from(users)
+          .where(eq(users.id, actor.id));
+        if (!manager?.enabled || manager.userType !== "Admin")
+          fail(403, "Only Admins can manage people and system settings.");
+        const [removed] = await tx
+          .delete(users)
+          .where(eq(users.id, id))
+          .returning({ id: users.id });
+        if (!removed) fail(404, "User not found.");
+      });
+      auth.revokeUser(id);
+      return { ok: true };
+    },
+  );
   app.post("/api/people/groups", async (req, reply) => {
     await auth.requireApps(req, "people");
     const d = z
