@@ -18,20 +18,6 @@
   background: transparent;
 }
 
-.people-signin label.signin-remember {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-}
-.people-signin .signin-remember input[type="checkbox"] {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
-  margin: 0;
-  accent-color: #245c4d;
-}
-
 .signin-logo {
   display: block;
   max-width: 100%;

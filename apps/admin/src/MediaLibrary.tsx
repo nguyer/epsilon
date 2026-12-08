@@ -378,7 +378,7 @@ export function MediaLibrary() {
     );
     if (!extend || !rangeAnchor) anchor.current = key;
   }
-  function checkbox(item: MediaItem) {
+  function selectionToggle(item: MediaItem) {
     const key = mediaKey(item);
     return (
       <span className="media-select-control" {...stopMediaControlDrag}>
@@ -653,7 +653,6 @@ export function MediaLibrary() {
                         className={`media-file-row ${selected.has(mediaKey(item)) ? "media-selected" : ""}`}
                         key={mediaKey(item)}
                       >
-                        {checkbox(item)}
                         <SlidesIcon
                           name={
                             item.kind === "folder"
@@ -688,6 +687,7 @@ export function MediaLibrary() {
                             () => open("purge", [item]),
                           )}
                         </div>
+                        {selectionToggle(item)}
                       </div>
                     ))}
                     {!trash.items.length && (
@@ -719,7 +719,6 @@ export function MediaLibrary() {
                               : undefined
                           }
                         >
-                          {checkbox(item)}
                           {asset ? (
                             <MediaThumbnail
                               media={asset}
@@ -798,6 +797,7 @@ export function MediaLibrary() {
                               () => open("trash", [item]),
                             )}
                           </div>
+                          {selectionToggle(item)}
                         </MediaDragRow>
                       );
                       return item.kind === "folder" ? (

@@ -1403,10 +1403,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               <label className="app-setting-check">
                 <input
                   type="checkbox"
-                  checked={lyricsOnly}
-                  onChange={(event) => setLyricsOnly(event.target.checked)}
+                  checked={!lyricsOnly}
+                  onChange={(event) => setLyricsOnly(!event.target.checked)}
                 />
-                {tr("Lyrics only")}
+                {tr("Show chords")}
               </label>
               <label className="app-setting-check">
                 <input
