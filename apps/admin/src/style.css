@@ -609,7 +609,7 @@ article {
   }
 }
 
-/* Native checkboxes keep their form and keyboard behavior with a switch appearance. */
+/* Checkboxes use a switch appearance unless a control opts into a square checkbox. */
 label:has(> input[type="checkbox"]) {
   display: flex;
   flex-direction: row;
@@ -618,7 +618,7 @@ label:has(> input[type="checkbox"]) {
   text-align: start;
   overflow-wrap: anywhere;
 }
-input[type="checkbox"] {
+input[type="checkbox"]:not(:where([data-square-checkbox])) {
   --toggle-thumb: var(--muted, #565650);
   appearance: none;
   -webkit-appearance: none;
@@ -643,11 +643,11 @@ input[type="checkbox"] {
   vertical-align: middle;
   cursor: pointer;
 }
-label > input[type="checkbox"] {
+label > input[type="checkbox"]:not(:where([data-square-checkbox])) {
   order: 1;
   margin-inline-start: auto;
 }
-input[type="checkbox"]:checked {
+input[type="checkbox"]:not(:where([data-square-checkbox])):checked {
   --toggle-thumb: var(--toggle-on-thumb, #fff);
   background-color: var(--cue, #245c4d);
   border-color: var(--cue, #245c4d);
@@ -660,7 +660,7 @@ input[type="checkbox"]:checked {
   --toggle-on-thumb: #fff;
 }
 @media (prefers-reduced-motion: no-preference) {
-  input[type="checkbox"] {
+  input[type="checkbox"]:not(:where([data-square-checkbox])) {
     transition:
       background-position 140ms ease-out,
       background-color 140ms ease-out,
@@ -668,13 +668,13 @@ input[type="checkbox"]:checked {
   }
 }
 @media (forced-colors: active) {
-  input[type="checkbox"] {
+  input[type="checkbox"]:not(:where([data-square-checkbox])) {
     forced-color-adjust: none;
     --toggle-thumb: ButtonText;
     background-color: Canvas;
     border-color: ButtonText;
   }
-  input[type="checkbox"]:checked {
+  input[type="checkbox"]:not(:where([data-square-checkbox])):checked {
     --toggle-thumb: HighlightText;
     background-color: Highlight;
     border-color: Highlight;

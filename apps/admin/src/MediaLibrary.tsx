@@ -382,12 +382,17 @@ export function MediaLibrary() {
     );
     if (!extend || !rangeAnchor) anchor.current = key;
   }
-  function selectionToggle(item: MediaItem) {
+  function selectionCheckbox(item: MediaItem) {
     const key = mediaKey(item);
     return (
-      <span className="media-select-control" {...stopMediaControlDrag}>
+      <span
+        className="media-select-control"
+        {...stopMediaControlDrag}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
         <input
           type="checkbox"
+          data-square-checkbox
           aria-label={tr("Select {v0}", { v0: item.name })}
           checked={selected.has(key)}
           disabled={disabled}
@@ -580,6 +585,7 @@ export function MediaLibrary() {
               <label className="media-select-all">
                 <input
                   type="checkbox"
+                  data-square-checkbox
                   aria-label={tr("Select all items")}
                   disabled={disabled || !visible.length}
                   checked={
@@ -657,6 +663,7 @@ export function MediaLibrary() {
                         className={`media-file-row ${selected.has(mediaKey(item)) ? "media-selected" : ""}`}
                         key={mediaKey(item)}
                       >
+                        {selectionCheckbox(item)}
                         <SlidesIcon
                           name={
                             item.kind === "folder"
@@ -691,7 +698,6 @@ export function MediaLibrary() {
                             () => open("purge", [item]),
                           )}
                         </div>
-                        {selectionToggle(item)}
                       </div>
                     ))}
                     {!trash.items.length && (
@@ -723,6 +729,7 @@ export function MediaLibrary() {
                               : undefined
                           }
                         >
+                          {selectionCheckbox(item)}
                           {asset ? (
                             <MediaThumbnail
                               media={asset}
@@ -801,7 +808,6 @@ export function MediaLibrary() {
                               () => open("trash", [item]),
                             )}
                           </div>
-                          {selectionToggle(item)}
                         </MediaDragRow>
                       );
                       return item.kind === "folder" ? (

@@ -1,3 +1,7 @@
+.media-library {
+  --media-checkbox-size: 22px;
+}
+
 .generic-workspace.media-workspace {
   overflow: hidden;
   height: auto;
@@ -138,7 +142,7 @@
   }
   .media-file-row {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-columns: var(--media-checkbox-size) 44px minmax(0, 1fr);
     padding: 12px;
     gap: 10px;
   }
@@ -146,10 +150,6 @@
     grid-column: 1 / -1;
     grid-row: 2;
     justify-self: end;
-  }
-  .media-file-row > .media-select-control {
-    grid-column: 3;
-    grid-row: 1;
   }
 }
 
@@ -208,6 +208,41 @@
   flex-shrink: 0;
   align-items: center;
 }
+/* Media keeps the square checkbox used before switches were introduced. */
+.media-library input[data-square-checkbox] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: var(--media-checkbox-size);
+  height: var(--media-checkbox-size);
+  flex: 0 0 var(--media-checkbox-size);
+  padding: 0;
+  margin: 0;
+  border: 1.5px solid var(--line);
+  border-radius: 4px;
+  background: var(--control);
+}
+
+.media-library input[data-square-checkbox]:checked {
+  border-color: var(--cue);
+  background: var(--cue)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m4 10 4 4 8-8' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.media-library input[data-square-checkbox]:not(:disabled) {
+  cursor: pointer;
+}
+
+@media (forced-colors: active) {
+  .media-library input[data-square-checkbox],
+  .media-library input[data-square-checkbox]:checked {
+    appearance: auto;
+    -webkit-appearance: auto;
+    border: 0;
+    background: none;
+  }
+}
+
 .media-file-row {
   user-select: none;
   -webkit-user-select: none;
@@ -251,7 +286,7 @@
 }
 @media (max-width: 600px) {
   .media-selection-toolbar {
-    padding: 3px 12px;
+    padding-inline: 12px;
   }
   .media-file-name {
     min-width: 0;
