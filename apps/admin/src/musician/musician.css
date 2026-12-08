@@ -9,7 +9,6 @@
     env(safe-area-inset-left);
 }
 .musician-app button {
-  min-height: 44px;
   touch-action: manipulation;
 }
 .musician-top {
@@ -618,11 +617,6 @@
   grid-row: 2;
   grid-column: 1;
 }
-.musician-player:not(.expanded) > .player-load > button {
-  min-height: 44px;
-  height: 44px;
-}
-
 .platform-app[data-appearance="dark"]
   .musician-app
   .musician-player

@@ -21,7 +21,7 @@ import { Sidebar, useSidebar } from "./Sidebar";
 import { Modal, ModalPresence } from "./slides/Modal";
 import { SlidesIcon } from "./slides/SlidesIcon";
 import { mediaUrl, type MediaAssetReference } from "@church/slides-model";
-import { writeRoute } from "./routes";
+import { appNavigationEvent, writeRoute } from "./routes";
 import { MediaDragRow, MediaDrop, stopMediaControlDrag } from "./MediaDrag";
 import {
   mediaKey,
@@ -187,7 +187,11 @@ export function MediaLibrary() {
       setRequest({ ...mediaLocationFromURL(), mode: "replace" });
     };
     window.addEventListener("popstate", restoreLocation);
-    return () => window.removeEventListener("popstate", restoreLocation);
+    window.addEventListener(appNavigationEvent, restoreLocation);
+    return () => {
+      window.removeEventListener("popstate", restoreLocation);
+      window.removeEventListener(appNavigationEvent, restoreLocation);
+    };
   }, []);
   async function run(work: () => Promise<void>) {
     if (working.current || loading) return;

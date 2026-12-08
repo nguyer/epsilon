@@ -117,3 +117,43 @@
 .service-type-filter .service-type-filter-panel[inert] {
   display: none;
 }
+
+.platform-app[data-appearance]
+  .planner-filter-popover
+  > .service-type-filter-toggle[aria-pressed="true"] {
+  background: var(--cue-fill);
+  border-color: var(--cue);
+  color: var(--cue);
+}
+
+.planner-filter-popover
+  .service-type-filter-toggle[aria-pressed="true"]::after {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  border-radius: 50%;
+  content: "";
+}
+
+.planner-filter-popover > .sidebar-item-menu {
+  --filter-menu-width: min(260px, calc(100vw - 8px));
+  right: min(
+    var(--popover-end, 4px),
+    calc(100vw - var(--filter-menu-width) - 4px)
+  );
+  width: var(--filter-menu-width);
+  padding: 8px 12px;
+}
+
+.people-page .workspace-list-toolbar .service-filter-options label {
+  padding-block: 6px;
+}
+
+.service-filter-options > .service-type-filter-panel {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}

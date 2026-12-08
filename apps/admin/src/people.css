@@ -234,9 +234,9 @@
 .people-page .people-inline label {
   margin: 0;
 }
-.people-group form.people-inline > button,
 .people-group form.people-inline input {
-  min-height: 44px;
+  min-height: var(--button-min-height);
+  padding-block: 7px;
 }
 
 .workspace-list-section {
@@ -247,4 +247,176 @@
   cursor: pointer;
   color: var(--ink);
   font-weight: 600;
+}
+
+.workspace-navigation {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding-block: 8px;
+}
+
+.workspace-navigation > a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 16px 8px 12px;
+  border-inline-start: 4px solid transparent;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.workspace-navigation > a[aria-current="page"] {
+  border-inline-start-color: var(--cue);
+  background: var(--cue-fill);
+  font-weight: 600;
+}
+
+.workspace-navigation
+  > a:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
+  background: var(--cue-fill);
+}
+
+.workspace-navigation .app-icon,
+.workspace-back .app-icon,
+.workspace-list-toolbar button .app-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}
+
+.workspace-list-toolbar {
+  align-items: center;
+}
+
+.workspace-list-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: auto;
+}
+
+.people-page .workspace-list-toolbar label {
+  margin: 0;
+}
+
+.workspace-list-actions > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.workspace-table.song-library-table {
+  min-width: 0;
+  table-layout: auto;
+}
+
+.workspace-table td:first-child {
+  width: 38%;
+}
+
+.workspace-table :is(th, td) {
+  overflow-wrap: normal;
+}
+
+.planner-service-tables {
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr);
+}
+
+@media (max-width: 767px) {
+  .workspace-table.song-library-table {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .workspace-table :is(th, td) {
+    white-space: nowrap;
+  }
+
+  .planner-service-tables {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .planner-service-tables .workspace-table {
+    width: 100%;
+  }
+}
+
+.workspace-record-link,
+.workspace-back {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.workspace-record-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+/* Extend the native link to the row while keeping row actions above it. */
+.workspace-table tbody tr:has(.workspace-record-link) {
+  position: relative;
+  z-index: 0;
+}
+
+.workspace-record-link::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.workspace-table tbody tr:has(.workspace-record-link) button {
+  position: relative;
+  z-index: 1;
+}
+
+.workspace-back {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--control);
+}
+
+.workspace-back:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
+  background: var(--cue-fill);
+}
+
+.workspace-table .workspace-status-cell {
+  width: 6rem;
+  text-align: center;
+}
+
+.workspace-record-link .user-avatar {
+  flex-shrink: 0;
+}
+
+.workspace-list-page .workspace-list-section > summary {
+  border-bottom: 1px solid var(--line);
+}
+
+.workspace-list-page .song-library-table-scroll > .error {
+  margin-inline: 16px;
+}
+
+.workspace-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.workspace-navigation > a[aria-disabled="true"] {
+  opacity: 0.65;
+}
+.workspace-panel > .people-detail {
+  flex: 1;
 }

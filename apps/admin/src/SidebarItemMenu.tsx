@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { AppIcon } from "./AppIcon";
 import "./sidebar-item-menu.css";
 
@@ -23,7 +23,9 @@ export function SidebarItemMenu(props: {
 
 export function ActionPopover({
   label,
-  actions,
+  actions = [],
+  children,
+  active,
   icon,
   className,
   disabled = false,
@@ -32,8 +34,10 @@ export function ActionPopover({
   align = "end",
 }: {
   label: string;
-  actions: PopoverAction[];
-  icon: "more" | "download" | "add";
+  actions?: PopoverAction[];
+  children?: ReactNode;
+  active?: boolean;
+  icon: "more" | "download" | "add" | "filter";
   className: string;
   disabled?: boolean;
   text?: string;
@@ -50,6 +54,7 @@ export function ActionPopover({
         className={(primary ? "" : "secondary ") + className}
         title={label}
         aria-label={label}
+        aria-pressed={active}
         disabled={disabled}
         popoverTarget={id}
         onClick={(event) => {
@@ -62,10 +67,12 @@ export function ActionPopover({
           panel.dataset.placement = openAbove ? "above" : "below";
           panel.style.left =
             align === "start" ? Math.max(4, bounds.left) + "px" : "";
-          panel.style.right =
+          panel.style.setProperty(
+            "--popover-end",
             align === "end"
               ? Math.max(4, window.innerWidth - bounds.right) + "px"
-              : "";
+              : "auto",
+          );
           panel.style.top = openAbove ? "" : `${bounds.bottom + 4}px`;
           panel.style.bottom = openAbove
             ? `${window.innerHeight - bounds.top + 4}px`
@@ -84,6 +91,7 @@ export function ActionPopover({
         role="group"
         aria-label={label}
       >
+        {children}
         {actions.map((action) => (
           <MenuItem key={action.id} action={action} close={close} />
         ))}

@@ -1,6 +1,7 @@
 // Development-only memory fixture. No requests reach the application server.
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { useFixtureRoute } from "./workspace-route-fixture";
 import { ServicePlanner } from "../src/ServicePlanner";
 import { ServiceStaffing } from "../src/ServiceStaffing";
 import { MyAssignments } from "../src/MyAssignments";
@@ -153,10 +154,11 @@ window.fetch = async (input, init) => {
 };
 function Fixture() {
   const [revision, setRevision] = useState(1);
+  const route = useFixtureRoute("/plans/services/" + plan.id);
   if (plannerView)
     return (
       <div className="platform-app" data-appearance="light">
-        <ServicePlanner readOnly={false} openSong={() => {}} />
+        <ServicePlanner readOnly={false} route={route} openSong={() => {}} />
       </div>
     );
   return (

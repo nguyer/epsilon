@@ -162,12 +162,11 @@ export function writeRoute(
   }
 }
 export function appHref(path: string) {
+  if (["/plans", "/songs", "/media", "/people"].includes(path)) return path;
   try {
     const oldPath = (
       {
-        "/plans": "/planning",
         "/charts": "/music-stand",
-        "/people": "/admin",
       } as Record<string, string>
     )[path];
     const stored =

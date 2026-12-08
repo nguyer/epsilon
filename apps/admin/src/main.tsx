@@ -89,18 +89,12 @@ function App({ path, route, editor }: RouteProps) {
   return (
     <>
       <header>
-        <AppBrand
-          app={plans ? "plans" : "songs"}
-          beforeLeave={beforeLeave}
-          showSidebar={
-            plans ||
-            new URLSearchParams(route.split("?")[1]).get("tab") === "pads"
-          }
-        />
+        <AppBrand app={plans ? "plans" : "songs"} beforeLeave={beforeLeave} />
         <AccountToolbar beforeLeave={beforeLeave} />
       </header>
       {plans ? (
         <ServicePlanner
+          route={route}
           readOnly={readOnly}
           openSong={(songId, arrangementId) =>
             openAppRoute(
@@ -124,7 +118,7 @@ if (canonical !== location.pathname + location.search)
   history.replaceState(history.state, "", canonical);
 function Root({ path, route, editor }: RouteProps) {
   if (path === "/") return <HomeRoute />;
-  if (path === "/people") return <People />;
+  if (path === "/people") return <People route={route} />;
   if (path === "/settings" || path === "/account")
     return <LanguageSettings system={path === "/settings"} />;
   if (path === "/media") return <MediaLibrary />;

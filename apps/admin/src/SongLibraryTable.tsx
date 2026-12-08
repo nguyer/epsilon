@@ -1,7 +1,7 @@
-import { type ReactNode } from "react";
 import type { SongLibraryEntry } from "@church/music-model";
 import { AlbumArtwork } from "./AlbumArtwork";
 import { AppIcon } from "./AppIcon";
+import { WorkspaceListHeader } from "./WorkspaceTable";
 import { LibraryTagChip } from "./LibraryTagChip";
 import { getLanguage, t as tr } from "./i18n";
 import { followAppLink, openAppRoute } from "./routes";
@@ -59,7 +59,7 @@ export function SongLibraryTable({
   hidden,
   busy,
   trash,
-  actions,
+  add,
   params,
   canOpenPlans,
 }: {
@@ -67,7 +67,7 @@ export function SongLibraryTable({
   hidden: boolean;
   busy: boolean;
   trash: boolean;
-  actions: ReactNode;
+  add?: { label: string; href: string };
   params: URLSearchParams;
   canOpenPlans: boolean;
 }) {
@@ -171,7 +171,12 @@ export function SongLibraryTable({
       className="song-library-table-page"
       aria-label={tr("Songs")}
     >
-      <div className="song-library-toolbar">
+      <WorkspaceListHeader
+        label={tr(trash ? "Trashed songs" : "Songs")}
+        add={add}
+        busy={busy}
+      />
+      <div className="song-library-toolbar song-library-filters">
         <label>
           {tr("Find a song")}
           <input
@@ -202,7 +207,6 @@ export function SongLibraryTable({
             ))}
           </select>
         </label>
-        <div className="song-library-actions">{actions}</div>
         {activeFilters.length > 0 && (
           <div className="song-library-filter-chips song-library-tags">
             {activeFilters.map(({ key, label }) => (

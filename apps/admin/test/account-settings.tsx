@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { AuthGate } from "../src/auth";
 import { LanguageSettings } from "../src/LanguageSettings";
 import { Home } from "../src/Home";
+import { useFixtureRoute } from "./workspace-route-fixture";
 import { People } from "../src/People";
 import { offlineAccountKey, pendingLogoutKey } from "../src/offline/account";
 import "../src/style.css";
@@ -93,12 +94,15 @@ window.fetch = async (input, init) => {
     });
   throw new Error("Fixture blocked request: " + method + " " + path);
 };
+function PeopleFixture() {
+  return <People route={useFixtureRoute("/people")} />;
+}
 createRoot(document.getElementById("root")!).render(
   <AuthGate>
     {home ? (
       <Home />
     ) : people ? (
-      <People />
+      <PeopleFixture />
     ) : (
       <LanguageSettings system={false} />
     )}

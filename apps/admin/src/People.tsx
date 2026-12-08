@@ -1,12 +1,18 @@
 import { useConfirmation } from "./Confirmation";
 import { t as tr } from "./i18n";
 import { UserAvatar } from "./UserAvatar";
-import { WorkspaceTabs, WorkspaceSidebar } from "./WorkspaceNavigation";
+import { WorkspaceSidebar } from "./WorkspaceNavigation";
+import {
+  WorkspaceBack,
+  WorkspaceList,
+  WorkspaceRecordLink,
+  WorkspaceTable,
+} from "./WorkspaceTable";
 import { AppBrand, AccountToolbar } from "./AppHeader";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useCurrentUser } from "./auth";
 import { canAccess } from "./access";
-import { apps } from "./routes";
+import { apps, openAppRoute, writeRoute } from "./routes";
 import "./people.css";
 type User = {
   id: string;
@@ -37,20 +43,29 @@ async function request(path: string, method = "GET", body?: unknown) {
   if (!res.ok) throw new Error(d.message ?? tr("Could not save changes."));
   return d;
 }
-export function People() {
+const groupsRoute = "/people?tab=groups";
+const displayName = (user: User) =>
+  [user.firstName, user.lastName].filter(Boolean).join(" ") || user.name;
+const userRoute = (id: string) => "/people?user=" + id;
+const groupRoute = (id: string) => groupsRoute + "&group=" + id;
+
+export function People({ route }: { route: string }) {
+  const params = new URL(route, location.origin).searchParams;
+  const tab = params.get("tab") === "groups" ? "groups" : "users";
+  const selected = params.get("user");
+  const selectedGroup = params.get("group");
+  const creating = params.get("new") === "1";
   const current = useCurrentUser(),
     [data, setData] = useState<Data | null>(null),
-    [selected, setSelected] = useState<string | null>(null),
     [draft, setDraft] = useState<User | null>(null),
     [pw, setPw] = useState(""),
     [forcePassword, setForcePassword] = useState(false),
     [members, setMembers] = useState<Membership[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [tab, setTab] = useState("users"),
-    [groupName, setGroupName] = useState(""),
-    [selectedGroup, setSelectedGroup] = useState<string | null>(null),
-    [addingGroup, setAddingGroup] = useState(false);
+    [groupName, setGroupName] = useState("");
+  const showingDetail =
+    creating || Boolean(tab === "users" ? selected : selectedGroup);
   const protectedAccount =
     current?.userType !== "Admin" && draft?.userType === "Admin";
   async function load() {
@@ -61,16 +76,40 @@ export function People() {
       void load().catch((e) => setError(e.message));
   }, [current]);
   useEffect(() => {
-    if (!data) return;
-    if (tab === "users" && !draft && data.users.length) choose(data.users[0]);
-    if (
-      tab === "groups" &&
-      !selectedGroup &&
-      !addingGroup &&
-      data.groups.length
-    )
-      setSelectedGroup(data.groups[0].id);
-  }, [data, tab, draft, selectedGroup, addingGroup]);
+    if (route === location.pathname + location.search) writeRoute(route);
+  }, [route]);
+  useEffect(() => {
+    setError("");
+    setGroupName("");
+  }, [tab, selected, selectedGroup, creating]);
+  useLayoutEffect(() => {
+    if (tab !== "users") return;
+    const user = data?.users.find((u) => u.id === selected);
+    setDraft(
+      user
+        ? { ...user, appAccess: [...user.appAccess] }
+        : creating
+          ? {
+              id: "",
+              name: "",
+              firstName: "",
+              lastName: "",
+              userType: "User",
+              appAccess: [],
+              enabled: true,
+            }
+          : null,
+    );
+    setPw("");
+    setForcePassword(creating);
+    setMembers(
+      user && data
+        ? data.members
+            .filter((m) => m.userId === user.id)
+            .map((m) => ({ ...m, roleIds: [...m.roleIds] }))
+        : [],
+    );
+  }, [data, tab, selected, creating]);
   async function run(work: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -81,18 +120,6 @@ export function People() {
     } finally {
       setBusy(false);
     }
-  }
-  function choose(u: User) {
-    setSelected(u.id);
-    setDraft({ ...u, appAccess: [...u.appAccess] });
-    setPw("");
-    setForcePassword(false);
-    setMembers(
-      data!.members
-        .filter((m) => m.userId === u.id)
-        .map((m) => ({ ...m, roleIds: [...m.roleIds] })),
-    );
-    setError("");
   }
   return (
     <div className="people-shell">
@@ -105,343 +132,369 @@ export function People() {
           <p>{tr("Ask an Admin to manage accounts and group assignments.")}</p>
         ) : (
           <>
-            <WorkspaceTabs
-              label={tr("People sections")}
-              items={[
-                { id: "users", label: tr("Users") },
-                { id: "groups", label: tr("Groups") },
-              ]}
-              value={tab}
-              choose={setTab}
-              disabled={busy}
-            />
-            {error && (
-              <p role="alert" className="error">
-                {error}
-              </p>
-            )}
-            {!data ? (
-              <p>{tr("Loading…")}</p>
-            ) : tab === "users" ? (
-              <div className="people-layout">
-                <WorkspaceSidebar
-                  label={tr("Users")}
-                  items={data.users.map((u) => ({
-                    id: u.id,
-                    icon: <UserAvatar user={u} />,
-                    label:
-                      [u.firstName, u.lastName].filter(Boolean).join(" ") ||
-                      u.name,
-                    detail: !u.enabled ? tr("Disabled") : undefined,
-                  }))}
-                  selected={selected}
-                  disabled={busy}
-                  choose={(id) => choose(data.users.find((u) => u.id === id)!)}
-                  addLabel="Add user"
-                  add={() => {
-                    setSelected(null);
-                    setDraft({
-                      id: "",
-                      name: "",
-                      firstName: "",
-                      lastName: "",
-                      userType: "User",
-                      appAccess: [],
-                      enabled: true,
-                    });
-                    setPw("");
-                    setForcePassword(true);
-                    setMembers([]);
-                  }}
-                />
-                {draft ? (
-                  <form
-                    className="people-detail"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void run(async () => {
-                        const { id, photoVersion, ...values } = draft;
-                        if (protectedAccount) {
-                          await request(
-                            `/users/${id}/memberships`,
-                            "PUT",
-                            members.map(({ groupId, roleIds }) => ({
-                              groupId,
-                              roleIds,
-                            })),
-                          );
-                          await load();
-                          return;
-                        }
-                        const saved = await request(
-                          id ? `/users/${id}` : "/users",
-                          id ? "PUT" : "POST",
-                          {
-                            ...values,
-                            ...(pw
-                              ? {
-                                  password: pw,
-                                  mustChangePassword:
-                                    forcePassword && id !== current?.id,
-                                }
-                              : {}),
-                            memberships: members.map(
-                              ({ groupId, roleIds }) => ({ groupId, roleIds }),
-                            ),
-                          },
-                        );
-                        if (saved.id === current?.id) {
-                          location.reload();
-                          return;
-                        }
-                        await load();
-                        setSelected(saved.id);
-                        setDraft(saved);
-                        setPw("");
-                        setForcePassword(false);
-                      });
-                    }}
-                  >
-                    <div className="people-detail-heading">
-                      <div className="people-user-heading">
-                        <UserAvatar user={draft} />
-                        <h2>
-                          {draft.id
-                            ? [draft.firstName, draft.lastName]
-                                .filter(Boolean)
-                                .join(" ") || draft.name
-                            : tr("New user")}
-                        </h2>{" "}
-                      </div>
-                      <label className="people-enabled">
-                        <input
-                          type="checkbox"
-                          disabled={busy || protectedAccount}
-                          checked={draft.enabled}
-                          onChange={(e) =>
-                            setDraft({ ...draft, enabled: e.target.checked })
+            <div className="people-layout">
+              <WorkspaceSidebar
+                label={tr("People sections")}
+                items={[
+                  {
+                    id: "users",
+                    label: tr("Users"),
+                    href: "/people",
+                    icon: "user",
+                  },
+                  {
+                    id: "groups",
+                    label: tr("Groups"),
+                    href: groupsRoute,
+                    icon: "group",
+                  },
+                ]}
+                active={tab}
+                disabled={busy}
+              />
+              <div className="workspace-panel">
+                {error && (
+                  <p role="alert" className="error">
+                    {error}
+                  </p>
+                )}
+                {!data ? (
+                  !error && <p className="people-empty">{tr("Loading…")}</p>
+                ) : !showingDetail ? (
+                  <WorkspaceList
+                    label={tr(tab === "users" ? "Users" : "Groups")}
+                    busy={busy}
+                    add={
+                      tab === "users"
+                        ? { label: tr("Add user"), href: "/people?new=1" }
+                        : {
+                            label: tr("Add group"),
+                            href: groupsRoute + "&new=1",
                           }
-                        />{" "}
-                        {tr("Enabled")}
-                      </label>
-                    </div>
-                    <fieldset disabled={busy}>
-                      <fieldset disabled={protectedAccount}>
-                        <div className="people-name-fields">
+                    }
+                  >
+                    {tab === "users" ? (
+                      <WorkspaceTable
+                        label={tr("Users")}
+                        headings={[tr("Name"), tr("Username"), tr("Status")]}
+                        empty={!data.users.length ? tr("No users.") : undefined}
+                      >
+                        {data.users.map((user) => (
+                          <tr key={user.id}>
+                            <td>
+                              <WorkspaceRecordLink href={userRoute(user.id)}>
+                                <UserAvatar user={user} />
+                                {displayName(user)}
+                              </WorkspaceRecordLink>
+                            </td>
+                            <td>{user.name}</td>
+                            <td>{tr(user.enabled ? "Enabled" : "Disabled")}</td>
+                          </tr>
+                        ))}
+                      </WorkspaceTable>
+                    ) : (
+                      <WorkspaceTable
+                        label={tr("Groups")}
+                        headings={[tr("Name"), tr("Roles")]}
+                        empty={
+                          !data.groups.length ? tr("No groups.") : undefined
+                        }
+                      >
+                        {data.groups.map((group) => (
+                          <tr key={group.id}>
+                            <td>
+                              <WorkspaceRecordLink href={groupRoute(group.id)}>
+                                {group.name}
+                              </WorkspaceRecordLink>
+                            </td>
+                            <td>
+                              {
+                                data.roles.filter(
+                                  (role) => role.groupId === group.id,
+                                ).length
+                              }
+                            </td>
+                          </tr>
+                        ))}
+                      </WorkspaceTable>
+                    )}
+                  </WorkspaceList>
+                ) : tab === "users" ? (
+                  draft && draft.id === (creating ? "" : selected) ? (
+                    <form
+                      className="people-detail"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void run(async () => {
+                          const { id, photoVersion, ...values } = draft;
+                          if (protectedAccount) {
+                            await request(
+                              `/users/${id}/memberships`,
+                              "PUT",
+                              members.map(({ groupId, roleIds }) => ({
+                                groupId,
+                                roleIds,
+                              })),
+                            );
+                            await load();
+                            return;
+                          }
+                          const saved = await request(
+                            id ? `/users/${id}` : "/users",
+                            id ? "PUT" : "POST",
+                            {
+                              ...values,
+                              ...(pw
+                                ? {
+                                    password: pw,
+                                    mustChangePassword:
+                                      forcePassword && id !== current?.id,
+                                  }
+                                : {}),
+                              memberships: members.map(
+                                ({ groupId, roleIds }) => ({
+                                  groupId,
+                                  roleIds,
+                                }),
+                              ),
+                            },
+                          );
+                          if (saved.id === current?.id) {
+                            writeRoute(userRoute(saved.id));
+                            location.reload();
+                            return;
+                          }
+                          await load();
+                          if (!id) openAppRoute(userRoute(saved.id), "replace");
+                        });
+                      }}
+                    >
+                      <WorkspaceBack label={tr("Users")} href="/people" />
+                      <div className="people-detail-heading">
+                        <div className="people-user-heading">
+                          <UserAvatar user={draft} />
+                          <h2>
+                            {draft.id
+                              ? [draft.firstName, draft.lastName]
+                                  .filter(Boolean)
+                                  .join(" ") || draft.name
+                              : tr("New user")}
+                          </h2>{" "}
+                        </div>
+                        <label className="people-enabled">
+                          <input
+                            type="checkbox"
+                            disabled={busy || protectedAccount}
+                            checked={draft.enabled}
+                            onChange={(e) =>
+                              setDraft({ ...draft, enabled: e.target.checked })
+                            }
+                          />{" "}
+                          {tr("Enabled")}
+                        </label>
+                      </div>
+                      <fieldset disabled={busy}>
+                        <fieldset disabled={protectedAccount}>
+                          <div className="people-name-fields">
+                            <label>
+                              {tr("First name")}
+                              <input
+                                autoComplete="given-name"
+                                maxLength={100}
+                                value={draft.firstName}
+                                onChange={(e) =>
+                                  setDraft({
+                                    ...draft,
+                                    firstName: e.target.value,
+                                  })
+                                }
+                              />
+                            </label>
+                            <label>
+                              {tr("Last name")}
+                              <input
+                                autoComplete="family-name"
+                                maxLength={100}
+                                value={draft.lastName}
+                                onChange={(e) =>
+                                  setDraft({
+                                    ...draft,
+                                    lastName: e.target.value,
+                                  })
+                                }
+                              />
+                            </label>
+                          </div>
                           <label>
-                            {tr("First name")}
+                            {tr("Username")}
                             <input
-                              autoComplete="given-name"
-                              maxLength={100}
-                              value={draft.firstName}
+                              required
+                              pattern="[a-z0-9_-]{3,40}"
+                              value={draft.name}
+                              onChange={(e) =>
+                                setDraft({ ...draft, name: e.target.value })
+                              }
+                            />
+                          </label>
+                          <label>
+                            {tr("User Type")}
+                            <select
+                              disabled={current?.userType !== "Admin"}
+                              value={draft.userType}
                               onChange={(e) =>
                                 setDraft({
                                   ...draft,
-                                  firstName: e.target.value,
+                                  userType: e.target.value as User["userType"],
                                 })
                               }
+                            >
+                              <option value="User">{tr("User")}</option>
+                              <option value="Admin">{tr("Admin")}</option>
+                            </select>
+                          </label>
+                          <label>
+                            {draft.id
+                              ? tr("New password (leave blank to keep)")
+                              : tr("Password")}
+                            <input
+                              type="password"
+                              autoComplete="new-password"
+                              minLength={10}
+                              required={!draft.id}
+                              value={pw}
+                              onChange={(e) => setPw(e.target.value)}
                             />
                           </label>
                           <label>
-                            {tr("Last name")}
                             <input
-                              autoComplete="family-name"
-                              maxLength={100}
-                              value={draft.lastName}
-                              onChange={(e) =>
-                                setDraft({ ...draft, lastName: e.target.value })
+                              type="checkbox"
+                              checked={forcePassword}
+                              disabled={!pw || draft.id === current?.id}
+                              onChange={(event) =>
+                                setForcePassword(event.target.checked)
                               }
                             />
+                            {tr("Require a password change at next sign-in")}
                           </label>
-                        </div>
-                        <label>
-                          {tr("Username")}
-                          <input
-                            required
-                            pattern="[a-z0-9_-]{3,40}"
-                            value={draft.name}
-                            onChange={(e) =>
-                              setDraft({ ...draft, name: e.target.value })
-                            }
-                          />
-                        </label>
-                        <label>
-                          {tr("User Type")}
-                          <select
-                            disabled={current?.userType !== "Admin"}
-                            value={draft.userType}
-                            onChange={(e) =>
-                              setDraft({
-                                ...draft,
-                                userType: e.target.value as User["userType"],
-                              })
-                            }
-                          >
-                            <option value="User">{tr("User")}</option>
-                            <option value="Admin">{tr("Admin")}</option>
-                          </select>
-                        </label>
-                        <label>
-                          {draft.id
-                            ? tr("New password (leave blank to keep)")
-                            : tr("Password")}
-                          <input
-                            type="password"
-                            autoComplete="new-password"
-                            minLength={10}
-                            required={!draft.id}
-                            value={pw}
-                            onChange={(e) => setPw(e.target.value)}
-                          />
-                        </label>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={forcePassword}
-                            disabled={!pw || draft.id === current?.id}
-                            onChange={(event) =>
-                              setForcePassword(event.target.checked)
-                            }
-                          />
-                          {tr("Require a password change at next sign-in")}
-                        </label>
-                        <h3>{tr("App access")}</h3>
-                        {draft.userType === "Admin" ? (
+                          <h3>{tr("App access")}</h3>
+                          {draft.userType === "Admin" ? (
+                            <p>
+                              {tr(
+                                "Admins have access to every app and System settings.",
+                              )}
+                            </p>
+                          ) : (
+                            <div className="people-checks">
+                              {apps.map((a) => {
+                                const key = a.path.slice(1);
+                                return (
+                                  <label key={key}>
+                                    <input
+                                      type="checkbox"
+                                      checked={draft.appAccess.includes(key)}
+                                      onChange={(e) =>
+                                        setDraft({
+                                          ...draft,
+                                          appAccess: e.target.checked
+                                            ? [...draft.appAccess, key]
+                                            : draft.appAccess.filter(
+                                                (k) => k !== key,
+                                              ),
+                                        })
+                                      }
+                                    />
+                                    {a.name}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </fieldset>
+                        <h3>{tr("Groups and roles")}</h3>
+                        {!data.groups.length && (
                           <p>
-                            {tr(
-                              "Admins have access to every app and System settings.",
-                            )}
+                            {tr("Create a group in Groups to assign people.")}
                           </p>
-                        ) : (
-                          <div className="people-checks">
-                            {apps.map((a) => {
-                              const key = a.path.slice(1);
-                              return (
-                                <label key={key}>
+                        )}
+                        <div
+                          className="people-memberships"
+                          aria-label={tr("Group assignments")}
+                        >
+                          {data.groups.map((g) => {
+                            const m = members.find((m) => m.groupId === g.id);
+                            return (
+                              <div className="people-membership" key={g.id}>
+                                <label>
                                   <input
                                     type="checkbox"
-                                    checked={draft.appAccess.includes(key)}
+                                    checked={!!m}
                                     onChange={(e) =>
-                                      setDraft({
-                                        ...draft,
-                                        appAccess: e.target.checked
-                                          ? [...draft.appAccess, key]
-                                          : draft.appAccess.filter(
-                                              (k) => k !== key,
+                                      setMembers(
+                                        e.target.checked
+                                          ? [
+                                              ...members,
+                                              {
+                                                groupId: g.id,
+                                                userId: draft.id,
+                                                roleIds: [],
+                                              },
+                                            ]
+                                          : members.filter(
+                                              (m) => m.groupId !== g.id,
                                             ),
-                                      })
+                                      )
                                     }
                                   />
-                                  {a.name}
+                                  {g.name}
                                 </label>
-                              );
-                            })}
-                          </div>
-                        )}
+                                {m && (
+                                  <div className="people-role-checks">
+                                    {data.roles
+                                      .filter((r) => r.groupId === g.id)
+                                      .map((r) => (
+                                        <label key={r.id}>
+                                          <input
+                                            type="checkbox"
+                                            checked={m.roleIds.includes(r.id)}
+                                            onChange={(e) =>
+                                              setMembers(
+                                                members.map((v) =>
+                                                  v.groupId !== g.id
+                                                    ? v
+                                                    : {
+                                                        ...v,
+                                                        roleIds: e.target
+                                                          .checked
+                                                          ? [...v.roleIds, r.id]
+                                                          : v.roleIds.filter(
+                                                              (id) =>
+                                                                id !== r.id,
+                                                            ),
+                                                      },
+                                                ),
+                                              )
+                                            }
+                                          />
+                                          {r.name}
+                                        </label>
+                                      ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <button>{tr("Save user")}</button>
                       </fieldset>
-                      <h3>{tr("Groups and roles")}</h3>
-                      {!data.groups.length && (
-                        <p>
-                          {tr(
-                            "Create a group in the Groups tab to assign people.",
-                          )}
-                        </p>
-                      )}
-                      <div
-                        className="people-memberships"
-                        aria-label={tr("Group assignments")}
-                      >
-                        {data.groups.map((g) => {
-                          const m = members.find((m) => m.groupId === g.id);
-                          return (
-                            <div className="people-membership" key={g.id}>
-                              <label>
-                                <input
-                                  type="checkbox"
-                                  checked={!!m}
-                                  onChange={(e) =>
-                                    setMembers(
-                                      e.target.checked
-                                        ? [
-                                            ...members,
-                                            {
-                                              groupId: g.id,
-                                              userId: draft.id,
-                                              roleIds: [],
-                                            },
-                                          ]
-                                        : members.filter(
-                                            (m) => m.groupId !== g.id,
-                                          ),
-                                    )
-                                  }
-                                />
-                                {g.name}
-                              </label>
-                              {m && (
-                                <div className="people-role-checks">
-                                  {data.roles
-                                    .filter((r) => r.groupId === g.id)
-                                    .map((r) => (
-                                      <label key={r.id}>
-                                        <input
-                                          type="checkbox"
-                                          checked={m.roleIds.includes(r.id)}
-                                          onChange={(e) =>
-                                            setMembers(
-                                              members.map((v) =>
-                                                v.groupId !== g.id
-                                                  ? v
-                                                  : {
-                                                      ...v,
-                                                      roleIds: e.target.checked
-                                                        ? [...v.roleIds, r.id]
-                                                        : v.roleIds.filter(
-                                                            (id) => id !== r.id,
-                                                          ),
-                                                    },
-                                              ),
-                                            )
-                                          }
-                                        />
-                                        {r.name}
-                                      </label>
-                                    ))}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                      <button>{tr("Save user")}</button>
-                    </fieldset>
-                  </form>
-                ) : (
-                  <p className="people-empty">
-                    {tr("Select a user or add a new account.")}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="people-layout">
-                <WorkspaceSidebar
-                  label={tr("Groups")}
-                  items={data.groups.map((g) => ({ id: g.id, label: g.name }))}
-                  selected={selectedGroup}
-                  disabled={busy}
-                  choose={(id) => {
-                    setAddingGroup(false);
-                    setSelectedGroup(id);
-                    setError("");
-                  }}
-                  addLabel="Add group"
-                  add={() => {
-                    setAddingGroup(true);
-                    setSelectedGroup(null);
-                    setGroupName("");
-                  }}
-                />
-                {addingGroup ? (
+                    </form>
+                  ) : selected &&
+                    !data.users.some((user) => user.id === selected) ? (
+                    <div className="people-detail">
+                      <WorkspaceBack label={tr("Users")} href="/people" />
+                      <p>{tr("No record found.")}</p>
+                    </div>
+                  ) : null
+                ) : creating ? (
                   <form
                     className="people-detail"
                     onSubmit={(e) => {
@@ -451,12 +504,11 @@ export function People() {
                           name: groupName,
                         });
                         await load();
-                        setSelectedGroup(g.id);
-                        setAddingGroup(false);
-                        setGroupName("");
+                        openAppRoute(groupRoute(g.id), "replace");
                       });
                     }}
                   >
+                    <WorkspaceBack label={tr("Groups")} href={groupsRoute} />
                     <h2>{tr("New group")}</h2>
                     <label>
                       {tr("Group name")}
@@ -485,12 +537,13 @@ export function People() {
                     }
                   />
                 ) : (
-                  <p className="people-empty">
-                    {tr("Select a group or add a new group.")}
-                  </p>
+                  <div className="people-detail">
+                    <WorkspaceBack label={tr("Groups")} href={groupsRoute} />
+                    <p>{tr("No record found.")}</p>
+                  </div>
                 )}
               </div>
-            )}
+            </div>
           </>
         )}
       </main>
@@ -513,6 +566,7 @@ function GroupEditor({
     [role, setRole] = useState("");
   return (
     <section className="people-detail people-group">
+      <WorkspaceBack label={tr("Groups")} href={groupsRoute} />
       <h2>{group.name}</h2>
       <form
         className="people-inline"

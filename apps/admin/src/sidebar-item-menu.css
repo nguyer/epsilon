@@ -22,6 +22,7 @@ button.sidebar-item-more svg {
   display: none;
   position: fixed;
   inset: auto;
+  right: var(--popover-end, auto);
   margin: 0;
   min-width: 142px;
   max-width: min(280px, calc(100vw - 8px));

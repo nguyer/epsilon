@@ -3,8 +3,9 @@ import { localDate } from "./slides/service-groups";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { musicalKeyLabel } from "@church/music-model";
-import type { ServiceDetail } from "@church/planning-model";
+import type { ServiceDetail, ServicePlan } from "@church/planning-model";
 import { api } from "./api";
+import { AppIcon } from "./AppIcon";
 import { ActionPopover, type PopoverAction } from "./SidebarItemMenu";
 import { canAccess, useCurrentUser } from "./auth";
 import { Modal, ModalPresence } from "./slides/Modal";
@@ -13,12 +14,102 @@ type SongLyrics = { itemId: string; title: string; stanzas: LyricStanza[] };
 const lyricFontSizes = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24];
 const lyricColumnCounts = [1, 2, 3, 4];
 
+export function CopyServiceDialog({
+  source,
+  busy,
+  error,
+  act,
+  accept,
+  close,
+}: {
+  source: ServicePlan;
+  busy: boolean;
+  error?: string;
+  act: (action: () => Promise<void>) => Promise<boolean>;
+  accept: (service: ServiceDetail) => void;
+  close: () => void;
+}) {
+  const [title, setTitle] = useState(source.title);
+  const [date, setDate] = useState(() => {
+    if (source.isTemplate) return localDate();
+    const next = source.serviceDate
+      ? new Date(source.serviceDate + "T12:00:00Z")
+      : new Date();
+    next.setUTCDate(next.getUTCDate() + 7);
+    return next.toISOString().slice(0, 10);
+  });
+  return (
+    <Modal
+      title={tr(
+        source.isTemplate ? "New service from template" : "Duplicate service",
+      )}
+      busy={busy}
+      close={close}
+    >
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <form
+        className="planner-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void act(async () => {
+            const service = await api<ServiceDetail>(
+              source.isTemplate
+                ? "/services"
+                : `/services/${source.id}/duplicate`,
+              "POST",
+              source.isTemplate
+                ? {
+                    title,
+                    serviceDate: date,
+                    serviceTypeId: source.serviceTypeId,
+                    templateId: source.id,
+                  }
+                : { revision: source.revision, title, serviceDate: date },
+            );
+            close();
+            accept(service);
+          });
+        }}
+      >
+        <fieldset disabled={busy}>
+          <label>
+            {tr("Service title")}
+            <input
+              required
+              maxLength={200}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          </label>
+          <label>
+            {tr("Service date")}
+            <input
+              required
+              type="date"
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+            />
+          </label>
+          <button>
+            {tr(source.isTemplate ? "Create service" : "Create duplicate")}
+          </button>
+        </fieldset>
+      </form>
+    </Modal>
+  );
+}
+
 export function ServiceTools({
   plan,
   readOnly,
   busy,
   act,
   accept,
+  createFromTemplate,
   error,
 }: {
   plan: ServiceDetail;
@@ -26,6 +117,7 @@ export function ServiceTools({
   busy: boolean;
   act: (action: () => Promise<void>) => Promise<boolean>;
   accept: (plan: ServiceDetail) => void;
+  createFromTemplate: () => void;
   error?: string;
 }) {
   const [duplicating, setDuplicating] = useState(false),
@@ -33,16 +125,7 @@ export function ServiceTools({
     [condensed, setCondensed] = useState(false),
     [showHeadings, setShowHeadings] = useState(false),
     [fontSize, setFontSize] = useState(10.5),
-    [columns, setColumns] = useState(2),
-    [title, setTitle] = useState(plan.title),
-    [date, setDate] = useState(() => {
-      if (plan.isTemplate) return localDate();
-      const d = plan.serviceDate
-        ? new Date(plan.serviceDate + "T12:00:00Z")
-        : new Date();
-      d.setUTCDate(d.getUTCDate() + 7);
-      return d.toISOString().slice(0, 10);
-    });
+    [columns, setColumns] = useState(2);
   const current = useCurrentUser(),
     kind = plan.isTemplate ? tr("template") : tr("service");
   const printable =
@@ -80,33 +163,30 @@ export function ServiceTools({
     });
   }
   if (!readOnly) {
-    actions.push(
-      {
+    if (!plan.isTemplate) {
+      actions.push({
         id: "duplicate",
         icon: "copy",
-        label: plan.isTemplate
-          ? tr("New service from template")
-          : tr("Duplicate service"),
-        disabled: !!(plan.isTemplate && plan.archivedAt),
+        label: tr("Duplicate service"),
         choose: () => setDuplicating(true),
-      },
-      {
-        id: "archive",
-        icon: plan.archivedAt ? "restore" : "archive",
-        label: plan.archivedAt
-          ? tr("Restore {v0}", { v0: kind })
-          : tr("Archive {v0}", { v0: kind }),
-        choose: () =>
-          void act(async () =>
-            accept(
-              await api<ServiceDetail>(`/services/${plan.id}/archive`, "POST", {
-                revision: plan.revision,
-                archived: !plan.archivedAt,
-              }),
-            ),
+      });
+    }
+    actions.push({
+      id: "archive",
+      icon: plan.archivedAt ? "restore" : "archive",
+      label: plan.archivedAt
+        ? tr("Restore {v0}", { v0: kind })
+        : tr("Archive {v0}", { v0: kind }),
+      choose: () =>
+        void act(async () =>
+          accept(
+            await api<ServiceDetail>(`/services/${plan.id}/archive`, "POST", {
+              revision: plan.revision,
+              archived: !plan.archivedAt,
+            }),
           ),
-      },
-    );
+        ),
+    });
   }
   if (canAccess(current, "slides")) {
     actions.push({
@@ -118,87 +198,36 @@ export function ServiceTools({
   }
   return (
     <>
-      <ActionPopover
-        label={tr("Service actions")}
-        icon="more"
-        className="plan-more"
-        disabled={busy}
-        actions={actions}
-      />
+      <div className="service-pane-actions">
+        {plan.isTemplate && !readOnly && (
+          <button
+            type="button"
+            className="plan-create-service"
+            disabled={busy || !!plan.archivedAt}
+            onClick={createFromTemplate}
+          >
+            <AppIcon name="copy" />
+            {tr("New service from template")}
+          </button>
+        )}
+        <ActionPopover
+          label={tr("Service actions")}
+          icon="more"
+          className="plan-more"
+          disabled={busy}
+          actions={actions}
+        />
+      </div>
       <ModalPresence>
         {duplicating && (
-          <Modal
-            title={
-              plan.isTemplate
-                ? tr("New service from template")
-                : tr("Duplicate service")
-            }
+          <CopyServiceDialog
+            source={plan}
             busy={busy}
+            error={error}
+            act={act}
+            accept={accept}
             close={() => setDuplicating(false)}
-          >
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-            <form
-              className="planner-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void (async () => {
-                  const ok = await act(async () =>
-                    accept(
-                      await api<ServiceDetail>(
-                        plan.isTemplate
-                          ? "/services"
-                          : `/services/${plan.id}/duplicate`,
-                        "POST",
-                        plan.isTemplate
-                          ? {
-                              title,
-                              serviceDate: date,
-                              serviceTypeId: plan.serviceTypeId,
-                              templateId: plan.id,
-                            }
-                          : {
-                              revision: plan.revision,
-                              title,
-                              serviceDate: date,
-                            },
-                      ),
-                    ),
-                  );
-                  if (ok) setDuplicating(false);
-                })();
-              }}
-            >
-              <fieldset disabled={busy}>
-                <label>
-                  {tr("Service title")}
-                  <input
-                    required
-                    maxLength={200}
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                  />
-                </label>
-                <label>
-                  {tr("Service date")}
-                  <input
-                    required
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                  />
-                </label>
-                <button>
-                  {plan.isTemplate
-                    ? tr("Create service")
-                    : tr("Create duplicate")}
-                </button>
-              </fieldset>
-            </form>
-          </Modal>
+          />
         )}
       </ModalPresence>
       <ModalPresence>

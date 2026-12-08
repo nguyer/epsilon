@@ -1,6 +1,7 @@
 // Development-only fixture; never calls the real API or changes service data.
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { useFixtureRoute } from "./workspace-route-fixture";
 import { ServicePlanner } from "../src/ServicePlanner";
 import { SidebarProvider } from "../src/Sidebar";
 import { setLanguage } from "../src/i18n";
@@ -49,13 +50,17 @@ window.fetch = async (input) => {
   throw new Error("Fixture blocked unexpected request: " + url);
 };
 setLanguage("en");
+function Fixture() {
+  const route = useFixtureRoute("/plans");
+  return <ServicePlanner readOnly route={route} openSong={() => {}} />;
+}
 createRoot(document.getElementById("root")!).render(
   <SidebarProvider>
     <div className="platform-app" data-appearance="light">
       <header>
         <h1>Plans regression test</h1>
       </header>
-      <ServicePlanner readOnly openSong={() => {}} />
+      <Fixture />
     </div>
   </SidebarProvider>,
 );

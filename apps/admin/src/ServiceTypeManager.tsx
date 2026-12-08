@@ -3,163 +3,177 @@ import { t as tr } from "./i18n";
 import { useEffect, useState } from "react";
 import type { ServiceType } from "@church/planning-model";
 import { api } from "./api";
-import { writeRoute } from "./routes";
-import { WorkspaceSidebar } from "./WorkspaceNavigation";
+import { openAppRoute } from "./routes";
+import {
+  WorkspaceBack,
+  WorkspaceList,
+  WorkspaceRecordLink,
+  WorkspaceTable,
+} from "./WorkspaceTable";
 export type ServiceTypeCatalog = {
   types: ServiceType[];
   themes: { id: string; name: string }[];
 };
+const typesRoute = "/plans?tab=types";
+
 export function ServiceTypeManager({
   catalog,
+  route,
   changed,
-  pending = false,
   navigationError = "",
-  readOnly = false,
   onBusyChange,
+  readOnly = false,
 }: {
   catalog: ServiceTypeCatalog;
+  route: string;
   changed: () => Promise<void>;
-  pending?: boolean;
   navigationError?: string;
+  onBusyChange: (busy: boolean) => void;
   readOnly?: boolean;
-  onBusyChange?: (busy: boolean) => void;
 }) {
-  const [selected, setSelected] = useState<ServiceType | null>(() => {
-      const id = new URLSearchParams(location.search).get("type");
-      return (
-        catalog.types.find((type) => type.id === id) ?? catalog.types[0] ?? null
-      );
-    }),
-    [creating, setCreating] = useState(false),
-    [name, setName] = useState(selected?.name ?? ""),
-    [theme, setTheme] = useState(
-      selected?.defaultThemeId ?? catalog.themes[0]?.id ?? "",
-    ),
+  const params = new URL(route, location.origin).searchParams;
+  const id = params.get("type");
+  const creating = params.get("new") === "1" && !readOnly;
+  const selected = catalog.types.find((type) => type.id === id);
+  const defaultTheme = catalog.themes[0]?.id ?? "";
+  const [name, setName] = useState(selected?.name ?? ""),
+    [theme, setTheme] = useState(selected?.defaultThemeId ?? defaultTheme),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  function choose(t: ServiceType) {
-    setSelected(t);
-    setCreating(false);
-    setName(t.name);
-    setTheme(t.defaultThemeId);
+
+  useEffect(() => {
+    setName(selected?.name ?? "");
+    setTheme(selected?.defaultThemeId ?? defaultTheme);
     setError("");
-  }
+  }, [id, creating, selected?.name, selected?.defaultThemeId, defaultTheme]);
+
   useEffect(() => {
-    if (selected) writeRoute("/plans", { tab: "types", type: selected.id });
-  }, [selected]);
-  useEffect(() => {
-    onBusyChange?.(busy);
-    return () => onBusyChange?.(false);
+    onBusyChange(busy);
+    return () => onBusyChange(false);
   }, [busy, onBusyChange]);
-  return (
-    <>
-      <WorkspaceSidebar
+
+  if (!id && !creating)
+    return (
+      <WorkspaceList
         label={tr("Service Types")}
-        items={catalog.types.map((t) => ({ id: t.id, label: t.name }))}
-        selected={selected?.id}
-        disabled={busy}
-        choose={(id) => choose(catalog.types.find((t) => t.id === id)!)}
-        addLabel="Add service type"
         add={
           readOnly
             ? undefined
-            : () => {
-                setSelected(null);
-                setCreating(true);
-                setName("");
-                setTheme(catalog.themes[0]?.id ?? "");
-                setError("");
-                writeRoute("/plans", { tab: "types" });
-              }
+            : { label: tr("Add service type"), href: typesRoute + "&new=1" }
         }
-      />
-      <section
-        className="people-detail planner-content"
-        inert={pending}
-        aria-busy={pending || busy}
       >
-        {(error || navigationError) && (
+        {navigationError && (
           <p className="error" role="alert">
-            {error || navigationError}
+            {navigationError}
           </p>
         )}
-        {selected || creating ? (
-          <>
-            <h2>{selected?.name ?? tr("New service type")}</h2>
-            <form
-              className="planner-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setBusy(true);
-                setError("");
-                void (async () => {
-                  try {
-                    const saved = await api<ServiceType>(
-                      selected
-                        ? `/service-types/${selected.id}`
-                        : "/service-types",
-                      selected ? "PUT" : "POST",
-                      {
-                        name,
-                        defaultThemeId: theme,
-                        ...(selected ? { revision: selected.revision } : {}),
-                      },
-                    );
-                    await changed();
-                    choose(saved);
-                  } catch (e) {
-                    setError((e as Error).message);
-                  } finally {
-                    setBusy(false);
-                  }
-                })();
-              }}
-            >
-              <fieldset disabled={busy || readOnly}>
-                <label>
-                  {tr("Service type name")}
-                  <input
-                    required
-                    maxLength={100}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </label>
-                <label>
-                  {tr("Default slide theme")}
-                  <select
-                    required
-                    value={theme}
-                    onChange={(e) => setTheme(e.target.value)}
-                  >
-                    {catalog.themes.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.id === churchDefaultThemeId ? tr("Default") : t.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p className="muted">
-                  {tr(
-                    "Manage theme styles in Slides. Items using the service type default follow this selection.",
-                  )}
-                </p>
-                {!readOnly && (
-                  <button>
-                    {selected
-                      ? tr("Save service type")
-                      : tr("Create service type")}
-                  </button>
+        <WorkspaceTable
+          label={tr("Service Types")}
+          headings={[tr("Name"), tr("Default slide theme")]}
+          empty={!catalog.types.length ? tr("No service types.") : undefined}
+        >
+          {catalog.types.map((type) => (
+            <tr key={type.id}>
+              <td>
+                <WorkspaceRecordLink href={typesRoute + "&type=" + type.id}>
+                  {type.name}
+                </WorkspaceRecordLink>
+              </td>
+              <td>
+                {type.defaultThemeId === churchDefaultThemeId
+                  ? tr("Default")
+                  : catalog.themes.find(({ id }) => id === type.defaultThemeId)
+                      ?.name || "—"}
+              </td>
+            </tr>
+          ))}
+        </WorkspaceTable>
+      </WorkspaceList>
+    );
+
+  return (
+    <section className="people-detail planner-content" aria-busy={busy}>
+      <WorkspaceBack label={tr("Service Types")} href={typesRoute} />
+      {(error || navigationError) && (
+        <p className="error" role="alert">
+          {error || navigationError}
+        </p>
+      )}
+      {selected || creating ? (
+        <>
+          <h2>{selected?.name ?? tr("New service type")}</h2>
+          <form
+            className="planner-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setBusy(true);
+              setError("");
+              void (async () => {
+                try {
+                  const saved = await api<ServiceType>(
+                    selected
+                      ? `/service-types/${selected.id}`
+                      : "/service-types",
+                    selected ? "PUT" : "POST",
+                    {
+                      name,
+                      defaultThemeId: theme,
+                      ...(selected ? { revision: selected.revision } : {}),
+                    },
+                  );
+                  await changed();
+                  if (creating)
+                    openAppRoute(typesRoute + "&type=" + saved.id, "replace");
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              })();
+            }}
+          >
+            <fieldset disabled={busy || readOnly}>
+              <label>
+                {tr("Service type name")}
+                <input
+                  required
+                  maxLength={100}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+              <label>
+                {tr("Default slide theme")}
+                <select
+                  required
+                  value={theme}
+                  onChange={(e) => setTheme(e.target.value)}
+                >
+                  {catalog.themes.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.id === churchDefaultThemeId ? tr("Default") : t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="muted">
+                {tr(
+                  "Manage theme styles in Slides. Items using the service type default follow this selection.",
                 )}
-              </fieldset>
-            </form>
-          </>
-        ) : (
-          <p className="planner-empty">
-            {tr("Select a service type or add a new service type.")}
-          </p>
-        )}
-      </section>
-    </>
+              </p>
+              {!readOnly && (
+                <button>
+                  {selected
+                    ? tr("Save service type")
+                    : tr("Create service type")}
+                </button>
+              )}
+            </fieldset>
+          </form>
+        </>
+      ) : (
+        <p>{tr("No record found.")}</p>
+      )}
+    </section>
   );
 }
