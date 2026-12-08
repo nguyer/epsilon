@@ -124,7 +124,12 @@ export function ServicePlanner({
         setSongs(library);
         setCatalogReady(true);
         const id = routeId("plans");
-        if (id) accept(await api<ServiceDetail>(`/services/${id}`));
+        if (id) {
+          const service = await api<ServiceDetail>(`/services/${id}`);
+          if (!alive.current) return;
+          setShowArchived(Boolean(service.archivedAt));
+          accept(service);
+        }
       }
     });
     return () => {

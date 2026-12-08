@@ -138,6 +138,32 @@ export const chartArrangementChoicesInput = z
       .optional(),
   })
   .strict();
+export type SongLibraryEntry = Pick<
+  Song,
+  "id" | "title" | "author" | "albumArt" | "tags"
+> & {
+  shortestSeconds: number | null;
+  longestSeconds: number | null;
+  hasPdf: boolean;
+  hasTracks: boolean;
+  lastScheduled: string | null;
+  lastScheduledServiceId: string | null;
+  timesScheduled: number;
+};
+
+export type SongSchedulingHistory = {
+  entries: {
+    id: string;
+    date: string;
+    serviceId: string;
+    serviceName: string;
+    serviceType: string | null;
+    arrangement: string;
+    key: string;
+  }[];
+  hasMore: boolean;
+};
+
 export const chartArrangementChoicePatch = chartArrangementChoicesInput.refine(
   ({ document, track }) => document !== undefined || track !== undefined,
 );

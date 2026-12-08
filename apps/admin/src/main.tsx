@@ -54,11 +54,13 @@ import { ServicePlanner } from "./ServicePlanner";
 import { SongsLibrary } from "./SongsLibrary";
 type RouteProps = {
   path: string;
+  route: string;
   editor: RefObject<AppLeaveGuard | null>;
 };
 
-function App({ path, editor }: RouteProps) {
+function App({ path, route, editor }: RouteProps) {
   const offline = useOfflineSession();
+  const user = useCurrentUser();
   const [readOnly, setReadOnly] = useState(false);
   useEffect(() => {
     if (offline) return;
@@ -87,7 +89,14 @@ function App({ path, editor }: RouteProps) {
   return (
     <>
       <header>
-        <AppBrand app={plans ? "plans" : "songs"} beforeLeave={beforeLeave} />
+        <AppBrand
+          app={plans ? "plans" : "songs"}
+          beforeLeave={beforeLeave}
+          showSidebar={
+            plans ||
+            new URLSearchParams(route.split("?")[1]).get("tab") === "pads"
+          }
+        />
         <AccountToolbar beforeLeave={beforeLeave} />
       </header>
       {plans ? (
@@ -100,7 +109,12 @@ function App({ path, editor }: RouteProps) {
           }
         />
       ) : (
-        <SongsLibrary ref={editor} readOnly={readOnly} />
+        <SongsLibrary
+          ref={editor}
+          readOnly={readOnly}
+          route={route}
+          canOpenPlans={canAccess(user, "plans")}
+        />
       )}
     </>
   );
@@ -108,7 +122,7 @@ function App({ path, editor }: RouteProps) {
 const canonical = canonicalRoute(new URL(location.href));
 if (canonical !== location.pathname + location.search)
   history.replaceState(history.state, "", canonical);
-function Root({ path, editor }: RouteProps) {
+function Root({ path, route, editor }: RouteProps) {
   if (path === "/") return <HomeRoute />;
   if (path === "/people") return <People />;
   if (path === "/settings" || path === "/account")
@@ -128,7 +142,7 @@ function Root({ path, editor }: RouteProps) {
         <p className="content">{tr("Choose an app to continue.")}</p>
       </>
     );
-  return <App path={path} editor={editor} />;
+  return <App path={path} route={route} editor={editor} />;
 }
 function HomeRoute() {
   const user = useCurrentUser();
@@ -144,16 +158,19 @@ function HomeRoute() {
 }
 
 function Application() {
-  const [path, setPath] = useState(() => location.pathname);
+  const [route, setRoute] = useState(() => location.pathname + location.search);
+  const path = route.split("?")[0];
   const editor = useRef<AppLeaveGuard>(null);
   const currentApp = useRef(path.split("/")[1]);
   useLayoutEffect(() => {
     currentApp.current = path.split("/")[1];
   }, [path]);
   useEffect(() => {
-    const sync = () => {
-      const next = location.pathname;
-      startTransition(() => setPath(next));
+    const sync = (event?: Event) => {
+      const next = location.pathname + location.search;
+      if (event instanceof CustomEvent && event.detail === "replace")
+        setRoute(next);
+      else startTransition(() => setRoute(next));
     };
     let restoring: { position: number; delta: number } | null = null;
     let approvedPosition: number | null = null;
@@ -174,7 +191,8 @@ function Application() {
       if (
         position !== previous &&
         position !== approvedPosition &&
-        location.pathname.split("/")[1] !== currentApp.current &&
+        (location.pathname.split("/")[1] !== currentApp.current ||
+          currentApp.current === "songs") &&
         guard?.hasChanges()
       ) {
         restoring = { position: previous, delta: position - previous };
@@ -198,7 +216,7 @@ function Application() {
         <LanguageBoundary>
           {() => (
             <ConfirmationProvider key={path.split("/")[1]}>
-              <Root path={path} editor={editor} />
+              <Root path={path} route={route} editor={editor} />
             </ConfirmationProvider>
           )}
         </LanguageBoundary>

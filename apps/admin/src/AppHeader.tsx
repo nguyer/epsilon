@@ -9,10 +9,12 @@ export function AppBrand({
   title,
   leading,
   beforeLeave,
+  showSidebar = true,
 }: {
   app: string;
   title?: string;
   leading?: ReactNode;
+  showSidebar?: boolean;
   beforeLeave?: () => Promise<boolean>;
 }) {
   const entry = apps.find((a) => a.path === "/" + app),
@@ -24,7 +26,7 @@ export function AppBrand({
           : (entry?.name ?? tr("System settings"));
   return (
     <div className="app-brand">
-      {leading ?? <SidebarToggle />}
+      {leading ?? (showSidebar && <SidebarToggle />)}
       <AppLauncher
         name={title ?? name}
         beforeLeave={beforeLeave}

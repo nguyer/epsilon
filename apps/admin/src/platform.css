@@ -251,6 +251,9 @@
       .musician-toolbar button,
       .plan-heading-value,
       .service-item-toggle,
+      .song-library-table th button,
+      .song-library-author,
+      .song-library-table-page .library-tag-chip,
       .mixer-solo,
       .mixer-mute
     )
@@ -269,6 +272,9 @@
       .musician-toolbar button,
       .plan-heading-value,
       .service-item-toggle,
+      .song-library-table th button,
+      .song-library-author,
+      .song-library-table-page .library-tag-chip,
       .mixer-solo,
       .mixer-mute
     )

@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { type Pad, type Resource } from "@church/music-model";
-import { padEnvelope, padEnvelopeValue } from "../src/audio/pad-envelope";
+import {
+  padCrossfadeIn,
+  padEnvelope,
+  padEnvelopeValue,
+} from "../src/audio/pad-envelope";
 import {
   padChannelName,
   padParts,
@@ -75,4 +79,25 @@ test("pad downloads respect arrangement choices and keys and deduplicate shared 
     ]),
     [part, other],
   );
+});
+
+test("pad crossfades preserve the outgoing curve and pair it with equal-power gain", () => {
+  const at = 3;
+  const seconds = 8;
+  for (const eased of [true, false]) {
+    const outgoing = padEnvelope(1, 0, at, seconds, eased);
+    const incoming = padCrossfadeIn(at, seconds, eased);
+    assert.equal(padEnvelopeValue(incoming, at), 0);
+    assert.equal(padEnvelopeValue(incoming, at + seconds), 1);
+    const midpoint = at + seconds / 2;
+    assert.equal(padEnvelopeValue(outgoing, midpoint), eased ? 0.25 : 0.5);
+    for (let i = 0; i <= 256; i++) {
+      const time = at + (seconds * i) / 256;
+      const power =
+        padEnvelopeValue(outgoing, time) ** 2 +
+        padEnvelopeValue(incoming, time) ** 2;
+      assert.ok(Math.abs(1 - power) < 0.005);
+    }
+  }
+  assert.equal(padEnvelopeValue(padCrossfadeIn(at, 0, true), at), 1);
 });

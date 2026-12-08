@@ -3,10 +3,23 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { arrangementArtwork, connect, songs } from "@church/database";
-import { eq } from "drizzle-orm";
+import {
+  arrangementArtwork,
+  arrangements,
+  connect,
+  services,
+  serviceItems,
+  serviceTypes,
+  slideThemes,
+  songs,
+} from "@church/database";
+import { eq, inArray } from "drizzle-orm";
 import { buildApp } from "./auth-fixture.js";
-import { songInput, arrangementInput } from "@church/music-model";
+import {
+  songInput,
+  arrangementInput,
+  type SongSchedulingHistory,
+} from "@church/music-model";
 import { profilePhoto } from "../src/modules/profile-photo.js";
 
 const png = Buffer.from(
@@ -49,6 +62,9 @@ test(
     process.env.NODE_ENV = "test";
     let app = await buildApp(c.db, dir);
     let songId: string | undefined;
+    const serviceIds: string[] = [];
+    let serviceTypeId: string | undefined;
+    let themeId: string | undefined;
     try {
       assert.equal(
         (
@@ -373,10 +389,148 @@ test(
         ).statusCode,
         404,
       );
+      const defaultId = created.json().arrangements[0].id;
+      await c.db
+        .update(arrangements)
+        .set({ durationSeconds: 180 })
+        .where(eq(arrangements.id, aid));
+      await c.db
+        .update(arrangements)
+        .set({ durationSeconds: 215 })
+        .where(eq(arrangements.id, defaultId));
+      const [theme] = await c.db
+        .insert(slideThemes)
+        .values({
+          name: "Library history fixture " + songId,
+          style: {},
+          updatedBy: "test",
+        })
+        .returning({ id: slideThemes.id });
+      themeId = theme.id;
+      const typeName = "Library service type fixture " + songId;
+      const [type] = await c.db
+        .insert(serviceTypes)
+        .values({
+          name: typeName,
+          defaultThemeId: theme.id,
+        })
+        .returning({ id: serviceTypes.id });
+      serviceTypeId = type.id;
+      const scheduled = await c.db
+        .insert(services)
+        .values([
+          {
+            title: "Library history fixture",
+            serviceDate: "2020-01-07",
+            startTime: "10:00",
+            archivedAt: new Date(),
+            serviceTypeId,
+          },
+          { title: "Library upcoming fixture", serviceDate: "2099-01-07" },
+        ])
+        .returning({ id: services.id });
+      serviceIds.push(...scheduled.map(({ id }) => id));
+      await c.db.insert(serviceItems).values([
+        {
+          serviceId: serviceIds[0],
+          kind: "song",
+          position: 0,
+          arrangementId: aid,
+          scheduledKey: "Bb",
+        },
+        {
+          serviceId: serviceIds[0],
+          kind: "song",
+          position: 1,
+          arrangementId: defaultId,
+        },
+        {
+          serviceId: serviceIds[1],
+          kind: "song",
+          position: 0,
+          arrangementId: defaultId,
+        },
+      ]);
+      const response = await app.inject("/api/songs?summary=true");
+      assert.equal(response.statusCode, 200, response.body);
+      const summary = response
+        .json()
+        .find(({ id }: { id: string }) => id === songId);
+      assert.equal(summary.shortestSeconds, 180);
+      assert.equal(summary.longestSeconds, 215);
+      assert.equal(summary.hasPdf, true);
+      assert.equal(summary.hasTracks, true);
+      assert.equal(summary.lastScheduled, "2020-01-07");
+      assert.equal(summary.lastScheduledServiceId, serviceIds[0]);
+      assert.equal(summary.timesScheduled, 2);
+
+      const extraServices = await c.db
+        .insert(services)
+        .values([
+          ...Array.from({ length: 9 }, (_, i) => ({
+            title: "Earlier fixture",
+            serviceDate: i === 8 ? "2020-01-07" : "2019-01-0" + (i + 1),
+            startTime: "08:00",
+          })),
+          {
+            title: "Library template fixture",
+            isTemplate: true,
+            serviceTypeId,
+          },
+        ])
+        .returning({ id: services.id });
+      serviceIds.push(...extraServices.map(({ id }) => id));
+      await c.db.insert(serviceItems).values(
+        extraServices.map(({ id }) => ({
+          serviceId: id,
+          kind: "song",
+          position: 0,
+          arrangementId: defaultId,
+        })),
+      );
+      const historyPath = "/api/songs/" + songId + "/scheduling-history";
+      const first = await app.inject(historyPath);
+      assert.equal(first.statusCode, 200, first.body);
+      const history = first.json<SongSchedulingHistory>();
+      assert.equal(history.entries.length, 10);
+      assert.equal(history.hasMore, true);
+      const [archived, repeat] = history.entries;
+      assert.equal(archived.date, "2020-01-07");
+      assert.equal(archived.serviceId, serviceIds[0]);
+      assert.equal(history.entries[2].serviceId, extraServices[8].id);
+      const updatedSummary = (await app.inject("/api/songs?summary=true"))
+        .json()
+        .find(({ id }: { id: string }) => id === songId);
+      assert.equal(updatedSummary.lastScheduledServiceId, archived.serviceId);
+      assert.equal(archived.serviceName, "Library history fixture");
+      assert.equal(archived.serviceType, typeName);
+      assert.equal(archived.arrangement, detail.arrangements[0].name);
+      assert.equal(archived.key, "Bb");
+      assert.equal(repeat.serviceName, archived.serviceName);
+      assert.equal(repeat.arrangement, "Default");
+      assert.equal(repeat.key, "G");
+      const second = await app.inject(historyPath + "?page=2");
+      assert.equal(second.statusCode, 200, second.body);
+      const older = second.json<SongSchedulingHistory>();
+      assert.equal(older.hasMore, false);
+      assert.deepEqual(
+        older.entries.map(({ date }) => date),
+        ["2019-01-01"],
+      );
+      assert.equal(older.entries[0].serviceType, null);
+      assert.equal((await app.inject(historyPath + "?page=0")).statusCode, 400);
       const list = (await app.inject("/api/songs")).json();
       assert.ok(list.some((s: { id: string }) => s.id === songId));
     } finally {
       await app.close();
+      if (serviceIds.length)
+        await c.db.delete(services).where(inArray(services.id, serviceIds));
+      if (serviceTypeId)
+        await c.db
+          .delete(serviceTypes)
+          .where(eq(serviceTypes.id, serviceTypeId));
+      if (themeId)
+        await c.db.delete(slideThemes).where(eq(slideThemes.id, themeId));
       if (songId) await c.db.delete(songs).where(eq(songs.id, songId));
       await c.close();
       await rm(dir, { recursive: true, force: true });

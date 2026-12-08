@@ -1,4 +1,5 @@
 import { libraryTagFields, libraryTagRoutes } from "./library-tags.js";
+import { visibleServices } from "./service-visibility.js";
 import { parseFile } from "music-metadata";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { Database } from "@church/database";
@@ -8,9 +9,21 @@ import {
   arrangementArtwork,
   resources,
   libraryTags,
+  serviceItems,
+  services,
+  serviceTypes,
   pads,
 } from "@church/database";
-import { eq, asc, and, isNull, isNotNull, inArray, sql } from "drizzle-orm";
+import {
+  eq,
+  asc,
+  desc,
+  and,
+  isNull,
+  isNotNull,
+  inArray,
+  sql,
+} from "drizzle-orm";
 import {
   songInput,
   arrangementInput,
@@ -22,6 +35,7 @@ import {
   type AlbumArt,
   type ChartSongSummary,
   type LibraryTag,
+  type SongSchedulingHistory,
 } from "@church/music-model";
 import { z } from "zod";
 import type { peopleAuth } from "./people.js";
@@ -183,9 +197,13 @@ export async function library(
     return [...catalog.values()];
   });
   app.get("/api/songs", async (req) => {
-    const { trashed } = z
-      .object({ trashed: z.enum(["true", "false"]).default("false") })
+    const { trashed, summary } = z
+      .object({
+        trashed: z.enum(["true", "false"]).default("false"),
+        summary: z.literal("true").optional(),
+      })
       .parse(req.query);
+    const viewer = summary ? await auth.requireApps(req, "songs") : undefined;
     const rows = await db
       .select()
       .from(songs)
@@ -247,10 +265,88 @@ export async function library(
         artwork.set(songId, list);
       }
     }
-    return rows.map((song) => ({
+    const list = rows.map((song) => ({
       ...song,
       tags: tags.get(song.id) ?? [],
       albumArt: artwork.get(song.id) ?? [],
+    }));
+    if (!viewer) return list;
+    const songIds = rows.map(({ id }) => id);
+    const [assets, schedule] = await Promise.all([
+      db
+        .select({
+          songId: arrangements.songId,
+          shortestSeconds: sql<
+            number | null
+          >`min(${arrangements.durationSeconds})`,
+          longestSeconds: sql<
+            number | null
+          >`max(${arrangements.durationSeconds})`,
+          hasPdf: sql<boolean>`coalesce(bool_or(${resources.kind} = 'pdf'), false)`,
+          hasTracks: sql<boolean>`coalesce(bool_or(${resources.kind} in ('practice', 'stem')), false)`,
+        })
+        .from(arrangements)
+        .leftJoin(
+          resources,
+          and(
+            eq(resources.arrangementId, arrangements.id),
+            isNull(resources.deletedAt),
+          ),
+        )
+        .where(
+          and(
+            inArray(arrangements.songId, songIds),
+            isNull(arrangements.deletedAt),
+          ),
+        )
+        .groupBy(arrangements.songId),
+      db
+        .select({
+          songId: arrangements.songId,
+          lastScheduled: sql<
+            string | null
+          >`(max(${services.serviceDate}) filter (where ${services.serviceDate} <= current_date))::text`,
+          lastScheduledServiceId: sql<string | null>`(array_agg(
+            ${services.id} order by ${services.serviceDate} desc,
+            ${services.startTime} desc nulls last, ${services.id}
+          ) filter (where ${services.serviceDate} <= current_date))[1]`,
+          timesScheduled: sql<number>`count(distinct ${services.id})`.mapWith(
+            Number,
+          ),
+        })
+        .from(arrangements)
+        .innerJoin(
+          serviceItems,
+          eq(serviceItems.arrangementId, arrangements.id),
+        )
+        .innerJoin(services, eq(services.id, serviceItems.serviceId))
+        .where(
+          and(
+            inArray(arrangements.songId, songIds),
+            eq(serviceItems.kind, "song"),
+            eq(services.isTemplate, false),
+            visibleServices(viewer),
+          ),
+        )
+        .groupBy(arrangements.songId),
+    ]);
+    const assetsBySong = new Map(
+      assets.map(({ songId, ...entry }) => [songId, entry]),
+    );
+    const scheduleBySong = new Map(
+      schedule.map(({ songId, ...entry }) => [songId, entry]),
+    );
+    return list.map((song) => ({
+      ...song,
+      shortestSeconds: null,
+      longestSeconds: null,
+      hasPdf: false,
+      hasTracks: false,
+      lastScheduled: null,
+      lastScheduledServiceId: null,
+      timesScheduled: 0,
+      ...assetsBySong.get(song.id),
+      ...scheduleBySong.get(song.id),
     }));
   });
   for (const restore of [false, true])
@@ -284,6 +380,58 @@ export async function library(
     });
     return reply.code(201).send(song);
   });
+  app.get<{ Params: { id: string } }>(
+    "/api/songs/:id/scheduling-history",
+    async (req): Promise<SongSchedulingHistory> => {
+      const viewer = await auth.requireApps(req, "songs");
+      const songId = id.parse(req.params.id);
+      const { page } = z
+        .object({ page: z.coerce.number().int().positive().default(1) })
+        .parse(req.query);
+      const pageSize = 10;
+      const rows = await db
+        .select({
+          id: serviceItems.id,
+          serviceId: services.id,
+          date: sql<string>`${services.serviceDate}::text`,
+          serviceName: services.title,
+          serviceType: serviceTypes.name,
+          arrangement: arrangements.name,
+          key: sql<string>`coalesce(${serviceItems.scheduledKey}, ${arrangements.musicalKey})`,
+        })
+        .from(arrangements)
+        .innerJoin(songs, eq(songs.id, arrangements.songId))
+        .innerJoin(
+          serviceItems,
+          eq(serviceItems.arrangementId, arrangements.id),
+        )
+        .innerJoin(services, eq(services.id, serviceItems.serviceId))
+        .leftJoin(serviceTypes, eq(serviceTypes.id, services.serviceTypeId))
+        .where(
+          and(
+            eq(songs.id, songId),
+            isNull(songs.deletedAt),
+            eq(serviceItems.kind, "song"),
+            eq(services.isTemplate, false),
+            sql`${services.serviceDate} <= current_date`,
+            visibleServices(viewer),
+          ),
+        )
+        .orderBy(
+          desc(services.serviceDate),
+          sql`${services.startTime} desc nulls last`,
+          asc(services.id),
+          asc(serviceItems.position),
+          asc(serviceItems.id),
+        )
+        .limit(pageSize + 1)
+        .offset((page - 1) * pageSize);
+      return {
+        entries: rows.slice(0, pageSize),
+        hasMore: rows.length > pageSize,
+      };
+    },
+  );
   app.get<{ Params: { id: string } }>("/api/songs/:id", async (req, reply) => {
     const songId = id.parse(req.params.id);
     const [song] = await db

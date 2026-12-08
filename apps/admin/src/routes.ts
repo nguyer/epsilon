@@ -104,10 +104,11 @@ function pushRoute(path: string) {
   acceptRoutePosition(routePosition());
 }
 
-export function openAppRoute(path: string) {
+export function openAppRoute(path: string, mode: "push" | "replace" = "push") {
   if (path === location.pathname + location.search + location.hash) return;
-  pushRoute(path);
-  window.dispatchEvent(new Event(appNavigationEvent));
+  if (mode === "replace") writeRoute(path);
+  else pushRoute(path);
+  window.dispatchEvent(new CustomEvent(appNavigationEvent, { detail: mode }));
 }
 
 export function followAppLink(

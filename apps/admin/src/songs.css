@@ -218,35 +218,171 @@
   margin-block: 0;
 }
 
-.songs-workspace .people-list button:has(.album-artwork-song) {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  align-content: center;
-  column-gap: 10px;
+.song-library-table-page:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
-
-.songs-workspace .workspace-sidebar-item-heading:has(.album-artwork-song) {
-  display: contents;
+.song-library-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 20px;
+  padding: 12px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
 }
-
-.songs-workspace .album-artwork-song {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  align-self: center;
+.song-library-toolbar > label {
+  flex: 1 1 190px;
+  min-width: 0;
+  margin: 0;
 }
-
-.songs-workspace .people-list button:has(.album-artwork-song) > small {
-  grid-column: 2;
-  padding-left: 0;
+.song-library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
-
-.songs-workspace
-  .people-list
-  button:not(:has(> small))
-  .workspace-sidebar-item-label {
-  grid-row: 1 / span 2;
-  align-self: center;
+.song-library-toolbar .song-library-actions > label {
+  margin: 0;
+}
+.song-library-actions button,
+.song-library-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.song-library-back {
+  margin-bottom: 20px;
+}
+.song-library-table-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.song-library-table {
+  width: 100%;
+  min-width: 920px;
+  border-spacing: 0;
+  border-collapse: separate;
+  table-layout: fixed;
+}
+.song-library-table th,
+.song-library-table td {
+  padding: 8px 12px;
+  text-align: start;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.song-library-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+}
+.song-library-table th:nth-child(1) {
+  width: 66px;
+}
+.song-library-table th:nth-child(2) {
+  width: 21%;
+}
+.song-library-table th:nth-child(3) {
+  width: 16%;
+}
+.song-library-table th:nth-child(4) {
+  width: 88px;
+}
+.song-library-table th:nth-child(6) {
+  width: 106px;
+}
+.song-library-table th:nth-child(7) {
+  width: 135px;
+}
+.song-library-table th:nth-child(8) {
+  width: 140px;
+}
+.platform-app .song-library-table th button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  font-size: inherit;
+}
+.song-library-table th button svg {
+  flex: 0 0 16px;
+}
+.song-library-table tbody tr:focus-within,
+.song-library-table
+  tbody
+  tr:is(:hover, :has([data-pointer-hover])):not(
+    :where([data-input-modality="touch"] *)
+  ) {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.song-library-cover-link {
+  display: inline-flex;
+  border-radius: 4px;
+}
+.song-library-table a.song-library-name,
+.song-library-table .song-library-date a,
+.song-history a.song-history-link {
+  text-decoration: none;
+}
+.song-library-table
+  :is(a.song-library-name, .song-library-date a):is(
+    :hover,
+    [data-pointer-hover]
+  ):not(:where([data-input-modality="touch"] *)) {
+  text-decoration: underline;
+}
+.song-library-table a.song-library-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+.platform-app[data-appearance] .song-library-table .song-library-author {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.song-library-author:is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
+  text-decoration: underline;
+}
+.song-library-filter-chips {
+  flex-basis: 100%;
+}
+.song-library-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.song-library-number,
+.song-library-date {
+  font-variant-numeric: tabular-nums;
+}
+.songs-workspace > .songs-content {
+  flex: 1;
+  min-height: 0;
+}
+@media (max-width: 600px) {
+  .song-library-toolbar > label {
+    flex-basis: 100%;
+  }
+  .song-library-actions {
+    width: 100%;
+  }
 }
 
 .arrangement-artwork,
@@ -273,4 +409,61 @@
 .arrangement-artwork-drop[data-dragging="true"] {
   outline: 2px dashed var(--cue);
   outline-offset: 3px;
+}
+
+.song-history {
+  margin-top: 28px;
+}
+
+.song-history-scroll {
+  overflow-x: auto;
+}
+
+.song-history table {
+  width: 100%;
+  min-width: 540px;
+  border-collapse: collapse;
+}
+
+.song-history th,
+.song-history td {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 12px;
+  text-align: start;
+}
+
+.song-history th {
+  background: var(--panel);
+}
+
+.song-history time {
+  white-space: nowrap;
+}
+
+/* Keep a real link in the service cell and extend its hit area to the row. */
+.song-history tbody tr {
+  position: relative;
+}
+
+.song-history-link::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.song-history tbody tr:focus-within,
+.song-history
+  tbody
+  tr:has(.song-history-link):is(:hover, :has([data-pointer-hover])):not(
+    :where([data-input-modality="touch"] *)
+  ) {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.song-history-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
 }

@@ -53,6 +53,11 @@ window.fetch = async (input, init) => {
     method = init?.method ?? "GET";
   if (method === "GET" && url === "/api/songs")
     return Response.json([structuredClone(song)]);
+  if (
+    method === "GET" &&
+    url.startsWith("/api/songs/" + songId + "/scheduling-history?")
+  )
+    return Response.json({ entries: [], hasMore: false });
   if (method === "GET" && url === "/api/songs/" + songId)
     return Response.json(structuredClone(song));
   if (method === "PATCH" && url === "/api/resources/" + resourceId) {
@@ -119,7 +124,12 @@ function Fixture() {
           />
         </header>
         <output>{status}</output>
-        <SongsLibrary ref={editor} readOnly={false} />
+        <SongsLibrary
+          ref={editor}
+          readOnly={false}
+          canOpenPlans={false}
+          route={"/songs/" + songId}
+        />
       </div>
     </SidebarProvider>
   );

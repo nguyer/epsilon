@@ -243,11 +243,14 @@ export function useChartPads({
     load.player.dispose();
     setLoading(false);
   }
-  function fadeOut(voice: PadVoice, at?: number) {
+  function fadeOut(
+    voice: PadVoice,
+    scheduled?: { when: number; seconds: number; eased: boolean },
+  ) {
     current.current = null;
     outgoing.current.add(voice);
     setFadeIn(undefined);
-    const { seconds, eased } = newest.current;
+    const { seconds, eased } = scheduled ?? newest.current;
     if (seconds > 0) setFadingOut(true);
     voice.player.releaseLoop(
       seconds,
@@ -260,7 +263,7 @@ export function useChartPads({
           current.current?.song ?? [...outgoing.current].at(-1)?.song,
         );
       },
-      at,
+      scheduled?.when,
     );
   }
   async function toggle() {
@@ -314,8 +317,10 @@ export function useChartPads({
       await player.play({
         seconds,
         eased,
+        hasOutgoingPad: () => !!current.current,
         started: (when) => {
-          if (current.current) fadeOut(current.current, when);
+          if (current.current)
+            fadeOut(current.current, { when, seconds, eased });
           current.current = voice;
           player.setMetering(true);
           setChannels(player.outputChannels);

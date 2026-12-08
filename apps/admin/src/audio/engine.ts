@@ -1,6 +1,7 @@
 import { t as tr } from "../i18n";
 import { fadeToSilence, restoreCueGain } from "./cue-fade";
 import {
+  padCrossfadeIn,
   padEnvelope,
   padEnvelopeValue,
   type PadEnvelope,
@@ -321,6 +322,7 @@ export class RehearsalEngine {
   async play(loopCue?: {
     seconds: number;
     eased: boolean;
+    hasOutgoingPad?: () => boolean;
     started?: (when: number) => void;
   }) {
     if (this.playing || this.buffering || !this.duration || this.disposed)
@@ -346,7 +348,14 @@ export class RehearsalEngine {
     this.startedAt = when;
     this.playing = true;
     try {
-      if (loopCue) this.fadeLoop(0, 1, when, loopCue.seconds, loopCue.eased);
+      if (loopCue) {
+        const { seconds, eased, hasOutgoingPad } = loopCue;
+        this.setLoopEnvelope(
+          hasOutgoingPad?.()
+            ? padCrossfadeIn(when, seconds, eased)
+            : padEnvelope(0, 1, when, seconds, eased),
+        );
+      }
       this.startBufferedTracks(when, command);
       loopCue?.started?.(when);
     } catch (error) {
@@ -394,22 +403,12 @@ export class RehearsalEngine {
     this.sourceEnvelopes.clear();
     this.sources = [];
   }
-  private fadeLoop(
-    from: number,
-    to: number,
-    at: number,
-    seconds: number,
-    eased: boolean,
-  ) {
+  private setLoopEnvelope(envelope: PadEnvelope) {
     const { gain } = this.cueGain;
-    this.loopEnvelope = padEnvelope(from, to, at, seconds, eased);
-    if (!seconds) {
-      gain.setValueAtTime(to, at);
-      return;
-    }
-    gain.setValueAtTime(from, at);
-    for (const { when, value } of this.loopEnvelope.points)
-      gain.linearRampToValueAtTime(value, when);
+    this.loopEnvelope = envelope;
+    gain.setValueAtTime(envelope.from, envelope.at);
+    for (const { when, value } of envelope.points)
+      if (when > envelope.at) gain.linearRampToValueAtTime(value, when);
   }
   releaseLoop(
     seconds: number,
@@ -433,7 +432,7 @@ export class RehearsalEngine {
     gain.cancelScheduledValues(now);
     gain.setValueAtTime(current, now);
     if (at > now && seconds) gain.linearRampToValueAtTime(from, at);
-    this.fadeLoop(from, 0, at, seconds, eased);
+    this.setLoopEnvelope(padEnvelope(from, 0, at, seconds, eased));
     for (const source of this.sources) source.stop(at + seconds);
     this.sources[0].onended = () => {
       this.playing = false;
