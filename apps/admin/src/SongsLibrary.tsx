@@ -4,12 +4,14 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useId,
   useRef,
   useState,
 } from "react";
 import { useEditorDraft } from "./useEditorDraft";
 import { Modal, ModalPresence } from "./slides/Modal";
 import {
+  keys,
   musicalKeyLabel,
   selectableKeys,
   songInput,
@@ -17,9 +19,11 @@ import {
   type Song,
   type SongLibraryEntry,
   type LibraryTag,
+  type MusicalKey,
   type Arrangement,
   type SongInput,
   type ArrangementInput,
+  stemGainDbInput,
 } from "@church/music-model";
 import { api } from "./api";
 import { uploadResources } from "./resource-uploads";
@@ -29,13 +33,16 @@ import {
 } from "./ArrangementResources";
 import { openAppRoute, writeRoute, type AppLeaveGuard } from "./routes";
 import { WorkspaceSidebar, WorkspaceTabs } from "./WorkspaceNavigation";
+import { WorkspaceBack } from "./WorkspaceTable";
 import {
   formatSongDuration,
   songLibraryHref,
   SongLibraryTable,
 } from "./SongLibraryTable";
 import { AlbumArtwork } from "./AlbumArtwork";
+import { HeadingField } from "./HeadingField";
 import { AppIcon } from "./AppIcon";
+import { ActionPopover } from "./SidebarItemMenu";
 import type { ResourceAction } from "./ResourceList";
 import { SongHistory } from "./SongHistory";
 import "./songs.css";
@@ -69,9 +76,17 @@ const songFields = (song: Song): SongInput => ({
   ccli: song.ccli,
   lyrics: song.lyrics,
 });
-type ArrangementDraft = Omit<ArrangementInput, "durationSeconds"> & {
+type SongHeadingKey = "title" | "author" | "ccli";
+
+type StemGainField = `stemGain:${MusicalKey}`;
+type ArrangementDraft = Omit<
+  ArrangementInput,
+  "durationSeconds" | "stemGainDbByKey"
+> & {
   durationText: string;
-};
+} & Partial<Record<StemGainField, string>>;
+const stemGainField = (key: MusicalKey): StemGainField => `stemGain:${key}`;
+
 const arrangementFields = (arr: ArrangementInput): ArrangementDraft => ({
   name: arr.name,
   musicalKey: arr.musicalKey,
@@ -80,15 +95,30 @@ const arrangementFields = (arr: ArrangementInput): ArrangementDraft => ({
   chart: arr.chart,
   playbackGainDb: arr.playbackGainDb,
   durationText: formatSongDuration(arr.durationSeconds),
+  ...Object.fromEntries(
+    Object.entries(arr.stemGainDbByKey ?? {}).map(([key, gain]) => [
+      stemGainField(key as MusicalKey),
+      String(gain),
+    ]),
+  ),
 });
-const arrangementPayload = ({
-  durationText,
-  ...draft
-}: ArrangementDraft): ArrangementInput => {
+const arrangementPayload = (
+  { durationText, ...draft }: ArrangementDraft,
+  current?: Arrangement,
+): ArrangementInput => {
   const [minutes, seconds] = durationText.split(":").map(Number);
   return {
     ...draft,
     durationSeconds: durationText ? minutes * 60 + seconds : null,
+    stemGainDbByKey: Object.fromEntries(
+      keys.flatMap((key) => {
+        const gain = draft[stemGainField(key)];
+        return gain !== undefined &&
+          Number(gain) !== (current?.stemGainDbByKey?.[key] ?? 0)
+          ? [[key, Number(gain)]]
+          : [];
+      }),
+    ),
   };
 };
 export const SongsLibrary = forwardRef<
@@ -122,6 +152,9 @@ export const SongsLibrary = forwardRef<
     song ? songFields(song) : emptySong,
   );
   const { draft, setDraft } = songEdit;
+  const [activeSongField, setActiveSongField] = useState<SongHeadingKey | null>(
+    null,
+  );
   const songForm = useRef<HTMLFormElement>(null),
     arrangementEditor = useRef<ArrangementEditorHandle>(null);
   const [leaving, setLeaving] = useState(false),
@@ -215,22 +248,53 @@ export const SongsLibrary = forwardRef<
       pendingLeave.current = null;
     };
   }, []);
-  async function saveSong() {
-    if (
-      !songForm.current?.reportValidity() ||
-      !songInput.safeParse(draft).success
-    )
-      return false;
-    const snapshot = { ...draft };
+  async function saveSong(values = draft) {
+    if (!song && !songForm.current?.reportValidity()) return false;
+    const input = songInput.safeParse(values);
+    if (!input.success) return false;
     return run(async () => {
-      const saved = await api<Song>(
-        song ? `/songs/${song.id}` : "/songs",
-        song ? "PUT" : "POST",
-        snapshot,
-      );
-      songEdit.saved(snapshot);
-      accept(await api<Song>(`/songs/${saved.id}`), adding ? "new" : selected);
+      if (song) {
+        const saved = await api<Song>(`/songs/${song.id}`, "PUT", input.data);
+        const fields = songFields(saved);
+        setDraft(fields);
+        songEdit.saved(fields);
+        setSong((current) =>
+          current?.id === song.id ? { ...current, ...fields } : current,
+        );
+        setActiveSongField(null);
+      } else {
+        const saved = await api<Song>("/songs", "POST", input.data);
+        accept(await api<Song>(`/songs/${saved.id}`));
+      }
     });
+  }
+  function editSongField(
+    current: Song,
+    field: SongHeadingKey,
+    label: string,
+    emptyText?: string,
+    maxLength?: number,
+  ) {
+    return (
+      <HeadingField
+        title={field === "title"}
+        label={label}
+        value={current[field]}
+        text={current[field] || emptyText}
+        maxLength={maxLength}
+        editable={!readOnly}
+        busy={busy || (activeSongField !== null && activeSongField !== field)}
+        edit={[
+          activeSongField === field ? draft[field] : null,
+          (next) => {
+            setActiveSongField(next === null ? null : field);
+            if (next !== null) setDraft({ ...draft, [field]: next });
+          },
+        ]}
+        cancel={songEdit.discard}
+        save={(next) => saveSong({ ...draft, [field]: next })}
+      />
+    );
   }
   async function saveAndLeave() {
     setSavingBeforeLeave(true);
@@ -363,6 +427,7 @@ export const SongsLibrary = forwardRef<
     const read = <T,>(path: string) => api<T>(path, "GET", undefined, signal);
     setError("");
     setSong(null);
+    setActiveSongField(null);
     setTrashedSong(null);
     setSelected(null);
     setAdding(false);
@@ -469,30 +534,21 @@ export const SongsLibrary = forwardRef<
           />
           {showEditor && (
             <section className="people-detail songs-content">
-              <button
-                type="button"
-                className="secondary song-library-back"
+              <WorkspaceBack
+                label={tr("Songs")}
+                href={songLibraryHref(
+                  showTrash ? "/songs?trash=1" : "/songs",
+                  url.searchParams,
+                )}
+                beforeNavigate={beforeLeave}
                 disabled={busy}
-                onClick={() =>
-                  void navigate(() =>
-                    openAppRoute(
-                      songLibraryHref(
-                        showTrash ? "/songs?trash=1" : "/songs",
-                        url.searchParams,
-                      ),
-                    ),
-                  )
-                }
-              >
-                <AppIcon name="back" />
-                {tr("Back to songs")}
-              </button>
+              />
               {error && (
                 <p role="alert" className="error">
                   {error}
                 </p>
               )}
-              {busy && <p role="status">{tr("Saving or loading…")}</p>}
+              {busy && !song && <p role="status">{tr("Saving or loading…")}</p>}
               {trashedSong ? (
                 <div className="song-trash-detail">
                   <h2>{trashedSong.title}</h2>
@@ -519,307 +575,366 @@ export const SongsLibrary = forwardRef<
                 </div>
               ) : creating || song ? (
                 <>
-                  <form
-                    ref={songForm}
-                    className="song-details-form"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void saveSong();
-                    }}
-                  >
-                    <div className="song-details-heading">
-                      <div className="library-tag-heading">
-                        <h2>{creating ? tr("Add a song") : song?.title}</h2>
-                        {song && (
-                          <TagEditor
-                            key={song.id}
-                            tags={song.tags}
-                            label={tr("Add song tag")}
-                            target={{}}
-                            disabled={busy}
-                            change={readOnly ? undefined : changeTag}
-                          />
+                  {song ? (
+                    <div className="song-details-heading" aria-busy={busy}>
+                      <div className="plan-heading-fields">
+                        {editSongField(song, "title", tr("Title"))}
+                        {editSongField(
+                          song,
+                          "author",
+                          tr("Author"),
+                          tr("Add an author"),
                         )}
-                      </div>
-                      {song && !readOnly && (
-                        <button
-                          type="button"
-                          className="secondary library-trash-icon"
-                          aria-label={tr("Move song to trash")}
-                          title={tr("Move song to trash")}
+                        {editSongField(
+                          song,
+                          "ccli",
+                          tr("CCLI number"),
+                          tr("Add a CCLI number"),
+                          40,
+                        )}
+                        <TagEditor
+                          key={song.id}
+                          tags={song.tags}
+                          label={tr("Add song tag")}
+                          target={{}}
                           disabled={busy}
-                          onClick={() =>
-                            void navigate(async () => {
-                              if (
-                                !(await confirmAction(
-                                  tr(
-                                    "Move “{v0}” and all its arrangements and resources to trash?",
-                                    { v0: song.title },
-                                  ),
-                                ))
-                              )
-                                return;
-                              void run(async () => {
-                                await api("/songs/" + song.id, "DELETE");
-                                openAppRoute(
-                                  songLibraryHref("/songs", url.searchParams),
-                                );
-                              });
-                            })
-                          }
-                        >
-                          <AppIcon name="trash" />
-                        </button>
+                          change={readOnly ? undefined : changeTag}
+                        />
+                      </div>
+                      {!readOnly && (
+                        <ActionPopover
+                          icon="more"
+                          label={tr("Song options")}
+                          className="library-options-icon"
+                          disabled={busy}
+                          actions={[
+                            {
+                              id: "delete",
+                              label: tr("Delete"),
+                              icon: "trash",
+                              choose: () =>
+                                void navigate(async () => {
+                                  if (
+                                    !(await confirmAction(
+                                      tr(
+                                        "Move “{v0}” and all its arrangements and resources to trash?",
+                                        { v0: song.title },
+                                      ),
+                                    ))
+                                  )
+                                    return;
+                                  await run(async () => {
+                                    await api("/songs/" + song.id, "DELETE");
+                                    openAppRoute(
+                                      songLibraryHref(
+                                        "/songs",
+                                        url.searchParams,
+                                      ),
+                                    );
+                                  });
+                                }),
+                            },
+                          ]}
+                        />
                       )}
                     </div>
-                    <fieldset disabled={busy || readOnly}>
-                      <div className="grid">
-                        <label>
-                          {tr("Title")}
-                          <input
-                            required
-                            maxLength={200}
-                            value={draft.title}
-                            onChange={(e) =>
-                              setDraft({ ...draft, title: e.target.value })
-                            }
-                          />
-                        </label>
-                        <label>
-                          {tr("Author")}
-                          <input
-                            maxLength={200}
-                            value={draft.author}
-                            onChange={(e) =>
-                              setDraft({ ...draft, author: e.target.value })
-                            }
-                          />
-                        </label>
-                        <label>
-                          {tr("CCLI number")}
-                          <input
-                            maxLength={40}
-                            value={draft.ccli}
-                            onChange={(e) =>
-                              setDraft({ ...draft, ccli: e.target.value })
-                            }
-                          />
-                        </label>
-                      </div>
-                      <button>{tr("Save song")}</button>
-                    </fieldset>
-                  </form>
+                  ) : (
+                    <form
+                      ref={songForm}
+                      className="song-details-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void saveSong();
+                      }}
+                    >
+                      <h2>{tr("Add a song")}</h2>
+                      <fieldset disabled={busy || readOnly}>
+                        <div className="grid">
+                          <label>
+                            {tr("Title")}
+                            <input
+                              required
+                              maxLength={200}
+                              value={draft.title}
+                              onChange={(e) =>
+                                setDraft({ ...draft, title: e.target.value })
+                              }
+                            />
+                          </label>
+                          <label>
+                            {tr("Author")}
+                            <input
+                              maxLength={200}
+                              value={draft.author}
+                              onChange={(e) =>
+                                setDraft({ ...draft, author: e.target.value })
+                              }
+                            />
+                          </label>
+                          <label>
+                            {tr("CCLI number")}
+                            <input
+                              maxLength={40}
+                              value={draft.ccli}
+                              onChange={(e) =>
+                                setDraft({ ...draft, ccli: e.target.value })
+                              }
+                            />
+                          </label>
+                        </div>
+                        <button>{tr("Save song")}</button>
+                      </fieldset>
+                    </form>
+                  )}
                   {song && (
                     <>
-                      <h2 className="arrangements-heading">
+                      <h2
+                        id="song-arrangements-heading"
+                        className="arrangements-heading"
+                      >
                         {tr("Arrangements")}
                       </h2>
-                      <div className="arrangement-tabs">
-                        <WorkspaceTabs
-                          label={tr("Arrangements")}
-                          value={adding ? "new" : (selected ?? "")}
-                          items={[
-                            ...song.arrangements.map((a) => ({
-                              id: a.id,
-                              label: a.name,
-                            })),
-                            ...(adding
-                              ? [{ id: "new", label: tr("New arrangement") }]
-                              : []),
-                          ]}
-                          disabled={busy}
-                          choose={(id) => {
-                            if (id === (adding ? "new" : selected)) return;
-                            void navigate(() => {
-                              setAdding(id === "new");
-                              if (id !== "new") setSelected(id);
-                              writeRoute(
-                                songLibraryHref(
-                                  `/songs/${song.id}`,
-                                  url.searchParams,
-                                ),
-                                {
-                                  arrangement: id,
-                                },
-                              );
-                            });
-                          }}
-                        />
-                        {!readOnly && (
-                          <button
-                            type="button"
-                            className="secondary arrangement-add"
-                            title={tr("Add arrangement")}
-                            aria-label={tr("Add arrangement")}
-                            disabled={busy || adding}
-                            onClick={() =>
+                      <section
+                        className="arrangements-panel"
+                        aria-labelledby="song-arrangements-heading"
+                      >
+                        <div className="arrangement-tabs">
+                          <WorkspaceTabs
+                            label={tr("Arrangements")}
+                            value={adding ? "new" : (selected ?? "")}
+                            items={[
+                              ...song.arrangements.map((a) => ({
+                                id: a.id,
+                                label: a.name,
+                              })),
+                              ...(adding
+                                ? [{ id: "new", label: tr("New arrangement") }]
+                                : []),
+                            ]}
+                            disabled={busy}
+                            choose={(id) => {
+                              if (id === (adding ? "new" : selected)) return;
                               void navigate(() => {
-                                setAdding(true);
+                                setAdding(id === "new");
+                                if (id !== "new") setSelected(id);
                                 writeRoute(
                                   songLibraryHref(
                                     `/songs/${song.id}`,
                                     url.searchParams,
                                   ),
                                   {
-                                    arrangement: "new",
+                                    arrangement: id,
                                   },
                                 );
-                              })
-                            }
-                          >
-                            <AppIcon name="add" />
-                          </button>
-                        )}
-                      </div>
-                      {adding ? (
-                        <ArrangementEditor
-                          ref={arrangementEditor}
-                          key={"new-" + song.id}
-                          busy={busy}
-                          readOnly={readOnly}
-                          save={(data) =>
-                            run(async () => {
-                              const a = await api<Arrangement>(
-                                `/songs/${song.id}/arrangements`,
-                                "POST",
-                                data,
-                              );
-                              await reload(a.id);
-                            })
-                          }
-                        />
-                      ) : arrangement ? (
-                        <ArrangementEditor
-                          ref={arrangementEditor}
-                          key={arrangement.id}
-                          value={arrangement}
-                          changeArtwork={(file) =>
-                            run(async () => {
-                              const path =
-                                "/arrangements/" +
-                                arrangement.id +
-                                "/album-art";
-                              const body = file ? new FormData() : undefined;
-                              if (file) body?.append("file", file);
-                              await api(path, file ? "POST" : "DELETE", body);
-                              await reload();
-                            })
-                          }
-                          changeTag={readOnly ? undefined : changeTag}
-                          busy={busy}
-                          readOnly={readOnly}
-                          trash={() =>
-                            navigate(() =>
-                              run(async () => {
-                                await api(
-                                  `/arrangements/${arrangement.id}`,
-                                  "DELETE",
+                              });
+                            }}
+                          />
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              className="secondary arrangement-add"
+                              title={tr("Add arrangement")}
+                              aria-label={tr("Add arrangement")}
+                              disabled={busy || adding}
+                              onClick={() =>
+                                void navigate(() => {
+                                  setAdding(true);
+                                  writeRoute(
+                                    songLibraryHref(
+                                      `/songs/${song.id}`,
+                                      url.searchParams,
+                                    ),
+                                    {
+                                      arrangement: "new",
+                                    },
+                                  );
+                                })
+                              }
+                            >
+                              <AppIcon name="add" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="arrangements-body">
+                          {adding ? (
+                            <ArrangementEditor
+                              ref={arrangementEditor}
+                              key={"new-" + song.id}
+                              busy={busy}
+                              readOnly={readOnly}
+                              save={(data) =>
+                                run(async () => {
+                                  const a = await api<Arrangement>(
+                                    `/songs/${song.id}/arrangements`,
+                                    "POST",
+                                    data,
+                                  );
+                                  await reload(a.id);
+                                })
+                              }
+                            />
+                          ) : arrangement ? (
+                            <ArrangementEditor
+                              ref={arrangementEditor}
+                              key={arrangement.id}
+                              value={arrangement}
+                              rename={(name) =>
+                                run(async () => {
+                                  const saved = await api<{ name: string }>(
+                                    `/arrangements/${arrangement.id}`,
+                                    "PATCH",
+                                    { name },
+                                  );
+                                  setSong((current) =>
+                                    current?.id === song.id
+                                      ? {
+                                          ...current,
+                                          arrangements:
+                                            current.arrangements.map((entry) =>
+                                              entry.id === arrangement.id
+                                                ? { ...entry, name: saved.name }
+                                                : entry,
+                                            ),
+                                        }
+                                      : current,
+                                  );
+                                })
+                              }
+                              changeArtwork={(file) =>
+                                run(async () => {
+                                  const path =
+                                    "/arrangements/" +
+                                    arrangement.id +
+                                    "/album-art";
+                                  const body = file
+                                    ? new FormData()
+                                    : undefined;
+                                  if (file) body?.append("file", file);
+                                  await api(
+                                    path,
+                                    file ? "POST" : "DELETE",
+                                    body,
+                                  );
+                                  await reload();
+                                })
+                              }
+                              changeTag={readOnly ? undefined : changeTag}
+                              busy={busy}
+                              readOnly={readOnly}
+                              trash={() =>
+                                navigate(() =>
+                                  run(async () => {
+                                    await api(
+                                      `/arrangements/${arrangement.id}`,
+                                      "DELETE",
+                                    );
+                                    await reload(null);
+                                  }).then(() => {}),
+                                )
+                              }
+                              save={(data) =>
+                                run(async () => {
+                                  await api(
+                                    `/arrangements/${arrangement.id}`,
+                                    "PUT",
+                                    data,
+                                  );
+                                  await reload();
+                                })
+                              }
+                              resourceAction={(resource, action, name) =>
+                                run(async () => {
+                                  await api(
+                                    `/resources/${resource.id}${action === "restore" ? "/restore" : ""}`,
+                                    action === "rename" || action === "part"
+                                      ? "PATCH"
+                                      : action === "remove"
+                                        ? "DELETE"
+                                        : "POST",
+                                    action === "rename"
+                                      ? { name }
+                                      : action === "part"
+                                        ? { part: name || null }
+                                        : undefined,
+                                  );
+                                  await reload();
+                                }).then(() => {})
+                              }
+                              upload={async (
+                                files,
+                                { kind, musicalKey },
+                                progress,
+                              ) => {
+                                setBusy(true);
+                                setError("");
+                                const result = await uploadResources(
+                                  files,
+                                  async (file) => {
+                                    const body = new FormData();
+                                    body.append("file", file);
+                                    await api(
+                                      `/arrangements/${arrangement.id}/resources?${new URLSearchParams({ kind, key: musicalKey })}`,
+                                      "POST",
+                                      body,
+                                    );
+                                  },
+                                  progress,
                                 );
-                                await reload(null);
-                              }).then(() => {}),
-                            )
-                          }
-                          save={(data) =>
-                            run(async () => {
-                              await api(
-                                `/arrangements/${arrangement.id}`,
-                                "PUT",
-                                data,
-                              );
-                              await reload();
-                            })
-                          }
-                          resourceAction={(resource, action, name) =>
-                            run(async () => {
-                              await api(
-                                `/resources/${resource.id}${action === "restore" ? "/restore" : ""}`,
-                                action === "rename" || action === "part"
-                                  ? "PATCH"
-                                  : action === "remove"
-                                    ? "DELETE"
-                                    : "POST",
-                                action === "rename"
-                                  ? { name }
-                                  : action === "part"
-                                    ? { part: name || null }
-                                    : undefined,
-                              );
-                              await reload();
-                            }).then(() => {})
-                          }
-                          upload={async (
-                            files,
-                            { kind, musicalKey },
-                            progress,
-                          ) => {
-                            setBusy(true);
-                            setError("");
-                            const result = await uploadResources(
-                              files,
-                              async (file) => {
-                                const body = new FormData();
-                                body.append("file", file);
-                                await api(
-                                  `/arrangements/${arrangement.id}/resources?${new URLSearchParams({ kind, key: musicalKey })}`,
-                                  "POST",
-                                  body,
-                                );
-                              },
-                              progress,
-                            );
-                            try {
-                              await reload();
-                            } catch (e) {
-                              result.errors.push(
-                                tr("Could not refresh resources: {v0}", {
-                                  v0: (e as Error).message,
-                                }),
-                              );
-                            } finally {
-                              setBusy(false);
-                            }
-                            setError(result.errors.join("\n"));
-                            return result.failed;
-                          }}
-                        />
-                      ) : (
-                        <p className="arrangement-empty">
-                          {tr("Add an arrangement to begin.")}
-                        </p>
-                      )}
-                      {!!song.trashedArrangements?.length && (
-                        <details className="arrangement-trash-list">
-                          <summary>
-                            {tr("Trashed arrangements (")}
-                            {song.trashedArrangements.length})
-                          </summary>
-                          {song.trashedArrangements.map((a) => (
-                            <div className="row" key={a.id}>
-                              <span>{a.name}</span>
-                              {!readOnly && (
-                                <button
-                                  type="button"
-                                  className="secondary"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void navigate(() =>
-                                      run(async () => {
-                                        await api(
-                                          `/arrangements/${a.id}/restore`,
-                                          "POST",
-                                        );
-                                        await reload(a.id);
-                                      }).then(() => {}),
-                                    )
-                                  }
-                                >
-                                  {tr("Restore arrangement")}
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </details>
-                      )}
+                                try {
+                                  await reload();
+                                } catch (e) {
+                                  result.errors.push(
+                                    tr("Could not refresh resources: {v0}", {
+                                      v0: (e as Error).message,
+                                    }),
+                                  );
+                                } finally {
+                                  setBusy(false);
+                                }
+                                setError(result.errors.join("\n"));
+                                return result.failed;
+                              }}
+                            />
+                          ) : (
+                            <p className="arrangement-empty">
+                              {tr("Add an arrangement to begin.")}
+                            </p>
+                          )}
+                          {!!song.trashedArrangements?.length && (
+                            <details className="arrangement-trash-list">
+                              <summary>
+                                {tr("Trashed arrangements (")}
+                                {song.trashedArrangements.length})
+                              </summary>
+                              {song.trashedArrangements.map((a) => (
+                                <div className="row" key={a.id}>
+                                  <span>{a.name}</span>
+                                  {!readOnly && (
+                                    <button
+                                      type="button"
+                                      className="secondary"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        void navigate(() =>
+                                          run(async () => {
+                                            await api(
+                                              `/arrangements/${a.id}/restore`,
+                                              "POST",
+                                            );
+                                            await reload(a.id);
+                                          }).then(() => {}),
+                                        )
+                                      }
+                                    >
+                                      {tr("Restore arrangement")}
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </details>
+                          )}
+                        </div>
+                      </section>
                       <SongHistory
                         key={song.id}
                         songId={song.id}
@@ -863,6 +978,7 @@ export const SongsLibrary = forwardRef<
                 disabled={savingBeforeLeave}
                 onClick={() => {
                   songEdit.discard();
+                  setActiveSongField(null);
                   arrangementEditor.current?.discard();
                   finishLeave(true);
                 }}
@@ -888,6 +1004,7 @@ const ArrangementEditor = forwardRef<
     value?: Arrangement;
     busy: boolean;
     save: (data: ArrangementInput) => Promise<boolean>;
+    rename?: (name: string) => Promise<boolean>;
     upload?: UploadArrangementResources;
     resourceAction?: ResourceAction;
     changeArtwork?: (file?: File) => Promise<boolean>;
@@ -900,6 +1017,7 @@ const ArrangementEditor = forwardRef<
     value,
     busy,
     save,
+    rename,
     upload,
     resourceAction,
     changeArtwork,
@@ -916,6 +1034,10 @@ const ArrangementEditor = forwardRef<
   );
   const { draft, setDraft } = edit;
   const form = useRef<HTMLFormElement>(null);
+  const formId = useId();
+  const [nameOpen, setNameOpen] = useState(!value);
+  const [newName, setNewName] = useState("");
+  const savedName = value?.name ?? newName;
   const artworkInput = useRef<HTMLInputElement>(null);
   const [draggingArtwork, setDraggingArtwork] = useState(false);
   const canDropArtwork = !readOnly && !busy && !!changeArtwork;
@@ -924,20 +1046,178 @@ const ArrangementEditor = forwardRef<
     if (draft.durationText && !/^\d{1,3}:[0-5]\d$/.test(draft.durationText))
       return false;
     const snapshot = { ...draft };
-    if (!arrangementInput.safeParse(arrangementPayload(snapshot)).success)
-      return false;
-    if (!(await save(arrangementPayload(snapshot)))) return false;
+    const parsed = arrangementInput.safeParse(
+      arrangementPayload(snapshot, value),
+    );
+    if (!parsed.success || !(await save(parsed.data))) return false;
     edit.saved(snapshot);
+    setNameOpen(false);
     return true;
   }
   useImperativeHandle(ref, () => ({
     changed: edit.changed,
     save: saveCurrent,
-    discard: edit.discard,
+    discard: () => {
+      edit.discard();
+      setNameOpen(false);
+    },
   }));
   return (
-    <article>
+    <div className="arrangement-editor">
+      <div className="arrangement-heading">
+        {value && (
+          <div className="arrangement-artwork">
+            <div
+              className="arrangement-artwork-drop"
+              data-dragging={canDropArtwork && draggingArtwork}
+              title={canDropArtwork ? tr("Drop an image here") : undefined}
+              onDragOver={(event) => {
+                if (!event.dataTransfer.types.includes("Files")) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = canDropArtwork
+                  ? "copy"
+                  : "none";
+                setDraggingArtwork(canDropArtwork);
+              }}
+              onDragLeave={() => setDraggingArtwork(false)}
+              onDrop={(event) => {
+                if (!event.dataTransfer.types.includes("Files")) return;
+                event.preventDefault();
+                setDraggingArtwork(false);
+                const file = event.dataTransfer.files[0];
+                if (canDropArtwork && file) void changeArtwork?.(file);
+              }}
+            >
+              <AlbumArtwork
+                size="editor"
+                covers={
+                  value.albumArtVersion
+                    ? [
+                        {
+                          arrangementId: value.id,
+                          version: value.albumArtVersion,
+                        },
+                      ]
+                    : []
+                }
+              />
+              {!readOnly && changeArtwork && (
+                <>
+                  <div className="arrangement-artwork-actions">
+                    <button
+                      type="button"
+                      aria-label={tr("Upload album art")}
+                      title={tr("Upload album art")}
+                      disabled={busy}
+                      onClick={() => artworkInput.current?.click()}
+                    >
+                      <AppIcon name="upload" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={tr("Remove album art")}
+                      title={tr("Remove album art")}
+                      disabled={busy || !value.albumArtVersion}
+                      onClick={() => void changeArtwork()}
+                    >
+                      <AppIcon name="close" />
+                    </button>
+                  </div>
+                  <input
+                    ref={artworkInput}
+                    type="file"
+                    hidden
+                    accept="image/png,image/jpeg,image/webp"
+                    aria-label={tr("Upload album art")}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = "";
+                      if (file) void changeArtwork(file);
+                    }}
+                  />
+                </>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="plan-heading-fields">
+          <HeadingField
+            title
+            heading="h3"
+            label={tr("Arrangement name")}
+            value={savedName}
+            text={savedName || tr("New arrangement")}
+            editable={!readOnly}
+            busy={busy}
+            edit={[
+              nameOpen ? draft.name : null,
+              (next) => {
+                setNameOpen(next !== null);
+                if (next !== null) setDraft({ ...draft, name: next });
+              },
+            ]}
+            cancel={() => setDraft({ ...draft, name: savedName })}
+            save={async (name) => {
+              if (value) {
+                if (!(await rename?.(name))) return false;
+                edit.saved({ name });
+              } else setNewName(name);
+              setDraft({ ...draft, name });
+              return true;
+            }}
+          />
+          {value && (
+            <TagEditor
+              tags={value.tags}
+              label={tr("Add arrangement tag")}
+              target={{ arrangementId: value.id }}
+              disabled={busy}
+              change={changeTag}
+            />
+          )}
+        </div>
+        {!readOnly && (
+          <div className="arrangement-heading-actions">
+            <button
+              type="submit"
+              form={formId}
+              disabled={busy || !draft.name.trim()}
+            >
+              <AppIcon name="save" />
+              {tr("Save")}
+            </button>
+            {value && trash && (
+              <ActionPopover
+                icon="more"
+                label={tr("Arrangement options")}
+                className="library-options-icon"
+                disabled={busy}
+                actions={[
+                  {
+                    id: "delete",
+                    icon: "trash",
+                    label: tr("Delete"),
+                    choose: () =>
+                      void (async () => {
+                        if (
+                          await confirmAction(
+                            tr("Move “{v0}” and its resources to trash?", {
+                              v0: value.name,
+                            }),
+                          )
+                        )
+                          await trash();
+                      })(),
+                  },
+                ]}
+              />
+            )}
+          </div>
+        )}
+      </div>
       <form
+        id={formId}
         ref={form}
         onSubmit={(e) => {
           e.preventDefault();
@@ -945,133 +1225,15 @@ const ArrangementEditor = forwardRef<
         }}
       >
         <fieldset disabled={busy || readOnly}>
-          <div className="arrangement-heading">
-            <div className="library-tag-heading">
-              <h3>{value ? value.name : tr("New arrangement")}</h3>
-              {value && (
-                <TagEditor
-                  tags={value.tags}
-                  label={tr("Add arrangement tag")}
-                  target={{ arrangementId: value.id }}
-                  disabled={busy}
-                  change={changeTag}
-                />
-              )}
-            </div>
-            {value && trash && !readOnly && (
-              <button
-                type="button"
-                className="secondary arrangement-trash library-trash-icon"
-                aria-label={tr("Move arrangement to trash")}
-                title={tr("Move arrangement to trash")}
-                disabled={busy}
-                onClick={async () => {
-                  if (
-                    await confirmAction(
-                      tr("Move “{v0}” and its resources to trash?", {
-                        v0: value.name,
-                      }),
-                    )
-                  )
-                    void trash();
-                }}
-              >
-                <AppIcon name="trash" />
-              </button>
-            )}
-          </div>
-          {value && (
-            <div className="arrangement-artwork">
-              <span
-                className="arrangement-artwork-drop"
-                data-dragging={canDropArtwork && draggingArtwork}
-                title={canDropArtwork ? tr("Drop an image here") : undefined}
-                onDragOver={(event) => {
-                  if (!event.dataTransfer.types.includes("Files")) return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = canDropArtwork
-                    ? "copy"
-                    : "none";
-                  setDraggingArtwork(canDropArtwork);
-                }}
-                onDragLeave={() => setDraggingArtwork(false)}
-                onDrop={(event) => {
-                  if (!event.dataTransfer.types.includes("Files")) return;
-                  event.preventDefault();
-                  setDraggingArtwork(false);
-                  const file = event.dataTransfer.files[0];
-                  if (canDropArtwork && file) void changeArtwork?.(file);
-                }}
-              >
-                <AlbumArtwork
-                  size="editor"
-                  covers={
-                    value.albumArtVersion
-                      ? [
-                          {
-                            arrangementId: value.id,
-                            version: value.albumArtVersion,
-                          },
-                        ]
-                      : []
-                  }
-                />
-              </span>
-              <div>
-                <strong>{tr("Album art")}</strong>
-                {!readOnly && changeArtwork && (
-                  <div className="arrangement-artwork-actions">
-                    <input
-                      ref={artworkInput}
-                      type="file"
-                      hidden
-                      accept="image/png,image/jpeg,image/webp"
-                      aria-label={tr("Upload album art")}
-                      onChange={(event) => {
-                        const file = event.currentTarget.files?.[0];
-                        event.currentTarget.value = "";
-                        if (file) void changeArtwork(file);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => artworkInput.current?.click()}
-                    >
-                      {tr(
-                        value.albumArtVersion
-                          ? "Replace album art"
-                          : "Upload album art",
-                      )}
-                    </button>
-                    {value.albumArtVersion && (
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => void changeArtwork()}
-                      >
-                        {tr("Remove album art")}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
           <div className="grid">
             <label>
-              {tr("Name")}
-              <input
-                required
-                maxLength={200}
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              />
-            </label>
-            <label>
-              {tr("Chart key")}
+              {tr("Key")}
               <select
-                value={musicalKeyLabel(draft.musicalKey)}
+                value={
+                  draft.musicalKey === "G#"
+                    ? "Ab"
+                    : musicalKeyLabel(draft.musicalKey)
+                }
                 onChange={(e) =>
                   setDraft({
                     ...draft,
@@ -1080,9 +1242,11 @@ const ArrangementEditor = forwardRef<
                   })
                 }
               >
-                {selectableKeys.map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
+                {selectableKeys
+                  .filter((key) => key !== "G#")
+                  .map((key) => (
+                    <option key={key}>{key}</option>
+                  ))}
               </select>
             </label>
             <label>
@@ -1126,28 +1290,6 @@ const ArrangementEditor = forwardRef<
             </label>
           </div>
           <label>
-            {tr("Playback level adjustment (dB)")}
-            <input
-              type="number"
-              min={-24}
-              max={12}
-              step={0.5}
-              value={draft.playbackGainDb ?? 0}
-              disabled={busy || readOnly}
-              onChange={(event) =>
-                setDraft({
-                  ...draft,
-                  playbackGainDb: Number(event.target.value),
-                })
-              }
-            />
-            <small>
-              {tr(
-                "Shared by everyone. 0 dB leaves this arrangement unchanged.",
-              )}
-            </small>
-          </label>
-          <label>
             {tr("ChordPro chart")}
             <textarea
               className="chart"
@@ -1159,21 +1301,38 @@ const ArrangementEditor = forwardRef<
               onChange={(e) => setDraft({ ...draft, chart: e.target.value })}
             />
           </label>
-          <button disabled={busy || readOnly}>
-            {value ? tr("Save arrangement") : tr("Add arrangement")}
-          </button>
         </fieldset>
       </form>
       {value && (
         <ArrangementResources
           arrangement={value}
+          renderStemSettings={(key) => (
+            <label className="stem-level-setting">
+              {tr("Playback level adjustment (dB)")}
+              <input
+                type="number"
+                form={formId}
+                min={stemGainDbInput.minValue ?? undefined}
+                max={stemGainDbInput.maxValue ?? undefined}
+                step={0.5}
+                value={draft[stemGainField(key)] ?? "0"}
+                disabled={busy || readOnly}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    [stemGainField(key)]: event.target.value,
+                  })
+                }
+              />
+            </label>
+          )}
           changeTag={changeTag}
           busy={busy}
           action={readOnly ? undefined : resourceAction}
           upload={readOnly ? undefined : upload}
         />
       )}
-    </article>
+    </div>
   );
 });
 

@@ -20,6 +20,8 @@ import { AppIcon } from "./AppIcon";
 import { ActionPopover, type PopoverAction } from "./SidebarItemMenu";
 import { WorkspaceSidebar } from "./WorkspaceNavigation";
 import {
+  matchesWorkspaceName,
+  useWorkspaceSort,
   WorkspaceBack,
   WorkspaceList,
   WorkspaceRecordLink,
@@ -98,6 +100,12 @@ export function ServicePlanner({
   const viewTemplates = plan ? !!plan.isTemplate : tab === "templates";
   const listRoute = viewTemplates ? "/plans?tab=templates" : "/plans";
   const [includeArchived, setIncludeArchived] = useState(false);
+  const serviceNameFilter = useState("");
+  const templateNameFilter = useState("");
+  const nameFilter = viewTemplates ? templateNameFilter : serviceNameFilter;
+  const serviceSort = useWorkspaceSort<
+    "name" | "date" | "time" | "type" | "location" | "status"
+  >("date", true);
   const [copyTemplate, setCopyTemplate] = useState<ServicePlan | null>(null);
   const [typeBusy, setTypeBusy] = useState(false);
   const [typeCatalog, setTypeCatalog] = useState<ServiceTypeCatalog | null>(
@@ -198,7 +206,8 @@ export function ServicePlanner({
     (p) =>
       (includeArchived || !p.archivedAt) &&
       !!p.isTemplate === viewTemplates &&
-      matchesServiceType(p, typeFilter.selection),
+      matchesServiceType(p, typeFilter.selection) &&
+      matchesWorkspaceName(p.title, nameFilter[0]),
   );
   const { upcoming, past } = viewTemplates
     ? {
@@ -215,23 +224,52 @@ export function ServicePlanner({
       : "services";
   const listLabel = tr(viewTemplates ? "Templates" : "Services");
   const templateActions = viewTemplates && !readOnly;
-  const headings = [
-    tr("Name"),
-    ...(!viewTemplates ? [tr("Date")] : []),
-    tr("Start time"),
-    tr("Service type"),
-    tr("Location"),
-    ...(!viewTemplates
-      ? [tr("Status")]
-      : templateActions
-        ? [tr("Actions")]
-        : []),
-  ];
+  const headings = viewTemplates
+    ? [
+        tr("Name"),
+        tr("Start time"),
+        tr("Service type"),
+        tr("Location"),
+        ...(templateActions ? [tr("Actions")] : []),
+      ]
+    : [
+        serviceSort.heading("name", tr("Name")),
+        serviceSort.heading("date", tr("Date")),
+        serviceSort.heading("time", tr("Start time")),
+        serviceSort.heading("type", tr("Service type")),
+        serviceSort.heading("location", tr("Location")),
+        serviceSort.heading("status", tr("Status")),
+      ];
+  const serviceTypeName = (service: ServicePlan) =>
+    types.find(({ id }) => id === service.serviceTypeId)?.name ?? null;
+  const sortedServices = (rows: ServicePlan[]) =>
+    viewTemplates
+      ? rows
+      : serviceSort.rows(
+          rows,
+          (service, key) =>
+            ({
+              name: service.title,
+              date: service.serviceDate
+                ? service.serviceDate + "T" + (service.startTime || "00:00")
+                : null,
+              time: service.startTime || null,
+              type: serviceTypeName(service),
+              location: service.location || null,
+              status:
+                service.staffingStatus && service.staffingStatus !== "empty"
+                  ? service.staffingStatus
+                  : null,
+            })[key],
+        );
   const renderRows = (rows: ServicePlan[]) =>
-    rows.map((service) => (
+    sortedServices(rows).map((service) => (
       <tr key={service.id}>
         <td>
-          <WorkspaceRecordLink href={servicePath(service)}>
+          <WorkspaceRecordLink
+            href={servicePath(service)}
+            icon={service.isTemplate ? "copy" : "calendar"}
+          >
             {service.title}
           </WorkspaceRecordLink>
           {service.archivedAt && (
@@ -240,9 +278,7 @@ export function ServicePlanner({
         </td>
         {!viewTemplates && <td>{prettyDate(service.serviceDate)}</td>}
         <td>{service.startTime || "—"}</td>
-        <td>
-          {types.find(({ id }) => id === service.serviceTypeId)?.name || "—"}
-        </td>
+        <td>{serviceTypeName(service) || "—"}</td>
         <td>{service.location || "—"}</td>
         {!viewTemplates && (
           <td className="workspace-status-cell">
@@ -365,6 +401,7 @@ export function ServicePlanner({
                     href: listRoute + (viewTemplates ? "&new=1" : "?new=1"),
                   }
             }
+            nameFilter={nameFilter}
             tools={
               <ServiceTypeFilterPopover
                 filter={typeFilter}
@@ -393,7 +430,13 @@ export function ServicePlanner({
                 headings={headings}
                 empty={
                   catalogReady && !upcoming.length && !past.length
-                    ? tr(viewTemplates ? "No templates." : "No services.")
+                    ? tr(
+                        nameFilter[0].trim()
+                          ? "No matching names."
+                          : viewTemplates
+                            ? "No templates."
+                            : "No services.",
+                      )
                     : undefined
                 }
               >
@@ -429,7 +472,6 @@ export function ServicePlanner({
             )}
             {creating ? (
               <>
-                <small>{tr("NEW SERVICE")}</small>
                 <h2>
                   {viewTemplates
                     ? tr("Build a template")

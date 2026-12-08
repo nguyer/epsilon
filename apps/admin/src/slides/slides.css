@@ -87,7 +87,7 @@
   width: 100%;
   position: relative;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--ui-radius);
 }
 .slide-content-layer > .slide-text {
   position: absolute;
@@ -222,7 +222,7 @@
   display: grid;
   place-items: center;
   border: 1px solid #777;
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   background: #111e;
   color: #fff;
 }
@@ -705,7 +705,7 @@
 }
 .slide-placeholders > div {
   min-height: 32px;
-  border-radius: 4px;
+  border-radius: var(--ui-radius);
   background: color-mix(in srgb, currentColor 11%, transparent);
 }
 .slide-placeholders.slide-grid > div {
@@ -819,7 +819,7 @@
   width: 22px;
   height: 22px;
   border: 1px solid #fff8;
-  border-radius: 4px;
+  border-radius: var(--ui-radius);
   background: #111e;
   color: #fff;
 }
@@ -863,7 +863,7 @@
   --loop-edge-x: calc(var(--loop-tail-end, 100%) - 2px);
   --loop-edge-y: max(0px, calc(var(--loop-tail-start, 100%) - 2px));
   inset: 1px;
-  border-radius: 5px;
+  border-radius: var(--ui-radius);
   background: color-mix(in srgb, var(--ink) 5%, var(--panel));
 }
 .slide-loop-group[data-single-row]::before,
@@ -912,7 +912,7 @@
   align-items: center;
   gap: 6px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--ui-radius);
   background: var(--panel);
 }
 .slides-audio-playlist > li[data-dragging] {

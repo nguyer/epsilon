@@ -6,7 +6,7 @@
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--ui-radius);
 }
 .slides-modal::backdrop {
   background: #0009;

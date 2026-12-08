@@ -117,6 +117,40 @@ test(
         ).statusCode,
         200,
       );
+      const arrangementUrl = `/api/arrangements/${arr.id}`;
+      const setGain = (stemGainDbByKey: Record<string, number>) =>
+        app.inject({
+          method: "PUT",
+          url: arrangementUrl,
+          headers: music,
+          payload: { ...arr, playbackGainDb: -6, stemGainDbByKey },
+        });
+      assert.equal((await setGain({ G: -4 })).statusCode, 200);
+      assert.equal((await setGain({ D: 2 })).statusCode, 200);
+      assert.equal((await setGain({ D: 13 })).statusCode, 400);
+      assert.equal((await setGain({ invalid: 1 })).statusCode, 400);
+      assert.equal(
+        (
+          await app.inject({
+            method: "PATCH",
+            url: arrangementUrl,
+            headers: a,
+            payload: { name: "Forbidden" },
+          })
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "PATCH",
+            url: arrangementUrl,
+            headers: music,
+            payload: { name: "Renamed arrangement" },
+          })
+        ).statusCode,
+        200,
+      );
       assert.equal(
         (await app.inject({ url: "/api/audio-preferences" })).statusCode,
         401,
@@ -322,6 +356,8 @@ test(
         await app.inject({ url: `/api/songs/${song.id}`, headers: b })
       ).json().arrangements[0];
       assert.equal(after.playbackGainDb, -6);
+      assert.equal(after.name, "Renamed arrangement");
+      assert.deepEqual(after.stemGainDbByKey, { D: 2, G: -4 });
       assert.equal(after.resources[0].part, "guide");
     } finally {
       await app.close();

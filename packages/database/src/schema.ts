@@ -43,6 +43,10 @@ export const arrangements = pgTable(
     timeSignature: text("time_signature").notNull().default("4/4"),
     chart: text().notNull().default(""),
     playbackGainDb: real("playback_gain_db").notNull().default(0),
+    stemGainDbByKey: jsonb("stem_gain_db_by_key")
+      .$type<Partial<Record<string, number>>>()
+      .notNull()
+      .default({}),
     durationSeconds: integer("duration_seconds"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },

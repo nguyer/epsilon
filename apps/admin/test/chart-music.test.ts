@@ -5,6 +5,7 @@ import {
   arrangementForKey,
   arrangementTracks,
   musicChoices,
+  multitrackGainDb,
   musicResource,
   practiceArrangement,
   selectTrack,
@@ -102,4 +103,15 @@ test("a scheduled key only uses resources recorded in that key", () => {
     musicResource(arrangementForKey(song), undefined, false, 0),
     "lead",
   );
+});
+
+test("shared playback gain follows the selected multitrack key and leaves practice tracks at unity", () => {
+  const source = { ...arrangement("a", "Default", "", []), playbackGainDb: -8 };
+  assert.equal(multitrackGainDb(source, { musicalKey: "D" }), -8);
+  const configured = { ...source, stemGainDbByKey: { G: -4, D: 2 } };
+  assert.equal(multitrackGainDb(configured, {}), -4);
+  assert.equal(multitrackGainDb(configured, { musicalKey: "D" }), 2);
+  assert.equal(multitrackGainDb(configured, { musicalKey: "C" }), 0);
+  assert.equal(multitrackGainDb(configured), 0);
+  assert.equal(multitrackGainDb({ ...source, stemGainDbByKey: {} }, {}), 0);
 });

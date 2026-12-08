@@ -25,6 +25,20 @@ export function arrangementForKey(
   };
 }
 
+export function multitrackGainDb(
+  arrangement: Pick<
+    Arrangement,
+    "stemGainDbByKey" | "playbackGainDb" | "musicalKey"
+  >,
+  stem?: Pick<Resource, "musicalKey">,
+) {
+  if (!stem) return 0;
+  const key = stem.musicalKey ?? arrangement.musicalKey;
+  return arrangement.stemGainDbByKey
+    ? (arrangement.stemGainDbByKey[key] ?? 0)
+    : (arrangement.playbackGainDb ?? 0);
+}
+
 export function summarizeArrangement(
   arrangement: Arrangement,
 ): ChartArrangementSummary {

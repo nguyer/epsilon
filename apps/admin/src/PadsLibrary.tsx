@@ -5,6 +5,7 @@ import { ArrangementResources } from "./ArrangementResources";
 import { t as tr } from "./i18n";
 import { uploadResources } from "./resource-uploads";
 import {
+  matchesWorkspaceName,
   WorkspaceBack,
   WorkspaceList,
   WorkspaceRecordLink,
@@ -25,6 +26,7 @@ export function PadsLibrary({
   const selected = params.get("pad");
   const creating = params.get("new") === "1" && !readOnly;
   const [pads, setPads] = useState<Pad[] | null>(null);
+  const nameFilter = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -61,10 +63,15 @@ export function PadsLibrary({
       setBusy(false);
     }
   }
+  const visible = (pads ?? []).filter((entry) =>
+    matchesWorkspaceName(entry.name, nameFilter[0]),
+  );
+
   if (!selected && !creating)
     return (
       <WorkspaceList
         label={tr("Pads")}
+        nameFilter={nameFilter}
         busy={busy}
         add={
           readOnly
@@ -80,12 +87,19 @@ export function PadsLibrary({
         <WorkspaceTable
           label={tr("Pads")}
           headings={[tr("Name"), tr("Keys"), tr("Parts")]}
-          empty={pads?.length === 0 ? tr("No pads.") : undefined}
+          empty={
+            pads && !visible.length
+              ? tr(nameFilter[0].trim() ? "No matching names." : "No pads.")
+              : undefined
+          }
         >
-          {(pads ?? []).map((entry) => (
+          {visible.map((entry) => (
             <tr key={entry.id}>
               <td>
-                <WorkspaceRecordLink href={padsRoute + "&pad=" + entry.id}>
+                <WorkspaceRecordLink
+                  href={padsRoute + "&pad=" + entry.id}
+                  icon="pianoKeys"
+                >
                   {entry.name}
                 </WorkspaceRecordLink>
               </td>

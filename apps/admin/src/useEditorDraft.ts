@@ -18,7 +18,7 @@ export function useEditorDraft<T extends object>(
       draft.edit(value);
       redraw();
     },
-    saved: (value: T) => {
+    saved: (value: Partial<T>) => {
       draft.saved(value);
       redraw();
     },

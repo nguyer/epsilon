@@ -66,7 +66,26 @@ test("a scheduled key transposes chart chords before the personal capo offset", 
   );
   assert.equal(
     capoLine("[G]Sing [D/F#]again", 3, "Bb", "G"),
-    "[G]Sing [D/Gb]again",
+    "[G]Sing [D/F#]again",
   );
   assert.equal(capoLine("[C#]Sing", 0, "Db", "C#"), "[Db]Sing");
+});
+
+test("accidentals follow the capo shapes and chromatic notes use common chord spellings", () => {
+  assert.equal(
+    capoLine("[Gm]First [Dm]second [Bb/D]third", 1, "Bb", "Bb"),
+    "[F#m]First [C#m]second [A/C#]third",
+  );
+  assert.equal(
+    capoLine("[Fm]First [Cm]second [Ab/C]third [A]fourth", 0, "F", "E"),
+    "[F#m]First [C#m]second [A/C#]third [Bb]fourth",
+  );
+  assert.equal(
+    capoLine("[C]Sing [F/A]again", 0, "Db", "C"),
+    "[Db]Sing [Gb/Bb]again",
+  );
+  assert.equal(
+    capoLine("[Gbm]As written [A/Db]", 0, "F", "F"),
+    "[Gbm]As written [A/Db]",
+  );
 });

@@ -46,7 +46,7 @@
   background: var(--control);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   min-height: var(--button-min-height);
   box-shadow: none;
 }
@@ -68,10 +68,10 @@
   :where(input:not([type="checkbox"]), select, textarea):not(
     :where(.slides-app *)
   ) {
-  background: var(--control);
+  background-color: var(--control);
   color: var(--ink);
   border-color: var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   accent-color: var(--cue);
 }
 .platform-app[data-appearance]
@@ -108,7 +108,7 @@
   background: var(--panel);
   color: var(--ink);
   border-color: var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   box-shadow: none;
 }
 .platform-app[data-appearance]
@@ -201,7 +201,7 @@
   background: var(--panel);
   color: var(--live);
   border: 1px solid var(--live);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
 }
 .platform-app[data-appearance] .device-banner {
   background: var(--cue-fill);
@@ -364,10 +364,6 @@
   --plan-heading-row-height: 32px;
   flex: 1;
   min-width: 0;
-}
-.plan-heading-fields > small {
-  display: block;
-  margin-bottom: 4px;
 }
 .plan-heading-row {
   position: relative;
@@ -540,7 +536,8 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.platform-app[data-appearance] button.plan-more.secondary {
+.platform-app[data-appearance]
+  button:is(.plan-more, .people-user-more).secondary {
   position: relative;
   z-index: 1;
   display: grid;
@@ -555,14 +552,14 @@
   border-color: var(--line);
 }
 .platform-app[data-appearance]
-  button.plan-more.secondary:not(:disabled):is(
+  button:is(.plan-more, .people-user-more).secondary:not(:disabled):is(
     :hover,
     [data-pointer-hover]
   ):not(:where([data-input-modality="touch"] *)) {
   background: var(--panel);
   border-color: var(--muted);
 }
-.plan-more .app-icon {
+:is(.plan-more, .people-user-more) .app-icon {
   width: 22px;
   height: 22px;
 }

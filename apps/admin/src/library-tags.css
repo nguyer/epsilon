@@ -111,7 +111,7 @@
   margin: 0;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   background: var(--control);
 }
 .platform-app[data-appearance]

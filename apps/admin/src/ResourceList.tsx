@@ -115,15 +115,17 @@ export function ResourceList({
 }) {
   return (
     <>
-      {resources.map((resource) => (
-        <ResourceRow
-          key={resource.id}
-          resource={resource}
-          assignPart={assignPart}
-          busy={busy}
-          action={action}
-        />
-      ))}
+      <div className="resource-rows">
+        {resources.map((resource) => (
+          <ResourceRow
+            key={resource.id}
+            resource={resource}
+            assignPart={assignPart}
+            busy={busy}
+            action={action}
+          />
+        ))}
+      </div>
       {!!trashed.length && (
         <details className="trash">
           <summary>

@@ -5,6 +5,7 @@ import type { ServiceType } from "@church/planning-model";
 import { api } from "./api";
 import { openAppRoute } from "./routes";
 import {
+  matchesWorkspaceName,
   WorkspaceBack,
   WorkspaceList,
   WorkspaceRecordLink,
@@ -36,6 +37,7 @@ export function ServiceTypeManager({
   const creating = params.get("new") === "1" && !readOnly;
   const selected = catalog.types.find((type) => type.id === id);
   const defaultTheme = catalog.themes[0]?.id ?? "";
+  const nameFilter = useState("");
   const [name, setName] = useState(selected?.name ?? ""),
     [theme, setTheme] = useState(selected?.defaultThemeId ?? defaultTheme),
     [error, setError] = useState(""),
@@ -52,10 +54,15 @@ export function ServiceTypeManager({
     return () => onBusyChange(false);
   }, [busy, onBusyChange]);
 
+  const visible = catalog.types.filter((entry) =>
+    matchesWorkspaceName(entry.name, nameFilter[0]),
+  );
+
   if (!id && !creating)
     return (
       <WorkspaceList
         label={tr("Service Types")}
+        nameFilter={nameFilter}
         add={
           readOnly
             ? undefined
@@ -70,12 +77,23 @@ export function ServiceTypeManager({
         <WorkspaceTable
           label={tr("Service Types")}
           headings={[tr("Name"), tr("Default slide theme")]}
-          empty={!catalog.types.length ? tr("No service types.") : undefined}
+          empty={
+            !visible.length
+              ? tr(
+                  nameFilter[0].trim()
+                    ? "No matching names."
+                    : "No service types.",
+                )
+              : undefined
+          }
         >
-          {catalog.types.map((type) => (
+          {visible.map((type) => (
             <tr key={type.id}>
               <td>
-                <WorkspaceRecordLink href={typesRoute + "&type=" + type.id}>
+                <WorkspaceRecordLink
+                  href={typesRoute + "&type=" + type.id}
+                  icon="lyricsSheet"
+                >
                   {type.name}
                 </WorkspaceRecordLink>
               </td>

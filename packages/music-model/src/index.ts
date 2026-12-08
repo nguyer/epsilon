@@ -71,6 +71,7 @@ export const songInput = z.object({
   lyrics: z.string().max(100000).default(""),
   ccli: z.string().max(40).default(""),
 });
+export const stemGainDbInput = z.number().min(-24).max(12);
 export const arrangementInput = z.object({
   name: z.string().trim().min(1).max(200),
   musicalKey: musicalKeyInput,
@@ -79,7 +80,8 @@ export const arrangementInput = z.object({
     .enum(["2/4", "3/4", "4/4", "6/8", "9/8", "12/8"])
     .default("4/4"),
   chart: z.string().max(100000).default(""),
-  playbackGainDb: z.number().min(-24).max(12).default(0),
+  playbackGainDb: stemGainDbInput.default(0),
+  stemGainDbByKey: z.partialRecord(musicalKeyInput, stemGainDbInput).optional(),
   durationSeconds: z.number().int().min(0).max(14400).nullable().default(null),
 });
 export const resourceKind = z.enum(["pdf", "stem", "practice"]);

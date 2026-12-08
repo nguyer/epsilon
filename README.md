@@ -85,6 +85,10 @@ Connect the USB interface before **Load stems**. The player reports the output c
 Named device presets have been replaced. Songs assigns a part to each stem from
 its filename on upload; existing stems are classified during migration. Change
 the Part dropdown beside a stem to correct it. Unknown files remain Unassigned.
+Use **Playback level adjustment (dB)** under an arrangement's **Multitrack stems**
+tab to set a shared level for the selected key. This level applies in Charts and
+Slides when they play that set of stems. Uploaded practice tracks play at their
+own level.
 
 In Charts, open Set list → Default audio outputs to save a default mono output or
 stereo pair for each part. These defaults belong to the signed-in account and

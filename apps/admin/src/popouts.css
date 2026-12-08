@@ -1,5 +1,6 @@
 :root {
   --popout-offset: -4px;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='%23757575' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --popout-enter: 140ms ease-out;
   --popout-exit-duration: 120ms;
   --popout-exit: var(--popout-exit-duration) ease-in;
@@ -70,7 +71,7 @@
   background: var(--panel, #fff);
   color: var(--ink, #171717);
   border: 1px solid var(--line, #aaa);
-  border-radius: 5px;
+  border-radius: var(--ui-radius);
   box-shadow: 0 6px 20px #0004;
 }
 :is(.platform-app, .slides-app)[data-appearance]
@@ -83,7 +84,7 @@
   min-height: 36px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   box-shadow: none;
   background: transparent;
   color: inherit;
@@ -92,6 +93,9 @@
   text-align: start;
   text-decoration: none;
   overflow-wrap: anywhere;
+}
+.menu-item:is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
 }
 .menu-item .app-icon {
   width: 18px;
@@ -117,12 +121,26 @@
   margin-inline-start: auto;
 }
 
-select:not([multiple]):is(:not([size]), [size="1"]) {
+select:where(:not([multiple]):is(:not([size]), [size="1"])) {
+  -webkit-appearance: none;
+  appearance: none;
   min-inline-size: 0;
   max-inline-size: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+select:where(:not([multiple]):is(:not([size]), [size="1"])):not(
+    :where(.output-route > select)
+  ) {
+  background-image: var(--select-chevron);
+  background-position: right 8px center;
+  background-repeat: no-repeat;
+  background-size: 16px;
+  line-height: 20px;
+  font-weight: 600;
+  padding-inline-end: 28px;
 }
 
 @supports (appearance: base-select) and selector(::picker(select)) {
@@ -137,7 +155,7 @@ select:not([multiple]):is(:not([size]), [size="1"]) {
     background: var(--panel);
     color: var(--ink);
     border: 1px solid var(--line);
-    border-radius: 5px;
+    border-radius: var(--ui-radius);
     box-shadow: 0 6px 20px #0004;
     opacity: 0;
     transform: translateY(var(--popout-offset));
@@ -159,7 +177,7 @@ select:not([multiple]):is(:not([size]), [size="1"]) {
   }
   :is(.platform-app, .slides-app)[data-appearance] select option {
     padding: 6px 8px;
-    border-radius: 3px;
+    border-radius: var(--ui-radius);
     background: transparent;
     color: inherit;
   }
@@ -170,7 +188,7 @@ select:not([multiple]):is(:not([size]), [size="1"]) {
     color: var(--ink);
   }
   :is(.platform-app, .slides-app)[data-appearance] select::picker-icon {
-    flex-shrink: 0;
+    display: none;
   }
 }
 

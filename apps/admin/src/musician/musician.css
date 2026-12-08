@@ -63,8 +63,12 @@
 .musician-toolbar select,
 .musician-toolbar input {
   margin: 2px 0;
-  padding: 5px;
+  padding-block: 5px;
+  padding-inline-start: 5px;
   min-height: 36px;
+}
+.musician-toolbar input {
+  padding-inline-end: 5px;
 }
 .musician-toolbar input[type="color"] {
   width: 48px;
@@ -316,7 +320,7 @@
   background: var(--control);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
 }
 .platform-app[data-appearance="dark"]
   .musician-app
@@ -336,7 +340,7 @@
 .platform-app[data-appearance="dark"]
   .musician-app
   :is(input:not([type="checkbox"]), select, textarea) {
-  background: var(--control);
+  background-color: var(--control);
   color: var(--ink);
   border-color: var(--line);
   accent-color: var(--cue);
@@ -489,7 +493,7 @@
   background: transparent;
   color: var(--muted);
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
 }
 .platform-app[data-appearance="dark"]
   .musician-app
@@ -935,7 +939,7 @@
   font-variant-numeric: tabular-nums;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--ui-radius);
   color: var(--ink, #eee);
   white-space: nowrap;
   gap: 2px;
@@ -974,7 +978,7 @@
   box-sizing: border-box;
   height: 100%;
   border: 1px solid var(--line, #555);
-  border-radius: 5px;
+  border-radius: var(--ui-radius);
   background: var(--control, #333);
   font-size: 11px;
   pointer-events: none;
@@ -1320,7 +1324,7 @@
   background: var(--panel, #111);
   color: var(--ink, #fff);
   border: 1px solid var(--line, #555);
-  border-radius: 4px;
+  border-radius: var(--ui-radius);
   font-size: 12px;
   pointer-events: none;
   z-index: 2;
@@ -1474,7 +1478,7 @@
   width: min(208px, calc(100vw - 24px));
   padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--ui-radius);
   background: var(--panel);
   color: var(--ink);
   box-shadow: 0 8px 24px #0006;
@@ -1666,7 +1670,7 @@
   max-width: min(420px, 85vw);
   padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--ui-radius);
   color: var(--live);
   background: var(--panel);
 }

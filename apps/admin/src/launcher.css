@@ -25,7 +25,7 @@
   background: var(--panel, #fff);
   color: var(--ink, #171717);
   border: 1px solid var(--line, #aaa);
-  border-radius: 5px;
+  border-radius: var(--ui-radius);
   box-shadow: 0 10px 30px #0004;
   z-index: 1000;
 }
@@ -51,7 +51,7 @@
   text-decoration: none;
   color: inherit;
   border: 1px solid var(--line, #ddd);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   font-size: 13px;
 }
 .app-launcher-links

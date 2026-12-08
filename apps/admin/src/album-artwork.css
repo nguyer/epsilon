@@ -1,5 +1,6 @@
 :root {
   --service-item-art-size: 36px;
+  --song-artwork-size: 36px;
   --service-item-icon-size: 24px;
 }
 
@@ -16,18 +17,18 @@
 }
 
 .album-artwork-song {
-  --album-art-size: 36px;
+  --album-art-size: var(--song-artwork-size);
 }
 
 .album-artwork-editor {
-  --album-art-size: 56px;
+  --album-art-size: clamp(88px, 20vw, 112px);
 }
 
 .album-artwork > img,
 .album-artwork > svg {
   inline-size: var(--album-art-size);
   block-size: var(--album-art-size);
-  border-radius: 4px;
+  border-radius: var(--ui-radius);
 }
 
 .album-artwork > img {

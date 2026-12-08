@@ -528,9 +528,15 @@ export async function library(
   app.put<{ Params: { id: string } }>(
     "/api/arrangements/:id",
     async (req, reply) => {
+      const { stemGainDbByKey, ...data } = arrangementInput.parse(req.body);
       const [row] = await db
         .update(arrangements)
-        .set(arrangementInput.parse(req.body))
+        .set({
+          ...data,
+          stemGainDbByKey: stemGainDbByKey
+            ? sql`${arrangements.stemGainDbByKey} || ${JSON.stringify(stemGainDbByKey)}::jsonb`
+            : undefined,
+        })
         .where(
           and(
             eq(arrangements.id, id.parse(req.params.id)),
@@ -539,6 +545,27 @@ export async function library(
           ),
         )
         .returning();
+      return row ?? reply.code(404).send({ message: "Arrangement not found" });
+    },
+  );
+  app.patch<{ Params: { id: string } }>(
+    "/api/arrangements/:id",
+    async (req, reply) => {
+      const data = arrangementInput
+        .pick({ name: true })
+        .strict()
+        .parse(req.body);
+      const [row] = await db
+        .update(arrangements)
+        .set(data)
+        .where(
+          and(
+            eq(arrangements.id, id.parse(req.params.id)),
+            isNull(arrangements.deletedAt),
+            songActive,
+          ),
+        )
+        .returning({ name: arrangements.name });
       return row ?? reply.code(404).send({ message: "Arrangement not found" });
     },
   );

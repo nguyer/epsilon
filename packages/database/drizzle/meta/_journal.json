@@ -330,6 +330,13 @@
       "when": 1796693854970,
       "tag": "0046_slides_accent_color",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796770048058,
+      "tag": "0047_keyed_stem_gain",
+      "breakpoints": true
     }
   ]
 }

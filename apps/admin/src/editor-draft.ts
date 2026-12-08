@@ -36,8 +36,8 @@ export class EditorDraft<T extends object> {
     this.base = { ...incoming };
     return true;
   }
-  saved(snapshot: T) {
-    this.base = { ...snapshot };
+  saved(snapshot: Partial<T>) {
+    this.base = { ...this.base, ...snapshot };
   }
   discard() {
     this.value = { ...this.base };

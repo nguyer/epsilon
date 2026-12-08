@@ -3,6 +3,8 @@ import { t as tr } from "./i18n";
 import { UserAvatar } from "./UserAvatar";
 import { WorkspaceSidebar } from "./WorkspaceNavigation";
 import {
+  matchesWorkspaceName,
+  useWorkspaceSort,
   WorkspaceBack,
   WorkspaceList,
   WorkspaceRecordLink,
@@ -23,6 +25,7 @@ import { useCurrentUser } from "./auth";
 import { canAccess } from "./access";
 import { apps, openAppRoute, writeRoute, type AppLeaveGuard } from "./routes";
 import { AppIcon } from "./AppIcon";
+import { ActionPopover } from "./SidebarItemMenu";
 import "./people.css";
 type User = {
   id: string;
@@ -95,6 +98,42 @@ export function People({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [groupName, setGroupName] = useState("");
+  const userNameFilter = useState("");
+  const groupNameFilter = useState("");
+  const nameFilter = tab === "users" ? userNameFilter : groupNameFilter;
+  const userSort = useWorkspaceSort<"name" | "username" | "type" | "enabled">(
+    "name",
+  );
+  const groupSort = useWorkspaceSort<"name" | "roles">("name");
+  const roleCounts = new Map<string, number>();
+  for (const { groupId } of data?.roles ?? []) {
+    roleCounts.set(groupId, (roleCounts.get(groupId) ?? 0) + 1);
+  }
+  const users =
+    tab === "users"
+      ? userSort.rows(
+          (data?.users ?? []).filter((user) =>
+            matchesWorkspaceName(displayName(user), nameFilter[0]),
+          ),
+          (user, key) =>
+            ({
+              name: displayName(user),
+              username: user.name,
+              type: tr(user.userType),
+              enabled: Number(!user.enabled),
+            })[key],
+        )
+      : [];
+  const groups =
+    tab === "groups"
+      ? groupSort.rows(
+          (data?.groups ?? []).filter((group) =>
+            matchesWorkspaceName(group.name, nameFilter[0]),
+          ),
+          (group, key) =>
+            key === "name" ? group.name : (roleCounts.get(group.id) ?? 0),
+        )
+      : [];
   const showingDetail =
     creating || Boolean(tab === "users" ? selected : selectedGroup);
   const protectedAccount =
@@ -261,6 +300,7 @@ export function People({
                 ) : !showingDetail ? (
                   <WorkspaceList
                     label={tr(tab === "users" ? "Users" : "Groups")}
+                    nameFilter={nameFilter}
                     busy={busy}
                     add={
                       tab === "users"
@@ -276,14 +316,22 @@ export function People({
                         className="people-users-table"
                         label={tr("Users")}
                         headings={[
-                          tr("Name"),
-                          tr("Username"),
-                          tr("User Type"),
-                          tr("Enabled"),
+                          userSort.heading("name", tr("Name")),
+                          userSort.heading("username", tr("Username")),
+                          userSort.heading("type", tr("User Type")),
+                          userSort.heading("enabled", tr("Enabled")),
                         ]}
-                        empty={!data.users.length ? tr("No users.") : undefined}
+                        empty={
+                          !users.length
+                            ? tr(
+                                nameFilter[0].trim()
+                                  ? "No matching names."
+                                  : "No users.",
+                              )
+                            : undefined
+                        }
                       >
-                        {data.users.map((user) => (
+                        {users.map((user) => (
                           <tr key={user.id}>
                             <td>
                               <WorkspaceRecordLink href={userRoute(user.id)}>
@@ -294,13 +342,13 @@ export function People({
                             <td>{user.name}</td>
                             <td>{tr(user.userType)}</td>
                             <td>
-                              <input
-                                type="checkbox"
-                                data-square-checkbox
+                              <span
                                 className="people-user-enabled"
-                                aria-label={tr("Enabled")}
-                                checked={user.enabled}
-                                disabled
+                                data-enabled={user.enabled}
+                                role="img"
+                                aria-label={tr(
+                                  user.enabled ? "Enabled" : "Disabled",
+                                )}
                               />
                             </td>
                           </tr>
@@ -309,25 +357,31 @@ export function People({
                     ) : (
                       <WorkspaceTable
                         label={tr("Groups")}
-                        headings={[tr("Name"), tr("Roles")]}
+                        headings={[
+                          groupSort.heading("name", tr("Name")),
+                          groupSort.heading("roles", tr("Roles")),
+                        ]}
                         empty={
-                          !data.groups.length ? tr("No groups.") : undefined
+                          !groups.length
+                            ? tr(
+                                nameFilter[0].trim()
+                                  ? "No matching names."
+                                  : "No groups.",
+                              )
+                            : undefined
                         }
                       >
-                        {data.groups.map((group) => (
+                        {groups.map((group) => (
                           <tr key={group.id}>
                             <td>
-                              <WorkspaceRecordLink href={groupRoute(group.id)}>
+                              <WorkspaceRecordLink
+                                href={groupRoute(group.id)}
+                                icon="group"
+                              >
                                 {group.name}
                               </WorkspaceRecordLink>
                             </td>
-                            <td>
-                              {
-                                data.roles.filter(
-                                  (role) => role.groupId === group.id,
-                                ).length
-                              }
-                            </td>
+                            <td>{roleCounts.get(group.id) ?? 0}</td>
                           </tr>
                         ))}
                       </WorkspaceTable>
@@ -400,20 +454,43 @@ export function People({
                               : tr("New user")}
                           </h2>{" "}
                         </div>
-                        <label className="people-enabled">
-                          <input
-                            type="checkbox"
-                            disabled={busy || protectedAccount}
-                            checked={draft.enabled}
-                            onChange={(event) =>
-                              setDraft({
-                                ...draft,
-                                enabled: event.target.checked,
-                              })
-                            }
-                          />{" "}
-                          {tr("Enabled")}
-                        </label>
+                        <div className="people-user-actions">
+                          <label className="people-enabled">
+                            {tr("Enabled")}
+                            <input
+                              type="checkbox"
+                              disabled={busy || protectedAccount}
+                              checked={draft.enabled}
+                              onChange={(event) =>
+                                setDraft({
+                                  ...draft,
+                                  enabled: event.target.checked,
+                                })
+                              }
+                            />
+                          </label>
+                          <button type="submit" disabled={busy}>
+                            <AppIcon name="save" />
+                            {tr("Save")}
+                          </button>
+                          {current?.userType === "Admin" && draft.id && (
+                            <ActionPopover
+                              icon="more"
+                              label={tr("User options")}
+                              className="people-user-more"
+                              disabled={busy}
+                              actions={[
+                                {
+                                  id: "delete",
+                                  label: tr("Delete"),
+                                  icon: "trash",
+                                  disabled: draft.id === current.id,
+                                  choose: () => void deleteUser(draft),
+                                },
+                              ]}
+                            />
+                          )}
+                        </div>
                       </div>
                       <fieldset disabled={busy}>
                         <fieldset disabled={protectedAccount}>
@@ -649,20 +726,6 @@ export function People({
                             {tr("Create a group in Groups to assign people.")}
                           </p>
                         )}
-                        <div className="people-user-actions">
-                          <button>{tr("Save user")}</button>
-                          {current?.userType === "Admin" && draft.id && (
-                            <button
-                              type="button"
-                              className="secondary"
-                              disabled={draft.id === current.id}
-                              onClick={() => void deleteUser(draft)}
-                            >
-                              <AppIcon name="trash" />
-                              {tr("Delete user")}
-                            </button>
-                          )}
-                        </div>
                       </fieldset>
                     </form>
                   ) : selected &&

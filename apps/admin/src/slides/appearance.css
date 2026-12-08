@@ -65,7 +65,7 @@ html:has(.slides-console[data-appearance="light"]) {
   background: var(--control);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   min-height: var(--button-min-height);
   box-shadow: none;
 }
@@ -87,10 +87,10 @@ html:has(.slides-console[data-appearance="light"]) {
 }
 .slides-app[data-appearance]
   :is(input:not([type="checkbox"]), select, textarea) {
-  background: var(--control);
+  background-color: var(--control);
   color: var(--ink);
   border-color: var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   accent-color: var(--cue);
 }
 .slides-app[data-appearance] a {
@@ -231,7 +231,7 @@ html:has(.slides-console[data-appearance="light"]) {
   color: #25884a;
 }
 .slides-app[data-appearance="dark"] .toolbar-connection.connected {
-  color: #65d88b;
+  color: var(--connected-green);
 }
 .toolbar-connection.disconnected {
   color: var(--muted);
@@ -288,7 +288,7 @@ html:has(.slides-console[data-appearance="light"]) {
   color: #fff;
   background: #111e;
   border: 1px solid #777;
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
 }
 .slides-app[data-appearance] .audience-popout {
   z-index: 10;
@@ -653,7 +653,7 @@ html:has(.slides-console[data-appearance="light"]) {
 }
 .slides-app[data-appearance] .live-preview {
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   overflow: hidden;
 }
 
@@ -669,7 +669,7 @@ html:has(.slides-console[data-appearance="light"]) {
   gap: 8px;
   text-align: center;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   background: var(--control);
 }
 .order-item-dragging {
@@ -859,7 +859,7 @@ html:has(.slides-console[data-appearance="light"]) {
   place-items: center;
   flex: 0 0 36px;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   background: var(--control);
 }
 .slides-console .account-toolbar {
@@ -892,7 +892,7 @@ html:has(.slides-console[data-appearance="light"]) {
 .slides-app[data-appearance] .editor-preview > .slide-canvas {
   outline: 1px solid var(--line);
   outline-offset: -1px;
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
 }
 .slides-app[data-appearance] .theme-list {
   padding: 0;

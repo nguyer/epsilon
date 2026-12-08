@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   keys,
   musicalKeyLabel,
@@ -9,7 +9,7 @@ import {
   type Resource,
 } from "@church/music-model";
 import { TagEditor, type ChangeLibraryTag } from "./TagEditor";
-import { AppIcon } from "./AppIcon";
+import { ActionPopover } from "./SidebarItemMenu";
 import { t as tr } from "./i18n";
 import { ResourceList, type ResourceAction } from "./ResourceList";
 import type { UploadProgress } from "./resource-uploads";
@@ -37,6 +37,7 @@ export function ArrangementResources({
   action,
   upload,
   changeTag,
+  renderStemSettings,
   pad = false,
 }: {
   arrangement: Pick<
@@ -48,10 +49,10 @@ export function ArrangementResources({
   action?: ResourceAction;
   upload?: UploadArrangementResources;
   changeTag?: ChangeLibraryTag;
+  renderStemSettings?: (key: MusicalKey) => ReactNode;
 }) {
   const [selected, setSelected] = useState<MusicalKey>();
   const [newKey, setNewKey] = useState<MusicalKey>();
-  const [addingKey, setAddingKey] = useState(false);
   const [kind, setKind] = useState<Resource["kind"]>(pad ? "stem" : "pdf");
   const used = new Set(
     arrangement.resources.map(
@@ -69,120 +70,124 @@ export function ArrangementResources({
         ? arrangement.musicalKey
         : visibleKeys[0];
   const usedLabels = new Set([...used].map(musicalKeyLabel));
-  const unusedKeys = selectableKeys.filter((key) => !usedLabels.has(key));
+  const unusedKeys = selectableKeys.filter(
+    (key) => key !== "G#" && !usedLabels.has(key),
+  );
   const visible = arrangement.resources.filter(
     (file) =>
       file.kind === kind &&
       (file.musicalKey ?? arrangement.musicalKey) === musicalKey,
   );
   return (
-    <section className="resources arrangement-resources">
-      <h4>{tr("Keys (tonalities)")}</h4>
-      <div className="arrangement-tabs resource-key-tabs">
-        <WorkspaceTabs
-          items={visibleKeys.map((key) => ({
-            id: key,
-            label: musicalKeyLabel(key),
-          }))}
-          value={musicalKey ?? ""}
-          choose={(key) => setSelected(musicalKeyInput.parse(key))}
-          disabled={busy}
-          label={tr("Resource keys")}
-        />
-        {upload && unusedKeys.length > 0 && (
-          <button
-            type="button"
-            className="secondary arrangement-add"
-            title={tr("Add key")}
-            aria-label={tr("Add key")}
-            aria-expanded={addingKey}
-            data-no-press-feedback
+    <section className="arrangement-resources">
+      <h4 className="resource-section-heading">{tr("Keys (tonalities)")}</h4>
+      <div className="keyed-resources">
+        <div className="arrangement-tabs resource-key-tabs">
+          <WorkspaceTabs
+            items={visibleKeys.map((key) => ({
+              id: key,
+              label: musicalKeyLabel(key),
+            }))}
+            value={musicalKey ?? ""}
+            choose={(key) => setSelected(musicalKeyInput.parse(key))}
             disabled={busy}
-            onClick={() => setAddingKey((open) => !open)}
-          >
-            <AppIcon name="add" />
-          </button>
-        )}
-      </div>
-      {addingKey && (
-        <label className="resource-new-key">
-          {tr("Resource key")}
-          <select
-            value=""
-            disabled={busy}
-            onChange={(event) => {
-              const key = musicalKeyInput.safeParse(event.target.value);
-              if (!key.success) return;
-              setNewKey(key.data);
-              setSelected(key.data);
-              setAddingKey(false);
-            }}
-          >
-            <option value="">{tr("Choose a key")}</option>
-            {unusedKeys.map((key) => (
-              <option key={key}>{key}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      {!pad && musicalKey && (
-        <div className="resource-key-tags">
-          <TagEditor
-            key={musicalKey}
-            tags={arrangement.keyTags?.[musicalKey]}
-            label={tr("Add tag for key {v0}", {
-              v0: musicalKeyLabel(musicalKey),
-            })}
-            target={{ arrangementId: arrangement.id, musicalKey }}
-            disabled={busy}
-            change={changeTag}
+            label={tr("Resource keys")}
           />
+          {upload && unusedKeys.length > 0 && (
+            <ActionPopover
+              icon="add"
+              label={tr("Add key")}
+              className="arrangement-add"
+              disabled={busy}
+              actions={unusedKeys.map((key) => ({
+                id: key,
+                label: key,
+                choose: () => {
+                  setNewKey(key);
+                  setSelected(key);
+                },
+              }))}
+            />
+          )}
         </div>
-      )}
-      {(!pad || musicalKey) && <h4>{tr(pad ? "Pad parts" : "Resources")}</h4>}
-      {!pad && (
-        <WorkspaceTabs
-          items={types.map(({ id, label }) => ({ id, label: tr(label) }))}
-          value={kind}
-          choose={(id) => {
-            const type = types.find((type) => type.id === id);
-            if (type) setKind(type.id);
-          }}
-          disabled={busy}
-          label={tr("Resource type")}
-        />
-      )}
-      {upload && pad && !musicalKey && (
-        <p>{tr("Add a key to upload pad parts.")}</p>
-      )}
-      {upload && musicalKey && (
-        <ResourceUpload
-          key={[musicalKey, kind].join(":")}
-          musicalKey={musicalKey}
-          kind={kind}
-          busy={busy}
-          upload={upload}
-        />
-      )}
-      {action ? (
-        <ResourceList
-          resources={visible}
-          trashed={arrangement.trashedResources ?? []}
-          assignPart={!pad}
-          busy={busy}
-          action={action}
-        />
-      ) : (
-        visible.map((resource) => (
-          <a
-            key={resource.id}
-            className="resource"
-            href={"/api/resources/" + resource.id}
-          >
-            {resource.name}
-          </a>
-        ))
-      )}
+        <div className="keyed-resources-body">
+          {!pad && musicalKey && (
+            <div className="resource-key-tags">
+              <TagEditor
+                key={musicalKey}
+                tags={arrangement.keyTags?.[musicalKey]}
+                label={tr("Add tag for key {v0}", {
+                  v0: musicalKeyLabel(musicalKey),
+                })}
+                target={{ arrangementId: arrangement.id, musicalKey }}
+                disabled={busy}
+                change={changeTag}
+              />
+            </div>
+          )}
+          {(!pad || musicalKey) && (
+            <h4 className="resource-section-heading">
+              {tr(pad ? "Pad parts" : "Resources")}
+            </h4>
+          )}
+          <div className={pad ? undefined : "resource-type-panel"}>
+            {!pad && (
+              <div className="arrangement-tabs">
+                <WorkspaceTabs
+                  items={types.map(({ id, label }) => ({
+                    id,
+                    label: tr(label),
+                  }))}
+                  value={kind}
+                  choose={(id) => {
+                    const type = types.find((type) => type.id === id);
+                    if (type) setKind(type.id);
+                  }}
+                  disabled={busy}
+                  label={tr("Resource type")}
+                />
+              </div>
+            )}
+            <div className={pad ? undefined : "resource-type-body"}>
+              {upload && pad && !musicalKey && (
+                <p>{tr("Add a key to upload pad parts.")}</p>
+              )}
+              {!pad &&
+                kind === "stem" &&
+                musicalKey &&
+                renderStemSettings?.(musicalKey)}
+              {upload && musicalKey && (
+                <ResourceUpload
+                  key={[musicalKey, kind].join(":")}
+                  musicalKey={musicalKey}
+                  kind={kind}
+                  busy={busy}
+                  upload={upload}
+                />
+              )}
+              {action ? (
+                <ResourceList
+                  resources={visible}
+                  trashed={arrangement.trashedResources ?? []}
+                  assignPart={!pad}
+                  busy={busy}
+                  action={action}
+                />
+              ) : (
+                visible.map((resource) => (
+                  <a
+                    key={resource.id}
+                    className="resource"
+                    href={"/api/resources/" + resource.id}
+                  >
+                    {resource.name}
+                  </a>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
   );
 }
@@ -198,94 +203,105 @@ function ResourceUpload({
   busy: boolean;
   upload: UploadArrangementResources;
 }) {
-  const [files, setFiles] = useState<File[]>([]);
-  const [progress, setProgress] = useState<UploadProgress | null>(null);
+  const [failed, setFailed] = useState<File[]>([]);
+  const [progress, setProgress] = useState<Pick<
+    UploadProgress,
+    "index" | "total"
+  > | null>(null);
+  const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
+  const uploading = useRef(false);
+
+  async function startUpload(files: File[]) {
+    if (busy || uploading.current || !files.length) return;
+    uploading.current = true;
+    setProgress({ index: 1, total: files.length });
+    setFailed([]);
+    setError("");
+    try {
+      setFailed(await upload(files, { kind, musicalKey }, setProgress));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : tr("Upload failed."));
+    } finally {
+      uploading.current = false;
+      setProgress(null);
+    }
+  }
+
   return (
-    <form
-      className="resource-upload"
-      onSubmit={async (event) => {
+    <div
+      className="resource-drop"
+      data-dragging={dragging}
+      onDragEnter={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
-        if (busy || !files.length || progress) return;
-        try {
-          setFiles(await upload(files, { kind, musicalKey }, setProgress));
-        } finally {
-          setProgress(null);
-          if (input.current) input.current.value = "";
-        }
+        dragDepth.current++;
+        if (!busy && !uploading.current) setDragging(true);
+      }}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect =
+          busy || uploading.current ? "none" : "copy";
+      }}
+      onDragLeave={() => {
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (!dragDepth.current) setDragging(false);
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        void startUpload(Array.from(event.dataTransfer.files));
       }}
     >
-      <div
-        className="resource-drop"
-        data-dragging={dragging}
-        onDragEnter={(event) => {
-          if (!event.dataTransfer.types.includes("Files")) return;
-          event.preventDefault();
-          dragDepth.current++;
-          if (!busy) setDragging(true);
-        }}
-        onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes("Files")) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = busy ? "none" : "copy";
-        }}
-        onDragLeave={() => {
-          dragDepth.current = Math.max(0, dragDepth.current - 1);
-          if (!dragDepth.current) setDragging(false);
-        }}
-        onDrop={(event) => {
-          if (!event.dataTransfer.types.includes("Files")) return;
-          event.preventDefault();
-          dragDepth.current = 0;
-          setDragging(false);
-          if (busy) return;
-          const dropped = Array.from(event.dataTransfer.files);
-          if (dropped.length) {
-            setFiles(dropped);
-            if (input.current) input.current.value = "";
-          }
-        }}
-      >
-        <span>{tr("Drop files here")}</span>
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy}
-          onClick={() => input.current?.click()}
-        >
-          {tr("Choose files")}
-        </button>
-        <input
-          ref={input}
-          type="file"
-          hidden
-          multiple
-          disabled={busy}
-          accept={kind === "pdf" ? ".pdf" : ".wav,.mp3,.flac,.m4a,.ogg,.oga"}
-          onChange={(event) => {
-            if (event.target.files?.length)
-              setFiles(Array.from(event.target.files));
-          }}
-        />
-      </div>
-      {files.length > 0 && (
-        <ul className="upload-file-list" aria-label={tr("Files to upload")}>
-          {files.map((file, index) => (
-            <li key={[file.name, index].join(":")}>{file.name}</li>
-          ))}
-        </ul>
+      {progress ? (
+        <span role="status">
+          {tr("Uploading {v0} of {v1} files", {
+            v0: progress.index,
+            v1: progress.total,
+          })}
+        </span>
+      ) : (
+        <>
+          <span>{tr("Drop files here")}</span>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => input.current?.click()}
+          >
+            {tr("Choose files")}
+          </button>
+          {!!failed.length && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void startUpload(failed)}
+            >
+              {tr("Retry")}
+            </button>
+          )}
+          {error && <span role="alert">{error}</span>}
+        </>
       )}
-      {progress && (
-        <p role="status">
-          {tr("Uploading")} {progress.index} {tr("of")} {progress.total}:{" "}
-          {progress.name}
-        </p>
-      )}
-      <button disabled={busy || !files.length || !!progress}>
-        {progress ? tr("Uploading…") : tr("Upload")}
-      </button>
-    </form>
+      <input
+        ref={input}
+        type="file"
+        hidden
+        multiple
+        disabled={busy || !!progress}
+        accept={kind === "pdf" ? ".pdf" : ".wav,.mp3,.flac,.m4a,.ogg,.oga"}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          void startUpload(files);
+        }}
+      />
+    </div>
   );
 }

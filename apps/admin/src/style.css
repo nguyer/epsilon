@@ -2,7 +2,9 @@
   -webkit-tap-highlight-color: transparent;
   --press-shade: rgb(0 0 0 / 16%);
   --button-min-height: 36px;
+  --ui-radius: 6px;
   --square-checkbox-size: 22px;
+  --connected-green: #65d88b;
   --button-padding: 5px 12px;
 }
 [data-appearance="dark"] {
@@ -93,8 +95,10 @@ input[type="range"] {
   accent-color: #245c4d;
 }
 .resource-row {
-  border-bottom: 1px solid #dce4dc;
   padding: 12px 0;
+}
+.resource-rows > .resource-row:not(:last-child) {
+  border-bottom: 1px solid var(--line, #dce4dc);
 }
 .resource-edit {
   display: flex;
@@ -209,7 +213,7 @@ textarea,
 select {
   font: inherit;
   font-size: 14px;
-  background: white;
+  background-color: white;
   border: 1px solid #cdd8d1;
   border-radius: 6px;
   padding: 10px;
@@ -377,7 +381,7 @@ article {
   min-height: 40px;
   font-size: 14px;
   line-height: 20px;
-  padding: 9px 10px;
+  padding-block: 9px;
 }
 .planner-form input:is([type="date"], [type="time"]) {
   -webkit-appearance: none;
@@ -691,7 +695,7 @@ input[type="checkbox"][data-square-checkbox] {
   padding: 0;
   margin: 0;
   border: 1.5px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--ui-radius);
   background: var(--control);
 }
 

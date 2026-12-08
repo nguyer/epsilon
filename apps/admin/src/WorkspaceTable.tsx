@@ -1,19 +1,115 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AppIcon } from "./AppIcon";
 import { appLinkTarget, followAppLink, openAppRoute } from "./routes";
-import { t as tr } from "./i18n";
+import { getLanguage, t as tr } from "./i18n";
+
+export type WorkspaceNameFilter = [
+  value: string,
+  setValue: (value: string) => void,
+];
+
+export function searchText(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase(getLanguage());
+}
+
+export function matchesWorkspaceName(name: string, filter: string) {
+  return searchText(name).includes(searchText(filter.trim()));
+}
+
+export function WorkspaceNameSearch({
+  filter,
+}: {
+  filter: WorkspaceNameFilter;
+}) {
+  const [value, setValue] = filter;
+  return (
+    <input
+      className="workspace-name-search"
+      type="search"
+      aria-label={tr("Filter by name")}
+      placeholder={tr("Filter by name")}
+      value={value}
+      onChange={(event) => setValue(event.target.value)}
+    />
+  );
+}
+
+type SortableHeading = {
+  key: string;
+  label: string;
+  direction?: "ascending" | "descending";
+  select: () => void;
+};
+
+export function useWorkspaceSort<Key extends string>(
+  initialKey: Key,
+  initiallyDescending = false,
+) {
+  const [sort, setSort] = useState({
+    key: initialKey,
+    descending: initiallyDescending,
+  });
+  const collator = new Intl.Collator(getLanguage(), {
+    sensitivity: "base",
+    numeric: true,
+  });
+  return {
+    heading(key: Key, label: string): SortableHeading {
+      return {
+        key,
+        label,
+        direction:
+          sort.key === key
+            ? sort.descending
+              ? "descending"
+              : "ascending"
+            : undefined,
+        select: () =>
+          setSort((previous) => ({
+            key,
+            descending:
+              previous.key === key
+                ? !previous.descending
+                : key === initialKey && initiallyDescending,
+          })),
+      };
+    },
+    rows<Row>(
+      rows: Row[],
+      value: (row: Row, key: Key) => string | number | null,
+    ) {
+      return rows
+        .map((row) => ({ row, sortValue: value(row, sort.key) }))
+        .sort(({ sortValue: left }, { sortValue: right }) => {
+          if (left === null || right === null)
+            return Number(left === null) - Number(right === null);
+          const order =
+            typeof left === "number" && typeof right === "number"
+              ? left - right
+              : collator.compare(String(left), String(right));
+          return sort.descending ? -order : order;
+        })
+        .map(({ row }) => row);
+    },
+  };
+}
 
 export function WorkspaceList({
   label,
   children,
   add,
   tools,
+  nameFilter,
   busy,
 }: {
   label: string;
   children: ReactNode;
   add?: { label: string; href: string };
   tools?: ReactNode;
+  nameFilter?: WorkspaceNameFilter;
   busy?: boolean;
 }) {
   return (
@@ -22,7 +118,21 @@ export function WorkspaceList({
       aria-label={label}
       aria-busy={busy}
     >
-      <WorkspaceListHeader label={label} add={add} tools={tools} busy={busy} />
+      <WorkspaceListHeader
+        label={label}
+        add={add}
+        tools={
+          nameFilter ? (
+            <>
+              {tools}
+              <WorkspaceNameSearch filter={nameFilter} />
+            </>
+          ) : (
+            tools
+          )
+        }
+        busy={busy}
+      />
       <div className="song-library-table-scroll" tabIndex={0}>
         {children}
       </div>
@@ -71,7 +181,7 @@ export function WorkspaceTable({
   className,
 }: {
   label: string;
-  headings: string[];
+  headings: (string | SortableHeading)[];
   children: ReactNode;
   empty?: string;
   className?: string;
@@ -85,11 +195,28 @@ export function WorkspaceTable({
     >
       <thead>
         <tr>
-          {headings.map((heading) => (
-            <th key={heading} scope="col">
-              {heading}
-            </th>
-          ))}
+          {headings.map((heading) =>
+            typeof heading === "string" ? (
+              <th key={heading} scope="col">
+                {heading}
+              </th>
+            ) : (
+              <th key={heading.key} scope="col" aria-sort={heading.direction}>
+                <button type="button" onClick={heading.select}>
+                  {heading.label}
+                  {heading.direction && (
+                    <AppIcon
+                      name={
+                        heading.direction === "descending"
+                          ? "chevronDown"
+                          : "chevronUp"
+                      }
+                    />
+                  )}
+                </button>
+              </th>
+            ),
+          )}
         </tr>
       </thead>
       <tbody>
@@ -106,9 +233,11 @@ export function WorkspaceTable({
 
 export function WorkspaceRecordLink({
   href,
+  icon,
   children,
 }: {
   href: string;
+  icon?: string;
   children: ReactNode;
 }) {
   return (
@@ -117,6 +246,7 @@ export function WorkspaceRecordLink({
       href={href}
       onClick={(event) => followAppLink(event, false)}
     >
+      {icon && <AppIcon name={icon} />}
       {children}
     </a>
   );
@@ -126,17 +256,22 @@ export function WorkspaceBack({
   href,
   label,
   beforeNavigate,
+  disabled = false,
 }: {
   href: string;
   label: string;
   beforeNavigate?: () => Promise<boolean>;
+  disabled?: boolean;
 }) {
   return (
     <a
-      className="workspace-back secondary song-library-back"
-      href={href}
+      className="workspace-back"
+      href={disabled ? undefined : href}
+      role={disabled ? "link" : undefined}
+      aria-disabled={disabled || undefined}
       aria-label={tr("Back to {v0}", { v0: label })}
       onClick={(event) => {
+        if (disabled) return;
         const path = appLinkTarget(event, false);
         if (!path) return;
         event.preventDefault();

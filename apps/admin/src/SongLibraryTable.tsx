@@ -1,7 +1,7 @@
 import type { SongLibraryEntry } from "@church/music-model";
 import { AlbumArtwork } from "./AlbumArtwork";
 import { AppIcon } from "./AppIcon";
-import { WorkspaceListHeader } from "./WorkspaceTable";
+import { searchText, WorkspaceListHeader } from "./WorkspaceTable";
 import { LibraryTagChip } from "./LibraryTagChip";
 import { getLanguage, t as tr } from "./i18n";
 import { followAppLink, openAppRoute } from "./routes";
@@ -35,13 +35,6 @@ export function formatSongDuration(seconds: number | null) {
   return seconds === null
     ? ""
     : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-}
-
-function searchText(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase();
 }
 
 function calendarCutoff(days: number) {
@@ -175,55 +168,55 @@ export function SongLibraryTable({
         label={tr(trash ? "Trashed songs" : "Songs")}
         add={add}
         busy={busy}
+        tools={
+          <>
+            <select
+              className="song-library-time-filter"
+              aria-label={tr("Not scheduled within")}
+              value={days}
+              onChange={(event) =>
+                updateView({
+                  unscheduledDays:
+                    event.target.value === "0" ? "" : event.target.value,
+                })
+              }
+            >
+              <option value={0}>{tr("Not scheduled within")}</option>
+              {recencyOptions.map((days) => (
+                <option key={days} value={days}>
+                  {tr("Not scheduled within {v0} days", { v0: days })}
+                </option>
+              ))}
+            </select>
+            <input
+              className="workspace-name-search"
+              type="search"
+              aria-label={tr("Find a song")}
+              placeholder={tr("Title, author, or tag")}
+              value={query}
+              onChange={(event) =>
+                updateView({ q: event.target.value }, "replace")
+              }
+            />
+          </>
+        }
       />
-      <div className="song-library-toolbar song-library-filters">
-        <label>
-          {tr("Find a song")}
-          <input
-            type="search"
-            value={query}
-            onChange={(event) =>
-              updateView({ q: event.target.value }, "replace")
-            }
-            placeholder={tr("Title, author, or tag")}
-          />
-        </label>
-        <label>
-          {tr("Not scheduled within")}
-          <select
-            value={days}
-            onChange={(event) =>
-              updateView({
-                unscheduledDays:
-                  event.target.value === "0" ? "" : event.target.value,
-              })
-            }
-          >
-            <option value={0}>{tr("Any time")}</option>
-            {recencyOptions.map((days) => (
-              <option key={days} value={days}>
-                {tr("Last {v0} days", { v0: days })}
-              </option>
-            ))}
-          </select>
-        </label>
-        {activeFilters.length > 0 && (
-          <div className="song-library-filter-chips song-library-tags">
-            {activeFilters.map(({ key, label }) => (
-              <button
-                key={key}
-                type="button"
-                className="library-tag-chip"
-                aria-label={tr("Clear filter {v0}", { v0: label })}
-                onClick={() => updateView({ [key]: "" })}
-              >
-                {label}
-                <AppIcon name="close" />
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      {activeFilters.length > 0 && (
+        <div className="song-library-toolbar song-library-tags">
+          {activeFilters.map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              className="library-tag-chip"
+              aria-label={tr("Clear filter {v0}", { v0: label })}
+              onClick={() => updateView({ [key]: "" })}
+            >
+              {label}
+              <AppIcon name="close" />
+            </button>
+          ))}
+        </div>
+      )}
       <div className="song-library-table-scroll" aria-busy={busy} tabIndex={0}>
         <table
           className="song-library-table"

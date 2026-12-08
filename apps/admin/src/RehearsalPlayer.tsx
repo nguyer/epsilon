@@ -1,3 +1,4 @@
+import { multitrackGainDb } from "./musician/chart-music";
 import { t as tr } from "./i18n";
 import {
   useEffect,
@@ -324,7 +325,12 @@ export function RehearsalPlayer({
         ? { ...preferences, defaults: latestDefaults.current }
         : preferences;
       const settings = mixForOutputs(stems, resolved, player.outputChannels);
-      player.setArrangementLevel(arrangement.playbackGainDb ?? 0);
+      player.setArrangementLevel(
+        multitrackGainDb(
+          arrangement,
+          audioMode === "stems" ? stems[0] : undefined,
+        ),
+      );
       player.applyMix(
         settings,
         Object.fromEntries(

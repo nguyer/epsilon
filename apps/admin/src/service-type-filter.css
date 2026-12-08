@@ -28,7 +28,7 @@
   padding: 7px;
   background: var(--control);
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   color: var(--ink);
 }
 .service-filter-heading > .service-type-filter-toggle .app-icon {
@@ -60,7 +60,7 @@
   margin: 8px 0 0;
   padding: 4px 10px 8px;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--ui-radius);
   background: var(--control);
   min-width: 0;
 }
