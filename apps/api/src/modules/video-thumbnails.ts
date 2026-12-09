@@ -16,6 +16,7 @@ export function createVideoThumbnails(
   },
   source: (
     video: Video,
+    signal: AbortSignal,
   ) => Promise<{ path: string; release: () => Promise<void> }> = async (
     video,
   ) => ({
@@ -24,14 +25,20 @@ export function createVideoThumbnails(
   }),
 ) {
   const running = new Map<string, Promise<string>>();
-  const waiting: (() => void)[] = [];
+  const waiting: { run(): void; reject(error: Error): void }[] = [];
+  const controllers = new Set<AbortController>();
+  let stopping = false;
   let active = 0;
   async function generate(video: Video, destination: string) {
     const folder = join(directory, "thumbnails");
-    await mkdir(folder, { recursive: true });
     const temporary = join(folder, `${video.id}.${randomUUID()}.tmp`);
-    const input = await source(video);
+    const controller = new AbortController();
+    controllers.add(controller);
+    let input: { path: string; release(): Promise<void> } | undefined;
     try {
+      await mkdir(folder, { recursive: true });
+      controller.signal.throwIfAborted();
+      input = await source(video, controller.signal);
       await execute(
         "ffmpeg",
         [
@@ -68,7 +75,12 @@ export function createVideoThumbnails(
           "-y",
           temporary,
         ],
-        { timeout: 20000, killSignal: "SIGKILL", maxBuffer: 128 * 1024 },
+        {
+          timeout: 20000,
+          killSignal: "SIGKILL",
+          maxBuffer: 128 * 1024,
+          signal: controller.signal,
+        },
       );
       const file = await stat(temporary);
       if (!file.size) throw new Error("Video thumbnail unavailable.");
@@ -76,31 +88,45 @@ export function createVideoThumbnails(
       return destination;
     } finally {
       await unlink(temporary).catch(() => {});
-      await input.release();
+      await input?.release();
+      controllers.delete(controller);
     }
   }
   function pump() {
-    while (active < 2 && waiting.length) {
+    while (!stopping && active < 2 && waiting.length) {
       active++;
-      waiting.shift()!();
+      waiting.shift()!.run();
     }
   }
   return {
+    async close() {
+      stopping = true;
+      for (const job of waiting.splice(0))
+        job.reject(new Error("Thumbnail service is stopping"));
+      for (const controller of controllers) controller.abort();
+      await Promise.allSettled([...running.values()]);
+    },
     get(video: Video): Promise<string> {
+      if (stopping)
+        return Promise.reject(new Error("Thumbnail service is stopping"));
       const existing = running.get(video.id);
       if (existing) return existing;
       const destination = join(directory, "thumbnails", `${video.id}.jpg`);
       const promise = (async () => {
         const cached = await stat(destination).catch(() => null);
+        if (stopping) throw new Error("Thumbnail service is stopping");
         if (cached?.size) return destination;
         return new Promise<string>((resolve, reject) => {
-          waiting.push(() => {
-            void generate(video, destination)
-              .then(resolve, reject)
-              .finally(() => {
-                active--;
-                pump();
-              });
+          waiting.push({
+            reject,
+            run: () => {
+              void generate(video, destination)
+                .then(resolve, reject)
+                .finally(() => {
+                  active--;
+                  pump();
+                });
+            },
           });
           pump();
         });

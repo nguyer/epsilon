@@ -50,7 +50,65 @@
               "pattern": "^[1-9][0-9]*$"
             }
           ]
+        },
+        "credentials": {
+          "enum": ["secret", "default"]
         }
+      }
+    },
+    "media": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": ["persistent", "ephemeral"]
+        },
+        "sizeLimit": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "shutdown": {
+      "type": "object",
+      "properties": {
+        "delaySeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
+        },
+        "gracePeriodSeconds": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 1800
+        }
+      }
+    },
+    "podAnnotations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
       }
     }
   }

@@ -1,4 +1,7 @@
+{{- if and (eq .Values.media.type "ephemeral") (ne .Values.storage.driver "s3") }}{{ fail "Ephemeral media requires S3 storage" }}{{ end -}}
+{{- if and (eq .Values.media.type "ephemeral") .Values.media.existingClaim }}{{ fail "Ephemeral media cannot use an existing PVC" }}{{ end -}}
 {{- if ne (int .Values.replicaCount) 1 }}{{ fail "Epsilon supports exactly one replica" }}{{ end -}}
+{{- if le (int .Values.shutdown.gracePeriodSeconds) (add (int .Values.shutdown.delaySeconds) (int .Values.shutdown.timeoutSeconds)) }}{{ fail "Shutdown grace period must exceed drain delay plus timeout" }}{{ end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,14 +15,18 @@ spec:
     matchLabels: {{- include "epsilon.labels" . | nindent 6 }}
   template:
     metadata:
+      {{- with .Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
       labels: {{- include "epsilon.labels" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      serviceAccountName: {{ include "epsilon.serviceAccount" . }}
       securityContext: {{- include "epsilon.podSecurity" . | nindent 8 }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
-      terminationGracePeriodSeconds: 60
+      terminationGracePeriodSeconds: {{ .Values.shutdown.gracePeriodSeconds }}
       containers:
         - name: epsilon
           image: {{ include "epsilon.image" . | quote }}
@@ -47,6 +54,7 @@ spec:
               value: {{ .Values.storage.s3.prefix | quote }}
             - name: S3_FORCE_PATH_STYLE
               value: {{ .Values.storage.s3.forcePathStyle | quote }}
+            {{- if eq .Values.storage.credentials "secret" }}
             - name: S3_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
@@ -57,7 +65,18 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.storage.existingSecret | quote }}
                   key: S3_SECRET_ACCESS_KEY
+            - name: S3_SESSION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.storage.existingSecret | quote }}
+                  key: S3_SESSION_TOKEN
+                  optional: true
             {{- end }}
+            {{- end }}
+            - name: SHUTDOWN_DELAY_MS
+              value: {{ mul .Values.shutdown.delaySeconds 1000 | quote }}
+            - name: SHUTDOWN_TIMEOUT_MS
+              value: {{ mul .Values.shutdown.timeoutSeconds 1000 | quote }}
             - name: HOST
               value: 0.0.0.0
             - name: PORT
@@ -88,8 +107,13 @@ spec:
             - { name: temporary, mountPath: /tmp }
       volumes:
         - name: media
+          {{- if eq .Values.media.type "ephemeral" }}
+          emptyDir:
+            sizeLimit: {{ .Values.media.sizeLimit }}
+          {{- else }}
           persistentVolumeClaim:
             claimName: {{ .Values.media.existingClaim | default (include "epsilon.name" .) }}
+          {{- end }}
         - name: temporary
           emptyDir:
             sizeLimit: {{ .Values.temporaryStorage.sizeLimit }}

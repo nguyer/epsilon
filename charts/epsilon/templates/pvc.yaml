@@ -1,4 +1,4 @@
-{{- if not .Values.media.existingClaim }}
+{{- if and (eq .Values.media.type "persistent") (not .Values.media.existingClaim) }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

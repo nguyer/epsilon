@@ -128,8 +128,10 @@ export async function mediaLibrary(
         await rename(temporary, destination);
       });
     },
-    async (video) => materialize(storage, `projection/${video.id}`),
+    async (video, signal) =>
+      materialize(storage, `projection/${video.id}`, signal),
   );
+  app.addHook("preClose", () => thumbnails.close());
   app.get<{ Params: { id: string } }>(
     "/api/media/assets/:id/thumbnail",
     async (req, reply) => {

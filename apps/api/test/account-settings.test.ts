@@ -92,6 +92,21 @@ test(
         name: owner.name,
         password: "original-password-long",
       });
+      assert.equal((await call("GET", "/api/operations")).statusCode, 401);
+      assert.equal(
+        (await call("GET", "/api/operations", undefined, login.token))
+          .statusCode,
+        403,
+      );
+      const operations = await call(
+        "GET",
+        "/api/operations",
+        undefined,
+        admin.token,
+      );
+      assert.equal(operations.statusCode, 200);
+      assert.equal(operations.headers["cache-control"], "no-store");
+      assert.ok(operations.json().memory.rss > 0);
       const token = login.token,
         hash = (v: string) => createHash("sha256").update(v).digest("hex");
       for (const path of ["/api/auth/profile", "/api/auth/profile/photo"])
