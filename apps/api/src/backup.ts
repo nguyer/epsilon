@@ -54,29 +54,36 @@ export async function mediaInventory(
     await tx.execute(
       sql`set transaction isolation level repeatable read read only`,
     );
-    const library = await tx
-      .select({
-        key: resources.storageKey,
-        bytes: resources.bytes,
-        mime: resources.mime,
-      })
-      .from(resources);
-    const projection = await tx
-      .select({
-        id: mediaAssets.id,
-        bytes: mediaAssets.bytes,
-        mime: mediaAssets.mime,
-      })
-      .from(mediaAssets);
-    return [
-      ...library,
-      ...projection.map(({ id, ...entry }) => ({
-        key: `projection/${id}`,
-        ...entry,
-      })),
-    ].sort((a, b) => a.key.localeCompare(b.key));
+    return readMediaInventory(tx);
   });
 }
+// Also usable inside the exported snapshot transaction held by the backup CLI.
+export async function readMediaInventory(
+  tx: Pick<Database, "select">,
+): Promise<BackupManifest["media"]> {
+  const library = await tx
+    .select({
+      key: resources.storageKey,
+      bytes: resources.bytes,
+      mime: resources.mime,
+    })
+    .from(resources);
+  const projection = await tx
+    .select({
+      id: mediaAssets.id,
+      bytes: mediaAssets.bytes,
+      mime: mediaAssets.mime,
+    })
+    .from(mediaAssets);
+  return [
+    ...library,
+    ...projection.map(({ id, ...entry }) => ({
+      key: `projection/${id}`,
+      ...entry,
+    })),
+  ].sort((a, b) => a.key.localeCompare(b.key));
+}
+
 export async function verifyMediaInventory(
   storage: MediaStorage,
   entries: BackupManifest["media"],
