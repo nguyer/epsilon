@@ -37,6 +37,7 @@ import {
 } from "./media-upload";
 import { MediaBreadcrumbs } from "./MediaBreadcrumbs";
 import { MediaThumbnail } from "./MediaThumbnail";
+import { ActionPopover, type PopoverAction } from "./SidebarItemMenu";
 import "./people.css";
 import "./media-library.css";
 type Folder = { id: string; name: string; parentId: string | null };
@@ -683,21 +684,28 @@ export function MediaLibrary() {
                             )}
                           </small>
                         </div>
-                        <div className="media-row-actions">
-                          <button
-                            className="secondary"
-                            disabled={disabled}
-                            onClick={() => void restore([item])}
-                          >
-                            <SlidesIcon name="undo" />
-                            {tr("Restore")}
-                          </button>
-                          {iconButton(
-                            tr("Permanently delete {v0}", { v0: item.name }),
-                            "trash",
-                            () => open("purge", [item]),
-                          )}
-                        </div>
+                        <MediaItemActions
+                          name={item.name}
+                          disabled={disabled}
+                          actions={[
+                            {
+                              id: "restore",
+                              label: tr("Restore"),
+                              icon: "undo",
+                              showText: true,
+                              choose: () => void restore([item]),
+                            },
+                            {
+                              id: "purge",
+                              label: tr("Delete permanently"),
+                              title: tr("Permanently delete {v0}", {
+                                v0: item.name,
+                              }),
+                              icon: "trash",
+                              choose: () => open("purge", [item]),
+                            },
+                          ]}
+                        />
                       </div>
                     ))}
                     {!trash.items.length && (
@@ -774,40 +782,49 @@ export function MediaLibrary() {
                               </small>
                             )}
                           </div>
-                          <div
-                            className="media-row-actions"
-                            {...stopMediaControlDrag}
-                          >
-                            {asset && (
-                              <a
-                                draggable={false}
-                                className="media-icon-button secondary"
-                                href={mediaUrl(asset)}
-                                download={asset.name}
-                                title={tr("Download {v0}", { v0: asset.name })}
-                                aria-label={tr("Download {v0}", {
-                                  v0: asset.name,
-                                })}
-                              >
-                                <SlidesIcon name="download" />
-                              </a>
-                            )}
-                            {iconButton(
-                              tr("Rename {v0}", { v0: item.name }),
-                              "rename",
-                              () => open("rename", [item]),
-                            )}
-                            {iconButton(
-                              tr("Move {v0}", { v0: item.name }),
-                              "move",
-                              () => open("move", [item]),
-                            )}
-                            {iconButton(
-                              tr("Move {v0} to trash", { v0: item.name }),
-                              "trash",
-                              () => open("trash", [item]),
-                            )}
-                          </div>
+                          <MediaItemActions
+                            name={item.name}
+                            disabled={disabled}
+                            actions={[
+                              ...(asset
+                                ? [
+                                    {
+                                      id: "download",
+                                      label: tr("Download"),
+                                      title: tr("Download {v0}", {
+                                        v0: asset.name,
+                                      }),
+                                      icon: "download",
+                                      href: mediaUrl(asset),
+                                      download: asset.name,
+                                    },
+                                  ]
+                                : []),
+                              {
+                                id: "rename",
+                                label: tr("Rename"),
+                                title: tr("Rename {v0}", { v0: item.name }),
+                                icon: "edit",
+                                choose: () => open("rename", [item]),
+                              },
+                              {
+                                id: "move",
+                                label: tr("Move"),
+                                title: tr("Move {v0}", { v0: item.name }),
+                                icon: "move",
+                                choose: () => open("move", [item]),
+                              },
+                              {
+                                id: "trash",
+                                label: tr("Move to trash"),
+                                title: tr("Move {v0} to trash", {
+                                  v0: item.name,
+                                }),
+                                icon: "trash",
+                                choose: () => open("trash", [item]),
+                              },
+                            ]}
+                          />
                         </MediaDragRow>
                       );
                       return item.kind === "folder" ? (
@@ -975,5 +992,80 @@ export function MediaLibrary() {
         )}
       </DragOverlay>
     </DndContext>
+  );
+}
+
+type MediaItemAction = Extract<
+  PopoverAction,
+  { choose: () => void } | { href: string }
+> & {
+  icon: string;
+  title?: string;
+  showText?: boolean;
+};
+
+function MediaItemActions({
+  name,
+  disabled,
+  actions,
+}: {
+  name: string;
+  disabled: boolean;
+  actions: MediaItemAction[];
+}) {
+  return (
+    <div
+      className="media-file-actions"
+      {...stopMediaControlDrag}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <div className="media-row-actions">
+        {actions.map((action) => {
+          const title = action.title ?? action.label;
+          const icon = (
+            <SlidesIcon
+              name={action.icon === "edit" ? "rename" : action.icon}
+            />
+          );
+          return action.href !== undefined ? (
+            <a
+              key={action.id}
+              className="media-icon-button secondary"
+              href={action.href}
+              download={action.download}
+              draggable={false}
+              title={title}
+              aria-label={title}
+            >
+              {icon}
+            </a>
+          ) : (
+            <button
+              key={action.id}
+              type="button"
+              className={
+                action.showText ? "secondary" : "secondary media-icon-button"
+              }
+              title={title}
+              aria-label={title}
+              disabled={disabled}
+              onClick={action.choose}
+            >
+              {icon}
+              {action.showText && action.label}
+            </button>
+          );
+        })}
+      </div>
+      <div className="media-mobile-actions">
+        <ActionPopover
+          icon="more"
+          label={tr("Actions for {v0}", { v0: name })}
+          className="media-icon-button media-more-button"
+          disabled={disabled}
+          actions={actions}
+        />
+      </div>
+    </div>
   );
 }

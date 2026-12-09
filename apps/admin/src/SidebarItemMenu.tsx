@@ -10,7 +10,7 @@ export type PopoverAction = {
   disabled?: boolean;
 } & (
   | { choose: () => void; href?: never; submenu?: never }
-  | { href: string; choose?: never; submenu?: never }
+  | { href: string; download?: string; choose?: never; submenu?: never }
   | { submenu: PopoverAction[]; choose?: never; href?: never }
 );
 
@@ -177,7 +177,13 @@ function MenuItem({
   );
   if (href) {
     return (
-      <a className="menu-item" href={href} onClick={close}>
+      <a
+        className="menu-item"
+        href={href}
+        download={action.download}
+        draggable={action.download === undefined ? undefined : false}
+        onClick={close}
+      >
         {contents}
       </a>
     );

@@ -26,10 +26,16 @@ button.sidebar-item-more svg {
   margin: 0;
   min-width: 142px;
   max-width: min(280px, calc(100vw - 8px));
+  block-size: max-content;
   overflow: auto;
 }
+/* Keep rows at their content height when WebKit sizes a top-layer popover. */
 .sidebar-item-menu:popover-open {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+}
+.sidebar-item-menu > * {
+  flex: none;
 }
 .sidebar-item-submenu {
   max-height: calc(100dvh - 8px);

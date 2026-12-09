@@ -110,6 +110,17 @@
   gap: 6px;
   flex-shrink: 0;
 }
+.media-file-actions {
+  flex-shrink: 0;
+}
+.media-mobile-actions {
+  display: none;
+}
+.media-library .media-more-button .app-icon {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
 .media-library .media-icon-button {
   width: 36px;
   height: 36px;
@@ -138,14 +149,15 @@
   }
   .media-file-row {
     display: grid;
-    grid-template-columns: var(--square-checkbox-size) 44px minmax(0, 1fr);
+    grid-template-columns: var(--square-checkbox-size) 44px minmax(0, 1fr) 36px;
     padding: 12px;
     gap: 10px;
   }
-  .media-file-row > .media-row-actions {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: end;
+  .media-file-actions > .media-row-actions {
+    display: none;
+  }
+  .media-mobile-actions {
+    display: block;
   }
 }
 

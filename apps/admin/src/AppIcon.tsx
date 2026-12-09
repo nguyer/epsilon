@@ -22,6 +22,7 @@ const paths: Record<string, string> = {
   bible:
     "M6 3h14v18H6C2 21 2 16 6 16h14M3 18.5V6c0-2 1-3 3-3v13M13 6.5v6M11 8.5h4",
   filter: "M3 4h18l-7 8v7l-4 2v-9Z",
+  move: "M3 7V4h6l3 3h9v5M3 7v13h9M14 17h8M18 13l4 4-4 4",
   edit: "m16 3 5 5L8 21H3v-5ZM14 5l5 5",
   highlight: "m14 3 7 7-8 8H9l-3-3v-4zm-9 13-3 5h7l2-3M4 23h16",
   eraser:
