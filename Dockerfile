@@ -40,6 +40,16 @@ RUN pnpm build:web && mkdir /web && cp -a apps/admin/dist/. /web/
 
 FROM ${WEB_SOURCE} AS web
 
+# Opt-in recovery image; database tools do not enlarge the application image.
+FROM postgres:17-bookworm AS backup-tools
+RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 libatomic1 && rm -rf /var/lib/apt/lists/*
+COPY --from=manifests /usr/local/bin/node /usr/local/bin/node
+WORKDIR /app
+COPY --from=api-build /out/ ./
+ENV NODE_ENV=production MEDIA_DIR=/media
+USER 1000:1000
+ENTRYPOINT ["node", "dist/backup-cli.js"]
+
 FROM ${NODE_IMAGE} AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app

@@ -44,16 +44,41 @@ if (process.argv.includes("--verify")) {
     })
   ).token;
 } else {
+  const bootstrapped = process.env.SMOKE_ADMIN_PASSWORD;
   assert.equal(
     (await (await request("/api/auth/status")).json()).setup,
-    true,
-    "Smoke test must use a fresh database",
+    !bootstrapped,
+    "Smoke test must use a fresh database or the supplied bootstrap administrator",
   );
   state = {
-    name: "container-smoke",
+    name: bootstrapped ? "kubernetes-smoke" : "container-smoke",
     password: randomBytes(24).toString("hex"),
   };
-  token = (await json("/api/auth/register", state)).token;
+  if (bootstrapped) {
+    token = (
+      await json("/api/auth/login", {
+        name: state.name,
+        password: bootstrapped,
+      })
+    ).token;
+    assert.equal(
+      (
+        await fetch(base + "/api/songs", {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+      403,
+    );
+    await json("/api/auth/password", {
+      currentPassword: bootstrapped,
+      newPassword: state.password,
+      confirmPassword: state.password,
+    });
+    token = (await json("/api/auth/login", state)).token;
+    const operations = await (await request("/api/operations")).json();
+    assert.equal(operations.draining, false);
+    assert.ok(operations.memory.rss > 0);
+  } else token = (await json("/api/auth/register", state)).token;
   const song = await json("/api/songs", {
     title: "Container persistence check",
   });

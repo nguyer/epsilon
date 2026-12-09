@@ -95,7 +95,7 @@ jobs:
     name: Container smoke test (${{ matrix.arch }})
     needs: library
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
       packages: write
@@ -154,6 +154,36 @@ jobs:
         env:
           EPSILON_IMAGE: epsilon:ci
         run: bash scripts/smoke-compose.sh
+      - name: Build recovery tools and test a fresh database restore
+        if: matrix.arch == 'amd64'
+        run: |
+          docker build --target backup-tools --tag epsilon:backup-ci .
+          bash scripts/smoke-backup.sh
+      - name: Install Kubernetes test tools
+        if: matrix.arch == 'amd64'
+        run: |
+          curl -fsSLo kind-linux-amd64 https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
+          curl -fsSLo kind-linux-amd64.sha256sum https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64.sha256sum
+          sha256sum --check kind-linux-amd64.sha256sum
+          sudo install kind-linux-amd64 /usr/local/bin/kind
+          curl -fsSLO https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz
+          curl -fsSLO https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz.sha256sum
+          sha256sum --check helm-v3.17.3-linux-amd64.tar.gz.sha256sum
+          tar -xzf helm-v3.17.3-linux-amd64.tar.gz
+          sudo install linux-amd64/helm /usr/local/bin/helm
+      - name: Test Kubernetes install, upgrade, persistence, and shutdown
+        if: matrix.arch == 'amd64'
+        env:
+          EPSILON_IMAGE: epsilon:ci
+        run: bash scripts/smoke-kubernetes.sh
+      - name: Save Kubernetes failure diagnostics
+        if: failure() && matrix.arch == 'amd64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kubernetes-diagnostics
+          path: work/kubernetes-failure-*/
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Record image size
         env:
           ARCH: ${{ matrix.arch }}

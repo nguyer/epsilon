@@ -1,0 +1,55 @@
+name: Helm chart release
+on:
+  push:
+    tags: ["chart-v*"]
+  pull_request:
+    paths: ["charts/**", "scripts/test-helm.mjs", ".github/workflows/chart.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Helm
+        run: |
+          curl -fsSLO https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz
+          curl -fsSLO https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz.sha256sum
+          sha256sum --check helm-v3.17.3-linux-amd64.tar.gz.sha256sum
+          tar -xzf helm-v3.17.3-linux-amd64.tar.gz
+          sudo install linux-amd64/helm /usr/local/bin/helm
+      - run: helm lint charts/epsilon --set database.existingSecret=test
+      - run: pnpm test:helm
+      - name: Package versioned chart
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          IS_TAG: ${{ github.ref_type == 'tag' }}
+        run: |
+          version=$(helm show chart charts/epsilon | sed -n 's/^version: //p')
+          if [[ "$IS_TAG" == true && "$RELEASE_TAG" != "chart-v$version" ]]; then
+            echo 'Release tag must match Chart.yaml version' >&2; exit 1
+          fi
+          helm package charts/epsilon --destination work/chart
+          sha256sum work/chart/*.tgz > work/chart/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epsilon-helm-chart
+          path: work/chart/
+          if-no-files-found: error
+      - name: Publish chart to GHCR
+        if: startsWith(github.ref, 'refs/tags/chart-v')
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          helm push work/chart/epsilon-*.tgz "oci://ghcr.io/${GITHUB_REPOSITORY,,}/charts"

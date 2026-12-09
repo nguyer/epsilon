@@ -119,3 +119,59 @@ assert.notEqual(
 console.log(
   "Helm deployment, secrets, hooks, persistence, ingress, and invalid configuration checks passed.",
 );
+
+const identity = render(
+  "--set",
+  "storage.driver=s3",
+  "--set",
+  "storage.credentials=default",
+  "--set",
+  "storage.s3.region=us-east-1",
+  "--set",
+  "storage.s3.bucket=church",
+  "--set",
+  "serviceAccount.create=false",
+  "--set",
+  "serviceAccount.name=church-identity",
+  "--set",
+  "media.type=ephemeral",
+);
+const identityPod = identity.find((d) => d.kind === "Deployment").spec.template
+  .spec;
+assert.equal(identityPod.serviceAccountName, "church-identity");
+assert.equal(identityPod.automountServiceAccountToken, false);
+assert.ok(
+  !identityPod.containers[0].env.some((e) => e.name === "S3_SECRET_ACCESS_KEY"),
+);
+assert.equal(
+  identity.some(
+    (d) => d.kind === "ServiceAccount" || d.kind === "PersistentVolumeClaim",
+  ),
+  false,
+);
+assert.equal(
+  identityPod.volumes.find((v) => v.name === "media").emptyDir.sizeLimit,
+  "1Gi",
+);
+assert.equal(
+  docs.find((d) => d.kind === "ServiceAccount").automountServiceAccountToken,
+  false,
+);
+assert.notEqual(
+  spawnSync(helm, [...base, "--set", "media.type=ephemeral"]).status,
+  0,
+);
+console.log(
+  "Workload identity, static credentials, and safe ephemeral cache checks passed.",
+);
+
+assert.equal(pod.terminationGracePeriodSeconds, 60);
+assert.equal(app.env.find((e) => e.name === "SHUTDOWN_DELAY_MS").value, "5000");
+for (const setting of [
+  "shutdown.delaySeconds=-1",
+  "shutdown.timeoutSeconds=0",
+  "shutdown.gracePeriodSeconds=30",
+  "shutdown.delaySeconds=601",
+])
+  assert.notEqual(spawnSync(helm, [...base, "--set", setting]).status, 0);
+console.log("Shutdown deadlines and grace period validation passed.");

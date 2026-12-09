@@ -20,6 +20,9 @@ These settings are also available directly as environment variables:
 | `S3_PREFIX`                                | empty                   | Optional safe prefix ending in `/`, e.g. `church-a/`                          |
 | `S3_FORCE_PATH_STYLE`                      | `false`                 | Enable path-style addressing for compatible providers                         |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | SDK credential chain    | Supply together; use scoped credentials                                       |
+| `S3_SESSION_TOKEN`                         | unset                   | Optional session token with explicit temporary credentials                    |
+| `SHUTDOWN_DELAY_MS`                        | `0`                     | Drain window before closing connections; Helm defaults to 5000                |
+| `SHUTDOWN_TIMEOUT_MS`                      | `25000`                 | Maximum close duration after drain                                            |
 
 Boolean settings accept only `true` or `false`. S3 objects remain private; application
 authorization and existing public presentation routes continue handling access. Range
@@ -63,24 +66,98 @@ checksums before changing the driver. Rebuild thumbnails as needed. Switching th
 driver does not copy data automatically, and there is no dual-write mode. Test upload,
 download, byte ranges, thumbnails, and permanent deletion before reopening access.
 
-## Backup integration contract
+## Backup and recovery
 
-`apps/api/src/backup.ts` defines a versioned validated manifest, canonical media inventory,
-size verification, and a provider-independent `BackupProvider` contract. A provider must
-capture and restore PostgreSQL and original media together. This is an integration
-boundary; **no backup scheduler, archive provider, or database restore command is
-implemented**. Size verification is a preflight check, not checksum integrity validation.
+`backup.ts` retains the v1 provider integration interface. `backup-cli.ts` implements
+portable v2 artifacts: a custom-format PostgreSQL dump plus canonical media (including
+Trash), with SHA-256 checksums, byte counts and the application image identity. Photos
+and arrangement artwork are PostgreSQL binary data and are included in the dump.
+Thumbnails and temporary files are excluded. The manifest is written after the media;
+failed backups retain an `INCOMPLETE` marker and are refused by verification/restore.
+Checksums detect damage; protect the manifest against tampering separately.
 
-To build a consistent backup, stop writes and wait for uploads/thumbnail jobs to drain;
-capture a PostgreSQL dump and every canonical key from `mediaInventory`; verify hashes;
-record the database artifact reference and exact application image in the manifest.
-Include files in Trash. Retain the database schema migration journal. Exclude temporary
-files and regenerable thumbnails. Store encrypted copies off the instance with retention
-and access policies appropriate to the church. Verify recovery in an isolated namespace.
+**Stop all application writers and wait for shutdown before create or restore.** The
+`--quiesced` flag is your explicit assertion of this condition; the tool cannot stop other
+processes or revoke their credentials. Capture uses an exported repeatable-read database
+snapshot shared with `pg_dump`; quiescence also makes the media match that snapshot.
+Never back up an actively written filesystem/S3 prefix with this command.
 
-Restore to a fresh database and media location with the matching image. Validate manifest
-paths, sizes and hashes; restore database roles/permissions and media; run the expected
-migrations only after checking version compatibility. Verify readiness, authentication,
-media and permissions before routing traffic. Never assume Helm rollback reverses SQL
-migrations or that a retained PVC constitutes a backup. External provisioning, billing,
-distributed replication and private management code remain outside Epsilon.
+Build the optional recovery image (PostgreSQL 17 clients; the normal image remains small):
+
+```sh
+docker build --target backup-tools -t epsilon:backup-tools .
+```
+
+Run this as a controlled Job or one-off container with a protected env file containing
+`DATABASE_URL`, `MEDIA_DIR` and storage settings, a mounted source media volume when using
+filesystem storage, and a writable backup parent directory. The image runs as UID/GID
+1000; mounted paths must grant the needed access. Use an **absolute, new** artifact path.
+For example, with writers stopped and your mounts/network supplied by the operator:
+
+```sh
+# Filesystem example; use a protected env file and your actual Docker volume/network.
+docker run --rm --network YOUR_DATABASE_NETWORK --env-file backup.env \
+  -e MEDIA_DIR=/media -e APPLICATION_IMAGE=ghcr.io/nguyer/epsilon@sha256:YOUR_DIGEST \
+  --mount type=volume,src=YOUR_MEDIA_VOLUME,dst=/media,readonly \
+  --mount type=bind,src=/absolute/protected/backups,dst=/backup \
+  epsilon:backup-tools create /backup/church-2026-12-08 --quiesced
+```
+
+The tool never overwrites an existing artifact directory. Keep sufficient space for the
+full dump and originals. The PostgreSQL client must support your server version (17 or
+older for this image), and backup/restore URLs support TCP PostgreSQL with optional
+`sslmode`. Additional libpq TLS settings can be supplied through standard `PGSSL*`
+environment variables. Credentials stay out of command arguments. Database roles and
+privileges are managed externally; restore uses `--no-owner --no-privileges` so the restore
+role owns the recovered objects. This is a single application database backup, not a
+cluster/roles backup. Install required extensions on the target server first.
+
+Verification needs only the artifact mount, without database/media credentials:
+
+```sh
+docker run --rm --mount type=bind,src=/absolute/protected/backups,dst=/backup,readonly \
+  epsilon:backup-tools verify /backup/church-2026-12-08
+```
+
+Restore uses the same command shape with `restore PATH --quiesced`, the target database
+URL, and a new empty writable media directory or S3 prefix. It verifies every hash and
+rejects symlinks before checking the target. A fresh empty database and empty media
+location are mandatory. S3 restore additionally requires prefix-scoped `s3:ListBucket`;
+normal runtime GetObject/PutObject/DeleteObject permissions are unchanged. Do not allow
+other writers during recovery. Media uploads precede a transactional `pg_restore`.
+If any operation fails, leave traffic stopped and discard/reprovision the **new target**
+before retrying; partial media may remain. The tool does not drop databases or delete
+existing objects automatically.
+
+Store encrypted backup copies off the instance with retention and access policies
+appropriate to the church. Scheduling, encryption, remote artifact upload and retention
+remain infrastructure responsibilities. Test recovery in an isolated namespace using the
+recorded application image. Verify readiness, HTTPS authentication, binary data, media,
+permissions and migration compatibility before routing traffic. Never assume Helm
+rollback reverses migrations or that a retained PVC constitutes a backup.
+
+## Operational visibility and capacity
+
+Admin-only `GET /api/operations` returns process uptime/memory, draining status, active
+and completed request counts, failed/aborted counts, and mean/max request duration.
+It is uncached, excludes probe/operations traffic and resets on process restart. It is
+an operational diagnostic, not durable telemetry. Collect it through authenticated
+monitoring and combine it with PostgreSQL, CPU, disk/S3 and ingress metrics.
+
+To compare a disposable prototype under a realistic dataset, use a nonmutating API URL:
+
+```sh
+CAPACITY_CONCURRENCY=5 CAPACITY_SECONDS=30 \
+  node scripts/measure-capacity.mjs https://test-church.example.org/api/songs
+```
+
+Supply `CAPACITY_TOKEN` through a protected environment, never a command-line argument.
+The script reports throughput, errors, p50/p95/max latency and before/after operations
+snapshots (when the token is an administrator). It issues authenticated GETs, follows no
+redirects, has bounded concurrency/duration and exits nonzero on any request failure.
+It caps measurements at 100,000 requests. Run representative media/WebSocket workloads
+separately; this measures one endpoint, not the number of churches a server can host.
+Do not run load tests against a church's live service.
+
+External provisioning, billing, distributed replication and private management code
+remain outside Epsilon.

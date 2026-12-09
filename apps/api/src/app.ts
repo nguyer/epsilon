@@ -9,6 +9,7 @@ import { people, peopleAuth } from "./modules/people.js";
 import Fastify from "fastify";
 import { RequestLogging } from "./request-logging.js";
 import multipart from "@fastify/multipart";
+import { instrumentOperations } from "./operations.js";
 import { createReadinessCheck } from "./readiness.js";
 import type { Database } from "@church/database";
 import { ZodError } from "zod";
@@ -29,6 +30,7 @@ export async function buildApp(db: Database, mediaDir: string) {
     logController: new RequestLogging(),
     bodyLimit: 1024 * 1024,
   });
+  const operations = instrumentOperations(app);
   await app.register(multipart, {
     limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 0 },
   });
@@ -100,6 +102,8 @@ export async function buildApp(db: Database, mediaDir: string) {
   const checkReadiness = createReadinessCheck(db);
   app.get("/api/ready", async (_req, reply) => {
     try {
+      if (operations.draining)
+        return reply.code(503).send({ status: "draining" });
       await checkReadiness();
       return { status: "ok" };
     } catch {
@@ -108,6 +112,16 @@ export async function buildApp(db: Database, mediaDir: string) {
   });
   app.get("/api/runtime", async () => ({ readOnly: false }));
   const auth = peopleAuth(db);
+  app.get("/api/operations", async (request, reply) => {
+    const user = await auth.operator(request);
+    if (user.userType !== "Admin")
+      return reply
+        .code(403)
+        .send({ message: "Only Admins can view operational metrics." });
+    return reply
+      .header("Cache-Control", "no-store")
+      .send(operations.snapshot());
+  });
   await people(app, db, auth);
   await accountSettings(app, db, auth);
   serverControls(app, db, auth);

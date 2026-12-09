@@ -17,7 +17,7 @@ export type ByteRange = { start: number; end: number };
 export interface MediaStorage {
   putFile(key: string, path: string, mime: string): Promise<void>;
   size(key: string): Promise<number>;
-  read(key: string, range?: ByteRange): Promise<Readable>;
+  read(key: string, range?: ByteRange, signal?: AbortSignal): Promise<Readable>;
   delete(key: string): Promise<void>;
 }
 export function validateStorageKey(key: string): string {
@@ -42,8 +42,8 @@ export class FilesystemStorage implements MediaStorage {
   async size(key: string) {
     return (await stat(this.path(key))).size;
   }
-  async read(key: string, range?: ByteRange) {
-    return createReadStream(this.path(key), range);
+  async read(key: string, range?: ByteRange, signal?: AbortSignal) {
+    return createReadStream(this.path(key), { ...range, signal });
   }
   async delete(key: string) {
     await unlink(this.path(key)).catch((e: NodeJS.ErrnoException) => {
@@ -93,13 +93,14 @@ export class S3Storage implements MediaStorage {
       throw new Error("Missing object size");
     return result.ContentLength;
   }
-  async read(key: string, range?: ByteRange) {
+  async read(key: string, range?: ByteRange, signal?: AbortSignal) {
     const result = await this.client.send(
       new GetObjectCommand({
         Bucket: this.bucket,
         Key: this.key(key),
         Range: range ? `bytes=${range.start}-${range.end}` : undefined,
       }),
+      { abortSignal: signal },
     );
     if (!(result.Body instanceof Readable))
       throw new Error("Missing object stream");
@@ -121,6 +122,8 @@ export function createMediaStorage(directory: string): MediaStorage {
     secretAccessKey = process.env.S3_SECRET_ACCESS_KEY;
   if (!!accessKeyId !== !!secretAccessKey)
     throw new Error("Both S3 credential settings are required together");
+  if (process.env.S3_SESSION_TOKEN && !accessKeyId)
+    throw new Error("S3_SESSION_TOKEN requires explicit S3 credentials");
   return new S3Storage(
     new S3Client({
       region: process.env.S3_REGION,
@@ -130,7 +133,11 @@ export function createMediaStorage(directory: string): MediaStorage {
       responseChecksumValidation: "WHEN_REQUIRED",
       credentials:
         accessKeyId && secretAccessKey
-          ? { accessKeyId, secretAccessKey }
+          ? {
+              accessKeyId,
+              secretAccessKey,
+              sessionToken: process.env.S3_SESSION_TOKEN,
+            }
           : undefined,
       requestHandler: { connectionTimeout: 5000, requestTimeout: 120000 },
     }),
@@ -146,12 +153,17 @@ export async function temporaryMediaFile() {
     release: () => rm(directory, { recursive: true, force: true }),
   };
 }
-export async function materialize(storage: MediaStorage, key: string) {
+export async function materialize(
+  storage: MediaStorage,
+  key: string,
+  signal?: AbortSignal,
+) {
   const temporary = await temporaryMediaFile();
   try {
     await pipeline(
-      await storage.read(key),
+      await storage.read(key, undefined, signal),
       createWriteStream(temporary.path, { flags: "wx" }),
+      { signal },
     );
     return temporary;
   } catch (e) {

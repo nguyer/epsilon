@@ -12,6 +12,7 @@ const result = await build({
     server: "apps/api/src/server.ts",
     migrate: "packages/database/src/migrate.ts",
     "bootstrap-admin": "apps/api/src/bootstrap-admin.ts",
+    "backup-cli": "apps/api/src/backup-cli.ts",
   },
   outdir: "apps/api/dist",
   bundle: true,
