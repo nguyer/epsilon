@@ -9,7 +9,7 @@
     "dev": "turbo dev",
     "build": "turbo build && pnpm build:runtime",
     "typecheck": "turbo typecheck",
-    "test": "turbo test && node --test scripts/device-preview.test.mjs",
+    "test": "turbo test && node --test scripts/device-preview.test.mjs scripts/measure-capacity.test.mjs",
     "device:preview": "node scripts/device-preview.mjs",
     "db:generate": "pnpm --filter @church/database generate",
     "db:migrate": "pnpm --filter @church/database migrate",

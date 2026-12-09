@@ -120,7 +120,74 @@ storage:
 
 The existing Secret must contain `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
 Use a private bucket and least-privilege GetObject/PutObject/DeleteObject permissions
-for this church's prefix. Public object URLs are not used. The PVC remains necessary
-for the regenerable thumbnail cache; uploads and processing also need `/tmp` capacity.
+for this church's prefix. Public object URLs are not used. By default the PVC holds the regenerable thumbnail cache. For S3 deployments only,
+set `media.type=ephemeral` and `media.sizeLimit=1Gi` to use a bounded emptyDir instead;
+originals stay in S3, and thumbnails rebuild after pod replacement. Do not set
+`media.existingClaim` in ephemeral mode. Uploads and processing still need `/tmp` capacity.
 Do not switch an existing installation's storage driver until its canonical files have
 been copied and verified with the same keys. See [storage operations](../../docs/storage-operations.md).
+
+## Workload identity
+
+To use AWS IRSA, EKS Pod Identity, or another SDK-supported credential provider, set
+`storage.credentials=default`. The application then omits explicit S3 credentials and
+uses the AWS SDK default chain. Cloud identity bindings and bucket permissions must be
+provisioned separately. The chart grants no Kubernetes RBAC. For example:
+
+```yaml
+serviceAccount:
+  create: true
+  name: epsilon-church-a
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/epsilon-church-a
+storage:
+  driver: s3
+  credentials: default
+  s3:
+    region: us-east-1
+    bucket: church-media
+    prefix: church-a/
+media:
+  type: ephemeral
+  sizeLimit: 1Gi
+```
+
+Alternatively use a preexisting account with `serviceAccount.create=false` and
+`serviceAccount.name`. `podAnnotations` supports identity integrations that require
+pod annotations. Generic API tokens remain disabled; IRSA/Pod Identity admission
+injects its own audience-bound token and environment variables. Verify that your
+cluster's identity agent/webhook performs this injection before relying on it. Static
+Secrets remain the default and can include an optional `S3_SESSION_TOKEN`.
+
+## Shutdown and deployment checks
+
+On SIGTERM, readiness immediately returns 503. New application requests receive 503;
+health remains available during `shutdown.delaySeconds` (default 5). After this window,
+Fastify closes connections and WebSockets; active thumbnail jobs are canceled and queued
+jobs rejected. `shutdown.timeoutSeconds` (25) bounds application close; the pod's
+`shutdown.gracePeriodSeconds` (60) must exceed delay plus timeout. Set these for your
+actual ingress removal delay and transfer sizes. Large in-flight transfers can be
+interrupted when the deadline expires; clients must reconnect/retry after an upgrade.
+
+The AMD64 image job runs `scripts/smoke-kubernetes.sh` in a dedicated Kind cluster on
+Kubernetes 1.35. It tests install/bootstrap, failed migration protection, upgrade,
+database outage probes, SIGTERM, container/pod replacement and retained PVC media.
+It never changes your current kubeconfig or uses an existing cluster. Run locally with
+Kind, kubectl, Helm, Docker, Node and a loaded `EPSILON_IMAGE` image. Local Docker must
+support Kind networking and cgroups; startup failure is not a passing deployment test.
+Ingress/TLS and cloud workload identity require validation in your target environment.
+
+## Chart releases
+
+The chart release workflow packages an artifact on pull requests/manual runs. To publish,
+maintainers push `chart-v<VERSION>` matching `Chart.yaml`; it uploads the package to
+`oci://ghcr.io/<owner>/<repository>/charts/epsilon`. Use a new chart version for each
+release. Repository owners may need to make the GHCR chart package public once created.
+Chart and application versions are independent: always pin the tested application image
+digest in production. Nothing is published by running local checks.
+
+```sh
+helm pull oci://ghcr.io/nguyer/epsilon/charts/epsilon --version 0.2.0
+```
+
+This command is available after the first corresponding chart release has been published.
