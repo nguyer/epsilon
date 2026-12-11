@@ -206,18 +206,6 @@ test(
         singer = await person("singer", []),
         alternate = await person("alternate", []),
         outsider = await person("outsider", ["slides", "people"]);
-      await ok(
-        "PUT",
-        "/api/settings/service-visibility",
-        { allowAllServices: true },
-        admin.token,
-      );
-      await ok(
-        "PUT",
-        "/api/auth/service-visibility",
-        { showAllServices: true },
-        planner.token,
-      );
       const group = await ok(
         "POST",
         "/api/people/groups",
@@ -405,6 +393,63 @@ test(
         planner.token,
       );
       assert.equal(state.slots[0].status, "Unconfirmed");
+      const plans = "/api/services?archived=all&templates=include";
+      const servicePath = `/api/services/${service.id}`;
+      const listedPlans = (token: string) =>
+        ok("GET", plans, undefined, token) as Promise<{ id: string }[]>;
+      assert.deepEqual(
+        (await listedPlans(singer.token)).map(({ id }) => id),
+        [service.id],
+      );
+      assert.deepEqual(await listedPlans(alternate.token), []);
+      for (const editor of [planner, admin]) {
+        assert.ok(
+          (await listedPlans(editor.token)).some(
+            ({ id }) => id === template.id,
+          ),
+        );
+        assert.equal(
+          (await ok("GET", servicePath, undefined, editor.token)).id,
+          service.id,
+        );
+      }
+      assert.equal(
+        (await ok("GET", servicePath, undefined, singer.token)).id,
+        service.id,
+      );
+      assert.equal(
+        (await call("GET", servicePath, undefined, outsider.token)).statusCode,
+        404,
+      );
+      assert.equal(
+        (await call("GET", plans, undefined, "invalid-session")).statusCode,
+        401,
+      );
+      assert.equal(
+        (
+          await call(
+            "GET",
+            "/api/services?view=charts",
+            undefined,
+            singer.token,
+          )
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (await call("POST", `${servicePath}/items`, {}, singer.token))
+          .statusCode,
+        403,
+      );
+      assert.equal(
+        (await call("PUT", servicePath, {}, singer.token)).statusCode,
+        403,
+      );
+      assert.equal(
+        (await call("GET", `${servicePath}/staffing`, undefined, singer.token))
+          .statusCode,
+        403,
+      );
       const status = async () =>
         (
           await ok(

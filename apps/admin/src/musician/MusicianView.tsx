@@ -452,7 +452,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 }
               })
               .map((record) => record.service)
-          : await readChart<ServicePlan[]>("/services");
+          : await readChart<ServicePlan[]>("/services?view=charts");
       } catch (error) {
         if (!unavailable(error)) throw error;
         reportOffline();
@@ -631,7 +631,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       try {
         if (offline) throw new TypeError(tr("Offline"));
         [next, preferences] = await Promise.all([
-          readChart<ServiceDetail>(`/services/${id}`),
+          readChart<ServiceDetail>(`/services/${id}?view=charts`),
           readChart<Record<string, number>>(
             `/chart-preferences/services/${id}`,
           ),

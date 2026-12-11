@@ -58,10 +58,8 @@ export function ServiceVisibilitySettings({ system }: { system: boolean }) {
           }}
         />
         {system
-          ? t(
-              "Allow users to see all services (including services in which they are not scheduled)",
-            )
-          : t("Show all services (including those I am not scheduled in)")}
+          ? t("Allow users to see all services in Charts and Slides")
+          : t("Show all services in Charts and Slides")}
       </label>
       {error && (
         <p className="error" role="alert">

@@ -4,7 +4,8 @@ import { initialFrame, payload } from "./editor-state";
 import { chartChangedWarning } from "@church/slides-model";
 import { AppBrand, AccountToolbar } from "../AppHeader";
 import { AppIcon } from "../AppIcon";
-import { useCurrentUser, useOfflineSession, canAccess } from "../auth";
+import { useCurrentUser, useOfflineSession } from "../auth";
+import { hasAppGrant } from "../access";
 import {
   emptyOutput,
   localCue,
@@ -250,7 +251,7 @@ export function SlidesApp({
   const userId = currentUser!.id;
   const offline = useOfflineSession();
   const display = useSlidesDisplayPreferences(userId, offline);
-  const canPlan = canAccess(currentUser, "plans");
+  const canPlan = hasAppGrant(currentUser, "plans");
   const session = useMemo<Session | null>(() => {
     if (offline) return null;
     try {

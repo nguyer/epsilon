@@ -1,4 +1,4 @@
-import { visibleServices } from "./service-visibility.js";
+import { isChartsServiceView, visibleServices } from "./service-visibility.js";
 import type { peopleAuth } from "./people.js";
 import { copyStaffing, staffingSummaries } from "./scheduling.js";
 import { randomUUID } from "node:crypto";
@@ -185,7 +185,10 @@ export async function planning(
       .from(services)
       .where(
         and(
-          visibleServices(viewer),
+          visibleServices(
+            viewer,
+            isChartsServiceView(req) ? "performance" : "plans",
+          ),
           templates === "include"
             ? undefined
             : eq(services.isTemplate, templates === "only"),

@@ -325,7 +325,7 @@ export async function library(
             inArray(arrangements.songId, songIds),
             eq(serviceItems.kind, "song"),
             eq(services.isTemplate, false),
-            visibleServices(viewer),
+            visibleServices(viewer, "plans"),
           ),
         )
         .groupBy(arrangements.songId),
@@ -414,7 +414,7 @@ export async function library(
             eq(serviceItems.kind, "song"),
             eq(services.isTemplate, false),
             sql`${services.serviceDate} <= current_date`,
-            visibleServices(viewer),
+            visibleServices(viewer, "plans"),
           ),
         )
         .orderBy(

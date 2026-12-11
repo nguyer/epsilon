@@ -1,5 +1,9 @@
 import { booleanSetting } from "../runtime-config.js";
-import { canSeeService } from "./service-visibility.js";
+import {
+  canSeeService,
+  isChartsServiceView,
+  type ServiceView,
+} from "./service-visibility.js";
 import {
   getMediaUploadSettings,
   mediaUploadSettings,
@@ -598,10 +602,11 @@ export async function people(
       );
     const guardService = async (
       viewer: Awaited<ReturnType<typeof auth.operator>>,
+      view?: ServiceView,
     ) => {
       if (!servicePath) return;
       const serviceId = z.uuid().parse(servicePath[1]);
-      if (!(await canSeeService(db, viewer, serviceId)))
+      if (!(await canSeeService(db, viewer, serviceId, view)))
         fail(404, "Service not found");
     };
     if (path.startsWith("/api/people")) {
@@ -624,14 +629,13 @@ export async function people(
       path.startsWith("/api/services") ||
       path.startsWith("/api/service-types")
     ) {
-      await guardService(
-        await auth.requireApps(
-          req,
-          ...(read && !path.endsWith("/staffing")
-            ? ["plans", "slides", "charts"]
-            : ["plans"]),
-        ),
-      );
+      if (!read || path.endsWith("/staffing")) {
+        await auth.requireApps(req, "plans");
+      } else if (isChartsServiceView(req)) {
+        await guardService(await auth.requireApps(req, "charts", "plans"));
+      } else {
+        await guardService(await auth.operator(req), "plans");
+      }
     } else if (servicePath && path.startsWith("/api/chart-preferences/")) {
       await guardService(await auth.requireApps(req, "charts"));
     } else if (/^\/api\/(songs|arrangements|resources)/.test(path))

@@ -28,7 +28,7 @@ export async function downloadService(
   const annotationsCapturedAt = Date.now();
   const previous = await store.get(user, id, false).catch(() => null);
   const [service, catalog] = await Promise.all([
-    json<ServiceDetail>(`/services/${id}`),
+    json<ServiceDetail>(`/services/${id}?view=charts`),
     json<{ types: ServiceType[] }>("/service-types"),
   ]);
   const songs: Record<string, Song> = {},
@@ -98,7 +98,7 @@ export async function downloadService(
     if (response.ok) acknowledged[item] = value;
   }
   const [latest, preferences] = await Promise.all([
-    json<ServiceDetail>("/services/" + id),
+    json<ServiceDetail>(`/services/${id}?view=charts`),
     json<Record<string, number>>("/chart-preferences/services/" + id),
   ]);
   if (latest.revision !== service.revision)

@@ -61,7 +61,7 @@ function fixture(
     const url = String(input);
     calls.push(url);
     init?.signal?.throwIfAborted();
-    if (url === "/api/services/service-a") {
+    if (url === "/api/services/service-a?view=charts") {
       serviceReads++;
       return Response.json({
         ...service,

@@ -73,17 +73,20 @@ const servicePath = (service: ServicePlan) =>
   (service.isTemplate ? "?tab=templates" : "");
 
 export function ServicePlanner({
-  readOnly,
+  readOnlyConnection,
+  canEdit,
   openSong,
   route,
 }: {
-  readOnly: boolean;
+  readOnlyConnection: boolean;
+  canEdit: boolean;
   route: string;
-  openSong: (songId: string, arrangementId: string | null) => void;
+  openSong?: (songId: string, arrangementId: string | null) => void;
 }) {
+  const readOnly = readOnlyConnection || !canEdit;
   const confirmAction = useConfirmation();
   const url = new URL(route, location.origin);
-  const tab = url.searchParams.get("tab");
+  const tab = canEdit ? url.searchParams.get("tab") : null;
   const serviceId = /^\/plans\/services\/([0-9a-f-]{36})\/?$/.exec(
     url.pathname,
   )?.[1];
@@ -149,7 +152,7 @@ export function ServicePlanner({
     void run(async () => {
       const [services, library] = await Promise.all([
         api<ServicePlan[]>("/services?archived=all&templates=include"),
-        api<Song[]>("/songs"),
+        canEdit ? api<Song[]>("/songs") : Promise.resolve([]),
         loadTypes(),
       ]);
       if (alive.current) {
@@ -161,7 +164,7 @@ export function ServicePlanner({
     return () => {
       alive.current = false;
     };
-  }, []);
+  }, [canEdit]);
   useEffect(() => {
     if (route === location.pathname + location.search) writeRoute(route);
   }, [route]);
@@ -341,9 +344,11 @@ export function ServicePlanner({
       )}
       {readOnly && (
         <p className="device-banner">
-          {tr(
-            "Service plans · View only on this connection. Use the desktop connection to edit.",
-          )}
+          {canEdit
+            ? tr(
+                "Service plans · View only on this connection. Use the desktop connection to edit.",
+              )
+            : tr("You can view services you’re scheduled for.")}
         </p>
       )}
       <div className="people-layout">
@@ -356,18 +361,22 @@ export function ServicePlanner({
               href: "/plans",
               icon: "calendar",
             },
-            {
-              id: "templates",
-              label: tr("Templates"),
-              href: "/plans?tab=templates",
-              icon: "copy",
-            },
-            {
-              id: "types",
-              label: tr("Service Types"),
-              href: "/plans?tab=types",
-              icon: "lyricsSheet",
-            },
+            ...(canEdit
+              ? [
+                  {
+                    id: "templates",
+                    label: tr("Templates"),
+                    href: "/plans?tab=templates",
+                    icon: "copy",
+                  },
+                  {
+                    id: "types",
+                    label: tr("Service Types"),
+                    href: "/plans?tab=types",
+                    icon: "lyricsSheet",
+                  },
+                ]
+              : []),
           ]}
           active={activeTab}
           disabled={(busy && Boolean(serviceId || creating)) || typeBusy}
@@ -546,14 +555,16 @@ export function ServicePlanner({
                   </p>
                 )}
                 {plan.notes && <p className="plan-notes">{plan.notes}</p>}
-                <ServiceStaffing
-                  key={`staffing:${plan.id}`}
-                  plan={plan}
-                  readOnly={readOnly || !!plan.archivedAt}
-                  changed={async () =>
-                    accept(await api<ServiceDetail>(`/services/${plan.id}`))
-                  }
-                />
+                {canEdit && (
+                  <ServiceStaffing
+                    key={`staffing:${plan.id}`}
+                    plan={plan}
+                    readOnly={readOnly || !!plan.archivedAt}
+                    changed={async () =>
+                      accept(await api<ServiceDetail>(`/services/${plan.id}`))
+                    }
+                  />
+                )}
                 <p className="plan-summary">
                   {plan.items.length} {tr("items ·")} {total}{" "}
                   {tr("estimated minutes")}
@@ -584,7 +595,7 @@ export function ServicePlanner({
                       .reduce((sum, i) => sum + i.durationMinutes, 0);
                     const itemActions: PopoverAction[] = [];
                     const songId = item.songId;
-                    if (songId) {
+                    if (songId && openSong) {
                       itemActions.push({
                         id: "arrangement",
                         icon: "music",

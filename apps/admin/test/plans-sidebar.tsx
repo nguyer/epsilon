@@ -52,7 +52,14 @@ window.fetch = async (input) => {
 setLanguage("en");
 function Fixture() {
   const route = useFixtureRoute("/plans");
-  return <ServicePlanner readOnly route={route} openSong={() => {}} />;
+  return (
+    <ServicePlanner
+      canEdit
+      readOnlyConnection
+      route={route}
+      openSong={() => {}}
+    />
+  );
 }
 createRoot(document.getElementById("root")!).render(
   <SidebarProvider>

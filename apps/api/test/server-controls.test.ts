@@ -39,7 +39,7 @@ test(
       const input = {
         name: "user-" + fixture,
         userType: "User",
-        appAccess: ["plans", "charts", "slides"],
+        appAccess: ["charts", "slides"],
         enabled: true,
         password: "initial-password",
       };
@@ -166,8 +166,8 @@ test(
           headers,
           payload: { allowAllServices: value },
         });
-      const list = async (headers: { authorization: string }) => {
-        const resp = await app.inject({ url: "/api/services", headers });
+      const list = async (headers: { authorization: string }, view = "") => {
+        const resp = await app.inject({ url: "/api/services" + view, headers });
         assert.equal(resp.statusCode, 200, resp.body);
         return resp
           .json<{ id: string }[]>()
@@ -206,11 +206,21 @@ test(
           payload: { showAllServices: value },
         });
       assert.equal((await show(true)).statusCode, 200);
-      assert.equal((await list(regular)).length, 2);
+      assert.equal((await list(regular, "?view=charts")).length, 2);
+      assert.deepEqual(await list(regular), [assigned.id]);
       assert.equal(
         (
           await app.inject({
             url: "/api/services/" + other.id,
+            headers: regular,
+          })
+        ).statusCode,
+        404,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            url: "/api/services/" + other.id + "?view=charts",
             headers: regular,
           })
         ).statusCode,

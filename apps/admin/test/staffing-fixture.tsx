@@ -158,7 +158,12 @@ function Fixture() {
   if (plannerView)
     return (
       <div className="platform-app" data-appearance="light">
-        <ServicePlanner readOnly={false} route={route} openSong={() => {}} />
+        <ServicePlanner
+          canEdit
+          readOnlyConnection={false}
+          route={route}
+          openSong={() => {}}
+        />
       </div>
     );
   return (

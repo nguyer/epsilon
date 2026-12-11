@@ -8,6 +8,7 @@ import { LoadingShell } from "./LoadingShell";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Home } from "./Home";
 import { AuthGate, useOfflineSession, useCurrentUser, canAccess } from "./auth";
+import { hasAppGrant } from "./access";
 import { People } from "./People";
 import React, {
   lazy,
@@ -95,11 +96,15 @@ function App({ path, route, editor }: RouteProps) {
       {plans ? (
         <ServicePlanner
           route={route}
-          readOnly={readOnly}
-          openSong={(songId, arrangementId) =>
-            openAppRoute(
-              `/songs/${songId}${arrangementId ? `?arrangement=${arrangementId}` : ""}`,
-            )
+          readOnlyConnection={readOnly}
+          canEdit={hasAppGrant(user, "plans")}
+          openSong={
+            canAccess(user, "songs")
+              ? (songId, arrangementId) =>
+                  openAppRoute(
+                    `/songs/${songId}${arrangementId ? `?arrangement=${arrangementId}` : ""}`,
+                  )
+              : undefined
           }
         />
       ) : (

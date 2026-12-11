@@ -10,6 +10,9 @@ export type CurrentUser = {
   userType: "User" | "Admin";
   appAccess: string[];
 };
-export const canAccess = (u: CurrentUser | null, app: string) =>
+export const hasAppGrant = (u: CurrentUser | null, app: string) =>
   !!u &&
   (u.userType === "Admin" || (app !== "settings" && u.appAccess.includes(app)));
+
+export const canAccess = (u: CurrentUser | null, app: string) =>
+  (!!u && app === "plans") || hasAppGrant(u, app);
