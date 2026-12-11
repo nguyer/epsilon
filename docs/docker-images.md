@@ -1,6 +1,6 @@
-# Testing published Docker images
+# Docker images and Compose deployment
 
-GitHub Actions builds the application and publishes it to `ghcr.io/nguyer/epsilon`. The repository is currently private, so new packages remain private unless you change their visibility in GitHub. No music, local database, `.env` files, or uploaded media are included in the build context.
+GitHub Actions builds the application and publishes it to `ghcr.io/nguyer/epsilon`. Registry access depends on package visibility. Log in to GHCR if your image requires authentication. No music, local database, `.env` files, or uploaded media are included in the build context.
 
 ## When images are built
 
@@ -30,9 +30,9 @@ Native ARM builds require access to GitHub's `ubuntu-24.04-arm` runner.
 
 There is deliberately no `latest` tag yet. Use `edge` to follow tested main builds, or pin a `sha-...` tag/image digest when comparing a particular build. The publish job writes the exact digest and tags to its Actions summary. A commit tag describes the source commit; a manual rebuild can still pick up a newer Node base image, so a digest is the strictest pin.
 
-Commit and push the workflow and Docker/Compose changes to activate them. The first image will not exist until a publishing workflow finishes successfully. View runs at [GitHub Actions](https://github.com/nguyer/epsilon/actions); images appear under the repository's **Packages** section. An older local remote named `church-app-ecosystem` may redirect to `epsilon`; the workflow derives its image name from GitHub's current repository name.
+See [GitHub Actions](https://github.com/nguyer/epsilon/actions) for publication results and image digests.
 
-## Start a separate test installation
+## Start an installation from published images
 
 Copy `compose.images.yaml` and `.env.images.example` to the test machine, or use them from a checkout. The Compose file uses the project name `epsilon-preview`, keeping its volumes separate from the development stack.
 
@@ -45,23 +45,23 @@ Edit `.env.images`. Replace `POSTGRES_PASSWORD` with a long alphanumeric/hex pas
 For a private image, authenticate Docker to GHCR:
 
 ```sh
-docker login ghcr.io -u nguyer
+docker login ghcr.io -u "$GITHUB_USERNAME"
 ```
 
-At the password prompt use a GitHub **personal access token (classic)** with `read:packages`, from an account allowed to read this package. If you later make the image public, anonymous pulls work and this login is unnecessary. The publisher's workflow token is only for Actions; do not copy it to the server. See [GitHub's registry authentication instructions](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic).
+At the password prompt use a GitHub **personal access token (classic)** with `read:packages`, from an account allowed to read this package. Public images can be pulled anonymously. The publisher's workflow token is only for Actions; do not copy it to the server. See [GitHub's registry authentication instructions](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic).
 
 ```sh
 docker compose --env-file .env.images -f compose.images.yaml pull
 docker compose --env-file .env.images -f compose.images.yaml up -d --wait
 ```
 
-Open `http://localhost:3005` (or the configured host/port). Create the first Admin account. This starts an empty installation; it does not import your WSL library automatically. The database is only reachable by the Compose services; it is not published on the host. PostgreSQL must be healthy, then the migration container must exit successfully, before the app starts. App health is checked using `/api/health`; the smoke test additionally checks the database-backed authentication routes.
+Open `http://localhost:3005` (or the configured host/port). Create the first Admin account. A new Compose project starts with empty database and media volumes. The database is only reachable by the Compose services; it is not published on the host. PostgreSQL must be healthy, then the migration container must exit successfully, before the app starts. App health is checked using `/api/health`; the smoke test additionally checks the database-backed authentication routes.
 
 Both migration and application containers use exactly the same `EPSILON_IMAGE`. The app runs as the unprivileged `node` user. Named volumes `postgres_data` and `media_data` preserve the database and uploaded files.
 
-## Update a test installation
+## Update an installation
 
-Back up the database and media together before testing a new build that may include migrations. Update `EPSILON_IMAGE` in `.env.images` if pinning a version, then:
+Back up the database and media together before upgrading to a build that may include migrations. Update `EPSILON_IMAGE` in `.env.images` if pinning a version, then:
 
 ```sh
 docker compose --env-file .env.images -f compose.images.yaml pull
@@ -78,6 +78,19 @@ docker compose --env-file .env.images -f compose.images.yaml down
 
 Do not add `--volumes`/`-v` unless you intend to delete that installation's data. An older app image is not necessarily compatible with a newer schema; use the corresponding backup when rolling back an incompatible database change. This setup does not automatically update any running installation when GitHub publishes an image.
 
+## Health checks and idle activity
+
+Both Compose files default to 60-second database and app checks. Set
+`DB_HEALTHCHECK_INTERVAL` and `APP_HEALTHCHECK_INTERVAL` to tune the intervals.
+Successful application health checks are quiet by default. Enable
+`LOG_HEALTH_CHECKS=true` for successful probe logging. The interval and logging
+settings are independent. Apply environment or Compose changes with
+`docker compose up -d` so Compose can recreate the changed containers.
+
+The app’s `/api/health` endpoint measures liveness. For database-aware readiness,
+use `/api/ready`. See [storage and hosted operations](storage-operations.md)
+for backup, recovery, and deployment configuration.
+
 ## Reproduce the container smoke test locally
 
 ```sh
@@ -85,7 +98,7 @@ docker build -t epsilon:ci .
 EPSILON_IMAGE=epsilon:ci bash scripts/smoke-compose.sh
 ```
 
-The helper requires Bash, Node, Docker, and Compose with `--wait` support. On this WSL machine Docker is at `/snap/bin/docker` and its socket requires administrator access; run with suitable Docker permissions and `DOCKER_BIN=/snap/bin/docker` if it is not on PATH. The helper always creates its own uniquely named test project and removes only that project's containers/volumes. It does not use or wipe the development database.
+The helper requires Bash, Node, Docker, and Compose with `--wait` support. Set `DOCKER_BIN` if Docker is installed outside your PATH. The helper always creates its own uniquely named test project and removes only that project's containers/volumes. It does not use or wipe the development database.
 
 ## Production packaging and build performance
 
