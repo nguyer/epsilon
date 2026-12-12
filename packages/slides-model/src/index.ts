@@ -921,37 +921,63 @@ export function chordLine(raw: string): ConfidenceLine {
     })),
   };
 }
-/** Pad short lyric segments only when needed to keep adjacent chord names readable. */
+function centeredDash(width: number) {
+  return "-".padStart(Math.ceil(width / 2)).padEnd(width);
+}
+/** Align chord rows and mark mid-word changes without changing the underlying lyrics. */
 export function confidenceRows(line: ConfidenceLine) {
   const chars = Array.from(
       line.text || " ".repeat(Math.max(0, ...line.chords.map((c) => c.column))),
     ),
     groups = new Map<number, string[]>();
   for (const chord of line.chords) {
+    if (!chord.chord) continue;
     const col = Math.max(0, Math.min(chars.length, chord.column));
     groups.set(col, [...(groups.get(col) ?? []), chord.chord]);
   }
   const positions = [...groups.keys()].sort((a, b) => a - b);
   if (!positions.length) return { text: line.text, chords: "" };
-  const firstLyric = line.text.search(/\S/u);
+  const letter = /[\p{L}\p{M}]/u;
+  const firstLyric = chars.findIndex((char) => /\S/u.test(char));
   let text = chars.slice(0, positions[0]).join(""),
-    chords = " ".repeat(positions[0]);
+    chords = " ".repeat(positions[0]),
+    previousPadding = 0;
   for (const [index, column] of positions.entries()) {
     const end = positions[index + 1] ?? chars.length;
-    const label = groups.get(column)!.join(" ");
+    const labels = groups.get(column)!;
+    const label = labels.join(" ");
     const labelWidth = Array.from(label).length;
     // Leave the entire pickup chord above blank space, even for long labels.
     const pickupPadding =
       column < firstLyric && firstLyric < end
         ? Math.max(0, labelWidth - (firstLyric - column))
         : 0;
-    const lyric = " ".repeat(pickupPadding) + chars.slice(column, end).join("");
-    const lyricWidth = end - column + pickupPadding;
+    const insideWord =
+      column > 0 &&
+      column < chars.length &&
+      letter.test(chars[column - 1]) &&
+      letter.test(chars[column]);
+    // Reserve the earlier chords' columns for the held syllable. The final
+    // chord stays above the next lyric, even if a dash marks the gap before it.
+    let gap = " ".repeat(previousPadding);
+    if (insideWord && labels.length > 1)
+      gap = labels
+        .slice(0, -1)
+        .map((chord, index) =>
+          centeredDash(
+            Array.from(chord).length + 1 + (index === 0 ? previousPadding : 0),
+          ),
+        )
+        .join("");
+    else if (insideWord && previousPadding) gap = centeredDash(previousPadding);
+    text += gap + " ".repeat(pickupPadding) + chars.slice(column, end).join("");
+    const lyricWidth =
+      end - column + pickupPadding + gap.length - previousPadding;
     const width = Math.max(
       lyricWidth,
       labelWidth + (index < positions.length - 1 ? 1 : 0),
     );
-    text += lyric + " ".repeat(width - lyricWidth);
+    previousPadding = width - lyricWidth;
     chords += label + " ".repeat(width - labelWidth);
   }
   return { text: text.trimEnd(), chords: chords.trimEnd() };

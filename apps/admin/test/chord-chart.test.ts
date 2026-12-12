@@ -93,19 +93,41 @@ test("lyrics only hides chord rows while retaining lyrics, headings and instruct
   assert.notEqual(lyrics.signature, normal.signature);
 });
 
-test("lyrics-only mode strips padding inserted between chords inside a word", () => {
-  const chart = "{soc}\n[Am7]Ama[G]zing grace\n{eoc}\n{chorus}";
+test("charts align dashes under mid-word chords and leave lyrics-only words intact", () => {
+  const chart = "{soc}\n[Am7]Ama[G][D/F#]zing grace\n{eoc}\n{chorus}";
   const normal = parseChart(chart).filter(({ kind }) => kind === "line");
   const lyrics = parseChart(chart, 0, "", true).filter(
     ({ kind }) => kind === "line",
   );
-  assert.ok(normal.every(({ text }) => text !== "Amazing grace"));
+  assert.deepEqual(
+    normal.map(({ text, chords }) => [text, chords]),
+    [
+      ["Ama - zing grace", "Am7 G D/F#"],
+      ["Ama - zing grace", "Am7 G D/F#"],
+    ],
+  );
   assert.deepEqual(
     lyrics.map(({ text, chords }) => [text, chords]),
     [
       ["Amazing grace", ""],
       ["Amazing grace", ""],
     ],
+  );
+});
+
+test("Charts only mark shared intra-word changes or gaps forced by chord spacing", () => {
+  const chart = "[F]De[C]o\n[F]De[C7][F]o\n[D/F#]A[Bm]mor";
+  assert.deepEqual(
+    parseChart(chart).map(({ text, chords }) => [text, chords]),
+    [
+      ["Deo", "F C"],
+      ["De - o", "F C7 F"],
+      ["A -  mor", "D/F# Bm"],
+    ],
+  );
+  assert.deepEqual(
+    parseChart(chart, 0, "", true).map(({ text }) => text),
+    ["Deo", "Deo", "Amor"],
   );
 });
 

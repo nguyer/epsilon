@@ -73,7 +73,7 @@ test("confidence chords align with visible lyric characters and repeated chorus 
     ],
   });
   assert.deepEqual(confidenceRows(chordLine("[F#m7]a[G]b")), {
-    text: "a    b",
+    text: "a -  b",
     chords: "F#m7 G",
   });
   const lines = lyricLines("{soc}\n[C]We [G]sing\n{eoc}\n{chorus}").lines;
@@ -282,6 +282,47 @@ test("Confidence and Charts share pickup spacing for the current and upcoming ly
   );
   assert.equal(layout.rows[0].text, "    Amazing grace");
   assert.equal(layout.next[0].text, "   How sweet");
+});
+
+test("confidence marks held syllables in current and next lines while slides keep whole words", () => {
+  const chart = "Ale[C][G/B]lu[D]ya\nto[Am][F]gether";
+  const lines = lyricLines(chart).lines;
+  const item = {
+    id: "song",
+    kind: "song",
+    lines,
+    slides: lyricSlides(lines, { ...defaultStyle, linesPerSlide: 1 }),
+  } as DeckItem;
+  assert.deepEqual(
+    item.slides.map(({ text }) => text),
+    ["Aleluya", "together"],
+  );
+  const live = confidenceForSlide([item], item.id, item.slides[0].id, {
+    itemId: null,
+    slideId: null,
+    blank: true,
+    style: defaultStyle,
+    text: "",
+  });
+  const layout = confidenceLayout(live, 1280, 720);
+  assert.deepEqual(layout.rows, [
+    { text: "Ale- lu- ya", chords: "   C G/B D" },
+  ]);
+  assert.deepEqual(layout.next, [{ text: "to - gether", chords: "  Am F" }]);
+  const hidden = confidenceLayout(live, 1280, 720, {
+    showChords: false,
+    showNextLine: true,
+  });
+  assert.deepEqual(hidden.rows, [{ text: "Aleluya", chords: "" }]);
+  assert.deepEqual(hidden.next, [{ text: "together", chords: "" }]);
+  assert.deepEqual(confidenceRows(chordLine("a[G]b")), {
+    text: "ab",
+    chords: " G",
+  });
+  assert.deepEqual(confidenceRows(chordLine("[C][G]Sing")), {
+    text: "Sing",
+    chords: "C G",
+  });
 });
 
 test("confidence output can hide chords and the next line independently", () => {
