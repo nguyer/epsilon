@@ -12,9 +12,16 @@ const audienceOptions = {
     .optional(),
   muted: z.boolean().default(false),
 };
+export const maxConfidencePreviewLines = 8;
 const confidenceOptions = {
   showChords: z.boolean().default(true),
   showNextLine: z.boolean().default(true),
+  nextLineCount: z
+    .number()
+    .int()
+    .min(1)
+    .max(maxConfidencePreviewLines)
+    .default(1),
   showClock: z.boolean().default(true),
   showTimer: z.boolean().default(true),
 };

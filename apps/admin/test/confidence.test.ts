@@ -9,6 +9,7 @@ import {
   confidenceOutput,
   audienceOutput,
   defaultStyle,
+  outputInput,
   type DeckItem,
   type OutputState,
 } from "@church/slides-model";
@@ -323,6 +324,50 @@ test("confidence marks held syllables in current and next lines while slides kee
     text: "Sing",
     chords: "C G",
   });
+});
+
+test("the Confidence Monitor can preview a configurable number of lines from the next slide", () => {
+  const original = { id: "confidence", kind: "confidence", name: "" };
+  const defaults = outputInput.parse(original);
+  assert.equal(defaults.kind === "confidence" && defaults.nextLineCount, 1);
+  const options = outputInput.parse({ ...original, nextLineCount: 2 });
+  assert.equal(
+    outputInput.safeParse({ ...original, nextLineCount: 9 }).success,
+    false,
+  );
+
+  const lines = lyricLines("[C]First\n\n[G]Second\n[Am]Third\n[F]Fourth").lines;
+  const item = {
+    id: "song",
+    kind: "song",
+    lines,
+    slides: lyricSlides(lines, defaultStyle),
+  } as DeckItem;
+  const state = confidenceForSlide([item], item.id, item.slides[0].id, {
+    itemId: null,
+    slideId: null,
+    blank: true,
+    style: defaultStyle,
+    text: "",
+  });
+  assert.deepEqual(confidenceLayout(state, 1280, 720).next, [
+    { text: "Second", chords: "G" },
+  ]);
+  assert.equal(options.kind, "confidence");
+  assert.deepEqual(confidenceLayout(state, 1280, 720, options).next, [
+    { text: "Second", chords: "G" },
+    { text: "Third", chords: "Am" },
+  ]);
+  assert.deepEqual(
+    confidenceLayout({ ...state, nextLines: undefined }, 1280, 720, options)
+      .next,
+    [{ text: "Second", chords: "G" }],
+  );
+  assert.deepEqual(
+    confidenceLayout(state, 1280, 720, { ...options, showNextLine: false })
+      .next,
+    [],
+  );
 });
 
 test("confidence output can hide chords and the next line independently", () => {

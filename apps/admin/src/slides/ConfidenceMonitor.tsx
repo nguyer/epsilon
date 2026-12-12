@@ -30,7 +30,14 @@ export function ConfidenceCanvas({
     now = useClockNow();
   useLayoutEffect(() => {
     if (content.current) content.current.scrollTop = 0;
-  }, [output.lines, output.nextLine, output.nextChords]);
+  }, [
+    output.lines,
+    output.nextLine,
+    output.nextChords,
+    output.nextLines,
+    options?.nextLineCount,
+    options?.showNextLine,
+  ]);
   const [size, setSize] = useState({ width: 1280, height: 720 });
   useLayoutEffect(() => {
     if (!host.current) return;

@@ -1,5 +1,8 @@
 import type { useOutputAutosave } from "./useOutputAutosave";
-import type { SlideTheme } from "@church/slides-model";
+import {
+  maxConfidencePreviewLines,
+  type SlideTheme,
+} from "@church/slides-model";
 import { AppIcon } from "../AppIcon";
 import { t as tr } from "../i18n";
 import { newOutput, type SlideOutput } from "./output-settings";
@@ -231,7 +234,7 @@ function OutputFields({
               {(
                 [
                   ["showChords", "Show chords"],
-                  ["showNextLine", "Show next line"],
+                  ["showNextLine", "Show next slide preview"],
                   ["showClock", "Show clock"],
                   ["showTimer", "Show service item timer"],
                 ] as const
@@ -247,6 +250,28 @@ function OutputFields({
                   {tr(label)}
                 </label>
               ))}
+              <label>
+                {tr("Next slide preview lines")}
+                <select
+                  value={output.nextLineCount ?? 1}
+                  disabled={!output.showNextLine}
+                  onChange={(event) =>
+                    update({
+                      ...output,
+                      nextLineCount: Number(event.currentTarget.value),
+                    })
+                  }
+                >
+                  {Array.from(
+                    { length: maxConfidencePreviewLines },
+                    (_, index) => (
+                      <option key={index + 1} value={index + 1}>
+                        {index + 1}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
             </>
           )}
           <button

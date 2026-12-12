@@ -77,6 +77,7 @@ function fixture() {
 
 test("timed slides use stable references, wrap the loop, and exit into the next item", () => {
   const { room, item } = fixture();
+  item.slides[0].text = "first\nloop cue";
   const first = outputForSlide(room, item, item.slides[0], emptyOutput, 1000);
   assert.equal(first.automation?.at, 3000);
   assert.equal(automationTarget(room, first, "timer", 2999), undefined);
@@ -88,6 +89,10 @@ test("timed slides use stable references, wrap the loop, and exit into the next 
   assert.equal(last.automation?.at, 7000);
   assert.deepEqual(last.automation?.loop, { position: 2, length: 2 });
   assert.equal(confidenceOutput(last).nextLine, "first");
+  assert.deepEqual(confidenceOutput(last).nextLines, [
+    { text: "first", chords: [] },
+    { text: "loop cue", chords: [] },
+  ]);
   assert.deepEqual(automationTarget(room, last, "timer", 7000), {
     itemId: item.id,
     slideId: "first",

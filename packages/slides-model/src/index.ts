@@ -1,4 +1,8 @@
-import type { OutputThemeOverrides, SlideOutput } from "./outputs.js";
+import {
+  maxConfidencePreviewLines,
+  type OutputThemeOverrides,
+  type SlideOutput,
+} from "./outputs.js";
 export * from "./outputs.js";
 import { cmgFonts } from "./cmg-fonts.js";
 import { z } from "zod";
@@ -456,6 +460,7 @@ export type ConfidenceState = {
   lines: ConfidenceLine[];
   nextLine: string;
   nextChords?: ChordAt[];
+  nextLines?: ConfidenceLine[];
   itemStartedAt: string | null;
 };
 export type LyricLine = {
@@ -988,35 +993,45 @@ function confidenceLyric(line: LyricLine): ConfidenceLine {
     chords: line.chords ?? [],
   };
 }
-export function nextConfidenceCue(
-  items: DeckItem[],
-  itemId: string | null,
-  slideId: string | null,
-): ConfidenceLine {
-  const itemIndex = items.findIndex((item) => item.id === itemId),
-    item = items[itemIndex],
-    index = item?.slides.findIndex((slide) => slide.id === slideId) ?? -1;
-  if (!item || index < 0) return { text: "", chords: [] };
-  const nextItem = item.slides[index + 1]
-      ? item
-      : items.slice(itemIndex + 1).find((i) => i.slides.length),
-    next = nextItem === item ? item.slides[index + 1] : nextItem?.slides[0];
-  if (!next) return { text: "", chords: [] };
-  const source =
-    nextItem?.kind === "song" && next.start !== undefined
-      ? nextItem.lines[next.start]
-      : undefined;
-  return source
-    ? confidenceLyric(source)
-    : { text: next.text.split("\n")[0] ?? "", chords: [] };
+function confidenceLinesForSlide(
+  item: DeckItem,
+  slide: DeckItem["slides"][number],
+) {
+  return item.kind === "song" &&
+    slide.start !== undefined &&
+    slide.end !== undefined
+    ? item.lines.slice(slide.start, slide.end + 1).map(confidenceLyric)
+    : slide.text.split("\n").map((text) => ({ text, chords: [] }));
 }
-export function nextConfidenceLine(
+
+function confidencePreview(lines: ConfidenceLine[]) {
+  return {
+    nextLines: lines.slice(0, maxConfidencePreviewLines),
+    nextLine: lines[0]?.text ?? "",
+    nextChords: lines[0]?.chords ?? [],
+  };
+}
+
+export function nextConfidencePreview(
   items: DeckItem[],
   itemId: string | null,
   slideId: string | null,
 ) {
-  return nextConfidenceCue(items, itemId, slideId).text;
+  const itemIndex = items.findIndex((item) => item.id === itemId);
+  const item = items[itemIndex];
+  const index = item?.slides.findIndex((slide) => slide.id === slideId) ?? -1;
+  if (!item || index < 0) return confidencePreview([]);
+  const nextInItem = item.slides[index + 1];
+  if (nextInItem)
+    return confidencePreview(confidenceLinesForSlide(item, nextInItem));
+  const nextItem = items
+    .slice(itemIndex + 1)
+    .find((entry) => entry.slides.length);
+  return confidencePreview(
+    nextItem ? confidenceLinesForSlide(nextItem, nextItem.slides[0]) : [],
+  );
 }
+
 export function confidenceForSlide(
   items: DeckItem[],
   itemId: string,
@@ -1032,16 +1047,9 @@ export function confidenceForSlide(
 
   const started =
     previous.itemId === itemId ? previous.confidence?.itemStartedAt : null;
-  const next = nextConfidenceCue(items, itemId, slideId);
   return {
-    lines:
-      item.kind === "song" &&
-      slide.start !== undefined &&
-      slide.end !== undefined
-        ? item.lines.slice(slide.start, slide.end + 1).map(confidenceLyric)
-        : slide.text.split("\n").map((text) => ({ text, chords: [] })),
-    nextLine: next.text,
-    nextChords: next.chords,
+    lines: confidenceLinesForSlide(item, slide),
+    ...nextConfidencePreview(items, itemId, slideId),
     itemStartedAt:
       started && Number.isFinite(Date.parse(started)) ? started : now,
   };
@@ -1184,14 +1192,10 @@ export function outputForSlide(
     (at !== undefined || videoEnd === "advance")
   ) {
     const first = item.slides[range.first];
-    const firstLine = confidenceForSlide(
-      room.items,
-      item.id,
-      first.id,
-      previous,
-    ).lines[0];
-    confidence.nextLine = firstLine?.text ?? "";
-    confidence.nextChords = firstLine?.chords;
+    Object.assign(
+      confidence,
+      confidencePreview(confidenceLinesForSlide(item, first)),
+    );
   }
   const watermarkCue = timing?.watermark;
   const itemWatermark = advanceWatermark(

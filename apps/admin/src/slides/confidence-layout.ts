@@ -56,7 +56,9 @@ export function confidenceLayout(
   output: ConfidenceState,
   width: number,
   height: number,
-  options?: Pick<ConfidenceOptions, "showChords" | "showNextLine">,
+  options?: Partial<
+    Pick<ConfidenceOptions, "showChords" | "showNextLine" | "nextLineCount">
+  >,
 ) {
   const scale = Math.min(width / 1280, height / 720);
   const font = Math.max(1, 56 * scale);
@@ -68,13 +70,17 @@ export function confidenceLayout(
   const rows = output.lines.flatMap((line) =>
     wrapConfidenceRow(format(line), columns),
   );
-  const nextLine = format({
-    text: output.nextLine,
-    chords: output.nextChords ?? [],
-  });
-  const next =
-    options?.showNextLine !== false && (nextLine.text || nextLine.chords)
-      ? wrapConfidenceRow(nextLine, columns)
-      : [];
+  const preview = (
+    options?.showNextLine === false
+      ? []
+      : (output.nextLines ?? [
+          { text: output.nextLine, chords: output.nextChords ?? [] },
+        ])
+  )
+    .slice(0, options?.nextLineCount ?? 1)
+    .map(format);
+  while (preview.length && !preview.at(-1)?.text && !preview.at(-1)?.chords)
+    preview.pop();
+  const next = preview.flatMap((line) => wrapConfidenceRow(line, columns));
   return { rows, next, font };
 }

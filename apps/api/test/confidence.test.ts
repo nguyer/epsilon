@@ -155,9 +155,26 @@ test(
       const secondEvent = JSON.parse(String((await stageMessage)[0]));
       assert.equal(secondEvent.output.itemStartedAt, started);
       assert.equal(secondEvent.output.nextLine, "Let us pray");
+      assert.deepEqual(secondEvent.output.nextLines, [
+        { text: "Let us pray", chords: [] },
+        { text: "Together", chords: [] },
+      ]);
       stageMessage = once(stage.socket, "message");
       await call("PUT", base + `/items/${prayer.id}`, {
         revision: 1,
+        sourceHash: prayer.sourceHash,
+        data: {
+          style: prayer.style,
+          slides: [{ id: randomUUID(), text: "Let us pray\nTogether now" }],
+        },
+      });
+      const laterLine = JSON.parse(String((await stageMessage)[0]));
+      assert.equal(laterLine.revision, secondEvent.revision);
+      assert.equal(laterLine.output.nextLine, secondEvent.output.nextLine);
+      assert.equal(laterLine.output.nextLines[1].text, "Together now");
+      stageMessage = once(stage.socket, "message");
+      await call("PUT", base + `/items/${prayer.id}`, {
+        revision: 2,
         sourceHash: prayer.sourceHash,
         data: {
           style: {

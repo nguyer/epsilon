@@ -115,7 +115,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
       type?: string;
       serviceId?: string;
       revision?: number;
-      output?: { nextLine?: string; nextChords?: unknown };
+      output?: { nextLine?: string; nextChords?: unknown; nextLines?: unknown };
       outputs?: Room["outputs"];
     };
     if (update.type === "confidence") {
@@ -125,6 +125,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
         update.revision,
         update.output?.nextLine,
         update.output?.nextChords ?? [],
+        update.output?.nextLines,
         update.outputs,
       ]);
       if (client.lastConfidenceKey === key) return;

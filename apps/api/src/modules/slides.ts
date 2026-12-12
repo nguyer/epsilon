@@ -58,8 +58,7 @@ import {
   automationTarget,
   confidenceForSlide,
   outputForSlide,
-  nextConfidenceLine,
-  nextConfidenceCue,
+  nextConfidencePreview,
   audienceOutput,
   styleInput,
   customInput,
@@ -357,8 +356,7 @@ export async function slides(
         ...old,
         confidence: {
           ...old.confidence,
-          nextLine: nextConfidenceLine(items, old.itemId, old.slideId),
-          nextChords: nextConfidenceCue(items, old.itemId, old.slideId).chords,
+          ...nextConfidencePreview(items, old.itemId, old.slideId),
         },
       };
     if (old && !old.confidence && old.itemId && old.slideId) {
