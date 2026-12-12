@@ -26,8 +26,8 @@ function useStateModel() {
       !window.matchMedia("(max-width: 767px)").matches,
   );
   const [animate, setAnimate] = useState(true);
-  const setOpen = (next: boolean) => {
-    setAnimate(true);
+  const setOpen = (next: boolean, animate = true) => {
+    setAnimate(animate);
     updateOpen(next);
   };
   const overlay = small || location.pathname.split("/")[1] === "charts";
@@ -178,11 +178,17 @@ export function SidebarLevels({
     </div>
   );
 }
-export function SidebarBack({ onClick }: { onClick: () => void }) {
+export function SidebarBack({
+  onClick,
+  label = tr("Services"),
+}: {
+  onClick: () => void;
+  label?: string;
+}) {
   return (
     <button type="button" className="secondary sidebar-back" onClick={onClick}>
       <AppIcon name="back" />
-      <span>{tr("Services")}</span>
+      <span>{label}</span>
     </button>
   );
 }

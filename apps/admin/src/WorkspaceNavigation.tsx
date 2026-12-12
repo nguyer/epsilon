@@ -1,3 +1,5 @@
+import { useDroppable } from "@dnd-kit/core";
+import type { MouseEventHandler } from "react";
 import { t as tr } from "./i18n";
 import { Sidebar, useSidebar } from "./Sidebar";
 import { AppIcon } from "./AppIcon";
@@ -34,6 +36,49 @@ export function WorkspaceTabs({
   );
 }
 
+type WorkspaceNavigationItem = {
+  id: string;
+  label: string;
+  href: string;
+  icon: string;
+  indented?: boolean;
+  acceptsDrop?: boolean;
+};
+
+function WorkspaceSidebarLink({
+  item,
+  active,
+  disabled,
+  visible,
+  onClick,
+}: {
+  item: WorkspaceNavigationItem;
+  active: boolean;
+  disabled: boolean;
+  visible: boolean;
+  onClick: MouseEventHandler<HTMLAnchorElement>;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: item.id,
+    disabled: disabled || !visible || !item.acceptsDrop,
+  });
+  return (
+    <a
+      ref={item.acceptsDrop ? setNodeRef : undefined}
+      href={disabled ? undefined : item.href}
+      data-indented={item.indented || undefined}
+      data-drop-target={isOver || undefined}
+      role={disabled ? "link" : undefined}
+      aria-disabled={disabled || undefined}
+      aria-current={active ? "page" : undefined}
+      onClick={onClick}
+    >
+      <AppIcon name={item.icon} />
+      <span>{item.label}</span>
+    </a>
+  );
+}
+
 export function WorkspaceSidebar({
   label,
   items,
@@ -42,7 +87,7 @@ export function WorkspaceSidebar({
   disabled = false,
 }: {
   label: string;
-  items: { id: string; label: string; href: string; icon: string }[];
+  items: WorkspaceNavigationItem[];
   active: string;
   beforeNavigate?: () => Promise<boolean>;
   disabled?: boolean;
@@ -52,12 +97,12 @@ export function WorkspaceSidebar({
     <Sidebar>
       <nav className="workspace-navigation" aria-label={label}>
         {items.map((item) => (
-          <a
+          <WorkspaceSidebarLink
             key={item.id}
-            href={disabled ? undefined : item.href}
-            role={disabled ? "link" : undefined}
-            aria-disabled={disabled || undefined}
-            aria-current={active === item.id ? "page" : undefined}
+            item={item}
+            active={active === item.id}
+            disabled={disabled}
+            visible={sidebar?.open ?? true}
             onClick={(event) => {
               if (disabled) return;
               const path = appLinkTarget(event, false);
@@ -69,10 +114,7 @@ export function WorkspaceSidebar({
                 sidebar?.closeSmall();
               })();
             }}
-          >
-            <AppIcon name={item.icon} />
-            <span>{item.label}</span>
-          </a>
+          />
         ))}
       </nav>
     </Sidebar>

@@ -1,5 +1,6 @@
 import { t as tr } from "../i18n";
 import { ServiceTypeFilter, useServiceTypeFilter } from "../ServiceTypeFilter";
+import { formatServiceDate } from "../service-date";
 import { matchesServiceType } from "../service-type-filter";
 import { SidebarRow } from "./SidebarRow";
 import type { ServiceType, ServicePlan } from "@church/planning-model";
@@ -68,7 +69,7 @@ export function ServiceSelector({
                     disabled={disabled}
                     onClick={() => choose(service.id)}
                     detail={tr("{v0}{v1}{v2}", {
-                      v0: service.serviceDate,
+                      v0: formatServiceDate(service.serviceDate),
                       v1: service.startTime
                         ? ` · ${service.startTime}`
                         : tr(" · Time not set"),

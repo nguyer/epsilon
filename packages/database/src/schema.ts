@@ -19,7 +19,18 @@ import { sql } from "drizzle-orm";
 const binary = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => "bytea",
 });
+export const songFolders = pgTable(
+  "song_folders",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    name: text().notNull(),
+  },
+  (t) => [uniqueIndex("song_folder_name").on(sql`lower(${t.name})`)],
+);
 export const songs = pgTable("songs", {
+  folderId: uuid("folder_id").references(() => songFolders.id, {
+    onDelete: "set null",
+  }),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   id: uuid().primaryKey().defaultRandom(),
   title: text().notNull(),

@@ -1635,6 +1635,43 @@
   overflow-y: auto;
 }
 
+.charts-song-folder-heading h2 {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.responsive-shell
+  .platform-app[data-appearance]
+  .app-sidebar
+  .charts-song-list
+  .chart-song-row {
+  block-size: 56px;
+  padding-block: 8px;
+  align-content: center;
+}
+
+.charts-song-list
+  .chart-song-row
+  :is(.service-item-title > strong, .sidebar-row-detail) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.charts-song-list
+  .chart-song-row.charts-song-folder-row
+  .service-item-title
+  > strong {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+.charts-song-folder-row .sidebar-row-detail:empty {
+  display: none;
+}
+
 .charts-playback-actions {
   display: flex;
   gap: inherit;

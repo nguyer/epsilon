@@ -144,19 +144,22 @@ export function WorkspaceListHeader({
   label,
   add,
   tools,
+  beforeAdd,
   busy,
 }: {
-  label: string;
+  label: ReactNode;
   add?: { label: string; href: string };
   tools?: ReactNode;
+  beforeAdd?: ReactNode;
   busy?: boolean;
 }) {
   return (
     <div className="song-library-toolbar workspace-list-toolbar">
       <h1 className="workspace-list-title">{label}</h1>
-      {(tools || add) && (
+      {(tools || beforeAdd || add) && (
         <div className="workspace-list-actions">
           {tools}
+          {beforeAdd}
           {add && (
             <button
               type="button"

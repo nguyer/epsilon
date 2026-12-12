@@ -11,6 +11,7 @@ import {
   serviceItems,
   serviceTypes,
   slideThemes,
+  songFolders,
   songs,
 } from "@church/database";
 import { eq, inArray } from "drizzle-orm";
@@ -62,6 +63,7 @@ test(
     process.env.NODE_ENV = "test";
     let app = await buildApp(c.db, dir);
     let songId: string | undefined;
+    let folderId: string | undefined;
     const serviceIds: string[] = [];
     let serviceTypeId: string | undefined;
     let themeId: string | undefined;
@@ -82,13 +84,54 @@ test(
           .statusCode,
         404,
       );
+      const folder = await app.inject({
+        method: "POST",
+        url: "/api/songs/folders",
+        payload: { name: "  Sunday songs  " },
+      });
+      assert.equal(folder.statusCode, 201);
+      assert.equal(folder.json().name, "Sunday songs");
+      folderId = folder.json().id;
+      const duplicateFolder = await app.inject({
+        method: "POST",
+        url: "/api/songs/folders",
+        payload: { name: "sunday songs" },
+      });
+      assert.equal(duplicateFolder.statusCode, 409);
+      const folders = await app.inject("/api/songs/folders");
+      assert.equal(folders.statusCode, 200);
+      assert.ok(
+        folders.json().some((row: { id: string }) => row.id === folderId),
+      );
       const created = await app.inject({
         method: "POST",
         url: "/api/songs",
-        payload: { title: "Integration hymn", lyrics: "First verse" },
+        payload: { title: "Integration hymn", lyrics: "First verse", folderId },
       });
       assert.equal(created.statusCode, 201);
       songId = created.json().id;
+      assert.equal(created.json().folderId, folderId);
+      const move = async (destination: string | null) =>
+        app.inject({
+          method: "PATCH",
+          url: `/api/songs/${songId}/folder`,
+          payload: { folderId: destination },
+        });
+      assert.equal(
+        (await move("00000000-0000-4000-8000-000000000000")).statusCode,
+        404,
+      );
+      const root = await move(null);
+      assert.equal(root.statusCode, 200);
+      assert.equal(root.json().folderId, null);
+      assert.equal((await move(folderId!)).json().folderId, folderId);
+      const folderCatalog = await app.inject("/api/songs?summary=true");
+      assert.equal(folderCatalog.statusCode, 200);
+      const entry = folderCatalog
+        .json()
+        .find((row: { id: string }) => row.id === songId);
+      assert.equal(entry?.folderId, folderId);
+      assert.equal(entry?.title, "Integration hymn");
       const arrangement = await app.inject({
         method: "POST",
         url: `/api/songs/${songId}/arrangements`,
@@ -101,6 +144,27 @@ test(
       });
       assert.equal(arrangement.statusCode, 201);
       const aid = arrangement.json().id;
+      const charts = await app.inject("/api/songs/charts?includeFolders=true");
+      assert.equal(charts.statusCode, 200);
+      assert.ok(
+        charts
+          .json()
+          .folders.some((folder: { id: string }) => folder.id === folderId),
+      );
+      const chartSong = charts
+        .json()
+        .songs.find((row: { id: string }) => row.id === songId);
+      assert.equal(chartSong?.folderId, folderId);
+      assert.ok(
+        chartSong?.arrangements.some(
+          (entry: { id: string }) => entry.id === aid,
+        ),
+      );
+      assert.equal(
+        (await app.inject("/api/songs/" + songId)).json().folderName,
+        "Sunday songs",
+      );
+
       assert.equal(
         (
           await app.inject({
@@ -532,6 +596,8 @@ test(
       if (themeId)
         await c.db.delete(slideThemes).where(eq(slideThemes.id, themeId));
       if (songId) await c.db.delete(songs).where(eq(songs.id, songId));
+      if (folderId)
+        await c.db.delete(songFolders).where(eq(songFolders.id, folderId));
       await c.close();
       await rm(dir, { recursive: true, force: true });
     }

@@ -328,7 +328,16 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       )
       .map(summarizeArrangement);
     return arrangements.length
-      ? [{ id: song.id, title: song.title, author: song.author, arrangements }]
+      ? [
+          {
+            id: song.id,
+            title: song.title,
+            author: song.author,
+            folderId: song.folderId,
+            folderName: song.folderName,
+            arrangements,
+          },
+        ]
       : [];
   });
   useLayoutEffect(() => () => playback.select(null), [playback]);

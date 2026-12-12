@@ -57,7 +57,8 @@ import { api } from "./api";
 import { openAppRoute, writeRoute } from "./routes";
 import { CopyServiceDialog, ServiceTools } from "./ServiceTools";
 import { ItemForm } from "./ServiceItemForm";
-import { ServiceHeading, prettyDate } from "./ServiceHeading";
+import { ServiceHeading } from "./ServiceHeading";
+import { formatServiceDate } from "./service-date";
 
 function timeAt(start: string, elapsed: number) {
   const [h, m] = start.split(":").map(Number),
@@ -279,7 +280,7 @@ export function ServicePlanner({
             <small className="planner-archived-label">{tr("Archived")}</small>
           )}
         </td>
-        {!viewTemplates && <td>{prettyDate(service.serviceDate)}</td>}
+        {!viewTemplates && <td>{formatServiceDate(service.serviceDate)}</td>}
         <td>{service.startTime || "—"}</td>
         <td>{serviceTypeName(service) || "—"}</td>
         <td>{service.location || "—"}</td>

@@ -118,7 +118,11 @@ export type Arrangement = ArrangementInput & {
   tags?: LibraryTag[];
   keyTags?: Partial<Record<MusicalKey, LibraryTag[]>>;
 };
+export type SongFolder = { id: string; name: string };
+
 export type Song = SongInput & {
+  folderId?: string | null;
+  folderName?: string | null;
   albumArt?: AlbumArt[];
   id: string;
   tags?: LibraryTag[];
@@ -142,7 +146,7 @@ export const chartArrangementChoicesInput = z
   .strict();
 export type SongLibraryEntry = Pick<
   Song,
-  "id" | "title" | "author" | "albumArt" | "tags"
+  "id" | "title" | "author" | "albumArt" | "tags" | "folderId"
 > & {
   shortestSeconds: number | null;
   longestSeconds: number | null;
@@ -197,8 +201,15 @@ export type ChartArrangementSummary = {
   chart: boolean;
   pdfs: Pick<Resource, "id" | "name" | "musicalKey">[];
 };
-export type ChartSongSummary = Pick<Song, "id" | "title" | "author"> & {
+export type ChartSongSummary = Pick<
+  Song,
+  "id" | "title" | "author" | "folderId" | "folderName"
+> & {
   arrangements: ChartArrangementSummary[];
+};
+export type ChartSongCatalog = {
+  songs: ChartSongSummary[];
+  folders: SongFolder[];
 };
 
 export const outputRouteInput = z.discriminatedUnion("kind", [

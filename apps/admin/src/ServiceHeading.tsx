@@ -1,22 +1,12 @@
 import type { ServiceInput, ServicePlan } from "@church/planning-model";
 import { HeadingField } from "./HeadingField";
-import { getLanguage, t as tr } from "./i18n";
+import { t as tr } from "./i18n";
+import { formatServiceDate } from "./service-date";
 
 type HeadingFields = Pick<
   ServiceInput,
   "title" | "serviceDate" | "startTime" | "location"
 >;
-
-export function prettyDate(date: string | null) {
-  return date
-    ? new Date(date + "T12:00:00").toLocaleDateString(getLanguage(), {
-        weekday: "short",
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      })
-    : tr("Template");
-}
 
 export function ServiceHeading({
   plan,
@@ -46,7 +36,9 @@ export function ServiceHeading({
           type="date"
           value={plan.serviceDate ?? ""}
           text={
-            plan.serviceDate ? prettyDate(plan.serviceDate) : tr("Service date")
+            plan.serviceDate
+              ? formatServiceDate(plan.serviceDate)
+              : tr("Service date")
           }
           editable={editable}
           busy={busy}

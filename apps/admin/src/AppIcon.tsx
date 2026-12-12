@@ -1,5 +1,6 @@
 const paths: Record<string, string> = {
   hamburger: "M4 6h16M4 12h16M4 18h16",
+  folder: "M3 5h6l2 2h10v12H3ZM3 9h18",
   display: "M3 4h18v13H3ZM8 21h8m-4-4v4",
   palette:
     "M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 1.5-3.3 1.6 1.6 0 0 1 1.2-2.7H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9ZM7.5 12h.01M9 8h.01M13.5 7.5h.01M17 10h.01",

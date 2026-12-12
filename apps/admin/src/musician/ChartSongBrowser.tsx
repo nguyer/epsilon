@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import type {
   ChartArrangementSummary,
+  ChartSongCatalog,
+  SongFolder,
   ChartSongSummary,
 } from "@church/music-model";
+import { AppIcon } from "../AppIcon";
+import { SidebarBack } from "../Sidebar";
 import { AlbumArtwork } from "../AlbumArtwork";
 import { api } from "../api";
-import { t as tr } from "../i18n";
+import { getLanguage, t as tr } from "../i18n";
 import { SidebarItemMenu } from "../SidebarItemMenu";
 import { SidebarRow } from "../slides/SidebarRow";
 import { SlidesIcon } from "../slides/SlidesIcon";
@@ -90,39 +94,66 @@ export function ChartSongBrowser({
     resourceId?: string | null,
   ) => void;
 }) {
-  const [catalog, setCatalog] = useState<ChartSongSummary[] | null>(null);
+  const [catalog, setCatalog] = useState<ChartSongCatalog | null>(null);
+  const [folderId, setFolderId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
     if (!active || offline) return;
     const controller = new AbortController();
     setError("");
-    void api<ChartSongSummary[]>(
-      "/songs/charts",
+    void api<ChartSongCatalog>(
+      "/songs/charts?includeFolders=true",
       "GET",
       undefined,
       controller.signal,
     )
-      .then((songs) => {
-        if (!controller.signal.aborted) setCatalog(songs);
+      .then((result) => {
+        if (!controller.signal.aborted) setCatalog(result);
       })
       .catch((error) => {
         if (!controller.signal.aborted) setError(error.message);
       });
     return () => controller.abort();
   }, [active, offline]);
-  const words = searchKey(search.trim()).split(/\s+/);
-  const source = offline ? saved : catalog;
-  const visible = source?.flatMap((song) =>
-    song.arrangements
+  const words = searchKey(search.trim()).split(/\s+/).filter(Boolean);
+  const source = offline ? saved : catalog?.songs;
+  const folderById = new Map<string, SongFolder>();
+  if (offline) {
+    for (const song of saved ?? []) {
+      if (song.folderId && song.folderName)
+        folderById.set(song.folderId, {
+          id: song.folderId,
+          name: song.folderName,
+        });
+    }
+  } else {
+    for (const folder of catalog?.folders ?? [])
+      folderById.set(folder.id, folder);
+  }
+  const folders = [...folderById.values()].sort((left, right) =>
+    left.name.localeCompare(right.name, getLanguage(), {
+      numeric: true,
+      sensitivity: "base",
+    }),
+  );
+  const folder = folderId ? folderById.get(folderId) : undefined;
+  const visible = source?.flatMap((song) => {
+    const home = song.folderId ? folderById.get(song.folderId) : undefined;
+    if (!words.length && home?.id !== folder?.id) return [];
+    return song.arrangements
       .filter((arrangement) => {
         const text = searchKey(
           `${song.title} ${song.author} ${arrangement.name}`,
         );
         return words.every((word) => text.includes(word));
       })
-      .map((arrangement) => ({ song, arrangement })),
-  );
+      .map((arrangement) => ({ song, arrangement }));
+  });
+  function openFolder(id: string | null) {
+    setSearch("");
+    setFolderId(id);
+  }
   return (
     <div className="charts-song-browser">
       <input
@@ -132,7 +163,13 @@ export function ChartSongBrowser({
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
-      <div className="charts-song-list">
+      {folder && (
+        <div className="charts-song-folder-heading">
+          <SidebarBack label={tr("Songs")} onClick={() => openFolder(null)} />
+          <h2>{folder.name}</h2>
+        </div>
+      )}
+      <div className="charts-song-list" key={folder?.id ?? "root"}>
         {!offline && error ? (
           <p className="error" role="alert">
             {error}
@@ -143,6 +180,23 @@ export function ChartSongBrowser({
           </p>
         ) : (
           <>
+            {!folder &&
+              !words.length &&
+              folders.map((entry) => (
+                <SidebarRow
+                  key={entry.id}
+                  className="chart-song-row charts-song-folder-row"
+                  title={entry.name}
+                  detail={null}
+                  icon={
+                    <span>
+                      <AppIcon name="folder" />
+                    </span>
+                  }
+                  selected={false}
+                  onClick={() => openFolder(entry.id)}
+                />
+              ))}
             {visible?.map(({ song, arrangement }) => {
               const active =
                 selected === song.id && arrangementId === arrangement.id;
@@ -179,15 +233,16 @@ export function ChartSongBrowser({
                 </div>
               );
             })}
-            {!visible?.length && (
-              <p className="workspace-list-empty">
-                {tr(
-                  offline
-                    ? "No songs downloaded on this device."
-                    : "No songs found.",
-                )}
-              </p>
-            )}
+            {!visible?.length &&
+              (folder || words.length > 0 || !folders.length) && (
+                <p className="workspace-list-empty">
+                  {tr(
+                    offline && !source.length
+                      ? "No songs downloaded on this device."
+                      : "No songs found.",
+                  )}
+                </p>
+              )}
           </>
         )}
       </div>

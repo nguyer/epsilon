@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { Database } from "@church/database";
 import {
   songs,
+  songFolders,
   arrangements,
   arrangementArtwork,
   resources,
@@ -22,6 +23,7 @@ import {
   isNull,
   isNotNull,
   inArray,
+  getTableColumns,
   sql,
 } from "drizzle-orm";
 import {
@@ -130,10 +132,18 @@ export async function library(
       .where(and(eq(resources.id, resourceId), isNotNull(resources.padId)));
     if (owner) await auth.requireApps(req, "songs");
   }
-  app.get("/api/songs/charts", async () => {
+  app.get("/api/songs/charts", async (req) => {
+    const { includeFolders } = z
+      .object({ includeFolders: z.literal("true").optional() })
+      .parse(req.query);
     const rows = await db
       .select({
-        song: { id: songs.id, title: songs.title, author: songs.author },
+        song: {
+          id: songs.id,
+          title: songs.title,
+          author: songs.author,
+          folderId: songs.folderId,
+        },
         arrangement: { id: arrangements.id, name: arrangements.name },
         albumArtVersion: arrangementArtwork.version,
         chart: sql<boolean>`coalesce(${arrangements.chart} ~ '[^[:space:]]', false)`,
@@ -194,7 +204,10 @@ export async function library(
           musicalKey: musicalKeyInput.parse(pdf.musicalKey),
         });
     }
-    return [...catalog.values()];
+    const entries = [...catalog.values()];
+    return includeFolders
+      ? { songs: entries, folders: await listSongFolders() }
+      : entries;
   });
   app.get("/api/songs", async (req) => {
     const { trashed, summary } = z
@@ -349,6 +362,56 @@ export async function library(
       ...scheduleBySong.get(song.id),
     }));
   });
+  function listSongFolders() {
+    return db.select().from(songFolders).orderBy(asc(songFolders.name));
+  }
+  app.get("/api/songs/folders", async (req) => {
+    await auth.requireApps(req, "songs");
+    return listSongFolders();
+  });
+  app.post("/api/songs/folders", async (req, reply) => {
+    const data = z
+      .object({ name: z.string().trim().min(1).max(100) })
+      .strict()
+      .parse(req.body);
+    const [folder] = await db
+      .insert(songFolders)
+      .values(data)
+      .onConflictDoNothing()
+      .returning();
+    return folder
+      ? reply.code(201).send(folder)
+      : reply
+          .code(409)
+          .send({ message: "A folder with that name already exists." });
+  });
+  const folderIdInput = id.nullable();
+  async function folderExists(folderId: string | null) {
+    if (folderId === null) return true;
+    const [folder] = await db
+      .select({ id: songFolders.id })
+      .from(songFolders)
+      .where(eq(songFolders.id, folderId));
+    return !!folder;
+  }
+  app.patch<{ Params: { id: string } }>(
+    "/api/songs/:id/folder",
+    async (req, reply) => {
+      const songId = id.parse(req.params.id);
+      const { folderId } = z
+        .object({ folderId: folderIdInput })
+        .strict()
+        .parse(req.body);
+      if (!(await folderExists(folderId)))
+        return reply.code(404).send({ message: "Folder not found." });
+      const [row] = await db
+        .update(songs)
+        .set({ folderId })
+        .where(and(eq(songs.id, songId), isNull(songs.deletedAt)))
+        .returning({ id: songs.id, folderId: songs.folderId });
+      return row ?? reply.code(404).send({ message: "Song not found" });
+    },
+  );
   for (const restore of [false, true])
     app.route<{ Params: { id: string } }>({
       method: restore ? "POST" : "DELETE",
@@ -365,7 +428,11 @@ export async function library(
       },
     });
   app.post("/api/songs", async (req, reply) => {
-    const data = songInput.parse(req.body);
+    const data = songInput
+      .extend({ folderId: folderIdInput.default(null) })
+      .parse(req.body);
+    if (!(await folderExists(data.folderId)))
+      return reply.code(404).send({ message: "Folder not found." });
     const song = await db.transaction(async (tx) => {
       const [song] = await tx.insert(songs).values(data).returning();
       const [arr] = await tx
@@ -435,8 +502,9 @@ export async function library(
   app.get<{ Params: { id: string } }>("/api/songs/:id", async (req, reply) => {
     const songId = id.parse(req.params.id);
     const [song] = await db
-      .select()
+      .select({ ...getTableColumns(songs), folderName: songFolders.name })
       .from(songs)
+      .leftJoin(songFolders, eq(songFolders.id, songs.folderId))
       .where(and(eq(songs.id, songId), isNull(songs.deletedAt)));
     if (!song) return reply.code(404).send({ message: "Song not found" });
     const rows = await db
