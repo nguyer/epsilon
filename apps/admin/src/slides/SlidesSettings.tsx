@@ -6,6 +6,8 @@ import type { KeepAwakeSetting } from "../useKeepAwake";
 import { ClearCachedServicesButton } from "../offline/ClearCachedServicesButton";
 import { SettingsAppearance, SettingsView } from "../SettingsView";
 import type { useSettingsNavigation } from "../settings-navigation";
+import type { useOutputAutosave } from "./useOutputAutosave";
+import { OutputSettings } from "./OutputSettings";
 import type { Appearance } from "./appearance";
 
 export function SlidesSettings({
@@ -15,6 +17,10 @@ export function SlidesSettings({
   change,
   saved,
   display,
+  outputEditor,
+  beforeLeave,
+  canEditOutputs,
+  offline,
   clearCachedServices,
 }: {
   navigation: ReturnType<typeof useSettingsNavigation>;
@@ -23,6 +29,10 @@ export function SlidesSettings({
   change: (value: Appearance) => void;
   saved: boolean;
   display: ReturnType<typeof useSlidesDisplayPreferences>;
+  outputEditor: ReturnType<typeof useOutputAutosave>;
+  beforeLeave: () => Promise<boolean>;
+  canEditOutputs: boolean;
+  offline: boolean;
   clearCachedServices: () => Promise<void>;
 }) {
   return (
@@ -33,6 +43,7 @@ export function SlidesSettings({
       detail={navigation.detail}
       choose={navigation.choose}
       back={navigation.back}
+      beforeLeave={beforeLeave}
       pages={{
         display: (
           <>
@@ -69,6 +80,14 @@ export function SlidesSettings({
         audio:
           navigation.open && navigation.page === "audio" ? (
             <AudioPartRouting app="slides" />
+          ) : null,
+        outputs:
+          navigation.open && navigation.page === "outputs" ? (
+            <OutputSettings
+              editor={outputEditor}
+              canEdit={canEditOutputs}
+              offline={offline}
+            />
           ) : null,
         offline: <ClearCachedServicesButton clear={clearCachedServices} />,
       }}

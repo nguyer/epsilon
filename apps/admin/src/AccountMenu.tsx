@@ -31,7 +31,7 @@ export function AccountMenu({
     <div className="account-menu" {...hostProps}>
       <button
         type="button"
-        className="secondary account-menu-toggle"
+        className="secondary toolbar-icon-button account-menu-toggle"
         {...triggerProps}
         aria-label={tr("User menu")}
         title={tr("Signed in as {v0}", { v0: user?.name ?? "user" })}

@@ -21,7 +21,7 @@ export function ChartToolbarPopout({
     <div className="charts-tool-popout" {...hostProps}>
       <button
         type="button"
-        className="secondary charts-tool-toggle"
+        className="secondary toolbar-icon-button charts-tool-toggle"
         {...triggerProps}
         data-active={active}
         aria-label={label}

@@ -1,6 +1,10 @@
 import { t as tr } from "../i18n";
 import PptxGenJS from "pptxgenjs";
-import { resolvedFontWeight, slideFontName } from "@church/slides-model";
+import {
+  resolvedFontWeight,
+  slideFontName,
+  slideTextMargins,
+} from "@church/slides-model";
 import type { PowerPointSlide } from "./powerpoint-model";
 export type PowerPointImage = { data: string; width: number; height: number };
 export type PowerPointTextLayout = {
@@ -50,12 +54,13 @@ export function powerPointDeck(title: string) {
         });
       }
       if (spec.text.trim()) {
+        const margins = slideTextMargins(style);
         const metrics = layout ?? {
           fontSize: style.fontSize,
-          x: 1280 * 0.08,
-          y: 720 * 0.08,
-          width: 1280 * 0.84,
-          height: 720 * 0.84,
+          x: 1280 * (margins.horizontal / 100),
+          y: 720 * (margins.vertical / 100),
+          width: 1280 * ((100 - 2 * margins.horizontal) / 100),
+          height: 720 * ((100 - 2 * margins.vertical) / 100),
         };
         const opacity = style.textBackgroundOpacity ?? 0;
         if (opacity > 0)
@@ -91,7 +96,12 @@ export function powerPointDeck(title: string) {
             italic: style.italic,
             color: hex(style.foreground),
             align: style.align,
-            valign: layout ? "top" : "middle",
+            valign:
+              layout || style.verticalAlign === "top"
+                ? "top"
+                : style.verticalAlign === "bottom"
+                  ? "bottom"
+                  : "middle",
             margin: 0,
             lineSpacing: fontSize * (style.lineHeight ?? 1.25),
             paraSpaceAfter: 0,

@@ -81,6 +81,7 @@ export function appLinkTarget(
 export type AppLeaveGuard = {
   hasChanges: () => boolean;
   beforeLeave: () => Promise<boolean>;
+  protectHistory?: boolean;
 };
 
 export function routePosition(

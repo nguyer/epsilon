@@ -1,8 +1,13 @@
 import type { FastifyInstance } from "fastify";
-import { serviceTypes, slideThemes, type Database } from "@church/database";
-import { eq, and } from "drizzle-orm";
+import {
+  serviceTypes,
+  slideThemes,
+  slideThemeCatalog,
+  type Database,
+} from "@church/database";
+import { eq, and, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { churchDefaultThemeId } from "@church/slides-model";
+import { churchDefaultThemeId, outputsInput } from "@church/slides-model";
 export async function serviceTypeRoutes(app: FastifyInstance, db: Database) {
   const input = z
     .object({
@@ -52,6 +57,57 @@ export async function serviceTypeRoutes(app: FastifyInstance, db: Database) {
         reply
           .code(409)
           .send({ message: "This service type changed. Reload before saving." })
+      );
+    },
+  );
+  app.put<{ Params: { id: string } }>(
+    "/api/service-types/:id/slide-outputs",
+    async (req, reply) => {
+      const id = z.uuid().parse(req.params.id);
+      const { revision, outputs } = z
+        .object({ revision: z.number().int().min(1), outputs: outputsInput })
+        .strict()
+        .parse(req.body);
+      const themeIds = [
+        ...new Set(
+          outputs.flatMap((output) =>
+            output.kind === "audience" && output.themeId
+              ? [output.themeId]
+              : [],
+          ),
+        ),
+      ];
+      const row = await db.transaction(async (tx) => {
+        if (themeIds.length) {
+          // Serialize reference changes with theme deletion.
+          await tx
+            .select({ id: slideThemeCatalog.id })
+            .from(slideThemeCatalog)
+            .for("share");
+          const themes = await tx
+            .select({ id: slideThemes.id })
+            .from(slideThemes)
+            .where(inArray(slideThemes.id, themeIds));
+          if (themes.length !== themeIds.length)
+            throw Object.assign(
+              new Error("This theme is no longer available."),
+              { statusCode: 400 },
+            );
+        }
+        const [saved] = await tx
+          .update(serviceTypes)
+          .set({ slideOutputs: outputs, revision: revision + 1 })
+          .where(
+            and(eq(serviceTypes.id, id), eq(serviceTypes.revision, revision)),
+          )
+          .returning();
+        return saved;
+      });
+      return (
+        row ??
+        reply.code(409).send({
+          message: "This service type changed. Reload before saving.",
+        })
       );
     },
   );

@@ -79,7 +79,11 @@ function App({ path, route, editor }: RouteProps) {
     );
   if (path.startsWith("/slides"))
     return (
-      <SlidesApp exit={() => openAppRoute("/songs")} leaveGuard={editor} />
+      <SlidesApp
+        route={route}
+        exit={() => openAppRoute("/songs")}
+        leaveGuard={editor}
+      />
     );
   if (path.startsWith("/charts"))
     return <MusicianView exit={() => openAppRoute("/songs")} />;
@@ -192,7 +196,8 @@ function Application() {
         position !== approvedPosition &&
         (location.pathname.split("/")[1] !== currentApp.current ||
           currentApp.current === "songs" ||
-          currentApp.current === "people") &&
+          currentApp.current === "people" ||
+          guard?.protectHistory) &&
         guard?.hasChanges()
       ) {
         restoring = { position: previous, delta: position - previous };

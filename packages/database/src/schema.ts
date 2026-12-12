@@ -157,6 +157,7 @@ export const serviceTypes = pgTable(
     defaultThemeId: uuid("default_theme_id")
       .notNull()
       .references(() => slideThemes.id, { onDelete: "restrict" }),
+    slideOutputs: jsonb("slide_outputs"),
     revision: integer().notNull().default(1),
   },
   (t) => [uniqueIndex("service_type_name").on(sql`lower(${t.name})`)],

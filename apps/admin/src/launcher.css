@@ -155,13 +155,19 @@
   flex-shrink: 0;
 }
 
-.account-toolbar > button,
-.account-toolbar > .slides-audio-toolbar-slot > button {
-  display: grid;
+header button.toolbar-icon-button {
+  --toolbar-icon-size: 36px;
+  display: inline-grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 10px;
+  flex: 0 0 var(--toolbar-icon-size);
+  inline-size: var(--toolbar-icon-size);
+  block-size: var(--toolbar-icon-size);
+  min-block-size: var(--toolbar-icon-size);
+  padding: 0;
+}
+.toolbar-icon-button > :is(.app-icon, .slides-icon) {
+  width: 22px;
+  height: 22px;
 }
 .musician-top h2 {
   font-size: 16px;
@@ -221,13 +227,6 @@
 .account-menu {
   position: relative;
   flex: 0 0 auto;
-}
-.account-menu-toggle {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 10px;
 }
 .account-menu .account-menu-panel {
   position: absolute;

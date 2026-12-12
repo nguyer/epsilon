@@ -89,7 +89,7 @@ export function AnnotationMenu({
     <div className="charts-tool-popout">
       <button
         type="button"
-        className="secondary charts-tool-toggle"
+        className="secondary toolbar-icon-button charts-tool-toggle"
         aria-label={tr("Annotations")}
         title={tr("Annotations")}
         data-active={enabled}

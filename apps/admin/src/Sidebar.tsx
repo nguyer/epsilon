@@ -106,7 +106,7 @@ export function SidebarToggle() {
   if (!sidebar) return null;
   return (
     <button
-      className="secondary hamburger-toggle"
+      className="secondary toolbar-icon-button hamburger-toggle"
       data-no-press-feedback
       type="button"
       aria-label={sidebar.open ? tr("Hide sidebar") : tr("Show sidebar")}

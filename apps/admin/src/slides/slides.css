@@ -91,7 +91,6 @@
 }
 .slide-content-layer > .slide-text {
   position: absolute;
-  inset: 8%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   display: flex;
@@ -517,12 +516,13 @@
   flex-direction: column;
   overflow: hidden;
 }
-.slides-console > .slides-header,
-.slides-console > .slides-service,
-.slides-console > .error {
+.slides-controller {
+  display: contents;
+}
+.slides-controller > :is(.slides-header, .slides-service, .error) {
   flex-shrink: 0;
 }
-.slides-console > .error {
+.slides-controller > .error {
   margin: 0;
   max-height: 20dvh;
   overflow: auto;

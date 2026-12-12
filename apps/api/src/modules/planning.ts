@@ -1,3 +1,4 @@
+import { outputThemeRecordKey } from "@church/slides-model";
 import { isChartsServiceView, visibleServices } from "./service-visibility.js";
 import type { peopleAuth } from "./people.js";
 import { copyStaffing, staffingSummaries } from "./scheduling.js";
@@ -143,7 +144,11 @@ async function copyItem(
     .select()
     .from(slideRecords)
     .where(
-      inArray(slideRecords.key, [`item:${source.id}`, `audio:${source.id}`]),
+      inArray(slideRecords.key, [
+        `item:${source.id}`,
+        `audio:${source.id}`,
+        outputThemeRecordKey(source.id),
+      ]),
     );
   if (records.length)
     await tx.insert(slideRecords).values(

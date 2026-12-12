@@ -165,6 +165,21 @@ export async function registerThemes(
           })
           .where(eq(serviceTypes.defaultThemeId, id));
         await tx
+          .update(serviceTypes)
+          .set({
+            slideOutputs: sql`(
+              select jsonb_agg(
+                case when entry.output->>'themeId' = ${id} then entry.output - 'themeId' else entry.output end
+                order by entry.position
+              )
+              from jsonb_array_elements(${serviceTypes.slideOutputs}) with ordinality as entry(output, position)
+            )`,
+            revision: sql`${serviceTypes.revision}+1`,
+          })
+          .where(
+            sql`${serviceTypes.slideOutputs} @> ${JSON.stringify([{ themeId: id }])}::jsonb`,
+          );
+        await tx
           .update(slideRecords)
           .set({
             data: sql`jsonb_set(${slideRecords.data}, '{theme}', (${slideRecords.data}->'theme') || jsonb_build_object('themeId', ${churchDefaultThemeId}::text, 'useServiceTypeDefault', true))`,

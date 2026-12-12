@@ -59,7 +59,12 @@ type Dependencies = {
   catalog: (user: User) => Promise<ServicePlan[]>;
   canSeeService?: (user: User, serviceId: string) => Promise<boolean>;
   themes?: () => Promise<import("@church/slides-model").ThemeCatalog>;
-  output: (id: string) => Promise<{ revision: number; output: OutputState }>;
+  output: (id: string) => Promise<{
+    revision: number;
+    output: OutputState;
+    outputs?: Room["outputs"];
+    outputThemes?: Room["outputThemes"];
+  }>;
 };
 const subscribe = z.discriminatedUnion("role", [
   z
@@ -111,14 +116,16 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
       serviceId?: string;
       revision?: number;
       output?: { nextLine?: string; nextChords?: unknown };
+      outputs?: Room["outputs"];
     };
     if (update.type === "confidence") {
-      // Current words/chords/timing are immutable for a live revision; only the upcoming cue can change independently.
+      // Current words, chords and timing are immutable for a live revision.
       const key = JSON.stringify([
         update.serviceId,
         update.revision,
         update.output?.nextLine,
         update.output?.nextChords ?? [],
+        update.outputs,
       ]);
       if (client.lastConfidenceKey === key) return;
       client.lastConfidenceKey = key;
@@ -193,6 +200,10 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
             type: client.role === "confidence" ? "confidence" : "output",
             serviceId: client.serviceId,
             revision: current.revision,
+            outputs: current.outputs,
+            ...(client.role === "audience"
+              ? { outputThemes: current.outputThemes }
+              : {}),
             output:
               client.role === "confidence"
                 ? confidenceOutput(current.output)

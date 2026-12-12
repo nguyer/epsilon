@@ -1,3 +1,5 @@
+import type { OutputThemeOverrides, SlideOutput } from "./outputs.js";
+export * from "./outputs.js";
 import { cmgFonts } from "./cmg-fonts.js";
 import { z } from "zod";
 export const mediaReference = z
@@ -215,6 +217,13 @@ export const transitionTypes = ["cut", "fade", "fade-through"] as const;
 const transitionType = z.enum(transitionTypes);
 const transitionMs = z.number().int().min(0).max(5000);
 export const slideFontSizeRange = { min: 24, max: 200 } as const;
+export const slideTextMarginRange = { min: 0, max: 40, default: 8 } as const;
+const slideTextMargin = z
+  .number()
+  .int()
+  .min(slideTextMarginRange.min)
+  .max(slideTextMarginRange.max)
+  .default(slideTextMarginRange.default);
 const styleSchema = z
   .object({
     linesPerSlide: z.number().int().min(1).max(8).default(4),
@@ -251,6 +260,9 @@ const styleSchema = z
       .default("#000000"),
     textBackgroundOpacity: z.number().min(0).max(1).default(0),
     align: z.enum(["left", "center"]).default("center"),
+    verticalAlign: z.enum(["top", "center", "bottom"]).default("center"),
+    textMarginHorizontal: slideTextMargin,
+    textMarginVertical: slideTextMargin,
     foreground: z
       .string()
       .regex(/^#[0-9a-f]{6}$/i)
@@ -295,6 +307,16 @@ export function countdownTextStyle(
   };
 }
 export const defaultStyle = styleInput.parse({});
+export function slideTextMargins(
+  style: Partial<
+    Pick<SlideStyle, "textMarginHorizontal" | "textMarginVertical">
+  >,
+) {
+  return {
+    horizontal: style.textMarginHorizontal ?? slideTextMarginRange.default,
+    vertical: style.textMarginVertical ?? slideTextMarginRange.default,
+  };
+}
 export function resolvedFontWeight(style: Partial<SlideStyle>) {
   return (
     style.fontWeight ??
@@ -772,6 +794,8 @@ export type DeckItem = {
   audio?: SlideAudio;
   audioActions?: SlideAudioActions;
   audioRevision?: number;
+  outputThemeOverrides?: OutputThemeOverrides;
+  outputThemeRevision?: number;
   sourceHash: string;
   lines: LyricLine[];
   warnings: string[];
@@ -783,9 +807,13 @@ export type BackgroundTransition = Pick<
   SlideStyle,
   "backgroundTransition" | "backgroundTransitionMs"
 >;
-export type OutputState = {
+type OutputWatermark = {
   watermark?: Watermark;
   watermarkTransition?: BackgroundTransition;
+};
+export type OutputState = OutputWatermark & {
+  outputThemeOverrides?: Record<string, ThemeAppearance>;
+  outputWatermarks?: Record<string, OutputWatermark>;
   countdownAt?: number | null;
   countdown?: CountdownPresentation;
   automation?: SlideAutomation;
@@ -819,6 +847,7 @@ export function blackoutOutput(
       // Restoring the screen resumes the previous overlay without re-running its cue.
       frame.watermark = previous.watermark;
       frame.watermarkTransition = previous.watermarkTransition;
+      frame.outputWatermarks = previous.outputWatermarks;
     }
   }
   const style =
@@ -843,6 +872,8 @@ export function blackoutOutput(
   };
 }
 export type Room = {
+  outputs?: SlideOutput[];
+  outputThemes?: Record<string, ThemeAppearance>;
   service: {
     isTemplate?: boolean;
     serviceTypeId?: string | null;
@@ -1032,6 +1063,42 @@ export function loopRange(item: DeckItem) {
     return { first, last, seconds: loop.seconds };
 }
 
+export function itemOutputThemes(
+  overrides: OutputThemeOverrides | undefined,
+  themes: Room["outputThemes"],
+): OutputState["outputThemeOverrides"] {
+  if (!overrides || !themes) return;
+  const entries = Object.entries(overrides).flatMap(([outputId, themeId]) => {
+    const theme = themes[themeId];
+    return theme ? [[outputId, theme] as const] : [];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+function advanceWatermark(
+  previous: OutputWatermark,
+  cue: SlideTiming["watermark"],
+  style: ThemeAppearance,
+  customOutput = false,
+): OutputWatermark {
+  const shown = previous.watermark;
+  const requested = cue === "show" ? style.watermark : undefined;
+  const watermark =
+    cue === "clear" || (customOutput && cue === "show" && !requested)
+      ? undefined
+      : requested && requested.image.id !== shown?.image.id
+        ? requested
+        : shown;
+  if (watermark === shown) return previous;
+  return {
+    ...(watermark && { watermark }),
+    watermarkTransition: {
+      backgroundTransition: style.backgroundTransition,
+      backgroundTransitionMs: style.backgroundTransitionMs,
+    },
+  };
+}
+
 export function outputForSlide(
   room: Room,
   item: DeckItem,
@@ -1100,27 +1167,66 @@ export function outputForSlide(
     confidence.nextLine = firstLine?.text ?? "";
     confidence.nextChords = firstLine?.chords;
   }
-  const shown = previous.watermark;
-  const requested =
-    timing?.watermark === "show" ? item.style.watermark : undefined;
-  const watermark =
-    timing?.watermark === "clear"
-      ? undefined
-      : requested && requested.image.id !== shown?.image.id
-        ? requested
-        : shown;
-  const watermarkTransition =
-    watermark !== shown
-      ? {
-          backgroundTransition: item.style.backgroundTransition,
-          backgroundTransitionMs: item.style.backgroundTransitionMs,
-        }
-      : previous.watermarkTransition;
+  const watermarkCue = timing?.watermark;
+  const itemWatermark = advanceWatermark(
+    {
+      ...(previous.watermark && { watermark: previous.watermark }),
+      ...(previous.watermarkTransition && {
+        watermarkTransition: previous.watermarkTransition,
+      }),
+    },
+    watermarkCue,
+    item.style,
+  );
+  const outputThemeOverrides = itemOutputThemes(
+    item.outputThemeOverrides,
+    room.outputThemes,
+  );
+  const outputWatermarks =
+    room.outputs && (watermarkCue || previous.outputWatermarks)
+      ? Object.fromEntries(
+          room.outputs.flatMap((output) => {
+            if (output.kind !== "audience") return [];
+            const outputTheme =
+              (outputThemeOverrides &&
+              Object.hasOwn(outputThemeOverrides, output.id)
+                ? outputThemeOverrides[output.id]
+                : undefined) ??
+              (output.themeId
+                ? room.outputThemes?.[output.themeId]
+                : undefined);
+            const held =
+              previous.outputWatermarks &&
+              Object.hasOwn(previous.outputWatermarks, output.id)
+                ? previous.outputWatermarks[output.id]
+                : output.themeId ||
+                    (previous.outputThemeOverrides &&
+                      Object.hasOwn(previous.outputThemeOverrides, output.id))
+                  ? {}
+                  : {
+                      watermark: previous.watermark,
+                      watermarkTransition: previous.watermarkTransition,
+                    };
+            return [
+              [
+                output.id,
+                advanceWatermark(
+                  held,
+                  watermarkCue,
+                  outputTheme ?? item.style,
+                  !!outputTheme,
+                ),
+              ] as const,
+            ];
+          }),
+        )
+      : undefined;
   return {
     itemId: item.id,
+    ...(outputThemeOverrides && { outputThemeOverrides }),
+    ...(outputWatermarks && { outputWatermarks }),
     slideId: slide.id,
-    ...(watermark && { watermark }),
-    ...(watermarkTransition && { watermarkTransition }),
+    ...itemWatermark,
     text: slide.text,
     media: slide.media,
     style: item.style,

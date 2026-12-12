@@ -1,4 +1,5 @@
 import { confidenceRows, type ConfidenceState } from "@church/slides-model";
+import type { ConfidenceOptions } from "./output-settings";
 
 // Slice both rows at the same column so wrapped chords retain their lyric anchor.
 export function wrapConfidenceRow(
@@ -55,22 +56,25 @@ export function confidenceLayout(
   output: ConfidenceState,
   width: number,
   height: number,
+  options?: Pick<ConfidenceOptions, "showChords" | "showNextLine">,
 ) {
   const scale = Math.min(width / 1280, height / 720);
   const font = Math.max(1, 56 * scale);
   const columns = Math.max(1, Math.floor((width * 0.96) / (font * 0.61)));
+  function format(line: ConfidenceState["lines"][number]) {
+    if (options?.showChords === false) return { text: line.text, chords: "" };
+    return confidenceRows(line);
+  }
   const rows = output.lines.flatMap((line) =>
-    wrapConfidenceRow(confidenceRows(line), columns),
+    wrapConfidenceRow(format(line), columns),
   );
+  const nextLine = format({
+    text: output.nextLine,
+    chords: output.nextChords ?? [],
+  });
   const next =
-    output.nextLine || output.nextChords?.length
-      ? wrapConfidenceRow(
-          confidenceRows({
-            text: output.nextLine,
-            chords: output.nextChords ?? [],
-          }),
-          columns,
-        )
+    options?.showNextLine !== false && (nextLine.text || nextLine.chords)
+      ? wrapConfidenceRow(nextLine, columns)
       : [];
   return { rows, next, font };
 }

@@ -16,6 +16,7 @@ import {
 import {
   countdownText,
   countdownTextStyle,
+  slideTextMargins,
   type CountdownPresentation,
   defaultStyle,
   type OutputState,
@@ -39,6 +40,7 @@ type SlideCanvasProps = {
   text: string;
   style: SlideStyle;
   blank?: boolean;
+  keyColor?: string;
   blackoutTransition?: OutputState["blackoutTransition"];
   label: string;
   editable?: boolean;
@@ -83,6 +85,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
     media,
     blank = false,
     blackoutTransition,
+    keyColor,
     label,
     editable = false,
     playMedia = false,
@@ -174,12 +177,13 @@ export function SlideCanvas(props: SlideCanvasProps) {
       aria-label={label}
       style={{
         background:
-          blank ||
+          keyColor ??
+          (blank ||
           backgroundTransition === "fade-through" ||
           media?.kind === "video" ||
           style.backgroundMedia?.kind === "video"
             ? "#000000"
-            : style.background,
+            : style.background),
         color: style.foreground,
         textAlign: style.align,
       }}
@@ -188,7 +192,10 @@ export function SlideCanvas(props: SlideCanvasProps) {
         media={
           blank || media?.kind === "video" ? undefined : style.backgroundMedia
         }
-        color={blank || media?.kind === "video" ? "#000000" : style.background}
+        color={
+          keyColor ??
+          (blank || media?.kind === "video" ? "#000000" : style.background)
+        }
         playing={playMedia}
         fadeMs={backgroundMs}
         sequential={backgroundTransition === "fade-through"}
@@ -333,6 +340,7 @@ function SlideContent({
     };
     const observer = new ResizeObserver(fit);
     observer.observe(box.current);
+    observer.observe(textViewport.current);
     let active = true;
     fit();
     // A webfont can change line widths after the first paint.
@@ -369,6 +377,7 @@ function SlideContent({
     !!onCountdownTextChange,
   ]);
   const hasText = text.trim().length > 0;
+  const margins = slideTextMargins(style);
   function caption(position: "above" | "below") {
     const label = tr(
       position === "above" ? "Text above timer" : "Text below timer",
@@ -425,7 +434,20 @@ function SlideContent({
         />
       )}
       {(hasText || editable) && (
-        <div className="slide-text" ref={textViewport}>
+        <div
+          className="slide-text"
+          ref={textViewport}
+          style={{
+            insetBlock: `${margins.vertical}%`,
+            insetInline: `${margins.horizontal}%`,
+            justifyContent:
+              style.verticalAlign === "top"
+                ? "flex-start"
+                : style.verticalAlign === "bottom"
+                  ? "flex-end"
+                  : "center",
+          }}
+        >
           <div
             ref={textLayout}
             className="slide-text-layout"

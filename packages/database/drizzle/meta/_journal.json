@@ -337,6 +337,13 @@
       "when": 1796770048058,
       "tag": "0047_keyed_stem_gain",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797038997740,
+      "tag": "0048_service_type_slide_outputs",
+      "breakpoints": true
     }
   ]
 }

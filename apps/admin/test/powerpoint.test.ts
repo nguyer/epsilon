@@ -120,6 +120,26 @@ test("PowerPoint output contains editable native text, separate image layers and
     false,
   );
 });
+test("PowerPoint uses theme margin percentages for the native text box", async () => {
+  const deck = powerPointDeck("Sunday service");
+  deck.add({
+    title: "Welcome",
+    text: "Welcome",
+    notes: "",
+    style: {
+      ...defaultStyle,
+      textMarginHorizontal: 20,
+      textMarginVertical: 10,
+    },
+  });
+  const zip = await JSZip.loadAsync(await (await deck.blob()).arrayBuffer());
+  const slide = await zip.file("ppt/slides/slide1.xml")!.async("string");
+  assert.match(
+    slide,
+    /<a:off x="2438400" y="685800"\/><a:ext cx="7315200" cy="5486400"\/>/,
+  );
+});
+
 test("export filenames preserve service names and remove filesystem-reserved characters", () => {
   assert.equal(
     powerPointFilename("Reunión: Domingo / 10:00"),

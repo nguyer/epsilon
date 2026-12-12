@@ -4,14 +4,6 @@
   --panel-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --sidebar-motion-duration: 240ms;
 }
-.hamburger-toggle {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  padding: 8px;
-  flex: 0 0 40px;
-}
 .app-sidebar {
   width: var(--sidebar-width);
   min-width: 0;
@@ -282,31 +274,6 @@
   color: var(--ink);
   border: 1px solid var(--line);
 }
-.responsive-shell .slides-console .slide-themes {
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) 300px;
-}
-.responsive-shell[data-sidebar-open="false"] .slides-console .slide-themes {
-  grid-template-columns: 0 minmax(0, 1fr) 300px;
-}
-.responsive-shell .app-sidebar .theme-list {
-  height: 100%;
-  border: 0;
-}
-@media (max-width: 1100px) {
-  .responsive-shell .slides-console .slide-themes {
-    grid-template-columns: var(--sidebar-width) minmax(0, 1fr) 230px;
-  }
-  .responsive-shell[data-sidebar-open="false"] .slides-console .slide-themes {
-    grid-template-columns: 0 minmax(0, 1fr) 230px;
-  }
-}
-@media (max-width: 767px) {
-  .responsive-shell .slides-console .slide-themes,
-  .responsive-shell[data-sidebar-open="false"] .slides-console .slide-themes {
-    grid-template-columns: 0 minmax(0, 1fr) 150px;
-  }
-}
-
 /* Keep the rail mounted so opening/closing can animate without focusable hidden links. */
 .responsive-shell .app-sidebar {
   width: 100%;
@@ -320,8 +287,7 @@
   width: var(--sidebar-width);
 }
 .responsive-shell .platform-app .people-layout,
-.responsive-shell .slides-console .shared-slides-layout,
-.responsive-shell .slides-console .slide-themes {
+.responsive-shell .slides-console .shared-slides-layout {
   transition: grid-template-columns var(--sidebar-motion-duration)
     var(--panel-ease-out);
 }
@@ -360,7 +326,6 @@
   .responsive-shell .app-sidebar[data-open="false"],
   .responsive-shell .platform-app .people-layout,
   .responsive-shell .slides-console .shared-slides-layout,
-  .responsive-shell .slides-console .slide-themes,
   .sidebar-scrim {
     transition: none;
   }
@@ -627,27 +592,8 @@
     height: 24px;
     flex-basis: 24px;
   }
-  .responsive-shell .platform-app header .hamburger-toggle {
-    width: 36px;
-    height: 40px;
-    flex-basis: 36px;
-    padding: 6px;
-  }
   .responsive-shell .platform-app header .account-toolbar {
     gap: 4px;
-  }
-  .responsive-shell .platform-app header .account-toolbar > button,
-  .responsive-shell .platform-app header .slides-audio-toolbar-slot > button,
-  .responsive-shell .platform-app header .account-menu-toggle {
-    width: 36px;
-    height: 40px;
-    min-height: 40px;
-    padding: 6px;
-  }
-  .responsive-shell .charts-capo > summary {
-    width: 36px;
-    height: 40px;
-    padding: 6px;
   }
   .responsive-shell .account-toolbar .pedal-status {
     font-size: 0;
@@ -715,8 +661,7 @@
 .responsive-shell[data-sidebar-animate="false"] .platform-app .people-layout,
 .responsive-shell[data-sidebar-animate="false"]
   .slides-console
-  .shared-slides-layout,
-.responsive-shell[data-sidebar-animate="false"] .slides-console .slide-themes {
+  .shared-slides-layout {
   transition: none;
 }
 

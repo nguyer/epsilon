@@ -13,21 +13,24 @@ import "./settings-view.css";
 const sections = {
   display: { label: "Display", icon: "display" },
   audio: { label: "Audio", icon: "audio" },
+  outputs: { label: "Outputs", icon: "display" },
   pedals: { label: "Foot pedals", icon: "pedal" },
   offline: { label: "Offline cache", icon: "download" },
 } as const;
-function SettingsToolbar({
+export function PanelToolbar({
   app,
   title,
   label,
   back,
   buttonRef,
+  beforeLeave,
 }: {
   app: SettingsApp;
   title: string;
   label: string;
   back: () => void;
   buttonRef: RefObject<HTMLButtonElement | null>;
+  beforeLeave?: () => Promise<boolean>;
 }) {
   return (
     <header
@@ -39,10 +42,11 @@ function SettingsToolbar({
       <AppBrand
         app={app}
         title={title}
+        beforeLeave={beforeLeave}
         leading={
           <button
             type="button"
-            className="secondary app-settings-back"
+            className="secondary toolbar-icon-button app-settings-back"
             ref={buttonRef}
             aria-label={label}
             title={label}
@@ -64,6 +68,7 @@ export function SettingsView({
   pages,
   choose,
   back,
+  beforeLeave,
 }: {
   app: SettingsApp;
   open: boolean;
@@ -72,6 +77,7 @@ export function SettingsView({
   pages: Partial<Record<SettingsSection, ReactNode>>;
   choose: (page: SettingsSection) => void;
   back: () => void;
+  beforeLeave?: () => Promise<boolean>;
 }) {
   const small = useSidebar()?.small ?? false;
   const showDetail = small && detail;
@@ -99,7 +105,7 @@ export function SettingsView({
             inert={showDetail}
             aria-hidden={showDetail}
           >
-            <SettingsToolbar
+            <PanelToolbar
               app={app}
               title={tr("Settings")}
               label={
@@ -107,6 +113,7 @@ export function SettingsView({
               }
               back={back}
               buttonRef={menuBack}
+              beforeLeave={beforeLeave}
             />
             <nav className="app-settings-menu" aria-label={tr("Settings")}>
               {settingsSections[app].map((id) => (
@@ -130,12 +137,13 @@ export function SettingsView({
             aria-hidden={small && !detail}
           >
             {small && (
-              <SettingsToolbar
+              <PanelToolbar
                 app={app}
                 title={title}
                 label={tr("Back to settings")}
                 back={back}
                 buttonRef={detailBack}
+                beforeLeave={beforeLeave}
               />
             )}
             <div className="app-settings-scroll" key={page}>

@@ -1,4 +1,5 @@
 import { AppIcon } from "../AppIcon";
+import { outputName } from "./OutputSettings";
 import { ModalPresence } from "./Modal";
 import { t as tr, localizeMessage } from "../i18n";
 import { itemThemeId, itemThemeBinding } from "./theme-catalog";
@@ -9,6 +10,8 @@ import {
   audioActionsFor,
   slideAudioActionsInput,
   slideFontSizeRange,
+  slideTextMarginRange,
+  slideTextMargins,
   watermarkCorners,
   watermarkInput,
   countdownText,
@@ -22,6 +25,8 @@ import {
   type ThemeCatalog,
   type ThemeOverrides,
   type ThemeAppearance,
+  type OutputThemeOverrides,
+  type SlideOutput,
 } from "@church/slides-model";
 import {
   forwardRef,
@@ -96,7 +101,11 @@ export type SlideEditorHandle = {
 type Props = {
   themeMode?: boolean;
   themeCatalog?: ThemeCatalog;
-  manageThemes?: (themeId: string) => void;
+  outputs?: SlideOutput[];
+  saveOutputThemes?: (
+    overrides: OutputThemeOverrides,
+    revision: number,
+  ) => Promise<RecordState>;
   mediaToken: string;
   item: DeckItem;
   removed: boolean;
@@ -112,7 +121,7 @@ type Props = {
     revision: number,
     sourceHash: string,
   ) => Promise<RecordState>;
-  done: () => void;
+  done?: () => void;
   toolbarActions?: ReactNode;
   removeItem?: () => void;
   removeDisabled?: boolean;
@@ -126,7 +135,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       mediaToken,
       themeMode = false,
       themeCatalog,
-      manageThemes,
+      outputs,
+      saveOutputThemes,
       removed,
       connected,
       sidebar,
@@ -162,13 +172,19 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     const [audioWriter, setAudioWriter] = useState(() =>
       makeAudioWriter(item, writer),
     );
-    const saveFailed = (value: SaveStatus) =>
-      value.state === "error" || value.state === "conflict";
+    const saveOutputThemesRef = useRef(saveOutputThemes);
+    saveOutputThemesRef.current = saveOutputThemes;
+    const [outputThemeStatus, setOutputThemeStatus] = useState<SaveStatus>({
+      state: "saved",
+    });
+    const [outputThemeWriter, setOutputThemeWriter] = useState(() =>
+      makeOutputThemeWriter(item),
+    );
+    const statuses = [status, audioStatus, outputThemeStatus];
     const saveStatus =
-      saveFailed(status) ||
-      (status.state !== "saved" && !saveFailed(audioStatus))
-        ? status
-        : audioStatus;
+      statuses.find(({ state }) => state === "error" || state === "conflict") ??
+      statuses.find(({ state }) => state !== "saved") ??
+      status;
     const [dragging, setDragging] = useState(false),
       [confirm, setConfirm] = useState<"reload" | "discard" | null>(null);
     const [mediaPicker, setMediaPicker] = useState<
@@ -238,6 +254,16 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         setAudioStatus,
       );
     }
+    function makeOutputThemeWriter(source: DeckItem) {
+      if (!saveOutputThemesRef.current) return null;
+      return new AutoSave<OutputThemeOverrides>(
+        source.outputThemeRevision ?? 0,
+        source.outputThemeOverrides ?? {},
+        (overrides, revision) =>
+          saveOutputThemesRef.current!(overrides, revision),
+        setOutputThemeStatus,
+      );
+    }
     const frame = history.current,
       slides = frameSlides(base, frame.document),
       selected = slides.find((s) => s.id === frame.selected) ?? slides[0];
@@ -271,13 +297,16 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       ref,
       () => ({
         flush: async () =>
-          (await writer.flush()) && ((await audioWriter?.flush()) ?? true),
+          (await writer.flush()) &&
+          ((await audioWriter?.flush()) ?? true) &&
+          ((await outputThemeWriter?.flush()) ?? true),
         hasChanges: () =>
           writer.pending ||
           writer.writing ||
-          !!(audioWriter?.pending || audioWriter?.writing),
+          !!(audioWriter?.pending || audioWriter?.writing) ||
+          !!(outputThemeWriter?.pending || outputThemeWriter?.writing),
       }),
-      [writer, audioWriter],
+      [writer, audioWriter, outputThemeWriter],
     );
     useEffect(() => {
       writer.activate();
@@ -322,19 +351,42 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       setAudioStatus({ state: "saved" });
     }, [item.audioRevision, audioStatus.state, audioWriter, writer]);
     useEffect(() => {
+      outputThemeWriter?.activate();
+      return () => outputThemeWriter?.dispose();
+    }, [outputThemeWriter]);
+    useEffect(() => {
+      if (!outputThemeWriter || outputThemeWriter.writing) return;
+      if (
+        removed ||
+        (item.outputThemeRevision ?? 0) > outputThemeWriter.revision
+      )
+        outputThemeWriter.block(
+          tr(
+            "Another operator saved changes to this item. Your local edits are kept.",
+          ),
+        );
+    }, [
+      item.outputThemeRevision,
+      outputThemeWriter,
+      outputThemeStatus.state,
+      removed,
+    ]);
+    useEffect(() => {
       const warn = (event: BeforeUnloadEvent) => {
         if (
           writer.pending ||
           writer.writing ||
           audioWriter?.pending ||
-          audioWriter?.writing
+          audioWriter?.writing ||
+          outputThemeWriter?.pending ||
+          outputThemeWriter?.writing
         ) {
           event.preventDefault();
         }
       };
       window.addEventListener("beforeunload", warn);
       return () => window.removeEventListener("beforeunload", warn);
-    }, [writer, audioWriter]);
+    }, [writer, audioWriter, outputThemeWriter]);
     useEffect(() => {
       const list = slideList.current;
       const tile = selectedRef.current;
@@ -397,12 +449,21 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     async function retrySaving() {
       if (status.state === "error" && !(await writer.retry())) return;
       if (audioStatus.state === "error") await audioWriter?.retry();
+      if (outputThemeStatus.state === "error") await outputThemeWriter?.retry();
     }
     const wasConnected = useRef(connected);
     useEffect(() => {
       if (connected && !wasConnected.current) void retrySaving();
       wasConnected.current = connected;
-    }, [connected, status.state, audioStatus.state, writer, audioWriter]);
+    }, [
+      connected,
+      status.state,
+      audioStatus.state,
+      outputThemeStatus.state,
+      writer,
+      audioWriter,
+      outputThemeWriter,
+    ]);
     function updateHistory(updated: History) {
       const previous = historyRef.current.current.document;
       const next = updated.current.document;
@@ -417,6 +478,12 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           JSON.stringify(next.audioActions)
       )
         audioWriter?.change(next.audioActions);
+      const overrides = next.outputThemeOverrides ?? {};
+      if (
+        JSON.stringify(previous.outputThemeOverrides ?? {}) !==
+        JSON.stringify(overrides)
+      )
+        outputThemeWriter?.change(overrides);
     }
     function commit(next: EditorFrame) {
       updateHistory(recordChange(historyRef.current, next));
@@ -719,15 +786,24 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       });
     }
     function reset() {
-      if (writer.writing || audioWriter?.writing || removed) return;
+      if (
+        writer.writing ||
+        audioWriter?.writing ||
+        outputThemeWriter?.writing ||
+        removed
+      )
+        return;
       writer.dispose();
       audioWriter?.dispose();
+      outputThemeWriter?.dispose();
       const current = structuredClone(item);
       const next = makeWriter(current);
       setBase(current);
       setHistory({ current: initialFrame(current), past: [] });
       setWriter(next);
       setAudioWriter(makeAudioWriter(current, next));
+      setOutputThemeWriter(makeOutputThemeWriter(current));
+      setOutputThemeStatus({ state: "saved" });
       setAudioStatus({ state: "saved" });
       setStatus({ state: "saved" });
       setConfirm(null);
@@ -779,6 +855,12 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       return () => window.removeEventListener("keydown", keydown);
     }, [dragging, mutable, selected, slides, writer, mediaPicker, addMenu]);
     const watermark = frame.document.style.watermark;
+    const liveOutputs =
+      outputs?.filter(({ kind }) => kind === "audience") ?? [];
+    const itemOutputOverrides = new Map(
+      Object.entries(frame.document.outputThemeOverrides ?? {}),
+    );
+    const textMargins = slideTextMargins(frame.document.style);
     const format = (
       <section className="editor-format" aria-label={tr("Slide formatting")}>
         {themeMode && <h2>{tr("Style")}</h2>}
@@ -809,25 +891,6 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 ))}
               </select>
             </label>
-            {manageThemes && (
-              <button
-                onClick={() => {
-                  const selected = itemThemeId(
-                    frame.document.theme,
-                    themeCatalog,
-                    item.serviceDefaultThemeId,
-                  );
-                  manageThemes(
-                    selected === "custom"
-                      ? (item.serviceDefaultThemeId ??
-                          themeCatalog.defaultThemeId)
-                      : selected,
-                  );
-                }}
-              >
-                {tr("Manage themes")}
-              </button>
-            )}
             {frame.document.theme && (
               <p className="muted">
                 {tr("Inheriting theme settings")}
@@ -862,6 +925,51 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               )}
           </div>
         )}
+        {!themeMode &&
+          themeCatalog &&
+          outputThemeWriter &&
+          liveOutputs.length > 0 && (
+            <details className="format-section" open>
+              <summary>{tr("Live output themes")}</summary>
+              <div className="format-section-body">
+                {liveOutputs.map((output) => (
+                  <label key={output.id}>
+                    {outputName(output)}
+                    <select
+                      value={itemOutputOverrides.get(output.id) ?? ""}
+                      onChange={(event) => {
+                        const current = historyRef.current.current;
+                        const overrides = new Map(
+                          Object.entries(
+                            current.document.outputThemeOverrides ?? {},
+                          ),
+                        );
+                        if (event.currentTarget.value)
+                          overrides.set(output.id, event.currentTarget.value);
+                        else overrides.delete(output.id);
+                        commit({
+                          ...current,
+                          document: {
+                            ...current.document,
+                            outputThemeOverrides: Object.fromEntries(overrides),
+                          },
+                        });
+                      }}
+                    >
+                      <option value="">{tr("Follow output theme")}</option>
+                      {themeCatalog.themes.map((theme) => (
+                        <option key={theme.id} value={theme.id}>
+                          {theme.id === themeCatalog.defaultThemeId
+                            ? tr("Default")
+                            : theme.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </details>
+          )}
         <details className="format-section" open>
           <summary>{tr("Typography")}</summary>
           <div className="format-section-body">
@@ -1006,6 +1114,43 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 <option value="left">{tr("Left")}</option>
               </select>
             </label>
+            <label>
+              {tr("Vertical alignment")}
+              <select
+                value={frame.document.style.verticalAlign ?? "center"}
+                onChange={(e) =>
+                  style({
+                    ...frame.document.style,
+                    verticalAlign: e.target.value as
+                      "top" | "center" | "bottom",
+                  })
+                }
+              >
+                <option value="center">{tr("Center")}</option>
+                <option value="top">{tr("Top")}</option>
+                <option value="bottom">{tr("Bottom")}</option>
+              </select>
+            </label>
+            <NumericSlider
+              label={tr("Horizontal margin")}
+              unit="%"
+              value={textMargins.horizontal}
+              min={slideTextMarginRange.min}
+              max={slideTextMarginRange.max}
+              change={(value) =>
+                style({ ...frame.document.style, textMarginHorizontal: value })
+              }
+            />
+            <NumericSlider
+              label={tr("Vertical margin")}
+              unit="%"
+              value={textMargins.vertical}
+              min={slideTextMarginRange.min}
+              max={slideTextMarginRange.max}
+              change={(value) =>
+                style({ ...frame.document.style, textMarginVertical: value })
+              }
+            />
           </div>
         </details>
         <details className="format-section">
@@ -1564,7 +1709,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           >
             <SlidesIcon name="undo" />
           </button>
-          <button onClick={done}>{tr("Done editing")}</button>
+          {done && <button onClick={done}>{tr("Done editing")}</button>}
         </div>
         {(saveStatus.state === "error" || saveStatus.state === "conflict") && (
           <div className="editor-save-error" role="alert">
@@ -1582,7 +1727,12 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 </button>
               )}
               <button
-                disabled={writer.writing || audioWriter?.writing || removed}
+                disabled={
+                  writer.writing ||
+                  audioWriter?.writing ||
+                  outputThemeWriter?.writing ||
+                  removed
+                }
                 onClick={() => setConfirm("reload")}
               >
                 {tr("Reload saved version")}

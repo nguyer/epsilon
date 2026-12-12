@@ -3,7 +3,7 @@ import { routeId, writeRoute } from "./routes";
 
 export const settingsSections = {
   charts: ["display", "audio", "pedals", "offline"],
-  slides: ["display", "audio", "offline"],
+  slides: ["display", "audio", "outputs", "offline"],
 } as const;
 export type SettingsApp = keyof typeof settingsSections;
 export type SettingsSection = (typeof settingsSections)[SettingsApp][number];

@@ -306,6 +306,195 @@ test(
         },
         planner.token,
       );
+      const outputTheme = await ok(
+        "POST",
+        "/api/slides/themes",
+        {
+          name: "Stream lyrics",
+          style: { fontSize: 36, verticalAlign: "bottom" },
+        },
+        admin.token,
+      );
+      const outputPath = `/api/service-types/${type.id}/slide-outputs`;
+      const outputs = [
+        {
+          id: "stream",
+          kind: "audience",
+          name: "Stream",
+          themeId: outputTheme.id,
+          chromaKey: "#00ff00",
+          muted: true,
+        },
+      ];
+      const changeOutputs = (token: string, value = outputs) =>
+        call(
+          "PUT",
+          outputPath,
+          { revision: type.revision, outputs: value },
+          token,
+        );
+      assert.equal((await changeOutputs(outsider.token)).statusCode, 403);
+      assert.equal(
+        (await changeOutputs(planner.token, [...outputs, ...outputs]))
+          .statusCode,
+        400,
+      );
+      const legacyOutputs = outputs.map((output) => ({
+        ...output,
+        verticalAlign: "top",
+      }));
+      assert.equal(
+        (await changeOutputs(planner.token, legacyOutputs)).statusCode,
+        200,
+      );
+      assert.equal((await changeOutputs(planner.token)).statusCode, 409);
+      for (const id of [service.id, template.id]) {
+        const room = await ok(
+          "GET",
+          `/api/slides/services/${id}`,
+          undefined,
+          admin.token,
+        );
+        assert.deepEqual(room.outputs, outputs);
+        assert.equal(room.outputThemes[outputTheme.id].fontSize, 36);
+        const publicOutput = await ok("GET", `/api/slides/output/${id}`);
+        assert.deepEqual(publicOutput.outputs, outputs);
+        assert.equal(
+          publicOutput.outputThemes[outputTheme.id].verticalAlign,
+          "bottom",
+        );
+      }
+      const announcementsTheme = await ok(
+        "POST",
+        "/api/slides/themes",
+        { name: "Announcements", style: { fontSize: 52 } },
+        admin.token,
+      );
+      const firstItem = service.items[0];
+      const slideId = randomUUID();
+      const itemPath = `/api/slides/services/${service.id}/items/${firstItem.id}`;
+      const roomBefore = await ok(
+        "GET",
+        `/api/slides/services/${service.id}`,
+        undefined,
+        admin.token,
+      );
+      const originalItem = roomBefore.items[0];
+      const document = await ok(
+        "PUT",
+        itemPath,
+        {
+          revision: originalItem.record.revision,
+          sourceHash: originalItem.sourceHash,
+          data: {
+            slides: [{ id: slideId, text: "First line\nSecond line" }],
+            style: { fontSize: 60 },
+          },
+        },
+        admin.token,
+      );
+      await ok(
+        "PUT",
+        `/api/slides/services/${service.id}/live`,
+        {
+          revision: roomBefore.live.revision,
+          itemId: firstItem.id,
+          slideId,
+          itemRevision: document.revision,
+          sourceHash: originalItem.sourceHash,
+        },
+        admin.token,
+      );
+      const overridePath = itemPath + "/output-themes";
+      assert.equal(
+        (
+          await call(
+            "PUT",
+            overridePath,
+            {
+              revision: 0,
+              overrides: { "missing-output": announcementsTheme.id },
+            },
+            admin.token,
+          )
+        ).statusCode,
+        400,
+      );
+      const overrides = { stream: announcementsTheme.id };
+      const override = await ok(
+        "PUT",
+        overridePath,
+        { revision: 0, overrides },
+        admin.token,
+      );
+      assert.equal(
+        (
+          await call(
+            "PUT",
+            overridePath,
+            { revision: 0, overrides },
+            admin.token,
+          )
+        ).statusCode,
+        409,
+      );
+      const liveOverride = await ok("GET", `/api/slides/output/${service.id}`);
+      assert.equal(
+        liveOverride.output.outputThemeOverrides.stream.fontSize,
+        52,
+      );
+      assert.equal(liveOverride.output.text, "First line\nSecond line");
+      assert.equal(liveOverride.output.style.fontSize, 60);
+
+      const duplicateOverrideItem = await ok(
+        "POST",
+        `/api/services/${service.id}/items/${firstItem.id}/duplicate`,
+        { revision: service.revision },
+        planner.token,
+      );
+      service = duplicateOverrideItem;
+      const roomAfterCopy = await ok(
+        "GET",
+        `/api/slides/services/${service.id}`,
+        undefined,
+        admin.token,
+      );
+      assert.equal(roomAfterCopy.items.length, 2);
+      assert.deepEqual(roomAfterCopy.items[1].outputThemeOverrides, overrides);
+      await ok(
+        "DELETE",
+        `/api/services/${service.id}/items/${roomAfterCopy.items[1].id}`,
+        { revision: service.revision },
+        planner.token,
+      );
+      service = await ok(
+        "GET",
+        `/api/services/${service.id}`,
+        undefined,
+        planner.token,
+      );
+
+      await ok(
+        "PUT",
+        overridePath,
+        { revision: override.revision, overrides: {} },
+        admin.token,
+      );
+      const liveWithoutOverride = await ok(
+        "GET",
+        `/api/slides/output/${service.id}`,
+      );
+      assert.equal(liveWithoutOverride.output.outputThemeOverrides, undefined);
+      assert.equal(liveWithoutOverride.outputs[0].themeId, outputTheme.id);
+      await ok(
+        "DELETE",
+        `/api/slides/themes/${outputTheme.id}`,
+        { revision: outputTheme.revision },
+        admin.token,
+      );
+      const publicOutput = await ok("GET", `/api/slides/output/${service.id}`);
+      assert.equal(publicOutput.outputs[0].themeId, undefined);
+      assert.deepEqual(publicOutput.outputThemes, {});
       let state = await ok(
         "GET",
         `/api/services/${service.id}/staffing`,

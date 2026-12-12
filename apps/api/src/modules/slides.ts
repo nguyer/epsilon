@@ -1,3 +1,10 @@
+import {
+  defaultOutputs,
+  outputsInput,
+  outputThemeOverridesInput,
+  outputThemeRecordKey,
+  itemOutputThemes,
+} from "@church/slides-model";
 import { visibleServices, canSeeService } from "./service-visibility.js";
 import { transposeFromKey } from "@church/music-model";
 import { staffingSummaries } from "./scheduling.js";
@@ -171,6 +178,7 @@ export async function slides(
           ? songRecordKey(item.arrangementId, service.serviceTypeId)
           : `item:${item.id}`,
         `audio:${item.id}`,
+        outputThemeRecordKey(item.id),
       ]),
     ];
     const records = await db
@@ -180,6 +188,12 @@ export async function slides(
     const catalog = await themeCatalog(db);
     if (!catalog.themes.some((theme) => theme.id === serviceThemeId))
       serviceThemeId = churchDefaultThemeId;
+    const outputs =
+      outputsInput.safeParse(serviceType?.slideOutputs).data ?? defaultOutputs;
+    const liveOutputIds = new Set(
+      outputs.filter(({ kind }) => kind === "audience").map(({ id }) => id),
+    );
+    const availableThemes = new Set(catalog.themes.map(({ id }) => id));
     const items = rows.map((row) => {
       const { item, chart, sourceKey, songTitle, songId, albumArtVersion } =
         row;
@@ -272,8 +286,25 @@ export async function slides(
         !!config?.sourceHash &&
         config.sourceHash !== sourceHash;
       if (changed) style = { ...style, breaks: [] };
+      const outputRecord = records.find(
+        ({ key }) => key === outputThemeRecordKey(item.id),
+      );
+      const overrides = outputThemeOverridesInput.safeParse(
+        outputRecord?.data,
+      ).data;
+      const outputThemeOverrides =
+        overrides &&
+        Object.fromEntries(
+          Object.entries(overrides).filter(
+            ([id, themeId]) =>
+              liveOutputIds.has(id) && availableThemes.has(themeId),
+          ),
+        );
       return {
         id: item.id,
+        ...(outputRecord
+          ? { outputThemeOverrides, outputThemeRevision: outputRecord.revision }
+          : {}),
         title:
           item.title ||
           songTitle ||
@@ -342,7 +373,33 @@ export async function slides(
           },
         };
     }
+    const themeIds = new Set([
+      ...outputs.flatMap((output) =>
+        output.kind === "audience" && output.themeId ? [output.themeId] : [],
+      ),
+      ...items.flatMap((item) =>
+        Object.values(item.outputThemeOverrides ?? {}),
+      ),
+    ]);
+    const outputThemes = Object.fromEntries(
+      catalog.themes
+        .filter(({ id }) => themeIds.has(id))
+        .map(({ id, style }) => [id, style]),
+    );
+    if (old) {
+      const frame = live.data as OutputState;
+      const item = items.find(({ id }) => id === frame.itemId);
+      live.data = {
+        ...frame,
+        outputThemeOverrides: itemOutputThemes(
+          item?.outputThemeOverrides,
+          outputThemes,
+        ),
+      };
+    }
     return {
+      outputs,
+      outputThemes,
       service: {
         id: service.id,
         title: service.title,
@@ -366,6 +423,8 @@ export async function slides(
     const current = await room(serviceId);
     return {
       revision: current.live.revision,
+      outputs: current.outputs,
+      outputThemes: current.outputThemes,
       output: (current.live.data as OutputState | null) ?? blank,
     };
   }
@@ -662,6 +721,52 @@ export async function slides(
       for (const [key, audio] of additions)
         if (!existing.has(key)) await validateAudio(audio);
       return save(`audio:${item.id}`, revision, data, user.name);
+    },
+  );
+  app.put<{ Params: { id: string; itemId: string } }>(
+    "/api/slides/services/:id/items/:itemId/output-themes",
+    async (req) => {
+      const user = await operator(req);
+      const current = await room(uuid.parse(req.params.id));
+      const item = current.items.find(
+        ({ id }) => id === uuid.parse(req.params.itemId),
+      );
+      if (!item) throw new ErrorResponse(404, "Service item no longer exists.");
+      if (current.service.archivedAt)
+        throw new ErrorResponse(
+          409,
+          "Restore the service before editing slides.",
+        );
+      const { revision, overrides } = z
+        .object({
+          revision: z.number().int().min(0),
+          overrides: outputThemeOverridesInput,
+        })
+        .strict()
+        .parse(req.body);
+      const liveOutputs = new Set(
+        current.outputs
+          ?.filter(({ kind }) => kind === "audience")
+          .map(({ id }) => id),
+      );
+      const themes = new Set(
+        (await themeCatalog(db)).themes.map(({ id }) => id),
+      );
+      for (const [outputId, themeId] of Object.entries(overrides)) {
+        if (!liveOutputs.has(outputId))
+          throw new ErrorResponse(
+            400,
+            "This live output is no longer available.",
+          );
+        if (!themes.has(themeId))
+          throw new ErrorResponse(400, "This theme is no longer available.");
+      }
+      return save(
+        outputThemeRecordKey(item.id),
+        revision,
+        overrides,
+        user.name,
+      );
     },
   );
   const slideTimers = new Map<

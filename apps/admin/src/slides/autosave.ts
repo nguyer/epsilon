@@ -15,7 +15,10 @@ export class AutoSave<T> {
   constructor(
     public revision: number,
     initial: T,
-    private save: (data: T, revision: number) => Promise<RecordState>,
+    private save: (
+      data: T,
+      revision: number,
+    ) => Promise<Pick<RecordState, "revision">>,
     private status: (status: SaveStatus) => void,
     private clock: {
       schedule: (fn: () => void) => ReturnType<typeof setTimeout>;

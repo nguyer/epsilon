@@ -45,7 +45,7 @@ export function SlideAudioToggle({
   return (
     <button
       type="button"
-      className="secondary slides-audio-toggle"
+      className="secondary toolbar-icon-button slides-audio-toggle"
       aria-label={tr("Use this device for audio")}
       aria-pressed={owner}
       title={

@@ -9,6 +9,7 @@ import {
   type Room,
 } from "@church/slides-model";
 import type { ServicePlan } from "@church/planning-model";
+import { outputThemeResources } from "./output-settings";
 import { clearPresentationMedia } from "./asset-store.js";
 
 export const emptyOutput: OutputState = {
@@ -129,9 +130,15 @@ export class OfflinePresentations {
         if (entry.user === user) row.delete();
         else {
           const live = entry.room.live.data as OutputState | null;
-          const resources = slideResources(entry.room.items).flatMap(
-            (item) => item.media,
-          );
+          const resources = [
+            ...slideResources(entry.room.items),
+            ...outputThemeResources(
+              entry.room.outputs,
+              entry.room.outputThemes,
+              entry.room.items,
+              live?.outputWatermarks,
+            ),
+          ].flatMap((item) => item.media);
           for (const asset of [
             ...resources,
             live?.media,

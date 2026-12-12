@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   churchDefaultThemeId,
   defaultStyle,
+  slideTextMargins,
   themeAppearance,
   resolveThemeStyle,
   preserveLegacyLineLimit,
@@ -148,6 +149,27 @@ test("theme editor return context survives its URL and restores only the origina
     ),
     null,
   );
+});
+
+test("the Slides toolbar can bookmark a return to the controller without opening an item editor", async () => {
+  const { readThemeReturn, themeReturnParams } =
+    await import("../src/slides/theme-return");
+  const serviceId = "00000000-0000-4000-8000-000000000010";
+  const itemId = "00000000-0000-4000-8000-000000000011";
+  for (const id of [itemId, ""]) {
+    const context = {
+      serviceId,
+      itemId: id,
+      slide: 2,
+      view: "controller" as const,
+    };
+    const url = new URL("http://local/slides/themes");
+    for (const [key, value] of Object.entries(themeReturnParams(context))) {
+      if (value != null && value !== "")
+        url.searchParams.set(key, String(value));
+    }
+    assert.deepEqual(readThemeReturn(url), context);
+  }
 });
 
 test("newer catalogs remove deleted themes and stale catalogs cannot resurrect them", () => {
@@ -299,4 +321,37 @@ test("a fade through transparency can be saved independently for content and bac
   assert.equal(style.backgroundTransitionMs, 1300);
   assert.equal(defaultStyle.contentTransition, "fade-through");
   assert.equal(defaultStyle.backgroundTransition, "fade");
+});
+
+test("text margins default to eight percent and can be overridden independently", () => {
+  assert.deepEqual(slideTextMargins({}), { horizontal: 8, vertical: 8 });
+  assert.deepEqual(slideTextMargins(themeAppearanceInput.parse({})), {
+    horizontal: 8,
+    vertical: 8,
+  });
+  const theme = themeAppearance({
+    ...defaultStyle,
+    textMarginHorizontal: 15,
+    textMarginVertical: 3,
+  });
+  const binding = themeBindingInput.parse({
+    themeId: churchDefaultThemeId,
+    overrides: { textMarginVertical: 0 },
+  });
+  const resolved = resolveThemeStyle(defaultStyle, binding, theme);
+  assert.deepEqual(slideTextMargins(resolved), { horizontal: 15, vertical: 0 });
+  assert.deepEqual(themeChanges({ ...defaultStyle, ...theme }, resolved), {
+    textMarginVertical: 0,
+  });
+  assert.equal(
+    themeAppearanceInput.safeParse({ textMarginHorizontal: 41 }).success,
+    false,
+  );
+  assert.equal(
+    themeBindingInput.safeParse({
+      themeId: churchDefaultThemeId,
+      overrides: { textMarginVertical: -1 },
+    }).success,
+    false,
+  );
 });

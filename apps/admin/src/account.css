@@ -18,13 +18,6 @@
   width: 60%;
   height: 60%;
 }
-.account-menu-toggle .user-avatar {
-  width: 28px;
-  height: 28px;
-}
-.account-menu-toggle:has(.user-avatar) {
-  padding: 6px;
-}
 .content.account-content {
   max-width: none;
   min-width: 0;
@@ -112,13 +105,6 @@
   }
 }
 
-/* Explicit tracks and centered contents prevent a photo from stretching the grid. */
-.responsive-shell .platform-app header .account-menu .account-menu-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-}
 .account-menu .account-menu-toggle .user-avatar {
   width: 26px;
   height: 26px;

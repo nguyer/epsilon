@@ -283,3 +283,24 @@ test("Confidence and Charts share pickup spacing for the current and upcoming ly
   assert.equal(layout.rows[0].text, "    Amazing grace");
   assert.equal(layout.next[0].text, "   How sweet");
 });
+
+test("confidence output can hide chords and the next line independently", () => {
+  const output = {
+    lines: [chordLine("[F#m7]a[G]b")],
+    nextLine: "Sing",
+    nextChords: [{ column: 0, chord: "C" }],
+    itemStartedAt: null,
+  };
+  const lyricsOnly = confidenceLayout(output, 1280, 720, {
+    showChords: false,
+    showNextLine: true,
+  });
+  assert.deepEqual(lyricsOnly.rows, [{ text: "ab", chords: "" }]);
+  assert.deepEqual(lyricsOnly.next, [{ text: "Sing", chords: "" }]);
+  const noNext = confidenceLayout(output, 1280, 720, {
+    showChords: true,
+    showNextLine: false,
+  });
+  assert.equal(noNext.rows[0].chords, "F#m7 G");
+  assert.deepEqual(noNext.next, []);
+});

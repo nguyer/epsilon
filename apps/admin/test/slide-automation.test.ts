@@ -14,6 +14,8 @@ import {
   watermarkInput,
   themeOverridesInput,
   defaultStyle,
+  defaultOutputs,
+  type AudienceOutput,
   outputForSlide,
   slideAudioActionsInput,
   type DeckItem,
@@ -21,6 +23,10 @@ import {
 } from "@church/slides-model";
 import { setSlideLoopBoundary } from "../src/slides/editor-state";
 import { emptyOutput, localCue } from "../src/slides/offline-presentation";
+import {
+  audienceFrame,
+  outputThemeResources,
+} from "../src/slides/output-settings";
 
 function fixture() {
   const record = {
@@ -330,6 +336,91 @@ test("watermark cues persist across items and use the cueing item's background t
   assert.ok(cleared);
   assert.equal(cleared.watermark, undefined);
   assert.deepEqual(cleared.watermarkTransition, transition);
+});
+
+test("watermark cues keep the main and themed outputs independent through slides, blackout and clear", () => {
+  const { room, item } = fixture();
+  const mainLogo = watermarkInput.parse({
+    image: { id: "11111111-1111-4111-8111-111111111111", kind: "image" },
+  });
+  const streamLogo = watermarkInput.parse({
+    image: { id: "22222222-2222-4222-8222-222222222222", kind: "image" },
+    corner: "top-left",
+  });
+  const streamTheme = themeAppearanceInput.parse({
+    watermark: streamLogo,
+    backgroundTransition: "fade-through",
+    backgroundTransitionMs: 900,
+  });
+  const noWatermark = themeAppearanceInput.parse({});
+  const stream: AudienceOutput = {
+    id: "stream",
+    name: "Stream",
+    kind: "audience",
+    themeId: "branded",
+    muted: true,
+  };
+  const clean: AudienceOutput = { ...stream, id: "clean", themeId: "clean" };
+  const main = defaultOutputs[0] as AudienceOutput;
+  room.outputs = [main, stream, clean];
+  room.outputThemes = { branded: streamTheme, clean: noWatermark };
+  const [first, last] = item.slides;
+  item.style = { ...defaultStyle, watermark: mainLogo };
+  item.audioActions = slideAudioActionsInput.parse({
+    timing: { slides: { [first.id]: { watermark: "show" } } },
+  });
+  const live = outputForSlide(room, item, first, emptyOutput);
+  assert.deepEqual(audienceFrame(live, main).watermark, mainLogo);
+  assert.deepEqual(
+    audienceFrame(live, stream, streamTheme).watermark,
+    streamLogo,
+  );
+  assert.equal(audienceFrame(live, clean, noWatermark).watermark, undefined);
+  assert.equal(
+    audienceFrame({ ...live, outputWatermarks: undefined }, clean, noWatermark)
+      .watermark,
+    undefined,
+  );
+  assert.deepEqual(
+    audienceFrame(live, stream, streamTheme).watermarkTransition,
+    {
+      backgroundTransition: "fade-through",
+      backgroundTransitionMs: 900,
+    },
+  );
+  assert.ok(
+    outputThemeResources(room.outputs, room.outputThemes)
+      .flatMap(({ media }) => media)
+      .some(({ id }) => id === streamLogo.image.id),
+  );
+  const held = outputForSlide(room, item, last, live);
+  const black = blackoutOutput(room, held, { blank: true });
+  assert.deepEqual(
+    blackoutOutput(room, black, { blank: false }).outputWatermarks,
+    held.outputWatermarks,
+  );
+  const [next] = room.items[1].slides;
+  const continued = localCue(room, JSON.parse(JSON.stringify(held)), {
+    itemId: room.items[1].id,
+    slideId: next.id,
+  })!;
+  assert.deepEqual(
+    audienceFrame(continued, stream, streamTheme).watermark,
+    streamLogo,
+  );
+  assert.equal(
+    audienceFrame(continued, clean, noWatermark).watermark,
+    undefined,
+  );
+  room.items[1].audioActions = slideAudioActionsInput.parse({
+    timing: { slides: { [next.id]: { watermark: "clear" } } },
+  });
+  const cleared = outputForSlide(room, room.items[1], next, continued);
+  assert.equal(audienceFrame(cleared, main).watermark, undefined);
+  assert.equal(
+    audienceFrame(cleared, stream, streamTheme).watermark,
+    undefined,
+  );
 });
 
 test("service items can override or remove a theme watermark", () => {

@@ -94,3 +94,10 @@
   flex-direction: column;
   gap: 0.04em;
 }
+
+.confidence-content-full {
+  bottom: 2%;
+}
+.confidence-elapsed {
+  margin-inline-end: auto;
+}

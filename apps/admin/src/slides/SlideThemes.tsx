@@ -1,9 +1,10 @@
 import { t as tr, localizeMessage } from "../i18n";
-import { Sidebar, useSidebar } from "../Sidebar";
-import type { ThemeReturn } from "./theme-return";
+import { PanelToolbar } from "../SettingsView";
+import { writeThemeRoute, type ThemeReturn } from "./theme-return";
 import {
   forwardRef,
   useImperativeHandle,
+  useLayoutEffect,
   useEffect,
   useRef,
   useState,
@@ -22,23 +23,77 @@ import { SlideEditor, type SlideEditorHandle } from "./SlideEditor";
 import { SidebarRow } from "./SidebarRow";
 import { SlidesIcon } from "./SlidesIcon";
 import { Modal, ModalPresence } from "./Modal";
-import { writeRoute } from "../routes";
 export { mergeThemeCatalog } from "./theme-catalog";
+type ThemeWorkspaceProps = {
+  returnTo?: ThemeReturn | null;
+  catalog: ThemeCatalog | null;
+  update: (value: ThemeCatalog) => void;
+  token: string;
+  connected: boolean;
+};
 export const SlideThemes = forwardRef<
   SlideEditorHandle,
-  {
-    returnTo?: ThemeReturn | null;
-    catalog: ThemeCatalog | null;
-    update: (value: ThemeCatalog) => void;
-    token: string;
-    connected: boolean;
+  ThemeWorkspaceProps & {
+    open: boolean;
     back: () => void;
+    beforeLeave: () => Promise<boolean>;
   }
->(function SlideThemes(
-  { catalog, update, token, connected, back, returnTo },
+>(function SlideThemes({ open, back, beforeLeave, ...props }, ref) {
+  const panel = useRef<HTMLElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const [present, setPresent] = useState(open);
+  if (open && !present) setPresent(true);
+  useLayoutEffect(() => {
+    if (open) {
+      backButton.current?.focus({ preventScroll: true });
+      return;
+    }
+    const node = panel.current;
+    if (!present || !node) return;
+    // Keep the editor in view as the panel slides out.
+    getComputedStyle(node).transform;
+    let active = true;
+    void Promise.allSettled(
+      node.getAnimations().map((motion) => motion.finished),
+    ).then(() => {
+      if (active) setPresent(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, present]);
+
+  return (
+    <div className="app-settings-layer">
+      <section
+        ref={panel}
+        className="app-settings-view slide-theme-manager"
+        aria-label={tr("Slide themes")}
+        aria-hidden={!open}
+        data-open={open}
+        inert={!open}
+      >
+        <PanelToolbar
+          app="slides"
+          title={tr("Slide themes")}
+          label={tr("Back to Slides")}
+          back={back}
+          buttonRef={backButton}
+          beforeLeave={beforeLeave}
+        />
+        {present && <ThemeWorkspace {...props} active={open} ref={ref} />}
+      </section>
+    </div>
+  );
+});
+
+const ThemeWorkspace = forwardRef<
+  SlideEditorHandle,
+  ThemeWorkspaceProps & { active: boolean }
+>(function ThemeWorkspace(
+  { catalog, update, token, connected, returnTo, active },
   ref,
 ) {
-  const appSidebar = useSidebar();
   const [selected, setSelected] = useState(
       () =>
         /^\/slides\/themes\/([0-9a-f-]{36})/.exec(location.pathname)?.[1] ?? "",
@@ -57,12 +112,8 @@ export const SlideThemes = forwardRef<
     catalog?.themes.find((theme) => theme.id === catalog.defaultThemeId) ??
     catalog?.themes[0];
   useEffect(() => {
-    writeRoute(theme ? `/slides/themes/${theme.id}` : "/slides/themes", {
-      returnService: returnTo?.serviceId,
-      returnItem: returnTo?.itemId,
-      returnSlide: returnTo?.slide,
-    });
-  }, [theme?.id, returnTo?.serviceId, returnTo?.itemId, returnTo?.slide]);
+    if (active && theme) writeThemeRoute(theme.id, returnTo);
+  }, [active, theme?.id, returnTo]);
   async function request(path: string, method = "GET", data?: unknown) {
     const response = await fetch("/api/slides" + path, {
       method,
@@ -92,6 +143,12 @@ export const SlideThemes = forwardRef<
   );
   async function leave() {
     return (await editor.current?.flush()) !== false;
+  }
+  async function chooseTheme(id: string) {
+    if (await leave()) {
+      setSelected(id);
+      setError("");
+    }
   }
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -203,50 +260,64 @@ export const SlideThemes = forwardRef<
       : undefined;
   return (
     <section className="slide-themes">
-      <Sidebar>
-        <aside className="theme-list">
-          <div className="theme-list-heading">
-            <h2>{tr("Slide themes")}</h2>
+      <div className="compact-theme-list">
+        <select
+          aria-label={tr("Theme")}
+          value={theme?.id ?? ""}
+          disabled={busy || !theme}
+          onChange={(event) => void chooseTheme(event.currentTarget.value)}
+        >
+          {catalog?.themes.map((row) => (
+            <option key={row.id} value={row.id}>
+              {row.id === catalog.defaultThemeId ? tr("Default") : row.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="secondary"
+          aria-label={tr("Create theme")}
+          title={tr("Create theme")}
+          disabled={busy || !connected || !theme}
+          onClick={() => void openDialog("create")}
+        >
+          <SlidesIcon name="add" />
+        </button>
+      </div>
+      <aside className="theme-list">
+        <div className="theme-list-heading">
+          <h2>{tr("Slide themes")}</h2>
+        </div>
+        <div className="theme-list-rows">
+          {catalog?.themes.map((row) => (
+            <SidebarRow
+              key={row.id}
+              title={
+                row.id === catalog.defaultThemeId ? tr("Default") : row.name
+              }
+              detail={null}
+              selected={theme?.id === row.id}
+              disabled={busy}
+              onClick={() => void chooseTheme(row.id)}
+            />
+          ))}
+          <div className="theme-list-actions">
+            <button
+              disabled={busy || !connected || !theme}
+              onClick={() => void openDialog("create")}
+            >
+              <SlidesIcon name="add" />
+              {tr("Create theme")}
+            </button>
           </div>
-          <div className="theme-list-rows">
-            {catalog?.themes.map((row) => (
-              <SidebarRow
-                key={row.id}
-                title={
-                  row.id === catalog.defaultThemeId ? tr("Default") : row.name
-                }
-                detail={null}
-                selected={theme?.id === row.id}
-                disabled={busy}
-                onClick={() =>
-                  void leave().then((ok) => {
-                    if (ok) {
-                      setSelected(row.id);
-                      appSidebar?.closeSmall();
-                      setError("");
-                    }
-                  })
-                }
-              />
-            ))}
-            <div className="theme-list-actions">
-              <button
-                disabled={busy || !connected || !theme}
-                onClick={() => void openDialog("create")}
-              >
-                <SlidesIcon name="add" />
-                {tr("Create theme")}
-              </button>
-            </div>
-          </div>
-          {error && !dialog && (
-            <p role="alert" className="theme-list-error">
-              {error}
-            </p>
-          )}
-        </aside>
-      </Sidebar>
+        </div>
+      </aside>
       <div className="theme-editor">
+        {error && !dialog && (
+          <p role="alert" className="theme-list-error">
+            {error}
+          </p>
+        )}
         {item && theme && (
           <SlideEditor
             key={`${theme.id}:${editorVersion}`}
@@ -281,11 +352,6 @@ export const SlideThemes = forwardRef<
             removed={false}
             connected={connected}
             sidebar={sidebar}
-            done={() =>
-              void leave().then((ok) => {
-                if (ok) back();
-              })
-            }
             discard={async () => {
               await refreshed();
               setSelected("");
@@ -320,7 +386,7 @@ export const SlideThemes = forwardRef<
         <div ref={setSidebar} />
       </aside>
       <ModalPresence>
-        {dialog && (
+        {active && dialog && (
           <Modal
             title={
               dialog === "create"

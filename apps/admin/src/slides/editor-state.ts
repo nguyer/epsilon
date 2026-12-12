@@ -4,6 +4,7 @@ import {
   styleInput,
   lyricSlides,
   type ThemeBinding,
+  type OutputThemeOverrides,
   type SlideAudio,
   type SlideAudioActions,
   maxCustomSlides,
@@ -16,6 +17,7 @@ export type EditorDocument = {
   audio?: SlideAudio;
   audioActions?: SlideAudioActions;
   theme?: ThemeBinding;
+  outputThemeOverrides?: OutputThemeOverrides;
   style: SlideStyle;
   slides: CustomSlides["slides"];
 };
@@ -33,6 +35,9 @@ export function initialFrame(item: DeckItem): EditorFrame {
       style: item.style,
       slides: custom.slides,
       audioActions: audioActionsFor(item),
+      ...(item.outputThemeOverrides && {
+        outputThemeOverrides: item.outputThemeOverrides,
+      }),
       ...("audio" in custom && custom.audio ? { audio: custom.audio } : {}),
       ...(item.theme ? { theme: item.theme } : {}),
     }),
@@ -202,7 +207,7 @@ export function reorderSlides(
   return { ...frame, document: { ...frame.document, slides } };
 }
 export function payload(item: DeckItem, document: EditorDocument) {
-  const { audioActions, ...custom } = document;
+  const { audioActions, outputThemeOverrides, ...custom } = document;
   return item.kind === "song"
     ? document.theme
       ? { style: styleInput.parse(document.style), theme: document.theme }

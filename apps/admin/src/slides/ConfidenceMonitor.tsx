@@ -7,6 +7,8 @@ import { confidenceLayout } from "./confidence-layout";
 import { SlidesIcon } from "./SlidesIcon";
 import { openSlidesChannel } from "./channel";
 import { useLocalScreen } from "./local-outputs";
+import type { ConfidenceOptions, SlideOutput } from "./output-settings";
+import { useOutputFromLink } from "./useOutputSettings";
 import { useOutputKeyboard } from "./output-keyboard";
 import { useClockNow, formatClock, elapsedTime } from "./Clock";
 import "./slides.css";
@@ -18,8 +20,10 @@ export const emptyConfidence: ConfidenceState = {
 };
 export function ConfidenceCanvas({
   output = emptyConfidence,
+  options,
 }: {
   output?: ConfidenceState;
+  options?: ConfidenceOptions;
 }) {
   const host = useRef<HTMLDivElement>(null),
     content = useRef<HTMLDivElement>(null),
@@ -40,6 +44,8 @@ export function ConfidenceCanvas({
     return () => observer.disconnect();
   }, []);
   const scale = Math.min(size.width / 1280, size.height / 720);
+  const showClock = options?.showClock ?? true;
+  const showTimer = options?.showTimer ?? true;
   const { rows, next, font } = confidenceLayout(
     output.countdownAt === undefined
       ? output
@@ -55,6 +61,7 @@ export function ConfidenceCanvas({
         },
     size.width,
     size.height,
+    options,
   );
   return (
     <div
@@ -65,7 +72,7 @@ export function ConfidenceCanvas({
     >
       <div
         ref={content}
-        className="confidence-content"
+        className={`confidence-content ${!showClock && !showTimer ? "confidence-content-full" : ""}`}
         style={{ fontSize: font }}
       >
         <div className="confidence-lines">
@@ -84,24 +91,30 @@ export function ConfidenceCanvas({
         </div>
       </div>
       <div className="confidence-times" style={{ fontSize: 48 * scale }}>
-        <time
-          aria-label={tr("Current time")}
-          dateTime={new Date(now).toISOString()}
-        >
-          {formatClock(now)}
-        </time>
-        <span
-          className="confidence-elapsed"
-          aria-label={tr("Time on current service item")}
-        >
-          {elapsedTime(output.itemStartedAt, now)}
-        </span>
+        {showClock && (
+          <time
+            aria-label={tr("Current time")}
+            dateTime={new Date(now).toISOString()}
+          >
+            {formatClock(now)}
+          </time>
+        )}
+        {showTimer && (
+          <span
+            className="confidence-elapsed"
+            aria-label={tr("Time on current service item")}
+          >
+            {elapsedTime(output.itemStartedAt, now)}
+          </span>
+        )}
       </div>
     </div>
   );
 }
 export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
   useKeepAwake("slides");
+  const [outputs, setOutputs] = useState<SlideOutput[]>();
+  const options = useOutputFromLink("confidence", outputs);
   const [output, setOutput] = useState(emptyConfidence),
     [connected, setConnected] = useState(false),
     [screenError, setScreenError] = useState("");
@@ -111,7 +124,10 @@ export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
     const channel = openSlidesChannel({
       subscription: { role: "confidence", serviceId },
       event: (event) => {
-        if (event.type === "confidence") setOutput(event.output);
+        if (event.type === "confidence") {
+          setOutput(event.output);
+          if (event.outputs) setOutputs(event.outputs);
+        }
       },
       status: setConnected,
       error: () => {},
@@ -123,6 +139,7 @@ export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
     <div className="confidence-screen" ref={host} tabIndex={-1}>
       <ConfidenceCanvas
         output={local && (local.active || !connected) ? local.output : output}
+        options={options}
       />
       <div className="screen-actions">
         <button

@@ -1058,7 +1058,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         >
           <button
             type="button"
-            className="secondary"
+            className="secondary toolbar-icon-button"
             aria-label={tr("Settings")}
             title={tr("Settings")}
             ref={settingsTrigger}

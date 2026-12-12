@@ -1,0 +1,1 @@
+ALTER TABLE "service_types" ADD COLUMN "slide_outputs" jsonb;

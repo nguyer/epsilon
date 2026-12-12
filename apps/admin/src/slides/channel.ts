@@ -35,12 +35,15 @@ export type SlideEvent =
       serviceId: string;
       revision: number;
       output: ConfidenceState;
+      outputs?: Room["outputs"];
     }
   | {
       type: "output";
       serviceId: string;
       revision: number;
       output: OutputState;
+      outputs?: Room["outputs"];
+      outputThemes?: Room["outputThemes"];
     };
 type LiveCue = {
   revision: number;
