@@ -241,8 +241,6 @@ export async function planning(
         .pick({ title: true, serviceDate: true })
         .extend({ revision: revisionInput })
         .parse(req.body);
-      if (!data.serviceDate)
-        throw new RequestError(400, "Choose a service date.");
       const copy = await db.transaction(
         async (tx) => {
           const [source] = await tx
@@ -256,11 +254,17 @@ export async function planning(
               409,
               "This service changed. Reload the plan before duplicating it.",
             );
+          validateSchedule({
+            isTemplate: source.isTemplate,
+            serviceDate: data.serviceDate,
+            serviceTypeId: source.serviceTypeId,
+          });
           const [created] = await tx
             .insert(services)
             .values({
               title: data.title,
               serviceDate: data.serviceDate,
+              isTemplate: source.isTemplate,
               startTime: source.startTime,
               location: source.location,
               notes: source.notes,

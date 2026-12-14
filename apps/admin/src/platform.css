@@ -360,6 +360,14 @@
   margin-bottom: 16px;
 }
 
+.service-pane-heading:has(.plan-create-service) {
+  flex-wrap: wrap;
+}
+
+.service-pane-heading:has(.plan-create-service) .plan-heading-fields {
+  flex-basis: 12rem;
+}
+
 .plan-heading-fields {
   --plan-heading-row-height: 32px;
   flex: 1;
@@ -580,8 +588,11 @@
 
 .service-pane-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
+  justify-content: flex-end;
   gap: 8px;
+  max-inline-size: 100%;
   margin-inline-start: auto;
 }
 
@@ -589,13 +600,20 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  max-inline-size: min(13rem, 43vw);
+  max-inline-size: 100%;
   line-height: 1.2;
   text-align: start;
+  white-space: nowrap;
+}
+
+.plan-create-service > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .service-pane-actions .plan-create-service .app-icon,
 .planner-template-copy .app-icon {
+  flex-shrink: 0;
   width: 18px;
   height: 18px;
 }

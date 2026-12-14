@@ -181,6 +181,33 @@ test(
         ).statusCode,
         400,
       );
+      const copy = await call(
+        "POST",
+        `/api/services/${template.id}/duplicate`,
+        {
+          title: "Copy of Regular Youth",
+          serviceDate: null,
+          revision: template.revision,
+        },
+      );
+      assert.notEqual(copy.id, template.id);
+      assert.equal(copy.title, "Copy of Regular Youth");
+      assert.equal(copy.isTemplate, true);
+      assert.equal(copy.serviceDate, null);
+      assert.equal(copy.serviceTypeId, youth.id);
+      assert.equal(copy.startTime, template.startTime);
+      assert.equal(copy.location, template.location);
+      assert.equal(copy.notes, template.notes);
+      assert.deepEqual(
+        copy.items.map((item: { title: string }) => item.title),
+        ["Opening song", "Welcome"],
+      );
+      assert.equal(copy.items[0].placeholder, true);
+      assert.notEqual(copy.items[1].id, welcome.id);
+      const copyRoom = await call("GET", `/api/slides/services/${copy.id}`);
+      assert.equal(copyRoom.items[0].style.fontSize, 64);
+      assert.equal(copyRoom.items[1].slides[0].text, "Welcome everyone");
+
       let service = await call("POST", "/api/services", {
         title: "Youth this week",
         serviceDate: "2026-11-22",

@@ -16,6 +16,7 @@ const lyricColumnCounts = [1, 2, 3, 4];
 
 export function CopyServiceDialog({
   source,
+  mode,
   busy,
   error,
   act,
@@ -23,12 +24,18 @@ export function CopyServiceDialog({
   close,
 }: {
   source: ServicePlan;
+  mode: "create-service" | "duplicate";
   busy: boolean;
   error?: string;
   act: (action: () => Promise<void>) => Promise<boolean>;
   accept: (service: ServiceDetail) => void;
   close: () => void;
 }) {
+  const createService = mode === "create-service";
+  const duplicateTemplate = !createService && source.isTemplate;
+  const duplicateLabel = source.isTemplate
+    ? "Duplicate template"
+    : "Duplicate service";
   const [title, setTitle] = useState(source.title);
   const [date, setDate] = useState(() => {
     if (source.isTemplate) return localDate();
@@ -40,9 +47,7 @@ export function CopyServiceDialog({
   });
   return (
     <Modal
-      title={tr(
-        source.isTemplate ? "New service from template" : "Duplicate service",
-      )}
+      title={tr(createService ? "New service from template" : duplicateLabel)}
       busy={busy}
       close={close}
     >
@@ -57,18 +62,20 @@ export function CopyServiceDialog({
           event.preventDefault();
           void act(async () => {
             const service = await api<ServiceDetail>(
-              source.isTemplate
-                ? "/services"
-                : `/services/${source.id}/duplicate`,
+              createService ? "/services" : `/services/${source.id}/duplicate`,
               "POST",
-              source.isTemplate
+              createService
                 ? {
                     title,
                     serviceDate: date,
                     serviceTypeId: source.serviceTypeId,
                     templateId: source.id,
                   }
-                : { revision: source.revision, title, serviceDate: date },
+                : {
+                    revision: source.revision,
+                    title,
+                    serviceDate: duplicateTemplate ? null : date,
+                  },
             );
             close();
             accept(service);
@@ -77,7 +84,7 @@ export function CopyServiceDialog({
       >
         <fieldset disabled={busy}>
           <label>
-            {tr("Service title")}
+            {tr(duplicateTemplate ? "Template title" : "Service title")}
             <input
               required
               maxLength={200}
@@ -85,17 +92,19 @@ export function CopyServiceDialog({
               onChange={(event) => setTitle(event.target.value)}
             />
           </label>
-          <label>
-            {tr("Service date")}
-            <input
-              required
-              type="date"
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-            />
-          </label>
+          {!duplicateTemplate && (
+            <label>
+              {tr("Service date")}
+              <input
+                required
+                type="date"
+                value={date}
+                onChange={(event) => setDate(event.target.value)}
+              />
+            </label>
+          )}
           <button>
-            {tr(source.isTemplate ? "Create service" : "Create duplicate")}
+            {tr(createService ? "Create service" : "Create duplicate")}
           </button>
         </fieldset>
       </form>
@@ -163,14 +172,12 @@ export function ServiceTools({
     });
   }
   if (!readOnly) {
-    if (!plan.isTemplate) {
-      actions.push({
-        id: "duplicate",
-        icon: "copy",
-        label: tr("Duplicate service"),
-        choose: () => setDuplicating(true),
-      });
-    }
+    actions.push({
+      id: "duplicate",
+      icon: "copy",
+      label: tr(plan.isTemplate ? "Duplicate template" : "Duplicate service"),
+      choose: () => setDuplicating(true),
+    });
     actions.push({
       id: "archive",
       icon: plan.archivedAt ? "restore" : "archive",
@@ -206,8 +213,8 @@ export function ServiceTools({
             disabled={busy || !!plan.archivedAt}
             onClick={createFromTemplate}
           >
-            <AppIcon name="copy" />
-            {tr("New service from template")}
+            <AppIcon name="calendarAdd" />
+            <span>{tr("New service from template")}</span>
           </button>
         )}
         <ActionPopover
@@ -222,6 +229,7 @@ export function ServiceTools({
         {duplicating && (
           <CopyServiceDialog
             source={plan}
+            mode="duplicate"
             busy={busy}
             error={error}
             act={act}

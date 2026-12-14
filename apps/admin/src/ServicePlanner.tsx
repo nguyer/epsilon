@@ -306,7 +306,7 @@ export function ServicePlanner({
                 setCopyTemplate(service);
               }}
             >
-              <AppIcon name="copy" />
+              <AppIcon name="calendarAdd" />
             </button>
           </td>
         )}
@@ -799,6 +799,7 @@ export function ServicePlanner({
           <CopyServiceDialog
             key={copyTemplate.id}
             source={copyTemplate}
+            mode="create-service"
             busy={busy}
             error={error}
             act={run}

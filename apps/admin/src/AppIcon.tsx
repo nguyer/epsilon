@@ -46,6 +46,7 @@ const paths: Record<string, string> = {
   media: "M3 4h18v16H3ZM3 16l6-6 5 5 3-3 4 4M16 7h.01",
   settings:
     "M9 3h6l1 3 3 1 2 5-2 2 1 3-4 3-3-1-3 1-4-3 1-3-2-2 2-5 3-1ZM9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0",
+  calendarAdd: "M4 10h16M8 3v4M16 3v4M20 12V5H4v16h8m5-8v8m-4-4h8",
   calendar: "M4 5h16v16H4ZM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2M8 18h2",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 1 0 0 18ZM12 7v5l3 2",
   location:
