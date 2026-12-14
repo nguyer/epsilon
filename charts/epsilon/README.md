@@ -191,3 +191,12 @@ helm pull oci://ghcr.io/nguyer/epsilon/charts/epsilon --version 0.2.0
 ```
 
 This command is available after the first corresponding chart release has been published.
+
+## Scheduling push notifications
+
+To enable push, create a Secret in the release namespace containing
+`WEB_PUSH_SUBJECT`, `WEB_PUSH_PUBLIC_KEY`, and `WEB_PUSH_PRIVATE_KEY`.
+Set `push.existingSecret` to its name. The subject is a `mailto:` contact
+and the keys are the instance's VAPID pair. Keep the pair with the release
+across upgrades and restores so existing browser subscriptions remain valid.
+See [VAPID key generation and device setup](../../docs/docker-images.md#assignment-notifications).

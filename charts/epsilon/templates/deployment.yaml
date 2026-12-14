@@ -37,6 +37,18 @@ spec:
               containerPort: 3001
           env:
             {{- include "epsilon.databaseEnv" . | nindent 12 }}
+            {{- with .Values.push }}
+            {{- with .existingSecret }}
+            {{- $secret := . }}
+            {{- range list "WEB_PUSH_SUBJECT" "WEB_PUSH_PUBLIC_KEY" "WEB_PUSH_PRIVATE_KEY" }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: {{ . }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - name: MEDIA_STORAGE_DRIVER
               value: {{ .Values.storage.driver | quote }}
             {{- with .Values.storage.quotaBytes }}
