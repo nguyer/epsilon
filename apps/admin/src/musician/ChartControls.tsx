@@ -1,3 +1,4 @@
+import { globalSettingsApp } from "../routes";
 import { t as tr } from "../i18n";
 import {
   createContext,
@@ -114,6 +115,7 @@ function useController() {
     (trigger: PedalTrigger, event?: KeyboardEvent) => boolean
   >(() => false);
   receive.current = (trigger, event) => {
+    if (globalSettingsApp(location.pathname)) return false;
     const current = latest.current;
     if (current.learning) {
       save(bindPedal(current.bindings, current.learning, trigger));
@@ -139,7 +141,11 @@ function useController() {
   useEffect(() => {
     alive.current = true;
     const down = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || document.visibilityState !== "visible")
+      if (
+        globalSettingsApp(location.pathname) ||
+        event.defaultPrevented ||
+        document.visibilityState !== "visible"
+      )
         return;
       if (latest.current.learning && event.key === "Escape") {
         setLearning(null);

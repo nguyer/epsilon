@@ -16,6 +16,12 @@ const sections = {
   outputs: { label: "Outputs", icon: "display" },
   pedals: { label: "Foot pedals", icon: "pedal" },
   offline: { label: "Offline cache", icon: "download" },
+  profile: { label: "Profile", icon: "user" },
+  password: { label: "Password", icon: "lock" },
+  preferences: { label: "Preferences", icon: "settings" },
+  appearance: { label: "Appearance", icon: "palette" },
+  "data-management": { label: "Data Management", icon: "folder" },
+  "language-location": { label: "Language and location", icon: "globe" },
 } as const;
 export function PanelToolbar({
   app,
@@ -36,7 +42,11 @@ export function PanelToolbar({
     <header
       className={
         "app-settings-toolbar " +
-        (app === "charts" ? "musician-top" : "slides-header")
+        (app === "charts"
+          ? "musician-top"
+          : app === "slides"
+            ? "slides-header"
+            : "global-settings-toolbar")
       }
     >
       <AppBrand
@@ -90,11 +100,25 @@ export function SettingsView({
       });
   }, [open, showDetail]);
   const title = tr(sections[page].label);
+  const settingsTitle = tr(
+    app === "account"
+      ? "My Account"
+      : app === "settings"
+        ? "System settings"
+        : "Settings",
+  );
   return (
     <div className="app-settings-layer">
       <section
-        className="app-settings-view"
-        aria-label={tr("Settings")}
+        className={
+          app === "account" || app === "settings"
+            ? "app-settings-view platform-app"
+            : "app-settings-view"
+        }
+        data-appearance={
+          app === "account" || app === "settings" ? "light" : undefined
+        }
+        aria-label={settingsTitle}
         aria-hidden={!open}
         data-open={open}
         inert={!open}
@@ -107,15 +131,19 @@ export function SettingsView({
           >
             <PanelToolbar
               app={app}
-              title={tr("Settings")}
+              title={settingsTitle}
               label={
-                app === "charts" ? tr("Back to Charts") : tr("Back to Slides")
+                app === "charts"
+                  ? tr("Back to Charts")
+                  : app === "slides"
+                    ? tr("Back to Slides")
+                    : tr("Back")
               }
               back={back}
               buttonRef={menuBack}
               beforeLeave={beforeLeave}
             />
-            <nav className="app-settings-menu" aria-label={tr("Settings")}>
+            <nav className="app-settings-menu" aria-label={settingsTitle}>
               {settingsSections[app].map((id) => (
                 <button
                   type="button"
@@ -147,7 +175,7 @@ export function SettingsView({
               />
             )}
             <div className="app-settings-scroll" key={page}>
-              <div className="app-settings-content">
+              <div className="app-settings-content" data-app={app}>
                 {!small && <h1>{title}</h1>}
                 {pages[page]}
               </div>

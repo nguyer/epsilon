@@ -1,3 +1,4 @@
+import { getServerLocation, serverLocationInput } from "./server-location.js";
 import { serviceArchivingInput } from "@church/planning-model";
 import {
   archiveOldServices,
@@ -35,6 +36,17 @@ export function serverControls(
       .values({ ...values, id: "church" })
       .onConflictDoUpdate({ target: systemSettings.id, set: values });
   }
+  app.get("/api/settings/location", async (req) => {
+    await admin(req);
+    return getServerLocation(db);
+  });
+  app.put("/api/settings/location", async (req) => {
+    await admin(req);
+    const settings = serverLocationInput.parse(req.body);
+    await saveSettings(settings);
+    return settings;
+  });
+
   app.get("/api/settings/service-archiving", async (req) => {
     await admin(req);
     return getServiceArchiving(db);

@@ -1,4 +1,7 @@
 const paths: Record<string, string> = {
+  lock: "M5 11h14v10H5ZM8 11V7a4 4 0 0 1 8 0v4M12 15v2",
+  globe:
+    "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3c5 4 5 14 0 18-5-4-5-14 0-18Z",
   bell: "M18 8a6 6 0 0 0-12 0v4l-2 4v1h16v-1l-2-4ZM10 21h4",
   hamburger: "M4 6h16M4 12h16M4 18h16",
   folder: "M3 5h6l2 2h10v12H3ZM3 9h18",

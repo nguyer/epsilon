@@ -1423,5 +1423,16 @@
   "Get notified about new assignments and reminders on this device.": "Get notified about new assignments and reminders on this device.",
   "Assignment notifications on this device": "Assignment notifications on this device",
   "Not now": "Not now",
-  "Enable": "Enable"
+  "Enable": "Enable",
+  "Preferences": "Preferences",
+  "Data Management": "Data Management",
+  "Language and location": "Language and location",
+  "Time zone": "Time zone",
+  "Daylight saving time": "Daylight saving time",
+  "Follow time zone rules": "Follow time zone rules",
+  "Use a fixed UTC offset year-round": "Use a fixed UTC offset year-round",
+  "UTC offset": "UTC offset",
+  "Choose a time zone": "Choose a time zone",
+  "Search time zones": "Search time zones",
+  "No matching time zones": "No matching time zones"
 }

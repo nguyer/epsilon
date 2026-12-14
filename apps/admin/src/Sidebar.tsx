@@ -15,14 +15,14 @@ import { useCurrentUser, useOfflineSession, canAccess } from "./auth";
 import { apps, appLinkProps, followAppLink } from "./routes";
 import "./sidebar.css";
 const Context = createContext<ReturnType<typeof useStateModel> | null>(null);
-function useStateModel() {
+function useStateModel(app: string) {
   const [small, setSmall] = useState(
     () => window.matchMedia("(max-width: 767px)").matches,
   );
   const [open, updateOpen] = useState(
     () =>
-      location.pathname !== "/" &&
-      location.pathname.split("/")[1] !== "charts" &&
+      app !== "" &&
+      app !== "charts" &&
       !window.matchMedia("(max-width: 767px)").matches,
   );
   const [animate, setAnimate] = useState(true);
@@ -30,7 +30,7 @@ function useStateModel() {
     setAnimate(animate);
     updateOpen(next);
   };
-  const overlay = small || location.pathname.split("/")[1] === "charts";
+  const overlay = small || app === "charts";
   const toggleRef = useRef<HTMLButtonElement>(null),
     id = useId();
   const closeSmall = () => {
@@ -53,7 +53,7 @@ function useStateModel() {
       flushSync(() => {
         setAnimate(false);
         setSmall(media.matches);
-        if (location.pathname.split("/")[1] === "charts") return;
+        if (app === "charts") return;
         const next = policy.resized(media.matches, angle(), Date.now());
         if (next !== null) updateOpen(next);
       });
@@ -66,7 +66,7 @@ function useStateModel() {
       window.screen.orientation?.removeEventListener("change", rotated);
       window.removeEventListener("orientationchange", rotated);
     };
-  }, []);
+  }, [app]);
   useEffect(() => {
     if (!overlay || !open) return;
     const escape = (e: KeyboardEvent) => {
@@ -85,8 +85,14 @@ function useStateModel() {
   }, [overlay, open]);
   return { small, overlay, open, animate, setOpen, closeSmall, toggleRef, id };
 }
-export function SidebarProvider({ children }: { children: ReactNode }) {
-  const value = useStateModel();
+export function SidebarProvider({
+  children,
+  app = location.pathname.split("/")[1] ?? "",
+}: {
+  children: ReactNode;
+  app?: string;
+}) {
+  const value = useStateModel(app);
   return (
     <Context.Provider value={value}>
       <div

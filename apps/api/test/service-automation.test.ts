@@ -1,3 +1,9 @@
+import {
+  calendarDateInZone,
+  effectiveTimeZone,
+  endOfServiceInZone,
+  nextMidnightInZone,
+} from "../src/modules/server-location.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -67,6 +73,30 @@ test("recurrence uses calendar dates, skips missing dates, and anchors weekly in
   assert.equal(
     archiveCutoff("2028-03-31", defaultServiceArchiving),
     "2028-02-29",
+  );
+});
+
+test("server calendar and service deadlines honor daylight saving transitions and fixed offsets", () => {
+  const zone = "America/New_York";
+  const fixed = effectiveTimeZone({ timeZone: zone, fixedUtcOffset: -300 });
+  const summer = new Date("2026-07-01T04:30:00Z");
+  assert.equal(calendarDateInZone(summer, zone), "2026-07-01");
+  assert.equal(calendarDateInZone(summer, fixed), "2026-06-30");
+  assert.equal(
+    nextMidnightInZone(new Date("2026-03-08T05:00:00Z"), zone),
+    Date.parse("2026-03-09T04:00:00Z"),
+  );
+  assert.equal(
+    nextMidnightInZone(new Date("2026-11-01T04:00:00Z"), zone),
+    Date.parse("2026-11-02T05:00:00Z"),
+  );
+  assert.equal(
+    endOfServiceInZone("2026-03-08", "01:30", 90, zone),
+    Date.parse("2026-03-08T08:00:00Z"),
+  );
+  assert.equal(
+    endOfServiceInZone("2026-03-08", null, 0, fixed),
+    Date.parse("2026-03-09T05:00:00Z"),
   );
 });
 
@@ -210,6 +240,59 @@ test(
       await ok("PUT", schedulePath, { ...rule, enabled: false });
       january.setDate(january.getDate() + 14);
       assert.equal(await generateScheduledServices(c.db, january), 0);
+
+      const locationPath = "/api/settings/location";
+      assert.equal(
+        (await call("GET", locationPath, undefined, planner)).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await call(
+            "PUT",
+            locationPath,
+            { timeZone: "UTC", fixedUtcOffset: null },
+            planner,
+          )
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await call("PUT", locationPath, {
+            timeZone: "Invalid/Zone",
+            fixedUtcOffset: null,
+          })
+        ).statusCode,
+        400,
+      );
+      assert.equal(
+        (
+          await call("PUT", locationPath, {
+            timeZone: "UTC",
+            fixedUtcOffset: 900,
+          })
+        ).statusCode,
+        400,
+      );
+      const fixedLocation = {
+        timeZone: "America/New_York",
+        fixedUtcOffset: -300,
+      };
+      assert.deepEqual(
+        await ok("PUT", locationPath, fixedLocation),
+        fixedLocation,
+      );
+      assert.deepEqual(await ok("GET", locationPath), fixedLocation);
+      assert.equal(
+        (await ok("GET", schedulePath)).today,
+        calendarDateInZone(new Date(), "-05:00"),
+      );
+      await ok("PUT", locationPath, { timeZone: "UTC", fixedUtcOffset: 840 });
+      assert.equal(
+        (await ok("GET", schedulePath)).today,
+        calendarDateInZone(new Date(), "+14:00"),
+      );
 
       const settings = "/api/settings/service-archiving";
       assert.deepEqual(await ok("GET", settings), defaultServiceArchiving);

@@ -1,3 +1,8 @@
+import {
+  calendarDateInZone,
+  effectiveTimeZone,
+  getServerLocation,
+} from "./server-location.js";
 import { outputThemeRecordKey } from "@church/slides-model";
 import { isChartsServiceView, visibleServices } from "./service-visibility.js";
 import type { peopleAuth } from "./people.js";
@@ -36,7 +41,6 @@ import {
   revisionInput,
   defaultTemplateSchedule,
   scheduledDates,
-  serverCalendarDate,
   templateScheduleInput,
   type TemplateSchedule,
   type ServiceItemInput,
@@ -242,8 +246,12 @@ async function existingOccurrences(
 export async function generateScheduledServices(
   db: Database,
   now = new Date(),
+  timeZone?: string,
 ) {
-  const today = serverCalendarDate(now);
+  const today = calendarDateInZone(
+    now,
+    timeZone ?? effectiveTimeZone(await getServerLocation(db)),
+  );
   const rows = await db
     .select({ id: templateSchedules.templateId })
     .from(templateSchedules)
@@ -298,7 +306,10 @@ export async function planning(
         .where(eq(services.id, templateId));
       if (!template?.isTemplate)
         throw new RequestError(404, "Template not found");
-      const today = serverCalendarDate();
+      const today = calendarDateInZone(
+        new Date(),
+        effectiveTimeZone(await getServerLocation(db)),
+      );
       const [row] = await db
         .select()
         .from(templateSchedules)
@@ -317,7 +328,10 @@ export async function planning(
     async (req) => {
       const templateId = id.parse(req.params.id);
       const schedule = templateScheduleInput.parse(req.body);
-      const today = serverCalendarDate();
+      const today = calendarDateInZone(
+        new Date(),
+        effectiveTimeZone(await getServerLocation(db)),
+      );
       return db.transaction(async (tx) => {
         const [template] = await tx
           .select()

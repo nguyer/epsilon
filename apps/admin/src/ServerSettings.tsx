@@ -116,7 +116,6 @@ export function LoginLogoSettings() {
   return (
     <form
       className="account-section"
-      style={{ maxWidth: 480 }}
       onSubmit={(event) => {
         event.preventDefault();
         const file = input.current?.files?.[0];

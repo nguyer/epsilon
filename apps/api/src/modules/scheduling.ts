@@ -1,4 +1,10 @@
 import {
+  effectiveTimeZone,
+  endOfServiceInZone,
+  getServerLocation,
+  hostTimeZone,
+} from "./server-location.js";
+import {
   enqueueAssignmentPush,
   invitationCounts,
   pendingAssignmentPush,
@@ -133,28 +139,30 @@ async function detail(db: Reader, serviceId: string, pushEnabled: boolean) {
         : undefined,
   };
 }
-// Dates and times use the server's configured timezone (TZ). A service with no
-// start time remains on the dashboard through its calendar day.
+// A service without an estimated end remains available through its calendar day.
 export function serviceEndTime(
   service: { serviceDate: string | null; startTime: string | null },
   minutes: number,
+  timeZone = hostTimeZone(),
 ) {
-  if (!service.serviceDate) return new Date(0);
-  const end = new Date(
-    service.serviceDate + "T" + (service.startTime ?? "00:00") + ":00",
+  return new Date(
+    service.serviceDate
+      ? endOfServiceInZone(
+          service.serviceDate,
+          service.startTime,
+          minutes,
+          timeZone,
+        )
+      : 0,
   );
-  if (!service.startTime || minutes <= 0) {
-    end.setHours(0, 0, 0, 0);
-    end.setDate(end.getDate() + 1);
-  } else end.setMinutes(end.getMinutes() + minutes);
-  return end;
 }
 export function serviceHasEnded(
   service: { serviceDate: string | null; startTime: string | null },
   minutes: number,
   now = new Date(),
+  timeZone = hostTimeZone(),
 ) {
-  return serviceEndTime(service, minutes).getTime() <= now.getTime();
+  return serviceEndTime(service, minutes, timeZone).getTime() <= now.getTime();
 }
 export async function serviceInvitationDeadline(
   db: Reader,
@@ -168,7 +176,11 @@ export async function serviceInvitationDeadline(
     })
     .from(serviceItems)
     .where(eq(serviceItems.serviceId, service.id));
-  return serviceEndTime(service, duration.minutes);
+  return serviceEndTime(
+    service,
+    duration.minutes,
+    effectiveTimeZone(await getServerLocation(db)),
+  );
 }
 
 async function serviceAcceptsInvitations(
@@ -486,22 +498,31 @@ export async function scheduling(
       .from(serviceItems)
       .groupBy(serviceItems.serviceId);
     const times = new Map(durations.map((d) => [d.serviceId, d.minutes]));
-    return rows
-      .filter((r) => !serviceHasEnded(r.service, times.get(r.service.id) ?? 0))
-      .map((r) => ({
-        ...r.assignment,
-        endsAt: serviceEndTime(
-          r.service,
-          times.get(r.service.id) ?? 0,
-        ).toISOString(),
-        serviceId: r.service.id,
-        serviceTitle: r.service.title,
-        serviceDate: r.service.serviceDate,
-        startTime: r.service.startTime,
-        location: r.service.location,
-        groupName: r.group,
-        roleName: r.role,
-      }));
+    if (!rows.length) return [];
+    const timeZone = effectiveTimeZone(await getServerLocation(db));
+    const now = Date.now();
+    return rows.flatMap((r) => {
+      const endsAt = serviceEndTime(
+        r.service,
+        times.get(r.service.id) ?? 0,
+        timeZone,
+      );
+      return endsAt.getTime() <= now
+        ? []
+        : [
+            {
+              ...r.assignment,
+              endsAt: endsAt.toISOString(),
+              serviceId: r.service.id,
+              serviceTitle: r.service.title,
+              serviceDate: r.service.serviceDate,
+              startTime: r.service.startTime,
+              location: r.service.location,
+              groupName: r.group,
+              roleName: r.role,
+            },
+          ];
+    });
   };
   app.get("/api/auth/assignments", async (req, reply) => {
     reply.header("Cache-Control", "private, no-store");
@@ -563,6 +584,8 @@ export async function scheduling(
           serviceHasEnded(
             service,
             items.reduce((n, i) => n + i.durationMinutes, 0),
+            new Date(),
+            effectiveTimeZone(await getServerLocation(tx)),
           )
         )
           return fail(409, "This service has already ended or is archived.");

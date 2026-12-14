@@ -80,7 +80,12 @@ import { SlidesSettings } from "./SlidesSettings";
 import { useOutputAutosave } from "./useOutputAutosave";
 import { useSettingsNavigation } from "../settings-navigation";
 import { SlidesIcon } from "./SlidesIcon";
-import { routeId, writeRoute, type AppLeaveGuard } from "../routes";
+import {
+  globalSettingsApp,
+  routeId,
+  writeRoute,
+  type AppLeaveGuard,
+} from "../routes";
 import { ServiceSelector } from "./ServiceSelector";
 import { SlideAudioDock, SlideAudioToggle } from "./SlidePlayback";
 import { SlideActionBadges, SlideLoopTiles } from "./SlideActionBadges";
@@ -1423,7 +1428,11 @@ export function SlidesApp({
         themes ||
         planDialog ||
         !!document.querySelector("dialog[open], [popover]:popover-open");
-      const command = presentationKey(event, blocked, typing);
+      const command = presentationKey(
+        event,
+        blocked || !!globalSettingsApp(location.pathname),
+        typing,
+      );
       if (
         !command ||
         !canPresent ||

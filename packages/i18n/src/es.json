@@ -1423,5 +1423,16 @@
   "Get notified about new assignments and reminders on this device.": "Recibe avisos sobre nuevas asignaciones y recordatorios en este dispositivo.",
   "Assignment notifications on this device": "Notificaciones de asignaciones en este dispositivo",
   "Not now": "Ahora no",
-  "Enable": "Activar"
+  "Enable": "Activar",
+  "Preferences": "Preferencias",
+  "Data Management": "Administración de datos",
+  "Language and location": "Idioma y ubicación",
+  "Time zone": "Zona horaria",
+  "Daylight saving time": "Horario de verano",
+  "Follow time zone rules": "Seguir las reglas de la zona horaria",
+  "Use a fixed UTC offset year-round": "Usar un desfase UTC fijo todo el año",
+  "UTC offset": "Desfase UTC",
+  "Choose a time zone": "Selecciona una zona horaria",
+  "Search time zones": "Buscar zonas horarias",
+  "No matching time zones": "No se encontraron zonas horarias"
 }

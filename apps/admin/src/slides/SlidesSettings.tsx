@@ -46,7 +46,7 @@ export function SlidesSettings({
       beforeLeave={beforeLeave}
       pages={{
         display: (
-          <>
+          <div className="app-settings-group">
             <SettingsAppearance value={appearance} change={change} />
             <AccentColorPicker
               color={display.accentColor}
@@ -75,7 +75,7 @@ export function SlidesSettings({
                 )}
               </p>
             )}
-          </>
+          </div>
         ),
         audio:
           navigation.open && navigation.page === "audio" ? (
@@ -83,13 +83,19 @@ export function SlidesSettings({
           ) : null,
         outputs:
           navigation.open && navigation.page === "outputs" ? (
-            <OutputSettings
-              editor={outputEditor}
-              canEdit={canEditOutputs}
-              offline={offline}
-            />
+            <div className="app-settings-group">
+              <OutputSettings
+                editor={outputEditor}
+                canEdit={canEditOutputs}
+                offline={offline}
+              />
+            </div>
           ) : null,
-        offline: <ClearCachedServicesButton clear={clearCachedServices} />,
+        offline: (
+          <div className="app-settings-group">
+            <ClearCachedServicesButton clear={clearCachedServices} />
+          </div>
+        ),
       }}
     />
   );

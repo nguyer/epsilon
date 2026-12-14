@@ -1406,7 +1406,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         back={settingsNav.back}
         pages={{
           display: (
-            <>
+            <div className="app-settings-group">
               <SettingsAppearance
                 value={lightMode ? "light" : "dark"}
                 change={(value) => setLightMode(value === "light")}
@@ -1463,23 +1463,25 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   {display.error}
                 </p>
               )}
-            </>
+            </div>
           ),
           audio: (
             <>
-              <label className="app-setting-check">
-                <input
-                  type="checkbox"
-                  checked={tracksEnabled}
-                  onChange={(event) => {
-                    setTracksEnabled(event.target.checked);
-                    setPreparedItem(null);
-                    setNextStatus("");
-                  }}
-                />
-                {tr("Enable tracks")}
-              </label>
-              {nextStatus && <p className="muted">{nextStatus}</p>}
+              <div className="app-settings-group">
+                <label className="app-setting-check">
+                  <input
+                    type="checkbox"
+                    checked={tracksEnabled}
+                    onChange={(event) => {
+                      setTracksEnabled(event.target.checked);
+                      setPreparedItem(null);
+                      setNextStatus("");
+                    }}
+                  />
+                  {tr("Enable tracks")}
+                </label>
+                {nextStatus && <p className="muted">{nextStatus}</p>}
+              </div>
               {tracksEnabled && !offline && !snapshot && <AudioPartRouting />}
             </>
           ),

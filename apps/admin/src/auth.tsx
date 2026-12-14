@@ -94,12 +94,15 @@ export async function signOut() {
 export function AuthGate({
   children,
   pathname = location.pathname,
+  workspacePathname = pathname,
 }: {
   children: ReactNode;
   pathname?: string;
+  workspacePathname?: string;
 }) {
   useLanguage();
   const path = pathname.split("/")[1] || "";
+  const workspaceApp = workspacePathname.split("/")[1] || "";
   const [chartsLightMode] = useBrowserBoolean(chartsLightModeKey, false);
 
   useEffect(
@@ -379,12 +382,12 @@ export function AuthGate({
   return (
     <Auth.Provider value={user}>
       <OfflineSession.Provider value={offline}>
-        <SidebarProvider key={path}>
+        <SidebarProvider key={workspaceApp} app={workspaceApp}>
           <div
             key={user.id}
             className="platform-app"
             data-appearance={
-              path === "charts" && !chartsLightMode ? "dark" : "light"
+              workspaceApp === "charts" && !chartsLightMode ? "dark" : "light"
             }
           >
             {offline && !supportsOfflineRoute("/" + path) ? (

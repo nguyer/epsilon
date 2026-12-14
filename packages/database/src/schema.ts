@@ -549,6 +549,8 @@ export const systemSettings = pgTable(
       .$type<"days" | "weeks" | "months">()
       .notNull()
       .default("months"),
+    timeZone: text("time_zone"),
+    fixedUtcOffset: integer("fixed_utc_offset"),
     loginLogo: binary("login_logo"),
     loginLogoMime: text("login_logo_mime"),
   },
@@ -561,6 +563,10 @@ export const systemSettings = pgTable(
     check(
       "system_archive_unit",
       sql`${t.archiveUnit} in ('days','weeks','months')`,
+    ),
+    check(
+      "system_fixed_utc_offset_range",
+      sql`${t.fixedUtcOffset} between -720 and 840`,
     ),
     check("system_settings_singleton", sql`${t.id} = 'church'`),
     check(

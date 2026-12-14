@@ -4,14 +4,18 @@ import { routeId, writeRoute } from "./routes";
 export const settingsSections = {
   charts: ["display", "audio", "pedals", "offline"],
   slides: ["display", "audio", "outputs", "offline"],
+  account: ["profile", "password", "preferences"],
+  settings: ["appearance", "data-management", "language-location"],
 } as const;
 export type SettingsApp = keyof typeof settingsSections;
 export type SettingsSection = (typeof settingsSections)[SettingsApp][number];
 
+type WorkspaceSettingsApp = "charts" | "slides";
+
 type Depth = 0 | 1 | 2;
 type RouteValues = Record<string, string | number | null | undefined>;
 
-function atSettings(app: SettingsApp) {
+function atSettings(app: WorkspaceSettingsApp) {
   const parts = location.pathname.split("/").filter(Boolean);
   return (
     parts[0] === app &&
@@ -21,7 +25,7 @@ function atSettings(app: SettingsApp) {
       (app === "charts" && !!routeId(app, "songs")))
   );
 }
-function entryDepth(app: SettingsApp): Depth {
+function entryDepth(app: WorkspaceSettingsApp): Depth {
   const entry = history.state?.appSettings;
   const depth =
     entry?.app === app
@@ -34,12 +38,12 @@ function entryDepth(app: SettingsApp): Depth {
 function params(): RouteValues {
   return Object.fromEntries(new URLSearchParams(location.search));
 }
-function sectionFromRoute(app: SettingsApp): SettingsSection | null {
+function sectionFromRoute(app: WorkspaceSettingsApp): SettingsSection | null {
   const value = new URLSearchParams(location.search).get("section");
   return settingsSections[app].find((section) => section === value) ?? null;
 }
 function settingsEntry(
-  app: SettingsApp,
+  app: WorkspaceSettingsApp,
   values: RouteValues,
   depth: 1 | 2,
   mode: "replace" | "push",
@@ -56,7 +60,7 @@ function settingsEntry(
 }
 
 export function useSettingsNavigation(
-  app: SettingsApp,
+  app: WorkspaceSettingsApp,
   small: boolean,
   restoreFocus: () => void,
 ) {

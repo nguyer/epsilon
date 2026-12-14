@@ -1,9 +1,10 @@
-import { services, systemSettings, type Database } from "@church/database";
 import {
-  archiveCutoff,
-  defaultServiceArchiving,
-  serverCalendarDate,
-} from "@church/planning-model";
+  calendarDateInZone,
+  effectiveTimeZone,
+  getServerLocation,
+} from "./server-location.js";
+import { services, systemSettings, type Database } from "@church/database";
+import { archiveCutoff, defaultServiceArchiving } from "@church/planning-model";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 
 export async function getServiceArchiving(db: Database) {
@@ -20,10 +21,18 @@ export async function getServiceArchiving(db: Database) {
 
 export async function archiveOldServices(
   db: Database,
-  { manual = false, now = new Date() } = {},
+  {
+    manual = false,
+    now = new Date(),
+    timeZone,
+  }: { manual?: boolean; now?: Date; timeZone?: string } = {},
 ) {
   const settings = await getServiceArchiving(db);
   if (!manual && !settings.autoArchiveServices) return 0;
+  const today = calendarDateInZone(
+    now,
+    timeZone ?? effectiveTimeZone(await getServerLocation(db)),
+  );
   const result = await db
     .update(services)
     .set({
@@ -35,10 +44,7 @@ export async function archiveOldServices(
       and(
         eq(services.isTemplate, false),
         isNull(services.archivedAt),
-        lt(
-          services.serviceDate,
-          archiveCutoff(serverCalendarDate(now), settings),
-        ),
+        lt(services.serviceDate, archiveCutoff(today, settings)),
         manual ? undefined : eq(services.restoredFromArchive, false),
       ),
     );

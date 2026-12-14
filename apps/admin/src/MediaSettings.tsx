@@ -29,7 +29,7 @@ export function MediaSettings() {
   }, []);
   return (
     <form
-      style={{ maxWidth: 480 }}
+      className="account-section"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);

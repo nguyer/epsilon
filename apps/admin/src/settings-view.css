@@ -112,16 +112,35 @@
   padding: 24px clamp(16px, 4vw, 40px);
   max-width: 900px;
 }
-.app-settings-content h1 {
-  margin: 0 0 20px;
+
+.app-settings-content
+  > :is(
+    .account-section,
+    .app-settings-group,
+    .audio-part-routing,
+    .audio-download-settings,
+    .offline-service-settings,
+    .pedal-settings
+  ) {
+  min-inline-size: 0;
+  margin: 0 0 16px;
+  padding: clamp(16px, 3vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  background: var(--panel);
 }
 .app-settings-content
   > :is(
     .audio-part-routing,
     .audio-download-settings,
     .offline-service-settings
-  ) {
-  margin-top: 20px;
+  )
+  > h2:first-child {
+  margin-block-start: 0;
+}
+
+.app-settings-content h1 {
+  margin: 0 0 20px;
 }
 .app-setting-check {
   display: flex;
@@ -129,7 +148,7 @@
   align-items: center;
   gap: 10px;
 }
-.app-settings-content > label > select {
+.app-settings-group > label > select {
   width: min(100%, 260px);
 }
 @media (max-width: 767px) {
@@ -165,4 +184,8 @@
   .app-settings-body > :is(.app-settings-menu-pane, .app-settings-detail) {
     transition: none;
   }
+}
+
+.global-settings-workspace {
+  display: contents;
 }

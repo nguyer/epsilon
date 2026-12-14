@@ -1,7 +1,7 @@
 import { t as tr } from "./i18n";
 import { ConfirmationProvider } from "./Confirmation";
 import { LanguageBoundary } from "./i18n";
-import { LanguageSettings } from "./LanguageSettings";
+import { GlobalSettings } from "./GlobalSettings";
 import { registerOfflineShell } from "./offline/shell";
 import { MediaLibrary } from "./MediaLibrary";
 import { LoadingShell } from "./LoadingShell";
@@ -29,6 +29,7 @@ import {
   activeRoutePosition,
   appNavigationEvent,
   canonicalRoute,
+  globalSettingsApp,
   openAppRoute,
   routePosition,
   type AppLeaveGuard,
@@ -128,8 +129,6 @@ if (canonical !== location.pathname + location.search)
 function Root({ path, route, editor }: RouteProps) {
   if (path === "/") return <HomeRoute />;
   if (path === "/people") return <People route={route} editor={editor} />;
-  if (path === "/settings" || path === "/account")
-    return <LanguageSettings system={path === "/settings"} />;
   if (path === "/media") return <MediaLibrary />;
   if (
     !/^\/(?:songs(?:\/[0-9a-f-]{36})?|plans(?:\/services\/[0-9a-f-]{36})?|charts(?:\/(?:services|songs)\/[0-9a-f-]{36})?(?:\/settings)?|slides(?:\/services\/[0-9a-f-]{36})?(?:\/(?:settings|audience|confidence|themes(?:\/[0-9a-f-]{36})?))?)\/?$/.test(
@@ -163,6 +162,11 @@ function HomeRoute() {
 function Application() {
   const [route, setRoute] = useState(() => location.pathname + location.search);
   const path = route.split("?")[0];
+  const settingsOpen = !!globalSettingsApp(route);
+  const [workspace, setWorkspace] = useState(() =>
+    settingsOpen ? (history.state?.globalSettings?.workspace ?? "/") : route,
+  );
+  const workspacePath = workspace.split(/[?#]/)[0];
   const editor = useRef<AppLeaveGuard>(null);
   const currentApp = useRef(path.split("/")[1]);
   useLayoutEffect(() => {
@@ -171,9 +175,12 @@ function Application() {
   useEffect(() => {
     const sync = (event?: Event) => {
       const next = location.pathname + location.search;
-      if (event instanceof CustomEvent && event.detail === "replace")
+      const update = () => {
         setRoute(next);
-      else startTransition(() => setRoute(next));
+        if (!globalSettingsApp(next)) setWorkspace(next);
+      };
+      if (event instanceof CustomEvent && event.detail === "replace") update();
+      else startTransition(update);
     };
     let restoring: { position: number; delta: number } | null = null;
     let approvedPosition: number | null = null;
@@ -217,11 +224,14 @@ function Application() {
   }, []);
   return (
     <Suspense fallback={<LoadingShell />}>
-      <AuthGate pathname={path}>
+      <AuthGate pathname={path} workspacePathname={workspacePath}>
         <LanguageBoundary>
           {() => (
-            <ConfirmationProvider key={path.split("/")[1]}>
-              <Root path={path} route={route} editor={editor} />
+            <ConfirmationProvider key={workspacePath.split("/")[1]}>
+              <div className="global-settings-workspace" inert={settingsOpen}>
+                <Root path={workspacePath} route={workspace} editor={editor} />
+              </div>
+              <GlobalSettings route={route} />
             </ConfirmationProvider>
           )}
         </LanguageBoundary>

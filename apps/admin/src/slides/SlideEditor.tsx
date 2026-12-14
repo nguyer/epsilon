@@ -1,3 +1,4 @@
+import { globalSettingsApp } from "../routes";
 import { AppIcon } from "../AppIcon";
 import { outputName } from "./OutputSettings";
 import { ModalPresence } from "./Modal";
@@ -810,6 +811,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     }
     useEffect(() => {
       function keydown(event: KeyboardEvent) {
+        if (globalSettingsApp(location.pathname)) return;
         const target =
           event.target instanceof HTMLElement ? event.target : null;
         const typing =

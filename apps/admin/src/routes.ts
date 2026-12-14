@@ -105,10 +105,41 @@ function pushRoute(path: string) {
   acceptRoutePosition(routePosition());
 }
 
+export function globalSettingsApp(route: string) {
+  const path = route.split(/[?#]/)[0].replace(/\/$/, "");
+  return path === "/account"
+    ? "account"
+    : path === "/settings"
+      ? "settings"
+      : null;
+}
+
 export function openAppRoute(path: string, mode: "push" | "replace" = "push") {
   if (path === location.pathname + location.search + location.hash) return;
+  const app = globalSettingsApp(path);
+  const previousApp = globalSettingsApp(location.pathname);
+  const previous = history.state?.globalSettings;
+  const workspace = previousApp
+    ? (previous?.workspace ?? "/")
+    : location.pathname + location.search + location.hash;
   if (mode === "replace") writeRoute(path);
   else pushRoute(path);
+  if (app)
+    history.replaceState(
+      {
+        ...history.state,
+        globalSettings: {
+          workspace,
+          depth:
+            app === previousApp
+              ? mode === "push"
+                ? 2
+                : (previous?.depth ?? 1)
+              : 1,
+        },
+      },
+      "",
+    );
   window.dispatchEvent(new CustomEvent(appNavigationEvent, { detail: mode }));
 }
 
