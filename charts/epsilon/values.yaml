@@ -11,6 +11,9 @@ serviceAccount:
   annotations: {}
 podAnnotations: {}
 replicaCount: 1
+push:
+  # Optional existing Secret holding WEB_PUSH_SUBJECT and both VAPID keys.
+  existingSecret: ""
 database:
   existingSecret: ""
   urlKey: DATABASE_URL

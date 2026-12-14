@@ -5,6 +5,12 @@
     "replicaCount": {
       "const": 1
     },
+    "push": {
+      "type": "object",
+      "properties": {
+        "existingSecret": { "type": "string" }
+      }
+    },
     "database": {
       "type": "object",
       "required": ["existingSecret", "poolMax"],
