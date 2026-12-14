@@ -1,11 +1,15 @@
 import { t as tr } from "../i18n";
 import type { ServiceDetail, ServiceType } from "@church/planning-model";
 import type { Song, StoredChartMark } from "@church/music-model";
+export type CachedPdf = ArrayBuffer | Blob;
+export const cachedPdfSize = (pdf: CachedPdf | undefined) =>
+  pdf instanceof ArrayBuffer ? pdf.byteLength : (pdf?.size ?? 0);
+
 export type SavedPractice = {
   key: string;
   user: string;
   song: Song;
-  pdfs: Record<string, Blob>;
+  pdfs: Record<string, CachedPdf>;
 };
 export type SavedService = {
   key: string;
@@ -20,7 +24,7 @@ export type SavedService = {
   songs: Record<string, Song>;
   preferences: Record<string, number>;
   types: ServiceType[];
-  pdfs: Record<string, Blob>;
+  pdfs: Record<string, CachedPdf>;
 };
 export const savedServiceKey = (user: string, service: string) =>
   `${user}:${service}`;
@@ -40,8 +44,8 @@ export function verifyService(record: SavedService) {
         tr("A saved arrangement is missing. Download this service again."),
       );
     for (const pdf of arrangement.resources.filter((r) => r.kind === "pdf")) {
-      const blob = record.pdfs[pdf.id];
-      if (!blob || !blob.size || blob.size !== pdf.bytes)
+      const bytes = cachedPdfSize(record.pdfs[pdf.id]);
+      if (!bytes || bytes !== pdf.bytes)
         throw new Error(
           tr("A saved PDF is incomplete. Download this service again."),
         );

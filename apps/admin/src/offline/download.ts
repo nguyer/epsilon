@@ -32,7 +32,7 @@ export async function downloadService(
     json<{ types: ServiceType[] }>("/service-types"),
   ]);
   const songs: Record<string, Song> = {},
-    pdfs: Record<string, Blob> = {},
+    pdfs: Record<string, ArrayBuffer> = {},
     annotations: Record<string, StoredChartMark[]> = {};
   async function notes(arrangement: string, document: string) {
     const key = arrangement + ":" + document;
@@ -72,8 +72,12 @@ export async function downloadService(
         await notes(arrangement.id, "pdf:" + resource.id);
         if (pdfs[resource.id]) continue;
         const cached = previous?.pdfs[resource.id];
-        if (cached && cached.size === resource.bytes) {
-          pdfs[resource.id] = cached;
+        const bytes =
+          cached instanceof ArrayBuffer
+            ? cached
+            : await cached?.arrayBuffer().catch(() => undefined);
+        if (bytes?.byteLength === resource.bytes && bytes.byteLength > 0) {
+          pdfs[resource.id] = bytes;
           continue;
         }
         pdfs[resource.id] = await downloadChartPdf(resource, signal, request);
@@ -132,16 +136,19 @@ async function downloadChartPdf(
   const response = await request("/api/resources/" + resource.id, { signal });
   if (!response.ok)
     throw new Error(tr("Could not download {v0}.", { v0: resource.name }));
-  const blob = await response.blob();
+  // Store the actual PDF bytes. WebKit can reject Blob writes from a worker
+  // even when there is space in IndexedDB for the service.
+  const bytes = await response.arrayBuffer();
   if (
-    !blob.size ||
-    blob.size !== resource.bytes ||
-    (await blob.slice(0, 5).text()) !== "%PDF-"
+    bytes.byteLength !== resource.bytes ||
+    new TextDecoder().decode(
+      new Uint8Array(bytes, 0, Math.min(5, bytes.byteLength)),
+    ) !== "%PDF-"
   )
     throw new Error(
       tr("The PDF {v0} is incomplete or invalid.", { v0: resource.name }),
     );
-  return blob;
+  return bytes;
 }
 
 export async function downloadPracticeChart(
@@ -152,7 +159,7 @@ export async function downloadPracticeChart(
 ) {
   const arrangement = song.arrangements.find(({ id }) => id === arrangementId);
   if (!arrangement) return;
-  const pdfs: Record<string, Blob> = {};
+  const pdfs: Record<string, ArrayBuffer> = {};
   for (const resource of arrangement.resources)
     if (resource.kind === "pdf")
       pdfs[resource.id] = await downloadChartPdf(resource, signal);

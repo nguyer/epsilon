@@ -190,7 +190,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   const [practice, setPractice] = useState<{
     song: Song;
     arrangementId: string;
-    pdfs?: Record<string, Blob>;
+    pdfs?: SavedPractice["pdfs"];
   } | null>(null);
   const [savedPractice, setSavedPractice] = useState<SavedPractice[]>();
   const [browse, setBrowse] = useState(() =>

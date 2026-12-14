@@ -73,6 +73,8 @@ const servicePath = (service: ServicePlan) =>
   service.id +
   (service.isTemplate ? "?tab=templates" : "");
 
+type ServiceSortKey = "name" | "date" | "time" | "type" | "location" | "status";
+
 export function ServicePlanner({
   readOnlyConnection,
   canEdit,
@@ -107,9 +109,8 @@ export function ServicePlanner({
   const serviceNameFilter = useState("");
   const templateNameFilter = useState("");
   const nameFilter = viewTemplates ? templateNameFilter : serviceNameFilter;
-  const serviceSort = useWorkspaceSort<
-    "name" | "date" | "time" | "type" | "location" | "status"
-  >("date", true);
+  const upcomingSort = useWorkspaceSort<ServiceSortKey>("date");
+  const pastSort = useWorkspaceSort<ServiceSortKey>("date", true);
   const [copyTemplate, setCopyTemplate] = useState<ServicePlan | null>(null);
   const [typeBusy, setTypeBusy] = useState(false);
   const [typeCatalog, setTypeCatalog] = useState<ServiceTypeCatalog | null>(
@@ -228,6 +229,14 @@ export function ServicePlanner({
       : "services";
   const listLabel = tr(viewTemplates ? "Templates" : "Services");
   const templateActions = viewTemplates && !readOnly;
+  const serviceHeadings = (sort: typeof upcomingSort) => [
+    sort.heading("name", tr("Name")),
+    sort.heading("date", tr("Date")),
+    sort.heading("time", tr("Start time")),
+    sort.heading("type", tr("Service type")),
+    sort.heading("location", tr("Location")),
+    sort.heading("status", tr("Status")),
+  ];
   const headings = viewTemplates
     ? [
         tr("Name"),
@@ -236,20 +245,13 @@ export function ServicePlanner({
         tr("Location"),
         ...(templateActions ? [tr("Actions")] : []),
       ]
-    : [
-        serviceSort.heading("name", tr("Name")),
-        serviceSort.heading("date", tr("Date")),
-        serviceSort.heading("time", tr("Start time")),
-        serviceSort.heading("type", tr("Service type")),
-        serviceSort.heading("location", tr("Location")),
-        serviceSort.heading("status", tr("Status")),
-      ];
+    : serviceHeadings(upcomingSort);
   const serviceTypeName = (service: ServicePlan) =>
     types.find(({ id }) => id === service.serviceTypeId)?.name ?? null;
-  const sortedServices = (rows: ServicePlan[]) =>
+  const sortedServices = (rows: ServicePlan[], sort: typeof upcomingSort) =>
     viewTemplates
       ? rows
-      : serviceSort.rows(
+      : sort.rows(
           rows,
           (service, key) =>
             ({
@@ -266,8 +268,8 @@ export function ServicePlanner({
                   : null,
             })[key],
         );
-  const renderRows = (rows: ServicePlan[]) =>
-    sortedServices(rows).map((service) => (
+  const renderRows = (rows: ServicePlan[], sort = upcomingSort) =>
+    sortedServices(rows, sort).map((service) => (
       <tr key={service.id}>
         <td>
           <WorkspaceRecordLink
@@ -459,9 +461,9 @@ export function ServicePlanner({
                 >
                   <WorkspaceTable
                     label={tr("Past services")}
-                    headings={headings}
+                    headings={serviceHeadings(pastSort)}
                   >
-                    {renderRows(past)}
+                    {renderRows(past, pastSort)}
                   </WorkspaceTable>
                 </AnimatedDetails>
               )}

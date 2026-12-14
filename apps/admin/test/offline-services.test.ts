@@ -150,7 +150,19 @@ test("complete charts/PDF downloads survive cold reopening, exclude audio, and a
     ][0].anchor.kind,
     "chart",
   );
-  assert.equal(await saved.pdfs["pdf-a"].text(), await pdf.text());
+  assert.ok(saved.pdfs["pdf-a"] instanceof ArrayBuffer);
+  assert.equal(new TextDecoder().decode(saved.pdfs["pdf-a"]), await pdf.text());
+  const legacy = { ...saved, pdfs: { "pdf-a": pdf } };
+  assert.doesNotThrow(() => verifyService(legacy));
+  await reopened.put(legacy);
+  const refreshed = await downloadService(
+    "alice",
+    "service-a",
+    new AbortController().signal,
+    request,
+    reopened,
+  );
+  assert.ok(refreshed.pdfs["pdf-a"] instanceof ArrayBuffer);
   assert.ok(!calls.some((url) => url.includes("stem-a")));
   assert.equal(await reopened.get("bob", "service-a"), null);
   assert.equal((await reopened.list("bob")).length, 0);

@@ -1,16 +1,11 @@
-import {
-  getDocument,
-  GlobalWorkerOptions,
-  type PDFDocumentProxy,
-} from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { openPdf } from "../pdf-document";
 
-GlobalWorkerOptions.workerSrc = workerUrl;
 type PdfSource = string | Blob;
 const documents = new Map<
   PdfSource,
   {
-    task: Promise<ReturnType<typeof getDocument>>;
+    task: Promise<ReturnType<typeof openPdf>>;
     readers: number;
   }
 >();
@@ -23,17 +18,11 @@ export async function withSlidePdf<T>(
   if (!entry) {
     entry = {
       task: (async () =>
-        getDocument({
-          // Hand PDF.js the cached bytes directly. Its worker should not have
-          // to fetch a window-owned blob URL to reopen a saved presentation.
-          ...(typeof source === "string"
-            ? { url: source }
-            : { data: new Uint8Array(await source.arrayBuffer()) }),
-          cMapUrl: "/assets/pdfjs/cmaps/",
-          standardFontDataUrl: "/assets/pdfjs/standard_fonts/",
-          wasmUrl: "/assets/pdfjs/wasm/",
-          iccUrl: "/assets/pdfjs/iccs/",
-        }))(),
+        openPdf(
+          typeof source === "string"
+            ? source
+            : new Uint8Array(await source.arrayBuffer()),
+        ))(),
       readers: 0,
     };
     documents.set(source, entry);

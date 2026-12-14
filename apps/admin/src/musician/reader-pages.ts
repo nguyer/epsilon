@@ -1,4 +1,5 @@
 import type { AlbumArt } from "@church/music-model";
+import type { CachedPdf } from "../offline/store";
 import { layoutChart } from "./chord-chart";
 import { readerPage } from "./reader-page";
 export type ReaderSong = {
@@ -14,7 +15,7 @@ export type ReaderSong = {
   musicalKey?: string;
   sourceKey?: string;
   resourceId: string | null;
-  pdfs?: Record<string, Blob>;
+  pdfs?: Record<string, CachedPdf>;
   ready: boolean;
 };
 export type ReaderSelection = { itemId: string; page: number };

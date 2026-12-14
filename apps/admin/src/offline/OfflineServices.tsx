@@ -4,6 +4,7 @@ import { ClearCachedServicesButton } from "./ClearCachedServicesButton";
 import { useCurrentUser } from "../auth";
 import {
   offlineServices,
+  cachedPdfSize,
   clearCachedChartServices,
   offlineChanges,
   verifyService,
@@ -81,7 +82,7 @@ export function OfflineServiceSettings({
   const bytes = records.reduce(
     (sum, record) =>
       sum +
-      Object.values(record.pdfs).reduce((n, blob) => n + blob.size, 0) +
+      Object.values(record.pdfs).reduce((n, pdf) => n + cachedPdfSize(pdf), 0) +
       new Blob([JSON.stringify({ ...record, pdfs: {} })]).size,
     0,
   );

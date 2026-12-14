@@ -1,15 +1,11 @@
 import { t as tr } from "../i18n";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  getDocument,
-  GlobalWorkerOptions,
-  type PDFDocumentProxy,
-} from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { openPdf } from "../pdf-document";
 import { AnnotationLayer, type AnnotationOptions } from "./AnnotationLayer";
 import { ChartContent } from "./ChartContent";
 import { ChartNoteDocument } from "./chart-note-store";
-import type { SavedService } from "../offline/store";
+import type { CachedPdf, SavedService } from "../offline/store";
 import { chartIdentity } from "./annotations";
 import { useChartAction } from "./ChartControls";
 import {
@@ -22,7 +18,6 @@ import {
   type ReaderSelection,
 } from "./reader-pages";
 import type { ReaderMotion } from "./reader-motion";
-GlobalWorkerOptions.workerSrc = workerUrl;
 
 function Sheet({
   sheet,
@@ -192,8 +187,9 @@ export function MusicPage({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [pdfs, setPdfs] = useState(new Map<string, PDFDocumentProxy>());
   const [pdfErrors, setPdfErrors] = useState(new Map<string, string>());
-  const pdfTasks = useRef(new Map<string, ReturnType<typeof getDocument>>());
+  const pdfTasks = useRef(new Map<string, ReturnType<typeof openPdf>>());
   const pdfPending = useRef(new Map<string, number>());
+  const pdfSources = useRef(new Map<string, CachedPdf | undefined>());
   const pdfEpoch = useRef(0);
   const alive = useRef(true);
   const counts = useMemo(
@@ -232,31 +228,48 @@ export function MusicPage({
   useEffect(() => {
     for (const song of songs) {
       const id = song.resourceId;
-      if (!id || pdfTasks.current.has(id) || pdfPending.current.has(id))
+      if (!id || pdfPending.current.has(id)) continue;
+      const saved = song.pdfs?.[id];
+      const previousSource = pdfSources.current;
+      if (
+        previousSource.has(id) &&
+        (!pdfErrors.has(id) || previousSource.get(id) === saved)
+      )
         continue;
+      const previousTask = pdfTasks.current.get(id);
+      if (previousTask) {
+        pdfTasks.current.delete(id);
+        void previousTask.destroy().catch(() => {});
+      }
+      previousSource.set(id, saved);
       const epoch = pdfEpoch.current;
       pdfPending.current.set(id, epoch);
       void (async () => {
-        const blob = song.pdfs?.[id];
-        const source = blob
-          ? { data: new Uint8Array(await blob.arrayBuffer()) }
-          : { url: `/api/resources/${id}` };
+        // PDF.js transfers its input to the worker. Keep the saved copy intact.
+        const source = saved
+          ? new Uint8Array(
+              saved instanceof ArrayBuffer
+                ? saved.slice(0)
+                : await saved.arrayBuffer(),
+            )
+          : `/api/resources/${id}`;
         if (epoch !== pdfEpoch.current || !alive.current) return;
-        const task = getDocument({
-          ...source,
-          cMapUrl: "/assets/pdfjs/cmaps/",
-          standardFontDataUrl: "/assets/pdfjs/standard_fonts/",
-          wasmUrl: "/assets/pdfjs/wasm/",
-          iccUrl: "/assets/pdfjs/iccs/",
-        });
+        const task = openPdf(source);
         pdfTasks.current.set(id, task);
         const pdf = await task.promise;
         if (
           epoch === pdfEpoch.current &&
           alive.current &&
           pdfTasks.current.get(id) === task
-        )
+        ) {
           setPdfs((old) => new Map(old).set(id, pdf));
+          setPdfErrors((old) => {
+            if (!old.has(id)) return old;
+            const next = new Map(old);
+            next.delete(id);
+            return next;
+          });
+        }
       })()
         .catch((error) => {
           if (epoch === pdfEpoch.current && alive.current)
@@ -267,13 +280,14 @@ export function MusicPage({
             pdfPending.current.delete(id);
         });
     }
-  }, [songs]);
+  }, [songs, pdfErrors]);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
       pdfEpoch.current++;
       pdfPending.current.clear();
+      pdfSources.current.clear();
       for (const task of pdfTasks.current.values()) void task.destroy();
       pdfTasks.current.clear();
       if (timer.current) clearTimeout(timer.current);
