@@ -180,6 +180,16 @@ export const services = pgTable(
     title: text().notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     serviceDate: date("service_date", { mode: "string" }),
+    sourceTemplateId: uuid("source_template_id").references(
+      (): AnyPgColumn => services.id,
+      { onDelete: "set null" },
+    ),
+    templateOccurrenceDate: date("template_occurrence_date", {
+      mode: "string",
+    }),
+    restoredFromArchive: boolean("restored_from_archive")
+      .notNull()
+      .default(false),
     isTemplate: boolean("is_template").notNull().default(false),
     serviceTypeId: uuid("service_type_id").references(() => serviceTypes.id, {
       onDelete: "restrict",
@@ -194,6 +204,10 @@ export const services = pgTable(
   },
   (t) => [
     index("service_date_idx").on(t.serviceDate),
+    uniqueIndex("service_template_occurrence").on(
+      t.sourceTemplateId,
+      t.templateOccurrenceDate,
+    ),
     check(
       "service_schedule",
       sql`(${t.isTemplate} and ${t.serviceDate} is null and ${t.serviceTypeId} is not null) or (not ${t.isTemplate} and ${t.serviceDate} is not null)`,
@@ -205,6 +219,12 @@ export const services = pgTable(
     ),
   ],
 );
+export const templateSchedules = pgTable("template_schedules", {
+  templateId: uuid("template_id")
+    .primaryKey()
+    .references(() => services.id, { onDelete: "cascade" }),
+  schedule: jsonb().notNull(),
+});
 export const serviceItems = pgTable(
   "service_items",
   {
@@ -521,6 +541,14 @@ export const systemSettings = pgTable(
       .default("en"),
     mediaUploadLimitMb: integer("media_upload_limit_mb").notNull().default(100),
     allowAllServices: boolean("allow_all_services").notNull().default(false),
+    autoArchiveServices: boolean("auto_archive_services")
+      .notNull()
+      .default(true),
+    archiveAfter: integer("archive_after").notNull().default(1),
+    archiveUnit: text("archive_unit")
+      .$type<"days" | "weeks" | "months">()
+      .notNull()
+      .default("months"),
     loginLogo: binary("login_logo"),
     loginLogoMime: text("login_logo_mime"),
   },
@@ -528,6 +556,11 @@ export const systemSettings = pgTable(
     check(
       "system_media_upload_limit_range",
       sql`${t.mediaUploadLimitMb} between 1 and 2047`,
+    ),
+    check("system_archive_age_range", sql`${t.archiveAfter} between 1 and 365`),
+    check(
+      "system_archive_unit",
+      sql`${t.archiveUnit} in ('days','weeks','months')`,
     ),
     check("system_settings_singleton", sql`${t.id} = 'church'`),
     check(

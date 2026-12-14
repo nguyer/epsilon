@@ -1,3 +1,4 @@
+import { ServiceArchivingSettings } from "./ServiceArchivingSettings";
 import { useEffect, useState } from "react";
 import { AccountProfile } from "./AccountProfile";
 import { LoginLogoSettings, ServiceVisibilitySettings } from "./ServerSettings";
@@ -120,6 +121,7 @@ export function LanguageSettings({ system }: { system: boolean }) {
           )}
           {system && <LoginLogoSettings />}
           {system && <MediaSettings />}
+          {system && <ServiceArchivingSettings />}
         </section>
       </div>
     </>

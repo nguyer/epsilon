@@ -644,3 +644,37 @@
   margin-inline: auto;
   padding: 6px;
 }
+
+.template-scheduling-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 12px;
+}
+
+.template-scheduling-fields > label {
+  min-inline-size: 0;
+}
+
+.template-scheduling-preview {
+  margin-block-end: 16px;
+}
+
+.template-scheduling-preview h4 {
+  margin: 0;
+}
+
+.template-scheduling-preview ul {
+  margin-block: 8px 0;
+}
+
+.service-archiving-settings fieldset {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.service-archiving-settings input[type="number"] {
+  inline-size: 7rem;
+}

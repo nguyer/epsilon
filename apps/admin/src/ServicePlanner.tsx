@@ -1,3 +1,4 @@
+import { TemplateScheduling } from "./TemplateScheduling";
 import { AlbumArtwork } from "./AlbumArtwork";
 import { useConfirmation } from "./Confirmation";
 import { ModalPresence } from "./slides/Modal";
@@ -67,6 +68,7 @@ function timeAt(start: string, elapsed: number) {
 }
 const itemName = (item: ServiceItem) =>
   item.title || item.songTitle || tr("Song");
+const serviceCatalogPath = "/services?archived=all&templates=include";
 const emptyTypeCatalog: ServiceTypeCatalog = { types: [], themes: [] };
 const servicePath = (service: ServicePlan) =>
   "/plans/services/" +
@@ -153,7 +155,7 @@ export function ServicePlanner({
     alive.current = true;
     void run(async () => {
       const [services, library] = await Promise.all([
-        api<ServicePlan[]>("/services?archived=all&templates=include"),
+        api<ServicePlan[]>(serviceCatalogPath),
         canEdit ? api<Song[]>("/songs") : Promise.resolve([]),
         loadTypes(),
       ]);
@@ -558,6 +560,20 @@ export function ServicePlanner({
                   </p>
                 )}
                 {plan.notes && <p className="plan-notes">{plan.notes}</p>}
+                {plan.isTemplate && canEdit && (
+                  <TemplateScheduling
+                    key={`schedule:${plan.id}`}
+                    templateId={plan.id}
+                    readOnly={readOnly || !!plan.archivedAt}
+                    changed={() =>
+                      void run(async () => {
+                        const list =
+                          await api<ServicePlan[]>(serviceCatalogPath);
+                        if (alive.current) setPlans(list);
+                      })
+                    }
+                  />
+                )}
                 {canEdit && (
                   <ServiceStaffing
                     key={`staffing:${plan.id}`}

@@ -9,6 +9,7 @@ import type { Database } from "@church/database";
 import {
   services,
   serviceItems,
+  templateSchedules,
   arrangements,
   arrangementArtwork,
   songs,
@@ -20,6 +21,7 @@ import {
   asc,
   desc,
   gt,
+  gte,
   isNull,
   isNotNull,
   sql,
@@ -32,6 +34,11 @@ import {
   itemMutationInput,
   orderInput,
   revisionInput,
+  defaultTemplateSchedule,
+  scheduledDates,
+  serverCalendarDate,
+  templateScheduleInput,
+  type TemplateSchedule,
   type ServiceItemInput,
 } from "@church/planning-model";
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -170,12 +177,176 @@ async function copyItems(tx: Tx, sourceId: string, targetId: string) {
   for (const item of items) await copyItem(tx, item, targetId);
   await copyStaffing(tx, sourceId, targetId);
 }
+async function createFromTemplate(
+  tx: Tx,
+  template: typeof services.$inferSelect,
+  data: typeof services.$inferInsert & { serviceDate: string },
+) {
+  const [created] = await tx
+    .insert(services)
+    .values({
+      ...data,
+      sourceTemplateId: template.id,
+      templateOccurrenceDate: data.serviceDate,
+    })
+    .onConflictDoNothing({
+      target: [services.sourceTemplateId, services.templateOccurrenceDate],
+    })
+    .returning();
+  if (created) await copyItems(tx, template.id, created.id);
+  return created;
+}
+
+async function fillTemplateSchedule(
+  tx: Tx,
+  template: typeof services.$inferSelect,
+  schedule: TemplateSchedule,
+  today: string,
+) {
+  if (!schedule.enabled || template.archivedAt) return 0;
+  const dates = scheduledDates(schedule, today);
+  const existing = await existingOccurrences(tx, template.id, today);
+  let created = 0;
+  for (const date of dates) {
+    if (existing.has(date)) continue;
+    const service = await createFromTemplate(tx, template, {
+      title: template.title,
+      serviceDate: date,
+      serviceTypeId: template.serviceTypeId,
+      startTime: template.startTime,
+      location: template.location,
+      notes: template.notes,
+    });
+    if (service) created++;
+  }
+  return created;
+}
+
+async function existingOccurrences(
+  db: Pick<Database, "select">,
+  templateId: string,
+  today: string,
+) {
+  const existing = await db
+    .select({ date: services.templateOccurrenceDate })
+    .from(services)
+    .where(
+      and(
+        eq(services.sourceTemplateId, templateId),
+        gte(services.templateOccurrenceDate, today),
+      ),
+    );
+  return new Set(existing.flatMap(({ date }) => (date ? [date] : [])));
+}
+
+export async function generateScheduledServices(
+  db: Database,
+  now = new Date(),
+) {
+  const today = serverCalendarDate(now);
+  const rows = await db
+    .select({ id: templateSchedules.templateId })
+    .from(templateSchedules)
+    .innerJoin(services, eq(services.id, templateSchedules.templateId))
+    .where(
+      and(
+        eq(services.isTemplate, true),
+        isNull(services.archivedAt),
+        sql`${templateSchedules.schedule}->>'enabled' = 'true'`,
+      ),
+    )
+    .orderBy(asc(templateSchedules.templateId));
+  let created = 0;
+  for (const { id } of rows) {
+    created += await db.transaction(async (tx) => {
+      const [template] = await tx
+        .select()
+        .from(services)
+        .where(eq(services.id, id))
+        .for("share");
+      if (!template?.isTemplate || template.archivedAt) return 0;
+      const [row] = await tx
+        .select()
+        .from(templateSchedules)
+        .where(eq(templateSchedules.templateId, id));
+      if (!row) return 0;
+      return fillTemplateSchedule(
+        tx,
+        template,
+        templateScheduleInput.parse(row.schedule),
+        today,
+      );
+    });
+  }
+  return created;
+}
+
 export async function planning(
   app: FastifyInstance,
   db: Database,
   auth: ReturnType<typeof peopleAuth>,
 ) {
   const mutate = serviceMutations(db);
+  app.get<{ Params: { id: string } }>(
+    "/api/services/:id/schedule",
+    async (req) => {
+      await auth.requireApps(req, "plans");
+      const templateId = id.parse(req.params.id);
+      const [template] = await db
+        .select({ isTemplate: services.isTemplate })
+        .from(services)
+        .where(eq(services.id, templateId));
+      if (!template?.isTemplate)
+        throw new RequestError(404, "Template not found");
+      const today = serverCalendarDate();
+      const [row] = await db
+        .select()
+        .from(templateSchedules)
+        .where(eq(templateSchedules.templateId, templateId));
+      return {
+        schedule: row
+          ? templateScheduleInput.parse(row.schedule)
+          : defaultTemplateSchedule(today),
+        today,
+        createdDates: [...(await existingOccurrences(db, templateId, today))],
+      };
+    },
+  );
+  app.put<{ Params: { id: string } }>(
+    "/api/services/:id/schedule",
+    async (req) => {
+      const templateId = id.parse(req.params.id);
+      const schedule = templateScheduleInput.parse(req.body);
+      const today = serverCalendarDate();
+      return db.transaction(async (tx) => {
+        const [template] = await tx
+          .select()
+          .from(services)
+          .where(eq(services.id, templateId))
+          .for("update");
+        if (!template?.isTemplate)
+          throw new RequestError(404, "Template not found");
+        if (template.archivedAt)
+          throw new RequestError(
+            409,
+            "Restore this archived service before editing it.",
+          );
+        await tx
+          .insert(templateSchedules)
+          .values({ templateId, schedule })
+          .onConflictDoUpdate({
+            target: templateSchedules.templateId,
+            set: { schedule },
+          });
+        await fillTemplateSchedule(tx, template, schedule, today);
+        return {
+          schedule,
+          today,
+          createdDates: [...(await existingOccurrences(tx, templateId, today))],
+        };
+      });
+    },
+  );
   app.get("/api/services", async (req) => {
     const viewer = await auth.operator(req);
     const { archived, templates } = z
@@ -226,7 +397,10 @@ export async function planning(
         async (tx) => {
           await tx
             .update(services)
-            .set({ archivedAt: data.archived ? new Date() : null })
+            .set({
+              archivedAt: data.archived ? new Date() : null,
+              restoredFromArchive: !data.archived,
+            })
             .where(eq(services.id, serviceId));
         },
         true,
@@ -284,31 +458,42 @@ export async function planning(
       .extend({ templateId: z.string().uuid().optional() })
       .parse(req.body);
     validateSchedule(data);
-    const service = await db.transaction(
-      async (tx) => {
-        if (templateId) {
-          const [template] = await tx
-            .select()
-            .from(services)
-            .where(eq(services.id, templateId))
-            .for("share");
-          if (!template?.isTemplate || template.archivedAt)
-            throw new RequestError(400, "Choose an active template.");
-          if (data.isTemplate || data.serviceTypeId !== template.serviceTypeId)
-            throw new RequestError(
-              400,
-              "Choose a template from this service type.",
-            );
-          for (const field of ["startTime", "location", "notes"] as const)
-            if (!Object.prototype.hasOwnProperty.call(req.body, field))
-              (data as any)[field] = template[field];
-        }
-        const [created] = await tx.insert(services).values(data).returning();
-        if (templateId) await copyItems(tx, templateId, created.id);
+    const service = await db.transaction(async (tx) => {
+      if (templateId) {
+        const [template] = await tx
+          .select()
+          .from(services)
+          .where(eq(services.id, templateId))
+          .for("share");
+        if (!template?.isTemplate || template.archivedAt)
+          throw new RequestError(400, "Choose an active template.");
+        if (data.isTemplate || data.serviceTypeId !== template.serviceTypeId)
+          throw new RequestError(
+            400,
+            "Choose a template from this service type.",
+          );
+        const payload = req.body as Record<string, unknown>;
+        const created = await createFromTemplate(tx, template, {
+          ...data,
+          serviceDate: data.serviceDate!,
+          startTime: Object.hasOwn(payload, "startTime")
+            ? data.startTime
+            : template.startTime,
+          location: Object.hasOwn(payload, "location")
+            ? data.location
+            : template.location,
+          notes: Object.hasOwn(payload, "notes") ? data.notes : template.notes,
+        });
+        if (!created)
+          throw new RequestError(
+            409,
+            "A service already exists from this template for that date.",
+          );
         return detail(tx, created.id);
-      },
-      { isolationLevel: "repeatable read" },
-    );
+      }
+      const [created] = await tx.insert(services).values(data).returning();
+      return detail(tx, created.id);
+    });
     return reply.code(201).send(service);
   });
   app.get<{ Params: { id: string } }>("/api/services/:id", async (req) =>

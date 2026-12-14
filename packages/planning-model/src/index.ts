@@ -1,20 +1,11 @@
 import { z } from "zod";
+import { serviceDateInput } from "./service-date.js";
+export * from "./service-automation.js";
 import { musicalKeyInput } from "@church/music-model";
 export const serviceInput = z
   .object({
     title: z.string().trim().min(1).max(200),
-    serviceDate: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .refine((value) => {
-        const d = new Date(value + "T00:00:00Z");
-        return (
-          Number(value.slice(0, 4)) > 0 &&
-          !Number.isNaN(d.getTime()) &&
-          d.toISOString().slice(0, 10) === value
-        );
-      }, "Choose a valid calendar date")
-      .nullable(),
+    serviceDate: serviceDateInput.nullable(),
     isTemplate: z.boolean().default(false),
     serviceTypeId: z.string().uuid().nullable().default(null),
     startTime: z

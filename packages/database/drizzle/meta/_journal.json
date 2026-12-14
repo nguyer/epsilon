@@ -351,6 +351,13 @@
       "when": 1797083647090,
       "tag": "0049_song_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797265152137,
+      "tag": "0050_service_automation",
+      "breakpoints": true
     }
   ]
 }

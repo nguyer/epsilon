@@ -19,6 +19,8 @@ Services contain ordered song and non-song items. A song item points to a librar
 
 Plan mutations check a service revision in a transaction. Reordering requires an exact permutation of the current items. The Slides controller reuses the planning operations for edits to the service order and requires Plans access for them. Staffing uses separate revision checks and lets assigned users confirm or decline from their dashboard. Service dates use the server’s calendar and timezone. Configure `TZ` for your church.
 
+Template schedules fill a rolling window when saved, at server startup, and at local midnight. PostgreSQL stores the rules and enforces one service per template occurrence across app replicas. All replicas should use the same `TZ`. Services created from templates before occurrence tracking was added have no recorded template link. System Settings controls automatic archiving of past services. It defaults to one calendar month, and administrators can apply the saved rule immediately.
+
 Service types provide default slide themes. Scheduling from a template copies its items and slide setup into the new service. Later template edits leave those copies intact. Required roles belong to the service and can be repeated. Dashboard responses stay visible until the service has passed. Plans uses aggregate staffing status to distinguish declined, unfilled, unconfirmed, and confirmed assignments.
 
 ## Accounts and permissions

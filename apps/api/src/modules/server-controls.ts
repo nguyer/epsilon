@@ -1,3 +1,8 @@
+import { serviceArchivingInput } from "@church/planning-model";
+import {
+  archiveOldServices,
+  getServiceArchiving,
+} from "./service-archiving.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   slideOperators,
@@ -30,6 +35,21 @@ export function serverControls(
       .values({ ...values, id: "church" })
       .onConflictDoUpdate({ target: systemSettings.id, set: values });
   }
+  app.get("/api/settings/service-archiving", async (req) => {
+    await admin(req);
+    return getServiceArchiving(db);
+  });
+  app.put("/api/settings/service-archiving", async (req) => {
+    await admin(req);
+    const settings = serviceArchivingInput.parse(req.body);
+    await saveSettings(settings);
+    return settings;
+  });
+  app.post("/api/settings/service-archiving/apply", async (req) => {
+    await admin(req);
+    return { archived: await archiveOldServices(db, { manual: true }) };
+  });
+
   async function serviceVisibility() {
     return (
       (
