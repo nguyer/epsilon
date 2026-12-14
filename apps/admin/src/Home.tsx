@@ -1,3 +1,7 @@
+import {
+  HomeNotificationPrompt,
+  isInstalledPwa,
+} from "./PushNotificationSettings";
 import { MyAssignments } from "./MyAssignments";
 import { t as tr } from "./i18n";
 import { Sidebar, AppNavigation } from "./Sidebar";
@@ -37,6 +41,9 @@ export function Home() {
               ))}
           </nav>
           {!offline && <MyAssignments />}
+          {user && !offline && isInstalledPwa() && (
+            <HomeNotificationPrompt key={user.id} userId={user.id} />
+          )}
           <div className="home-wordmark" aria-hidden="true">
             εpsilon
           </div>

@@ -1,3 +1,4 @@
+import { PushNotificationSettings } from "./PushNotificationSettings";
 import { ServiceArchivingSettings } from "./ServiceArchivingSettings";
 import { useEffect, useState } from "react";
 import { AccountProfile } from "./AccountProfile";
@@ -122,6 +123,7 @@ export function LanguageSettings({ system }: { system: boolean }) {
           {system && <LoginLogoSettings />}
           {system && <MediaSettings />}
           {system && <ServiceArchivingSettings />}
+          {!system && <PushNotificationSettings />}
         </section>
       </div>
     </>

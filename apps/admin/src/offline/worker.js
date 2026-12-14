@@ -238,3 +238,44 @@ self.addEventListener("fetch", (event) => {
     })(),
   );
 });
+
+self.addEventListener("push", (event) => {
+  let message;
+  try {
+    message = event.data?.json();
+  } catch {
+    return;
+  }
+  if (typeof message?.title !== "string" || typeof message.body !== "string")
+    return;
+  event.waitUntil(
+    self.registration.showNotification(message.title, {
+      body: message.body,
+      tag: `service-assignment:${message.serviceId}`,
+      icon: "/icons/icon-192.png",
+      data: { assignmentId: message.assignmentId },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const assignmentId = event.notification.data?.assignmentId;
+  const target = new URL("/", self.location.origin);
+  if (typeof assignmentId === "string" && /^[\da-f-]{36}$/i.test(assignmentId))
+    target.searchParams.set("assignment", assignmentId);
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const openAssignment = windows.find(
+        (client) => client.url === target.href,
+      );
+      return openAssignment
+        ? openAssignment.focus()
+        : self.clients.openWindow(target.href);
+    })(),
+  );
+});

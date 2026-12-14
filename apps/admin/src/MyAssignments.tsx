@@ -76,6 +76,13 @@ export function MyAssignments() {
     );
     return () => clearTimeout(timer);
   }, [assignments]);
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("assignment");
+    if (!id || !assignments.some((assignment) => assignment.id === id)) return;
+    document
+      .getElementById(`assignment-${id}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [assignments]);
   if (!assignments.length && !error) return null;
   return (
     <section
@@ -90,7 +97,11 @@ export function MyAssignments() {
       )}
       <div className="dashboard-assignment-list">
         {assignments.map((assignment) => (
-          <div className="dashboard-assignment" key={assignment.id}>
+          <div
+            className="dashboard-assignment"
+            id={`assignment-${assignment.id}`}
+            key={assignment.id}
+          >
             <div className="assignment-card-header">
               <span
                 className={`assignment-card-status assignment-status assignment-${assignment.status.toLowerCase()}`}

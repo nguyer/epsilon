@@ -1,3 +1,9 @@
+import {
+  enqueueAssignmentPush,
+  invitationCounts,
+  pendingAssignmentPush,
+} from "./assignment-notifications.js";
+import { pushConfiguration } from "./push-config.js";
 import type { FastifyInstance } from "fastify";
 import {
   type Database,
@@ -92,7 +98,7 @@ export async function copyStaffing(tx: Tx, sourceId: string, targetId: string) {
     }
   }
 }
-async function detail(db: Reader, serviceId: string) {
+async function detail(db: Reader, serviceId: string, pushEnabled: boolean) {
   const [service] = await db
     .select()
     .from(services)
@@ -121,6 +127,10 @@ async function detail(db: Reader, serviceId: string) {
     revision: service.revision,
     groups,
     slots: slots.map((s) => s.slot),
+    notifications:
+      pushEnabled && (await serviceAcceptsInvitations(db, service))
+        ? await invitationCounts(db, await pendingAssignmentPush(db, serviceId))
+        : undefined,
   };
 }
 // Dates and times use the server's configured timezone (TZ). A service with no
@@ -146,11 +156,35 @@ export function serviceHasEnded(
 ) {
   return serviceEndTime(service, minutes).getTime() <= now.getTime();
 }
+export async function serviceInvitationDeadline(
+  db: Reader,
+  service: typeof services.$inferSelect,
+) {
+  if (service.isTemplate || service.archivedAt || !service.serviceDate)
+    return null;
+  const [duration] = await db
+    .select({
+      minutes: sql<number>`coalesce(sum(${serviceItems.durationMinutes}), 0)::integer`,
+    })
+    .from(serviceItems)
+    .where(eq(serviceItems.serviceId, service.id));
+  return serviceEndTime(service, duration.minutes);
+}
+
+async function serviceAcceptsInvitations(
+  db: Reader,
+  service: typeof services.$inferSelect,
+) {
+  const deadline = await serviceInvitationDeadline(db, service);
+  return !!deadline && deadline.getTime() > Date.now();
+}
+
 export async function scheduling(
   app: FastifyInstance,
   db: Database,
   auth: ReturnType<typeof peopleAuth>,
 ) {
+  const pushEnabled = !!pushConfiguration();
   const mutate = async (
     serviceId: string,
     expected: number,
@@ -175,7 +209,7 @@ export async function scheduling(
         .update(services)
         .set({ revision: expected + 1, updatedAt: new Date() })
         .where(eq(services.id, serviceId));
-      return detail(tx, serviceId);
+      return detail(tx, serviceId, pushEnabled);
     });
   app.get("/api/scheduling/directory", async (req) => {
     await auth.requireApps(req, "plans");
@@ -203,7 +237,35 @@ export async function scheduling(
     "/api/services/:id/staffing",
     async (req) => {
       await auth.requireApps(req, "plans");
-      return detail(db, id.parse(req.params.id));
+      return detail(db, id.parse(req.params.id), pushEnabled);
+    },
+  );
+  app.post<{ Params: { id: string } }>(
+    "/api/services/:id/staffing/invitations",
+    async (req) => {
+      await auth.requireApps(req, "plans");
+      if (!pushEnabled)
+        return fail(503, "Push notifications are unavailable on this server.");
+      const serviceId = id.parse(req.params.id);
+      const data = z.object({ revision }).strict().parse(req.body);
+      let queued = 0;
+      const staffing = await mutate(
+        serviceId,
+        data.revision,
+        async (tx, service) => {
+          if (!(await serviceAcceptsInvitations(tx, service)))
+            return fail(
+              409,
+              "Invitations can only be sent for an upcoming service.",
+            );
+          queued = await enqueueAssignmentPush(
+            tx,
+            serviceId,
+            await pendingAssignmentPush(tx, serviceId),
+          );
+        },
+      );
+      return { queued, staffing };
     },
   );
   app.put<{ Params: { id: string } }>(
@@ -290,7 +352,7 @@ export async function scheduling(
         .object({ revision, userId: id.nullable() })
         .strict()
         .parse(req.body);
-      return mutate(serviceId, data.revision, async (tx) => {
+      return mutate(serviceId, data.revision, async (tx, service) => {
         const [row] = await tx
           .select({ slot: serviceAssignments, group: serviceGroups })
           .from(serviceAssignments)
@@ -339,15 +401,23 @@ export async function scheduling(
               "This person is already assigned to this role in this service.",
             );
         }
-        if (row.slot.userId !== data.userId)
-          await tx
-            .update(serviceAssignments)
-            .set({
-              userId: data.userId,
-              status: "Unconfirmed",
-              revision: row.slot.revision + 1,
-            })
-            .where(eq(serviceAssignments.id, slotId));
+        if (row.slot.userId === data.userId) return;
+        const [assigned] = await tx
+          .update(serviceAssignments)
+          .set({
+            userId: data.userId,
+            status: "Unconfirmed",
+            revision: row.slot.revision + 1,
+            invitedAt: null,
+          })
+          .where(eq(serviceAssignments.id, slotId))
+          .returning();
+        if (
+          assigned.userId &&
+          pushEnabled &&
+          (await serviceAcceptsInvitations(tx, service))
+        )
+          await enqueueAssignmentPush(tx, serviceId, [assigned]);
       });
     },
   );

@@ -1,3 +1,4 @@
+import { startAssignmentPush } from "./assignment-push-worker.js";
 import { startServiceAutomation } from "./service-automation.js";
 import { createShutdown, shutdownSettings } from "./shutdown.js";
 import { connect } from "@church/database";
@@ -13,6 +14,7 @@ const app = await buildApp(
 );
 if (process.env.WEB_DIR) await registerWeb(app, resolve(process.env.WEB_DIR));
 startServiceAutomation(app, connection.db);
+startAssignmentPush(app, connection.db);
 app.addHook("onClose", () => connection.close());
 const shutdown = createShutdown(app, shutdownOptions, () => {
   app.log.error("Shutdown deadline exceeded");

@@ -132,6 +132,11 @@ export type StaffingDetail = {
   revision: number;
   groups: { id: string; groupId: string; name: string }[];
   slots: StaffingSlot[];
+  notifications?: {
+    invitations: number;
+    reminders: number;
+    unavailable: number;
+  };
 };
 export function staffingStatus(
   slots: { userId: string | null; status: string }[],

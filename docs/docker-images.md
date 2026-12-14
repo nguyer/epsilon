@@ -148,3 +148,16 @@ When CI restores the dependency layer but not its cache mount, the frozen produc
 install must still work; see the artifact preparation described in the Dockerfile.
 Container jobs record uncompressed image sizes in their Actions summaries. Build
 durations are available in the Buildx summary. Compare cold and warm builds separately.
+
+## Assignment notifications
+
+Push notifications are optional. Generate a VAPID key pair once for the instance. From a source checkout run `pnpm --filter @church/api exec web-push generate-vapid-keys`. With a published image that includes push support, you can generate keys with:
+
+```sh
+docker run --rm --entrypoint node ghcr.io/nguyer/epsilon:edge --input-type=module \
+  -e 'import webPush from "web-push"; console.log(webPush.generateVAPIDKeys())'
+```
+
+Set `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, and `WEB_PUSH_SUBJECT` (a real contact address such as `mailto:admin@example.org`) in the Compose environment file before starting the app. Keep the private key with your deployment secrets and use the same pair on every replica. The app needs outbound HTTPS to browser push providers, including `*.push.apple.com` for Apple devices.
+
+Users opt in per device under **My Account → Notifications** on the secure URL they normally use. On iOS and iPadOS, open εpsilon from its Home Screen icon. Manual role assignments queue an invitation when that person has an enabled device. For assignments copied from a template, use the button under **People and roles** to send invitations. The same button sends reminders to unconfirmed recipients.

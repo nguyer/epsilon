@@ -1,3 +1,4 @@
+import { assignmentPushRoutes } from "./modules/assignment-notifications.js";
 import { serverControls } from "./modules/server-controls.js";
 import { scheduling } from "./modules/scheduling.js";
 import { translateMessage, type Language } from "@church/i18n";
@@ -125,6 +126,7 @@ export async function buildApp(db: Database, mediaDir: string) {
   await people(app, db, auth);
   await accountSettings(app, db, auth);
   serverControls(app, db, auth);
+  assignmentPushRoutes(app, db, auth);
   await library(app, db, mediaDir, auth);
   await audioPreferences(app, db, auth);
   await chartPreferences(app, db, auth);

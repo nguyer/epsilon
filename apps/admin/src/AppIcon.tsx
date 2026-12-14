@@ -1,4 +1,5 @@
 const paths: Record<string, string> = {
+  bell: "M18 8a6 6 0 0 0-12 0v4l-2 4v1h16v-1l-2-4ZM10 21h4",
   hamburger: "M4 6h16M4 12h16M4 18h16",
   folder: "M3 5h6l2 2h10v12H3ZM3 9h18",
   display: "M3 4h18v13H3ZM8 21h8m-4-4v4",

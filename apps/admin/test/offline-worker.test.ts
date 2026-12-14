@@ -10,6 +10,8 @@ function worker(failInstall = false) {
   const handlers = new Map<string, (event: any) => void>();
   const records = new Map<string, Map<string, Response>>();
   const requests: string[] = [];
+  const opened: string[] = [];
+  const notifications: { title: string; options: NotificationOptions }[] = [];
   const network = { onLine: true };
   const shellHtml =
     '<meta name="application-name" content="εpsilon"><div id="root">network</div>';
@@ -81,7 +83,18 @@ function worker(failInstall = false) {
         skipWaiting: async () => {
           activations++;
         },
+        registration: {
+          showNotification: async (
+            title: string,
+            options: NotificationOptions,
+          ) => {
+            notifications.push({ title, options });
+          },
+        },
         clients: {
+          openWindow: async (url: string) => {
+            opened.push(url);
+          },
           matchAll: async () => clients,
           claim: async () => {
             claims++;
@@ -105,9 +118,10 @@ function worker(failInstall = false) {
       },
     },
   );
-  async function lifecycle(name: string) {
+  async function lifecycle(name: string, event = {}) {
     let task: Promise<unknown> | undefined;
     handlers.get(name)!({
+      ...event,
       waitUntil: (promise: Promise<unknown>) => {
         task = promise;
       },
@@ -155,6 +169,8 @@ function worker(failInstall = false) {
   return {
     records,
     requests,
+    opened,
+    notifications,
     activations: () => activations,
     setClients: (ids: string[]) => {
       clients = ids.map((id) => ({ id }));
@@ -386,4 +402,31 @@ test("new workers activate without losing assets used by open legacy Charts/Slid
   );
   assert.ok(w.records.has("epsilon-shell-test"));
   assert.equal(w.fetchRequest("/api/auth/assignments"), undefined);
+});
+
+test("assignment push notifications open My assignments without navigating other windows", async () => {
+  const w = worker();
+  const assignmentId = "bbfb2060-935d-4942-9a26-6c8cae6569d1";
+  const message = {
+    title: "Assignment reminder",
+    body: "Sunday worship · Piano",
+    assignmentId,
+    serviceId: "service",
+  };
+  await w.lifecycle("push", { data: { json: () => message } });
+  assert.equal(w.notifications[0].title, message.title);
+  assert.equal(w.notifications[0].options.body, message.body);
+  let closed = false;
+  await w.lifecycle("notificationclick", {
+    notification: {
+      data: w.notifications[0].options.data,
+      close: () => {
+        closed = true;
+      },
+    },
+  });
+  assert.ok(closed);
+  assert.deepEqual(w.opened, [
+    `https://epsilon.test/?assignment=${assignmentId}`,
+  ]);
 });

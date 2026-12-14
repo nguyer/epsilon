@@ -31,6 +31,8 @@
 }
 .staffing-toolbar {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-block-start: 12px;
 }
 .staffing-group {

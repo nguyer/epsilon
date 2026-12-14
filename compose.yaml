@@ -31,6 +31,9 @@ services:
     environment:
       LOG_HEALTH_CHECKS: ${LOG_HEALTH_CHECKS:-false}
       TZ: ${TZ:-UTC}
+      WEB_PUSH_SUBJECT: ${WEB_PUSH_SUBJECT:-}
+      WEB_PUSH_PUBLIC_KEY: ${WEB_PUSH_PUBLIC_KEY:-}
+      WEB_PUSH_PRIVATE_KEY: ${WEB_PUSH_PRIVATE_KEY:-}
       DATABASE_URL: postgres://church:${POSTGRES_PASSWORD:-church}@db:5432/church
     volumes: ["media_data:/app/data/media"]
     depends_on:

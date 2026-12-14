@@ -11,6 +11,7 @@ import {
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   systemSettings,
+  pushSubscriptions,
   slideOperators as users,
   slideSessions as sessions,
   peopleGroups as groups,
@@ -309,8 +310,15 @@ export async function people(
   }
   const logout = async (req: FastifyRequest, reply: any) => {
     const token = auth.token(req);
-    if (token)
-      await db.delete(sessions).where(eq(sessions.tokenHash, hash(token)));
+    if (token) {
+      const sessionHash = hash(token);
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(pushSubscriptions)
+          .where(eq(pushSubscriptions.sessionHash, sessionHash));
+        await tx.delete(sessions).where(eq(sessions.tokenHash, sessionHash));
+      });
+    }
     reply.header("Set-Cookie", sessionCookie("", new Date(0)));
     return { ok: true };
   };

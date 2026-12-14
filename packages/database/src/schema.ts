@@ -608,6 +608,7 @@ export const serviceAssignments = pgTable(
       .notNull()
       .default("Unconfirmed"),
     revision: integer().notNull().default(1),
+    invitedAt: timestamp("invited_at", { withTimezone: true }),
   },
   (t) => [
     index("service_assignment_user_idx").on(t.userId),
@@ -617,4 +618,46 @@ export const serviceAssignments = pgTable(
     ),
     check("service_assignment_revision", sql`${t.revision} > 0`),
   ],
+);
+
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => slideOperators.id, { onDelete: "cascade" }),
+    endpoint: text().notNull().unique(),
+    p256dh: text().notNull(),
+    authSecret: text("auth_secret").notNull(),
+    sessionHash: text("session_hash").notNull(),
+  },
+  (t) => [
+    index("push_subscription_user_idx").on(t.userId),
+    index("push_subscription_session_idx").on(t.sessionHash),
+  ],
+);
+
+export const assignmentPushJobs = pgTable(
+  "assignment_push_jobs",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    serviceId: uuid("service_id")
+      .notNull()
+      .references(() => services.id, { onDelete: "cascade" }),
+    subscriptionId: uuid("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    slots: jsonb()
+      .$type<{ id: string; revision: number; reminder: boolean }[]>()
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    runAfter: timestamp("run_after", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    attempts: integer().notNull().default(0),
+  },
+  (t) => [index("assignment_push_due_idx").on(t.runAfter)],
 );

@@ -6,7 +6,7 @@ import {
   type StaffingDetail,
 } from "@church/planning-model";
 import { api } from "./api";
-import { t as tr } from "./i18n";
+import { getLanguage, t as tr } from "./i18n";
 import { AppIcon } from "./AppIcon";
 import { AnimatedDetails } from "./AnimatedDetails";
 import { TaggedPicker } from "./TaggedPicker";
@@ -44,6 +44,7 @@ export function ServiceStaffing({
     [staffing, setStaffing] = useState<StaffingDetail | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   useEffect(() => {
     const controller = new AbortController();
@@ -90,6 +91,46 @@ export function ServiceStaffing({
         ),
       );
       onSaved?.();
+      await changed();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const notifications = staffing?.notifications;
+  const invitations = notifications?.invitations ?? 0;
+  const reminders = notifications?.reminders ?? 0;
+  async function sendNotifications() {
+    if (!staffing || (!invitations && !reminders)) return;
+    const invitationCount =
+      invitations === 1
+        ? tr("1 invitation")
+        : tr("{v0} invitations", { v0: invitations });
+    const reminderCount =
+      reminders === 1
+        ? tr("1 reminder")
+        : tr("{v0} reminders", { v0: reminders });
+    const summary = new Intl.ListFormat(getLanguage()).format([
+      ...(invitations ? [invitationCount] : []),
+      ...(reminders ? [reminderCount] : []),
+    ]);
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (!(await confirmAction(tr("Send {v0}?", { v0: summary })))) return;
+      const result = await api<{ queued: number; staffing: StaffingDetail }>(
+        `/services/${plan.id}/staffing/invitations`,
+        "POST",
+        { revision: staffing.revision },
+      );
+      setStaffing(result.staffing);
+      setNotice(
+        result.queued === 1
+          ? tr("Notification queued for 1 person.")
+          : tr("Notifications queued for {v0} people.", { v0: result.queued }),
+      );
       await changed();
     } catch (e) {
       setError((e as Error).message);
@@ -364,38 +405,71 @@ export function ServiceStaffing({
               </AnimatedDetails>
             );
           })}
-          {!readOnly && availableGroups.length > 0 && (
-            <div className="staffing-toolbar">
-              <ActionPopover
-                label={tr("Add group")}
-                text={tr("Group")}
-                icon="add"
-                className="staffing-action"
-                primary
-                align="start"
-                disabled={busy}
-                actions={availableGroups.map((group) => ({
-                  id: group.id,
-                  label: group.name,
-                  icon: "group",
-                  choose: () =>
-                    void change(
-                      "/groups",
-                      "PUT",
-                      {
-                        groupIds: [...groupIds, group.id],
-                      },
-                      () => {
-                        setOpenGroups((current) => ({
-                          ...current,
-                          [group.id]: true,
-                        }));
-                      },
-                    ),
-                }))}
-              />
-            </div>
+          {!readOnly &&
+            (availableGroups.length > 0 ||
+              (!!notifications &&
+                !!(invitations || reminders || notifications.unavailable))) && (
+              <div className="staffing-toolbar">
+                {availableGroups.length > 0 && (
+                  <ActionPopover
+                    label={tr("Add group")}
+                    text={tr("Group")}
+                    icon="add"
+                    className="staffing-action"
+                    primary
+                    align="start"
+                    disabled={busy}
+                    actions={availableGroups.map((group) => ({
+                      id: group.id,
+                      label: group.name,
+                      icon: "group",
+                      choose: () =>
+                        void change(
+                          "/groups",
+                          "PUT",
+                          {
+                            groupIds: [...groupIds, group.id],
+                          },
+                          () => {
+                            setOpenGroups((current) => ({
+                              ...current,
+                              [group.id]: true,
+                            }));
+                          },
+                        ),
+                    }))}
+                  />
+                )}
+                {notifications &&
+                  !!(invitations || reminders || notifications.unavailable) && (
+                    <button
+                      type="button"
+                      className="secondary staffing-action"
+                      disabled={busy || (!invitations && !reminders)}
+                      onClick={() => void sendNotifications()}
+                    >
+                      <AppIcon name="bell" />
+                      {tr(
+                        invitations && reminders
+                          ? "Send invitations and reminders"
+                          : reminders
+                            ? "Send reminders"
+                            : "Send invitations",
+                      )}
+                    </button>
+                  )}
+              </div>
+            )}
+          {!readOnly && !!notifications?.unavailable && (
+            <p className="staffing-empty">
+              {notifications.unavailable === 1
+                ? tr("1 person has no device enabled for notifications.")
+                : tr("{v0} people have no devices enabled for notifications.", {
+                    v0: notifications.unavailable,
+                  })}
+            </p>
           )}
+          {notice && <p role="status">{notice}</p>}
         </>
       )}
     </AnimatedDetails>
