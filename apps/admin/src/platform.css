@@ -248,7 +248,7 @@
       .service-item-toggle,
       .song-library-table th button,
       .song-library-author,
-      .song-library-table-page .library-tag-chip,
+      .library-tag-chip,
       .mixer-solo,
       .mixer-mute
     )
@@ -269,7 +269,7 @@
       .service-item-toggle,
       .song-library-table th button,
       .song-library-author,
-      .song-library-table-page .library-tag-chip,
+      .library-tag-chip,
       .mixer-solo,
       .mixer-mute
     )
