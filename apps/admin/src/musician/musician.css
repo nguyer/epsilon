@@ -1764,11 +1764,7 @@
 }
 .platform-app[data-appearance]
   .musician-app
-  .charts-tool-toggle[data-active="true"],
-.platform-app[data-appearance]
-  .musician-app
-  .charts-playback-bar
-  > .chart-pad-toggle[aria-pressed="true"] {
+  .charts-tool-toggle[data-active="true"] {
   color: var(--cue);
   border-color: var(--cue);
   box-shadow: inset 0 0 0 1px var(--cue);
@@ -1778,21 +1774,17 @@
   .charts-playback-bar
   > .chart-pad-toggle[aria-pressed="true"] {
   background: var(--control);
+  color: color-mix(in srgb, var(--cue) var(--pad-highlight, 100%), var(--ink));
+  border-color: color-mix(
+    in srgb,
+    var(--cue) var(--pad-highlight, 100%),
+    var(--line)
+  );
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--cue) var(--pad-highlight, 100%), transparent);
 }
-.musician-app .chart-pad-toggle[data-fading="true"] {
-  animation: charts-pad-fade-pulse 1.6s ease-in-out infinite;
-}
-@keyframes charts-pad-fade-pulse {
-  50% {
-    color: var(--ink);
-    border-color: var(--line);
-    box-shadow: inset 0 0 0 1px transparent;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .musician-app .chart-pad-toggle[data-fading="true"] {
-    animation: none;
-  }
+.musician-player .charts-playback-bar > .chart-pad-toggle:enabled {
+  cursor: pointer;
 }
 .musician-player
   .charts-playback-bar[data-ready="false"]

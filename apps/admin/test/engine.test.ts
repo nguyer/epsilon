@@ -482,6 +482,161 @@ function virtualWav(duration = 8000, sampleRate = 8000) {
     },
   };
 }
+test("PCM WAV pads start from a bounded decoded window and retain that window for replay", async () => {
+  const wav = virtualWav(120),
+    context = new FakeContext(),
+    engine = new RehearsalEngine(context as unknown as AudioContext);
+  mock.method(globalThis, "fetch", wav.fetcher);
+  try {
+    await engine.load(
+      [
+        {
+          ...resources[0],
+          id: "long-pad",
+          mime: "audio/wav",
+          name: "Pad.wav",
+          bytes: wav.bytes,
+        },
+      ],
+      new AbortController().signal,
+      () => {},
+      { priority: "background" },
+    );
+    assert.equal(engine.streaming, true);
+    assert.ok(wav.downloaded < wav.bytes);
+    const fetched = wav.ranges.length;
+    await engine.play({ seconds: 0, eased: false });
+    assert.equal(engine.bufferedUntil, 4);
+    assert.equal(wav.ranges.length, fetched);
+    const initial = context.sources[0].buffer;
+    engine.stop();
+    await engine.play({ seconds: 0, eased: false });
+    assert.equal(context.sources[2].buffer, initial);
+    assert.equal(wav.ranges.length, fetched);
+  } finally {
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+
+test("streamed WAV pads overlap matching wrap samples and crossfade beyond a chunk boundary", async (test) => {
+  const wav = virtualWav(6.375),
+    context = new FakeContext(),
+    outgoing = new RehearsalEngine(context as unknown as AudioContext),
+    incoming = new RehearsalEngine(context as unknown as AudioContext);
+  const tracks = [
+    {
+      ...resources[0],
+      id: "wrapped-pad",
+      mime: "audio/wav",
+      name: "Pad.wav",
+      bytes: wav.bytes,
+    },
+  ];
+  let tick = () => {};
+  mock.method(globalThis, "setInterval", (callback: () => void) => {
+    tick = callback;
+    return {} as any;
+  });
+  const savedCache = new AudioRangeCache(
+    new DeviceAudioStore(new IDBFactory()),
+  );
+  savedCache.setUser("saved-loop-pad");
+  mock.method(audioCache, "range", savedCache.range.bind(savedCache));
+  let offline = false;
+  mock.method(globalThis, "fetch", (input: unknown, init?: RequestInit) => {
+    assert.equal(
+      offline,
+      false,
+      "Offline pad streaming must never request audio from the server",
+    );
+    return wav.fetcher(input, init);
+  });
+  try {
+    const signal = new AbortController().signal;
+    await savedCache.save(tracks, signal, () => {});
+    offline = true;
+    await outgoing.load(tracks, signal, () => {}, { cacheOnly: true });
+    await incoming.load(tracks, signal, () => {}, { cacheOnly: true });
+    let startedAt = 0;
+    await outgoing.play({
+      seconds: 0,
+      eased: false,
+      started: (when) => {
+        startedAt = when;
+      },
+    });
+    assert.ok(outgoing.bufferedUntil < outgoing.duration);
+    tick();
+    for (let n = 0; n < 200 && outgoing.bufferedUntil < 18; n++)
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    assert.ok(
+      outgoing.bufferedUntil >= 18,
+      "Playback prepares across subsequent repeat boundaries",
+    );
+    const guard = chunkGuardFrames(8000);
+    const tail = context.sources[3];
+    const head = context.sources[4];
+    const frames = wav.bytes / 2 - 22;
+    const before = (tail.buffer as AudioBuffer).getChannelData(0);
+    const after = (head.buffer as AudioBuffer).getChannelData(0);
+    assert.deepEqual(before.slice(-guard * 2), after.slice(0, guard * 2));
+    assert.ok(
+      Math.abs(head.starts[0][0] - (startedAt + frames / 8000 - guard / 8000)) <
+        1e-9,
+    );
+    context.currentTime = startedAt + outgoing.duration + 0.5;
+    tail.onended?.();
+    assert.equal(outgoing.playing, true);
+    assert.ok(Math.abs(outgoing.position - 0.5) < 1e-9);
+
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const released = test.mock.fn();
+    const cue = context.nodes.filter((node) =>
+      node.connections.some(([target]) => target === context.destination),
+    );
+    const outgoingRamp = test.mock.method(
+      cue[0].gain,
+      "linearRampToValueAtTime",
+    );
+    const incomingRamp = test.mock.method(
+      cue[1].gain,
+      "linearRampToValueAtTime",
+    );
+    let crossfade = 0;
+    await incoming.play({
+      seconds: 1,
+      eased: true,
+      hasOutgoingPad: () => outgoing.playing,
+      started: (when) => {
+        crossfade = when;
+        outgoing.releaseLoop(1, true, released, when);
+      },
+    });
+    assert.deepEqual(outgoingRamp.mock.calls.at(-1)?.arguments, [
+      0,
+      crossfade + 1,
+    ]);
+    assert.deepEqual(incomingRamp.mock.calls.at(-1)?.arguments, [
+      1,
+      crossfade + 1,
+    ]);
+    head.onended?.();
+    context.currentTime = crossfade + 0.5;
+    test.mock.timers.tick(500);
+    assert.equal(released.mock.callCount(), 0);
+    context.currentTime = crossfade + 1.03;
+    test.mock.timers.tick(800);
+    assert.equal(released.mock.callCount(), 1);
+    assert.equal(outgoing.playing, false);
+    assert.equal(incoming.playing, true);
+  } finally {
+    outgoing.dispose();
+    incoming.dispose();
+    mock.restoreAll();
+  }
+});
+
 test("arrangements over 1.2 GB use bounded range reads and a shared gapless chunk timeline, including seeks", async () => {
   const wav = virtualWav(),
     context = new FakeContext(),

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   arrangementAudioInput,
   type MusicalKey,
@@ -12,6 +12,7 @@ import { api } from "../api";
 import { AppIcon } from "../AppIcon";
 import { t as tr, getLanguage } from "../i18n";
 import { type RehearsalEngine } from "../audio/engine";
+import { isWav } from "../audio/preparation";
 import { loadPartRoutes, subscribePartRoutes } from "../audio/preferences";
 import {
   parseRoute,
@@ -55,11 +56,40 @@ type PadVoice = {
   player: RehearsalEngine;
   song: string;
   padId: string;
+  resourceKey: string;
   key: MusicalKey;
   parts: Resource[];
   routes: Map<string, string>;
 };
-type PadLoad = { player: RehearsalEngine; abort: AbortController };
+type PadLoad = {
+  resourceKey: string;
+  player: RehearsalEngine;
+  abort: AbortController;
+  ready: Promise<void>;
+  requestedSong?: string;
+};
+
+const upcomingSourceBudget = 64 * 1024 * 1024;
+const upcomingDecodedBudgetMiB = 128;
+
+function padResourceKey(
+  pad: Pad,
+  musicalKey: MusicalKey | undefined,
+  offline: boolean,
+  parts: Resource[],
+) {
+  return JSON.stringify([
+    pad.id,
+    musicalKey,
+    offline,
+    parts.map(({ id, bytes, mime }) => [id, bytes, mime]),
+  ]);
+}
+
+function disposePadLoad(load: PadLoad | null) {
+  load?.abort.abort();
+  load?.player.dispose();
+}
 
 function readSettings(storageKey: string) {
   try {
@@ -76,6 +106,7 @@ export function useChartPads({
   song,
   arrangementId,
   musicalKey,
+  next,
   playbackEnabled,
   offline,
   savedAudio,
@@ -85,6 +116,7 @@ export function useChartPads({
   song?: string;
   arrangementId?: string;
   musicalKey?: MusicalKey;
+  next?: PadTarget;
   playbackEnabled: boolean;
   offline: boolean;
   savedAudio: SavedAudio[];
@@ -101,36 +133,56 @@ export function useChartPads({
   const active = playingSong !== undefined;
   const previousPad = active && playingSong !== song;
   const [loading, setLoading] = useState(false);
-  const [fadeIn, setFadeIn] = useState<{
-    clock: AudioContext;
-    endsAt: number;
+  const [preparation, setPreparation] = useState<{
+    key: string;
+    status: "loading" | "ready" | "failed";
   }>();
-  const [fadingOut, setFadingOut] = useState(false);
-  const fading = !!fadeIn || fadingOut;
-  useEffect(() => {
-    if (!fadeIn) return;
-    const { clock, endsAt } = fadeIn;
-    let timer: number | undefined;
-    function check() {
-      window.clearTimeout(timer);
-      const remaining = endsAt - clock.currentTime;
-      if (clock.state === "closed" || remaining <= 0) {
-        setFadeIn((current) => (current === fadeIn ? undefined : current));
-      } else if (clock.state === "running") {
-        timer = window.setTimeout(check, Math.max(25, remaining * 1000));
-      }
+  const [fade, setFade] = useState<{
+    clock: AudioContext;
+    startsAt: number;
+    seconds: number;
+    target: 0 | 1;
+  }>();
+  const button = useRef<HTMLButtonElement>(null);
+  const brightness = useRef(0);
+  useLayoutEffect(() => {
+    function paint(value: number) {
+      brightness.current = value;
+      button.current?.style.setProperty("--pad-highlight", `${value * 100}%`);
     }
-    check();
-    clock.addEventListener("statechange", check);
-    return () => {
-      window.clearTimeout(timer);
-      clock.removeEventListener("statechange", check);
-    };
-  }, [fadeIn]);
+    if (!fade || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      paint(active ? 1 : 0);
+      return;
+    }
+    const from = brightness.current;
+    const { clock, startsAt, seconds, target } = fade;
+    const settle = Math.min(0.4, seconds / 2);
+    let frame: number;
+    function draw() {
+      const elapsed = Math.max(
+        0,
+        Math.min(seconds, clock.currentTime - startsAt),
+      );
+      const progress = elapsed / seconds;
+      const eased = progress * progress * (3 - 2 * progress);
+      const level = from + (target - from) * eased;
+      const wave = (1 + Math.cos((2 * Math.PI * elapsed) / 1.6)) / 2;
+      // Blend the full pulse in and out so the highlight lands on the fade's endpoint.
+      const edge = Math.min(1, elapsed / settle, (seconds - elapsed) / settle);
+      const blend = edge * edge * (3 - 2 * edge);
+      paint(level + (wave - level) * blend);
+      if (progress < 1 && clock.state !== "closed")
+        frame = requestAnimationFrame(draw);
+    }
+    draw();
+    return () => cancelAnimationFrame(frame);
+  }, [active, fade]);
   const [channels, setChannels] = useState(2);
   const current = useRef<PadVoice>(null);
   const outgoing = useRef(new Set<PadVoice>());
   const pending = useRef<PadLoad>(null);
+  const prepared = useRef<PadLoad>(null);
+  const upcoming = useRef<PadLoad>(null);
   const newest = useRef(settings);
   newest.current = settings;
   const defaults = useRef(defaultRoutes);
@@ -199,8 +251,11 @@ export function useChartPads({
   function disposeAll() {
     const load = pending.current;
     pending.current = null;
-    load?.abort.abort();
-    load?.player.dispose();
+    disposePadLoad(load);
+    disposePadLoad(prepared.current);
+    prepared.current = null;
+    disposePadLoad(upcoming.current);
+    upcoming.current = null;
     current.current?.player.dispose();
     current.current = null;
     for (const voice of outgoing.current) voice.player.dispose();
@@ -212,8 +267,7 @@ export function useChartPads({
     if (!playbackEnabled) {
       disposeAll();
       setLoading(false);
-      setFadeIn(undefined);
-      setFadingOut(false);
+      setFade(undefined);
       setPlayingSong(undefined);
       return;
     }
@@ -233,14 +287,138 @@ export function useChartPads({
     .sort((a, b) =>
       a.name.localeCompare(b.name, getLanguage(), { numeric: true }),
     );
-  const selection = useRef({ song, key: musicalKey, padId: pad?.id, offline });
-  selection.current = { song, key: musicalKey, padId: pad?.id, offline };
+  const resourceKey =
+    playbackEnabled && settings.enabled && song && canStart && pad
+      ? padResourceKey(pad, musicalKey, offline, parts)
+      : undefined;
+  const nextPad =
+    settings.enabled && playbackEnabled && next
+      ? padForTarget(catalog, settings.choices, next)
+      : undefined;
+  const nextParts = padParts(nextPad, next?.musicalKey);
+  const nextResourceKey =
+    nextPad &&
+    nextParts.length &&
+    (nextParts.every(isWav) ||
+      nextParts.reduce((total, part) => total + part.bytes, 0) <=
+        upcomingSourceBudget) &&
+    (!offline || serviceAudioSaved(nextParts, savedAudio))
+      ? padResourceKey(nextPad, next?.musicalKey, offline, nextParts)
+      : undefined;
+  const selection = useRef({ song, resourceKey, parts, nextParts, offline });
+  selection.current = { song, resourceKey, parts, nextParts, offline };
+
+  function preparePad(
+    key: string,
+    resources: Resource[],
+    cacheOnly: boolean,
+    mode: "playback" | "selected" | "upcoming",
+  ): PadLoad {
+    const player = createPlayer();
+    const abort = new AbortController();
+    return {
+      resourceKey: key,
+      player,
+      abort,
+      ready: player.load(resources, abort.signal, () => {}, {
+        cacheOnly,
+        priority: mode === "playback" ? "playback" : "background",
+        maxDecodedMiB:
+          mode === "upcoming" ? upcomingDecodedBudgetMiB : undefined,
+      }),
+    };
+  }
+
+  useEffect(() => {
+    const { parts, offline } = selection.current;
+    const requested = pending.current;
+    if (
+      requested &&
+      (requested.requestedSong !== song ||
+        requested.resourceKey !== resourceKey)
+    )
+      cancelLoad();
+    if (prepared.current?.resourceKey !== resourceKey) {
+      disposePadLoad(prepared.current);
+      prepared.current = null;
+    }
+    if (
+      !resourceKey ||
+      prepared.current ||
+      pending.current?.resourceKey === resourceKey ||
+      (current.current?.song === song &&
+        current.current?.resourceKey === resourceKey)
+    )
+      return;
+    function watchSelected(load: PadLoad, retry: () => void) {
+      prepared.current = load;
+      setPreparation({ key: load.resourceKey, status: "loading" });
+      void load.ready
+        .then(() => {
+          if (prepared.current === load)
+            setPreparation({ key: load.resourceKey, status: "ready" });
+        })
+        .catch(() => {
+          if (prepared.current !== load) return;
+          prepared.current = null;
+          disposePadLoad(load);
+          retry();
+        });
+    }
+    const failed = () => {
+      // Leave a failed preparation available for a manual retry.
+      setPreparation({ key: resourceKey, status: "failed" });
+    };
+    function prepareSelected(key: string) {
+      try {
+        watchSelected(preparePad(key, parts, offline, "selected"), failed);
+      } catch {
+        failed();
+      }
+    }
+    const warm = upcoming.current;
+    if (warm?.resourceKey === resourceKey) {
+      upcoming.current = null;
+      watchSelected(warm, () => prepareSelected(warm.resourceKey));
+    } else {
+      prepareSelected(resourceKey);
+    }
+  }, [resourceKey, song, createPlayer]);
+
+  const preparingSelected =
+    !!resourceKey &&
+    (preparation?.key !== resourceKey || preparation.status === "loading");
+  useEffect(() => {
+    if (upcoming.current?.resourceKey !== nextResourceKey) {
+      disposePadLoad(upcoming.current);
+      upcoming.current = null;
+    }
+    if (
+      !nextResourceKey ||
+      nextResourceKey === resourceKey ||
+      upcoming.current ||
+      preparingSelected
+    )
+      return;
+    const { nextParts, offline } = selection.current;
+    try {
+      const warm = preparePad(nextResourceKey, nextParts, offline, "upcoming");
+      upcoming.current = warm;
+      void warm.ready.catch(() => {
+        if (upcoming.current !== warm) return;
+        upcoming.current = null;
+        disposePadLoad(warm);
+      });
+    } catch {
+      // The selected pad can still be prepared normally when the song opens.
+    }
+  }, [nextResourceKey, resourceKey, preparingSelected, createPlayer]);
+
   function cancelLoad() {
     const load = pending.current;
     if (!load) return;
     pending.current = null;
-    load.abort.abort();
-    load.player.dispose();
+    disposePadLoad(load);
     setLoading(false);
   }
   function fadeOut(
@@ -249,16 +427,38 @@ export function useChartPads({
   ) {
     current.current = null;
     outgoing.current.add(voice);
-    setFadeIn(undefined);
     const { seconds, eased } = scheduled ?? newest.current;
-    if (seconds > 0) setFadingOut(true);
+    if (!scheduled) {
+      const clock = voice.player.outputContext;
+      setFade(
+        seconds > 0
+          ? { clock, startsAt: clock.currentTime, seconds, target: 0 }
+          : undefined,
+      );
+    }
     voice.player.releaseLoop(
       seconds,
       eased,
       () => {
         outgoing.current.delete(voice);
-        setFadingOut(outgoing.current.size > 0);
-        voice.player.dispose();
+        if (
+          voice.resourceKey === selection.current.resourceKey &&
+          !prepared.current &&
+          !pending.current &&
+          !current.current
+        ) {
+          // Keep one decoded pad ready for a repeat without rereading its files.
+          voice.player.stop();
+          voice.player.setMetering(false);
+          prepared.current = {
+            resourceKey: voice.resourceKey,
+            player: voice.player,
+            abort: new AbortController(),
+            ready: Promise.resolve(),
+          };
+        } else {
+          voice.player.dispose();
+        }
         setPlayingSong(
           current.current?.song ?? [...outgoing.current].at(-1)?.song,
         );
@@ -268,10 +468,7 @@ export function useChartPads({
   }
   async function toggle() {
     setPlaybackError("");
-    if (pending.current) {
-      cancelLoad();
-      return;
-    }
+    if (pending.current) return;
     const previous = current.current;
     if (
       previous &&
@@ -280,26 +477,26 @@ export function useChartPads({
       fadeOut(previous);
       return;
     }
-    if (!song || !musicalKey || !pad || !canStart || !settings.enabled) return;
+    if (!song || !musicalKey || !pad || !resourceKey) return;
     let load: PadLoad | undefined;
     try {
-      const player = createPlayer();
-      load = { player, abort: new AbortController() };
+      if (prepared.current?.resourceKey === resourceKey) {
+        load = prepared.current;
+        prepared.current = null;
+      } else {
+        load = preparePad(resourceKey, parts, offline, "playback");
+      }
+      load.requestedSong = song;
       pending.current = load;
       setLoading(true);
-      // Start the shared audio context during the tap, before waiting for network audio.
-      const resume = player.outputContext.resume();
-      await Promise.all([
-        resume,
-        player.load(parts, load.abort.signal, () => {}, { cacheOnly: offline }),
-      ]);
+      const { player } = load;
+      // Unlock during the tap even if preparation hasn't finished.
+      await Promise.all([player.outputContext.resume(), load.ready]);
       const latest = selection.current;
       if (
         load.abort.signal.aborted ||
         latest.song !== song ||
-        latest.key !== musicalKey ||
-        latest.padId !== pad.id ||
-        latest.offline !== offline
+        latest.resourceKey !== resourceKey
       ) {
         if (pending.current === load) cancelLoad();
         return;
@@ -308,6 +505,7 @@ export function useChartPads({
         player,
         song,
         padId: pad.id,
+        resourceKey,
         key: musicalKey,
         parts,
         routes: new Map(),
@@ -318,6 +516,18 @@ export function useChartPads({
         seconds,
         eased,
         hasOutgoingPad: () => !!current.current,
+        failed: (error) => {
+          if (current.current === voice) {
+            current.current = null;
+            setFade(undefined);
+            setPlaybackError(error);
+          }
+          outgoing.current.delete(voice);
+          player.dispose();
+          setPlayingSong(
+            current.current?.song ?? [...outgoing.current].at(-1)?.song,
+          );
+        },
         started: (when) => {
           if (current.current)
             fadeOut(current.current, { when, seconds, eased });
@@ -325,17 +535,23 @@ export function useChartPads({
           player.setMetering(true);
           setChannels(player.outputChannels);
           setPlayingSong(voice.song);
-          setFadeIn(
+          setFade(
             seconds > 0
-              ? { clock: player.outputContext, endsAt: when + seconds }
+              ? {
+                  clock: player.outputContext,
+                  startsAt: when,
+                  seconds,
+                  target: 1,
+                }
               : undefined,
           );
+          setPreparation({ key: resourceKey, status: "ready" });
         },
       });
     } catch (error) {
       if (!load?.abort.signal.aborted) {
-        load?.abort.abort();
-        load?.player.dispose();
+        disposePadLoad(load ?? null);
+        setPreparation({ key: resourceKey, status: "failed" });
         setPlaybackError((error as Error).message);
       }
     } finally {
@@ -373,6 +589,11 @@ export function useChartPads({
       ...[...outgoing.current].map((tail) => tail.player.meterPeak(id)),
     );
   }
+  const status =
+    preparation?.key === resourceKey ? preparation?.status : undefined;
+  const preparing = !!resourceKey && (!status || status === "loading");
+  const canStop =
+    !!current.current && (current.current.song === song || !resourceKey);
   const playbackLabel = tr(
     previousPad ? "Pad from previous song" : "Toggle pad playback",
   );
@@ -389,16 +610,12 @@ export function useChartPads({
         aria-label={playbackLabel}
         title={playbackLabel}
         aria-pressed={active}
-        data-fading={active && fading}
-        aria-busy={loading}
-        disabled={!active && !loading && !canStart}
+        ref={button}
+        aria-busy={loading || (preparing && !canStop)}
+        disabled={loading || (!canStop && (!resourceKey || preparing))}
         onClick={() => void toggle()}
       >
-        <AppIcon
-          name={
-            previousPad ? "pianoKeysPrevious" : loading ? "reload" : "pianoKeys"
-          }
-        />
+        <AppIcon name={previousPad ? "pianoKeysPrevious" : "pianoKeys"} />
       </button>
     ),
     panel: (

@@ -264,6 +264,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       ]
     : serviceSongs;
   const item = queue[index];
+  const nextItem = queue[index + 1];
   const routeSelection = () => ({
     item: plan ? currentPage.current.itemId : undefined,
     arrangement: practice?.arrangementId,
@@ -371,6 +372,11 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     (a) => a.id === item?.arrangementId,
   );
   const activeKey = item?.scheduledKey ?? arrangement?.musicalKey;
+  const nextPadKey =
+    nextItem?.scheduledKey ??
+    neighbors[nextItem?.id ?? ""]?.arrangements.find(
+      ({ id }) => id === nextItem?.arrangementId,
+    )?.musicalKey;
   const [mixerExpanded, setMixerExpanded] = useState(false);
   const [mixerTab, setMixerTab] = useState<ChartMixerControls["tab"]>("track");
   const emptyMixerId = useId();
@@ -379,6 +385,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     song: item?.id,
     arrangementId: item?.arrangementId ?? undefined,
     musicalKey: activeKey,
+    next:
+      nextItem?.arrangementId && nextPadKey
+        ? { arrangementId: nextItem.arrangementId, musicalKey: nextPadKey }
+        : undefined,
     playbackEnabled,
     offline: cacheOnly,
     savedAudio,
@@ -793,7 +803,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   useChartAction("next-song", () => {
     if (!annotations.enabled) navigate(index + 1);
   });
-  const nextItem = queue[index + 1];
   const nextTrack = nextItem?.arrangementId
     ? preferences.choices[nextItem.arrangementId]?.track
     : undefined;
