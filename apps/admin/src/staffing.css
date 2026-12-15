@@ -312,6 +312,14 @@
   overflow-wrap: anywhere;
   margin: 0;
 }
+.assignment-service-link {
+  text-decoration: none;
+}
+.assignment-service-link:is(:hover, [data-pointer-hover], :focus-visible):not(
+    :where([data-input-modality="touch"] *)
+  ) {
+  text-decoration: underline;
+}
 .assignment-card-header > .assignment-card-status {
   flex: 0 0 auto;
   align-self: flex-start;
