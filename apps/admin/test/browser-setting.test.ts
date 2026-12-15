@@ -7,10 +7,11 @@ import {
   chartsLyricsOnlyKey,
 } from "../src/browser-setting";
 import {
-  readAppearance,
-  saveAppearance,
-  appearanceKey,
-} from "../src/slides/appearance";
+  defaultAccent,
+  readWorkspaceTheme,
+  resolveTheme,
+  saveWorkspaceTheme,
+} from "../src/appearance";
 test("Charts preferences restore explicit choices and default to tracks enabled and dark mode", () => {
   const values = new Map<string, string>();
   const storage = { getItem: (key: string) => values.get(key) ?? null };
@@ -26,7 +27,7 @@ test("Charts preferences restore explicit choices and default to tracks enabled 
   values.set(chartsTracksKey, "invalid");
   assert.equal(readBooleanSetting(storage, chartsTracksKey, true), true);
 });
-test("Slides defaults to dark while preserving a saved light choice and tolerating unavailable storage", () => {
+test("workspace themes preserve legacy choices and resolve system and account independently", () => {
   const values = new Map<string, string>();
   const storage = {
     getItem: (key: string) => values.get(key) ?? null,
@@ -34,15 +35,31 @@ test("Slides defaults to dark while preserving a saved light choice and tolerati
       values.set(key, value);
     },
   };
-  assert.equal(readAppearance(storage), "dark");
-  assert.equal(saveAppearance(storage, "light"), true);
-  assert.equal(values.get(appearanceKey), "light");
-  assert.equal(readAppearance(storage), "light");
+  assert.equal(readWorkspaceTheme(storage, "slides"), "dark");
+  assert.equal(readWorkspaceTheme(storage, "charts"), "dark");
+  storage.setItem(chartsLightModeKey, "true");
+  storage.setItem("church.slides.appearance", "light");
+  assert.equal(readWorkspaceTheme(storage, "charts"), "light");
+  assert.equal(readWorkspaceTheme(storage, "slides"), "light");
+  assert.equal(saveWorkspaceTheme(storage, "charts", "epsilon"), true);
+  assert.equal(saveWorkspaceTheme(storage, "slides", "system"), true);
+  assert.equal(
+    resolveTheme(readWorkspaceTheme(storage, "charts"), "dark", "light"),
+    "light",
+  );
+  assert.equal(
+    resolveTheme(readWorkspaceTheme(storage, "slides"), "dark", "light"),
+    "dark",
+  );
+  assert.notEqual(defaultAccent("light"), defaultAccent("dark"));
   const unavailable = {
     getItem: () => {
       throw new Error("unavailable");
     },
+    setItem: () => {
+      throw new Error("unavailable");
+    },
   };
-  assert.equal(readAppearance(unavailable), "dark");
-  assert.equal(readBooleanSetting(unavailable, chartsTracksKey, true), true);
+  assert.equal(readWorkspaceTheme(unavailable, "slides"), "dark");
+  assert.equal(saveWorkspaceTheme(unavailable, "charts", "system"), false);
 });

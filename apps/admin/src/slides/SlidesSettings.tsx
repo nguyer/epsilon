@@ -8,14 +8,18 @@ import { SettingsAppearance, SettingsView } from "../SettingsView";
 import type { useSettingsNavigation } from "../settings-navigation";
 import type { useOutputAutosave } from "./useOutputAutosave";
 import { OutputSettings } from "./OutputSettings";
-import type { Appearance } from "./appearance";
+import {
+  defaultAccent,
+  type Appearance,
+  type useWorkspaceTheme,
+} from "../appearance";
 
 export function SlidesSettings({
   navigation,
   keepAwake,
   appearance,
-  change,
-  saved,
+  theme,
+  inheritedAccent,
   display,
   outputEditor,
   beforeLeave,
@@ -26,8 +30,8 @@ export function SlidesSettings({
   navigation: ReturnType<typeof useSettingsNavigation>;
   keepAwake: KeepAwakeSetting;
   appearance: Appearance;
-  change: (value: Appearance) => void;
-  saved: boolean;
+  theme: ReturnType<typeof useWorkspaceTheme>;
+  inheritedAccent?: string | null;
   display: ReturnType<typeof useSlidesDisplayPreferences>;
   outputEditor: ReturnType<typeof useOutputAutosave>;
   beforeLeave: () => Promise<boolean>;
@@ -35,6 +39,7 @@ export function SlidesSettings({
   offline: boolean;
   clearCachedServices: () => Promise<void>;
 }) {
+  const inherit = theme.mode === "epsilon";
   return (
     <SettingsView
       app="slides"
@@ -47,11 +52,15 @@ export function SlidesSettings({
       pages={{
         display: (
           <div className="app-settings-group">
-            <SettingsAppearance value={appearance} change={change} />
+            <SettingsAppearance
+              value={theme.mode}
+              change={theme.change}
+              followEpsilon
+            />
             <AccentColorPicker
-              color={display.accentColor}
-              defaultColor={appearance === "dark" ? "#ffb900" : "#996400"}
-              disabled={display.disabled}
+              color={inherit ? (inheritedAccent ?? null) : display.accentColor}
+              defaultColor={defaultAccent(appearance)}
+              disabled={display.disabled || inherit}
               change={(accentColor) => display.change({ accentColor })}
             />
             {display.error && (
@@ -68,7 +77,7 @@ export function SlidesSettings({
               {tr("Keep screen awake")}
             </label>
             {keepAwake.message && <p role="status">{keepAwake.message}</p>}
-            {!saved && (
+            {!theme.saved && (
               <p role="status">
                 {tr(
                   "Applied for this session. This browser could not save your preference.",

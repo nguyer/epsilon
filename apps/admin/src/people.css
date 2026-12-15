@@ -38,7 +38,7 @@
 .people-tabs button.selected {
   border-bottom-color: #245c4d;
   background: transparent;
-  color: var(--selected-tab-ink, #245c4d);
+  color: var(--selected-tab-ink, var(--cue, #245c4d));
 }
 .people-page > .error {
   margin: 12px 24px;
@@ -182,7 +182,7 @@
   tr:is(:hover, :has([data-pointer-hover])):not(
     :where([data-input-modality="touch"] *)
   ) {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  background: var(--table-row-hover);
 }
 
 .people-page .people-access-table label {

@@ -372,6 +372,13 @@
       "when": 1797277699937,
       "tag": "0052_server_location",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797304155395,
+      "tag": "0053_account_appearance",
+      "breakpoints": true
     }
   ]
 }

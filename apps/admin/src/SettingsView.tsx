@@ -1,3 +1,8 @@
+import {
+  accentStyle,
+  useAccountAppearance,
+  type WorkspaceThemeMode,
+} from "./appearance";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { AppBrand } from "./AppHeader";
 import { AppIcon } from "./AppIcon";
@@ -89,6 +94,9 @@ export function SettingsView({
   back: () => void;
   beforeLeave?: () => Promise<boolean>;
 }) {
+  const accountAppearance = useAccountAppearance();
+  const accountScope = app === "account" || app === "settings";
+  const accent = accountScope ? accountAppearance.accentColor : null;
   const small = useSidebar()?.small ?? false;
   const showDetail = small && detail;
   const menuBack = useRef<HTMLButtonElement>(null);
@@ -111,13 +119,13 @@ export function SettingsView({
     <div className="app-settings-layer">
       <section
         className={
-          app === "account" || app === "settings"
-            ? "app-settings-view platform-app"
-            : "app-settings-view"
+          accountScope ? "app-settings-view platform-app" : "app-settings-view"
         }
         data-appearance={
-          app === "account" || app === "settings" ? "light" : undefined
+          accountScope ? accountAppearance.appearance : undefined
         }
+        data-custom-accent={accent ? "true" : undefined}
+        style={accentStyle(accent)}
         aria-label={settingsTitle}
         aria-hidden={!open}
         data-open={open}
@@ -190,21 +198,28 @@ export function SettingsView({
 export function SettingsAppearance({
   value,
   change,
+  followEpsilon = false,
+  disabled = false,
 }: {
-  value: "dark" | "light";
-  change: (value: "dark" | "light") => void;
+  value: WorkspaceThemeMode;
+  change: (value: WorkspaceThemeMode) => void;
+  followEpsilon?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <label>
-      {tr("Appearance")}
+      {tr("Theme")}
       <select
         value={value}
-        onChange={(event) =>
-          change(event.target.value === "light" ? "light" : "dark")
-        }
+        disabled={disabled}
+        onChange={(event) => change(event.target.value as WorkspaceThemeMode)}
       >
-        <option value="dark">{tr("Dark")}</option>
         <option value="light">{tr("Light")}</option>
+        <option value="dark">{tr("Dark")}</option>
+        <option value="system">{tr("Follow system")}</option>
+        {followEpsilon && (
+          <option value="epsilon">{tr("Follow εpsilon")}</option>
+        )}
       </select>
     </label>
   );

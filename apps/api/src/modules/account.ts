@@ -1,3 +1,4 @@
+import { accountAppearancePatch } from "@church/music-model";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   slideOperators as users,
@@ -40,6 +41,33 @@ export async function accountSettings(
   db: Database,
   auth: ReturnType<typeof peopleAuth>,
 ) {
+  const appearance = {
+    theme: users.appearanceTheme,
+    accentColor: users.appearanceAccentColor,
+  };
+  app.get("/api/auth/appearance", async (req, reply) => {
+    const user = await auth.operator(req);
+    const [preferences] = await db
+      .select(appearance)
+      .from(users)
+      .where(eq(users.id, user.id));
+    return reply.header("Cache-Control", "private, no-store").send(preferences);
+  });
+  app.patch("/api/auth/appearance", async (req) => {
+    const user = await auth.operator(req);
+    const { theme, accentColor } = accountAppearancePatch.parse(req.body);
+    const [saved] = await db
+      .update(users)
+      .set({
+        appearanceTheme: theme,
+        appearanceAccentColor: accentColor?.toLowerCase() ?? accentColor,
+      })
+      .where(and(eq(users.id, user.id), eq(users.enabled, true)))
+      .returning(appearance);
+    if (!saved)
+      throw fail(401, "Your session has expired. Please sign in again.");
+    return saved;
+  });
   app.get("/api/auth/profile", async (req) => {
     const user = await auth.operator(req);
     return (

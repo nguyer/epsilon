@@ -269,7 +269,12 @@
   border-bottom: 1px solid var(--line);
 }
 
-.platform-app[data-appearance] .app-brand .hamburger-toggle.secondary {
+.platform-app[data-appearance]
+  .app-brand
+  :is(
+    .hamburger-toggle,
+    :where(.global-settings-toolbar) .app-settings-back
+  ).secondary {
   background: var(--control);
   color: var(--ink);
   border: 1px solid var(--line);

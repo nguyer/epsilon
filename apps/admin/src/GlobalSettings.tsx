@@ -1,3 +1,5 @@
+import { AccentColorPicker } from "./AccentColorPicker";
+import { defaultAccent, useAccountAppearance } from "./appearance";
 import { useLayoutEffect, useRef, useState } from "react";
 import { AccountPassword, AccountProfile } from "./AccountProfile";
 import { useCurrentUser } from "./auth";
@@ -8,7 +10,7 @@ import { LoginLogoSettings, ServiceVisibilitySettings } from "./ServerSettings";
 import { ServerLocationSettings } from "./ServerLocationSettings";
 import { ServiceArchivingSettings } from "./ServiceArchivingSettings";
 import { useSidebar } from "./Sidebar";
-import { SettingsView } from "./SettingsView";
+import { SettingsAppearance, SettingsView } from "./SettingsView";
 import { settingsSections, type SettingsSection } from "./settings-navigation";
 import { globalSettingsApp, openAppRoute, writeRoute } from "./routes";
 
@@ -102,6 +104,7 @@ export function GlobalSettings({ route }: { route: string }) {
           : {
               profile: <AccountProfile />,
               password: <AccountPassword />,
+              appearance: <AccountAppearanceSettings />,
               preferences: (
                 <>
                   <LanguageSettings system={false} />
@@ -114,5 +117,31 @@ export function GlobalSettings({ route }: { route: string }) {
             }
       }
     />
+  );
+}
+
+function AccountAppearanceSettings() {
+  const display = useAccountAppearance();
+  return (
+    <div className="app-settings-group">
+      <SettingsAppearance
+        value={display.theme}
+        disabled={display.disabled}
+        change={(theme) => {
+          if (theme !== "epsilon") void display.change({ theme });
+        }}
+      />
+      <AccentColorPicker
+        color={display.accentColor}
+        defaultColor={defaultAccent(display.appearance)}
+        disabled={display.disabled}
+        change={(accentColor) => display.change({ accentColor })}
+      />
+      {display.error && (
+        <p className="error" role="alert">
+          {display.error}
+        </p>
+      )}
+    </div>
   );
 }

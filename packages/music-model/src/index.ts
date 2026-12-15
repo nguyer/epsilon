@@ -176,6 +176,19 @@ export const chartArrangementChoicePatch = chartArrangementChoicesInput.refine(
 export type ChartArrangementChoices = z.infer<
   typeof chartArrangementChoicesInput
 >;
+export const accountAppearancePreferences = z.strictObject({
+  theme: z.enum(["light", "dark", "system"]),
+  accentColor: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .nullable(),
+});
+export const accountAppearancePatch = accountAppearancePreferences
+  .partial()
+  .refine((patch) => Object.values(patch).some((value) => value !== undefined));
+export type AccountAppearancePreferences = z.infer<
+  typeof accountAppearancePreferences
+>;
 export const chartDisplayPreferences = z.strictObject({
   showAlbumArt: z.boolean(),
   accentColor: z

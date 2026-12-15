@@ -107,6 +107,65 @@ test(
       assert.equal(operations.statusCode, 200);
       assert.equal(operations.headers["cache-control"], "no-store");
       assert.ok(operations.json().memory.rss > 0);
+      const appearancePath = "/api/auth/appearance";
+      assert.equal((await call("GET", appearancePath)).statusCode, 401);
+      assert.deepEqual(
+        await ok("GET", appearancePath, undefined, login.token),
+        {
+          theme: "system",
+          accentColor: null,
+        },
+      );
+      assert.deepEqual(
+        await ok("PATCH", appearancePath, { theme: "dark" }, login.token),
+        {
+          theme: "dark",
+          accentColor: null,
+        },
+      );
+      assert.deepEqual(
+        await ok(
+          "PATCH",
+          appearancePath,
+          { accentColor: "#71C1FF" },
+          login.token,
+        ),
+        {
+          theme: "dark",
+          accentColor: "#71c1ff",
+        },
+      );
+      assert.deepEqual(
+        await ok("GET", appearancePath, undefined, second.token),
+        {
+          theme: "dark",
+          accentColor: "#71c1ff",
+        },
+      );
+      assert.deepEqual(
+        await ok("GET", appearancePath, undefined, admin.token),
+        {
+          theme: "system",
+          accentColor: null,
+        },
+      );
+      assert.equal(
+        (await call("PATCH", appearancePath, { theme: "epsilon" }, login.token))
+          .statusCode,
+        400,
+      );
+      assert.equal(
+        (
+          await call(
+            "PATCH",
+            appearancePath,
+            { accentColor: "green" },
+            login.token,
+          )
+        ).statusCode,
+        400,
+      );
+
       const token = login.token,
         hash = (v: string) => createHash("sha256").update(v).digest("hex");
       for (const path of ["/api/auth/profile", "/api/auth/profile/photo"])

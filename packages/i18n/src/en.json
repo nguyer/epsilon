@@ -1434,5 +1434,7 @@
   "UTC offset": "UTC offset",
   "Choose a time zone": "Choose a time zone",
   "Search time zones": "Search time zones",
-  "No matching time zones": "No matching time zones"
+  "No matching time zones": "No matching time zones",
+  "Follow system": "Follow system",
+  "Follow εpsilon": "Follow εpsilon"
 }

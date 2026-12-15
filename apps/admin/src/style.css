@@ -92,7 +92,7 @@
 }
 input[type="range"] {
   padding: 6px 0;
-  accent-color: #245c4d;
+  accent-color: var(--cue, #245c4d);
 }
 .resource-row {
   padding: 12px 0;
@@ -223,7 +223,7 @@ select {
 input:focus,
 textarea:focus,
 select:focus {
-  outline: 2px solid #8bbba6;
+  outline: 2px solid var(--cue, #8bbba6);
 }
 nav {
   display: grid;
@@ -653,7 +653,7 @@ label > input[type="checkbox"]:not(:where([data-square-checkbox])) {
   margin-inline-start: auto;
 }
 input[type="checkbox"]:not(:where([data-square-checkbox])):checked {
-  --toggle-thumb: var(--toggle-on-thumb, #fff);
+  --toggle-thumb: var(--on-cue, var(--toggle-on-thumb, #fff));
   background-color: var(--cue, #245c4d);
   border-color: var(--cue, #245c4d);
   background-position: calc(100% - 3px) center;
