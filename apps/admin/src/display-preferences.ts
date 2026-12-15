@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { readBooleanSetting } from "./browser-setting";
 import {
+  accountAppearancePreferences,
+  type AccountAppearancePreferences,
   chartDisplayPreferences,
   type ChartDisplayPreferences,
 } from "@church/music-model";
@@ -28,6 +30,16 @@ function legacyShowAlbumArt(userId: string) {
   } catch {
     return true;
   }
+}
+
+const account: DisplayConfiguration<AccountAppearancePreferences> = {
+  path: "/auth/appearance",
+  cachePrefix: "epsilon.account.appearance:",
+  schema: accountAppearancePreferences,
+  defaults: () => ({ theme: "system", accentColor: null }),
+};
+export function useAccountDisplayPreferences(userId: string, offline: boolean) {
+  return useDisplayPreferences(userId, offline, account);
 }
 
 const charts: DisplayConfiguration<ChartDisplayPreferences> = {
@@ -69,14 +81,18 @@ function useDisplayPreferences<T>(
       return defaults(userId);
     }
   }, [defaults, key, schema, userId]);
-  const [preferences, setPreferences] = useState(readCached);
+  const [entry, setEntry] = useState(() => ({
+    key,
+    preferences: readCached(),
+  }));
+  const preferences = entry.key === key ? entry.preferences : readCached();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   const update = useCallback(
     (saved: T) => {
-      setPreferences(saved);
+      setEntry({ key, preferences: saved });
       try {
         localStorage.setItem(key, JSON.stringify(saved));
       } catch {}
@@ -85,7 +101,7 @@ function useDisplayPreferences<T>(
   );
 
   useEffect(() => {
-    setPreferences(readCached());
+    setEntry({ key, preferences: readCached() });
     if (offline) return;
     const controller = new AbortController();
     setLoading(true);
@@ -106,7 +122,7 @@ function useDisplayPreferences<T>(
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [offline, path, readCached, schema, update]);
+  }, [key, offline, path, readCached, schema, update]);
 
   async function change(patch: Partial<T>) {
     if (offline || loading || saving) return false;
@@ -132,7 +148,7 @@ function useDisplayPreferences<T>(
   return {
     ...preferences,
     change,
-    disabled: offline || loading || saving,
+    disabled: offline || loading || saving || entry.key !== key,
     error,
   };
 }

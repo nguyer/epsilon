@@ -178,18 +178,18 @@
   min-height: var(--arrangement-action-size, 40px);
   flex: 0 0 var(--arrangement-action-size, 40px);
   padding: 8px;
-  background: #f7f7f5;
-  border-color: #b9b9b4;
-  color: #474747;
+  background: var(--control);
+  border-color: var(--line);
+  color: var(--muted);
 }
 .platform-app[data-appearance]
   button.library-options-icon.secondary:not(:disabled):is(
     :hover,
     [data-pointer-hover]
   ):not(:where([data-input-modality="touch"] *)) {
-  background: #e5e5e1;
-  border-color: #777;
-  color: #171717;
+  background: var(--panel);
+  border-color: var(--muted);
+  color: var(--ink);
 }
 
 .songs-content .resource-row {
@@ -381,7 +381,7 @@
   tr:is(:hover, :has([data-pointer-hover])):not(
     :where([data-input-modality="touch"] *)
   ) {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  background: var(--table-row-hover);
 }
 .song-library-cover-link {
   display: inline-flex;
@@ -555,7 +555,7 @@
   tr:has(.song-history-link):is(:hover, :has([data-pointer-hover])):not(
     :where([data-input-modality="touch"] *)
   ) {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  background: var(--table-row-hover);
 }
 
 .song-history-pagination {

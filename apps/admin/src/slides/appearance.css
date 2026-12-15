@@ -23,8 +23,9 @@ html:has(.slides-console[data-appearance="light"]) {
   --line: #b9b9b4;
   --ink: #171717;
   --muted: #565650;
-  --cue: #996400;
-  --cue-fill: #fff0c9;
+  --cue: var(--light-accent);
+  --on-cue: #fff;
+  --cue-fill: color-mix(in srgb, var(--cue) 14%, var(--surface));
   --live: #bc1826;
   background: var(--surface);
   color: var(--ink);
@@ -32,13 +33,14 @@ html:has(.slides-console[data-appearance="light"]) {
 }
 .slides-app[data-appearance="dark"] {
   --surface: #000;
-  --panel: #090909;
-  --control: #151515;
-  --line: #414141;
+  --panel: var(--dark-panel);
+  --control: var(--dark-control);
+  --line: var(--dark-line);
   --ink: #f3f3ef;
   --muted: #aaa;
-  --cue: #ffb900;
-  --cue-fill: #2c2106;
+  --cue: var(--dark-accent);
+  --on-cue: #171717;
+  --cue-fill: color-mix(in srgb, var(--cue) 18%, var(--surface));
   --live: #ff4857;
   color-scheme: dark;
 }

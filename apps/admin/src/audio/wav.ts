@@ -27,15 +27,17 @@ export async function audioRange(
   end: number,
   signal: AbortSignal,
   priority: AudioPriority = "playback",
+  cacheOnly = false,
 ) {
   return new DataView(
-    await audioCache.range(resource, start, end, signal, priority),
+    await audioCache.range(resource, start, end, signal, priority, cacheOnly),
   );
 }
 export async function openWav(
   resource: Resource,
   signal: AbortSignal,
   priority: AudioPriority = "playback",
+  cacheOnly = false,
 ): Promise<WavInfo> {
   if (resource.bytes < 44)
     throw new Error(tr("Invalid WAV: {v0}.", { v0: resource.name }));
@@ -45,6 +47,7 @@ export async function openWav(
     Math.min(resource.bytes, 64 * 1024) - 1,
     signal,
     priority,
+    cacheOnly,
   );
   const read = (start: number, end: number) =>
     end < header.byteLength
@@ -55,7 +58,7 @@ export async function openWav(
             end - start + 1,
           ),
         )
-      : audioRange(resource, start, end, signal, priority);
+      : audioRange(resource, start, end, signal, priority, cacheOnly);
   if (!["RIFF", "RF64"].includes(tag(header, 0)) || tag(header, 8) !== "WAVE")
     throw new Error(
       tr("Unsupported WAV container: {v0}. Export PCM or floating-point WAV.", {
@@ -148,38 +151,50 @@ export async function wavBuffer(
   end: number,
   signal: AbortSignal,
   priority: AudioPriority = "playback",
+  options?: { cacheOnly?: boolean; wrapStart?: boolean; wrapEnd?: boolean },
 ) {
   const first = Math.max(0, Math.round(start * info.sampleRate)),
     last = Math.min(info.frames, Math.round(end * info.sampleRate));
   if (last <= first) return null;
-  // Guard the short overlap plus the resampling filter on both sides.
+  // At a repeat the same circular samples feed both sides of the overlap.
   const guard = chunkGuardFrames(info.sampleRate);
-  const readFirst = Math.max(0, first - guard),
-    readLast = Math.min(info.frames, last + guard);
+  const readFirst = options?.wrapStart
+    ? first - guard
+    : Math.max(0, first - guard);
+  const readLast = options?.wrapEnd
+    ? last + guard
+    : Math.min(info.frames, last + guard);
   const key = `${audioCache.namespace}:${resource.id}:${resource.bytes}:${info.sampleRate}:${info.channels}:${info.format}:${info.bits}:${info.dataOffset}:${readFirst}:${readLast}`;
+  const offset = start - readFirst / info.sampleRate;
   const cached = decodedAudio.get(key);
   if (cached) {
     signal.throwIfAborted();
-    return { buffer: cached, offset: start - readFirst / info.sampleRate };
+    return { buffer: cached, offset };
   }
-  const data = await audioRange(
-    resource,
-    info.dataOffset + readFirst * info.blockAlign,
-    info.dataOffset + readLast * info.blockAlign - 1,
-    signal,
-    priority,
-  );
-  signal.throwIfAborted();
-  const channels = await decodePcm(data.buffer as ArrayBuffer, info, signal);
-  signal.throwIfAborted();
   const buffer = context.createBuffer(
     info.channels,
     readLast - readFirst,
     info.sampleRate,
   );
-  channels.forEach((samples, channel) =>
-    buffer.getChannelData(channel).set(samples),
-  );
+  for (let cursor = readFirst; cursor < readLast;) {
+    const source = ((cursor % info.frames) + info.frames) % info.frames;
+    const count = Math.min(info.frames - source, readLast - cursor);
+    const data = await audioRange(
+      resource,
+      info.dataOffset + source * info.blockAlign,
+      info.dataOffset + (source + count) * info.blockAlign - 1,
+      signal,
+      priority,
+      options?.cacheOnly,
+    );
+    signal.throwIfAborted();
+    const channels = await decodePcm(data.buffer as ArrayBuffer, info, signal);
+    signal.throwIfAborted();
+    channels.forEach((samples, channel) =>
+      buffer.getChannelData(channel).set(samples, cursor - readFirst),
+    );
+    cursor += count;
+  }
   decodedAudio.put(key, buffer);
-  return { buffer, offset: start - readFirst / info.sampleRate };
+  return { buffer, offset };
 }

@@ -220,6 +220,14 @@
   user-select: none;
   -webkit-user-select: none;
 }
+.platform-app[data-appearance="dark"]
+  .media-file-row:not(.media-selected, .media-drop-over):is(
+    :hover,
+    :has([data-pointer-hover]),
+    [data-pointer-hover]
+  ):not(:where([data-input-modality="touch"] *)) {
+  background: var(--table-row-hover);
+}
 .media-file-row.media-selected {
   background: var(--cue-fill, #e2eee8);
 }

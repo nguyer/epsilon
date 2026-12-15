@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "./api";
 import { StaffingIndicator } from "./StaffingIndicator";
 import { AppIcon } from "./AppIcon";
+import { appHref, followAppLink } from "./routes";
 import { t as tr, getLanguage } from "./i18n";
 import type { AssignmentStatus } from "@church/planning-model";
 import "./staffing.css";
@@ -121,7 +122,15 @@ export function MyAssignments() {
                     ? tr("Declined")
                     : tr("Unconfirmed")}
               </span>
-              <h3>{assignment.serviceTitle}</h3>
+              <h3>
+                <a
+                  className="assignment-service-link"
+                  href={appHref("/plans/services/" + assignment.serviceId)}
+                  onClick={(event) => followAppLink(event, false)}
+                >
+                  {assignment.serviceTitle}
+                </a>
+              </h3>
             </div>
             <div>
               <p>

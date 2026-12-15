@@ -1,3 +1,10 @@
+import {
+  accentStyle,
+  defaultAccent,
+  resolveTheme,
+  useAccountAppearance,
+  useWorkspaceTheme,
+} from "../appearance";
 import { t as tr } from "../i18n";
 import { downloadPracticeChart } from "../offline/download";
 import { OfflineServiceSettings } from "../offline/OfflineServices";
@@ -12,7 +19,6 @@ import {
 import { isConnectionError, reportOffline } from "../offline/account";
 import {
   useBrowserBoolean,
-  chartsLightModeKey,
   chartsLyricsOnlyKey,
   chartsTracksKey,
 } from "../browser-setting";
@@ -59,7 +65,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
 } from "react";
 import type { ServiceDetail, ServicePlan } from "@church/planning-model";
 import type { Song } from "@church/music-model";
@@ -174,10 +179,17 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     chartsTracksKey,
     true,
   );
-  const [lightMode, setLightMode] = useBrowserBoolean(
-    chartsLightModeKey,
-    false,
+  const theme = useWorkspaceTheme("charts");
+  const accountAppearance = useAccountAppearance();
+  const appearance = resolveTheme(
+    theme.mode,
+    accountAppearance.system,
+    accountAppearance.appearance,
   );
+  const inheritAccent = theme.mode === "epsilon";
+  const accent = inheritAccent
+    ? accountAppearance.accentColor
+    : display.accentColor;
   const [lyricsOnly, setLyricsOnly] = useBrowserBoolean(
     chartsLyricsOnlyKey,
     false,
@@ -252,6 +264,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       ]
     : serviceSongs;
   const item = queue[index];
+  const nextItem = queue[index + 1];
   const routeSelection = () => ({
     item: plan ? currentPage.current.itemId : undefined,
     arrangement: practice?.arrangementId,
@@ -359,6 +372,11 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     (a) => a.id === item?.arrangementId,
   );
   const activeKey = item?.scheduledKey ?? arrangement?.musicalKey;
+  const nextPadKey =
+    nextItem?.scheduledKey ??
+    neighbors[nextItem?.id ?? ""]?.arrangements.find(
+      ({ id }) => id === nextItem?.arrangementId,
+    )?.musicalKey;
   const [mixerExpanded, setMixerExpanded] = useState(false);
   const [mixerTab, setMixerTab] = useState<ChartMixerControls["tab"]>("track");
   const emptyMixerId = useId();
@@ -367,6 +385,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     song: item?.id,
     arrangementId: item?.arrangementId ?? undefined,
     musicalKey: activeKey,
+    next:
+      nextItem?.arrangementId && nextPadKey
+        ? { arrangementId: nextItem.arrangementId, musicalKey: nextPadKey }
+        : undefined,
     playbackEnabled,
     offline: cacheOnly,
     savedAudio,
@@ -781,7 +803,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   useChartAction("next-song", () => {
     if (!annotations.enabled) navigate(index + 1);
   });
-  const nextItem = queue[index + 1];
   const nextTrack = nextItem?.arrangementId
     ? preferences.choices[nextItem.arrangementId]?.track
     : undefined;
@@ -984,13 +1005,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   return (
     <div
       className="musician-app"
-      data-custom-accent={display.accentColor ? "true" : undefined}
+      data-custom-accent={accent ? "true" : undefined}
       data-chords-use-accent={display.chordsUseAccentColor}
-      style={
-        display.accentColor
-          ? ({ "--cue": display.accentColor } as CSSProperties)
-          : undefined
-      }
+      style={accentStyle(accent)}
     >
       <PedalCompatibilityInput />
       <header className="musician-top" inert={settings} aria-hidden={settings}>
@@ -1408,8 +1425,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           display: (
             <div className="app-settings-group">
               <SettingsAppearance
-                value={lightMode ? "light" : "dark"}
-                change={(value) => setLightMode(value === "light")}
+                value={theme.mode}
+                change={theme.change}
+                followEpsilon
               />
               <label className="app-setting-check">
                 <input
@@ -1440,9 +1458,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 {tr("Show album art")}
               </label>
               <AccentColorPicker
-                color={display.accentColor}
-                defaultColor={lightMode ? "#245c4d" : "#ffb900"}
-                disabled={display.disabled}
+                color={accent}
+                defaultColor={defaultAccent(appearance)}
+                disabled={display.disabled || inheritAccent}
                 change={(accentColor) => display.change({ accentColor })}
               />
               <label className="app-setting-check">
@@ -1458,6 +1476,13 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 />
                 {tr("Chords use accent color")}
               </label>
+              {!theme.saved && (
+                <p role="status">
+                  {tr(
+                    "Applied for this session. This browser could not save your preference.",
+                  )}
+                </p>
+              )}
               {display.error && (
                 <p className="error" role="alert">
                   {display.error}

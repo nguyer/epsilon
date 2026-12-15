@@ -71,11 +71,16 @@ import type {
 import { openSlidesChannel, applyLive, applySnapshot } from "./channel";
 import "./slides.css";
 import "./appearance.css";
-import { readAppearance, saveAppearance, type Appearance } from "./appearance";
+import {
+  accentStyle,
+  defaultAccent,
+  resolveTheme,
+  useAccountAppearance,
+  useWorkspaceTheme,
+} from "../appearance";
 import { Sidebar, SidebarLevels, SidebarBack, useSidebar } from "../Sidebar";
 import { useKeepAwake } from "../useKeepAwake";
 import { useSlidesDisplayPreferences } from "../display-preferences";
-import type { CSSProperties } from "react";
 import { SlidesSettings } from "./SlidesSettings";
 import { useOutputAutosave } from "./useOutputAutosave";
 import { useSettingsNavigation } from "../settings-navigation";
@@ -453,22 +458,18 @@ export function SlidesApp({
     Boolean(routeId("slides")),
   );
   const keepAwake = useKeepAwake("slides");
-  const [appearance, setAppearance] = useState<Appearance>(() => {
-    try {
-      return readAppearance(window.localStorage);
-    } catch {
-      return "dark";
-    }
-  });
-  const [appearanceSaved, setAppearanceSaved] = useState(true);
-  function changeAppearance(value: Appearance) {
-    setAppearance(value);
-    try {
-      setAppearanceSaved(saveAppearance(window.localStorage, value));
-    } catch {
-      setAppearanceSaved(false);
-    }
-  }
+  const theme = useWorkspaceTheme("slides");
+  const accountAppearance = useAccountAppearance();
+  const appearance = resolveTheme(
+    theme.mode,
+    accountAppearance.system,
+    accountAppearance.appearance,
+  );
+  const inheritAccent = theme.mode === "epsilon";
+  const accent = inheritAccent
+    ? (accountAppearance.accentColor ??
+      defaultAccent(accountAppearance.appearance))
+    : display.accentColor;
   const [adding, setAdding] = useState<{
     id: string;
     revision: number;
@@ -1477,12 +1478,8 @@ export function SlidesApp({
     <div
       className="slides-app slides-console"
       data-appearance={appearance}
-      data-custom-accent={display.accentColor ? "true" : undefined}
-      style={
-        display.accentColor
-          ? ({ "--cue": display.accentColor } as CSSProperties)
-          : undefined
-      }
+      data-custom-accent={accent ? "true" : undefined}
+      style={accentStyle(accent)}
     >
       <div
         className="slides-controller"
@@ -2115,8 +2112,10 @@ export function SlidesApp({
         navigation={settingsNav}
         keepAwake={keepAwake}
         appearance={appearance}
-        change={changeAppearance}
-        saved={appearanceSaved}
+        theme={theme}
+        inheritedAccent={
+          inheritAccent ? accountAppearance.accentColor : undefined
+        }
         display={display}
         outputEditor={outputEditor}
         beforeLeave={leaveDraft}

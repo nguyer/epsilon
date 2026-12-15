@@ -32,22 +32,45 @@
           /\/(audience|confidence)\/?$/.test(location.pathname)
             ? "true"
             : "false";
-        let dark =
-          app === "charts" ||
-          app === "slides" ||
-          /\/(audience|confidence)\/?$/.test(location.pathname);
+        const system =
+          typeof matchMedia !== "undefined" &&
+          matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+        let account = system;
+        let theme = app === "charts" || app === "slides" ? "dark" : system;
         try {
-          if (
-            app === "slides" &&
-            !/\/(audience|confidence)\/?$/.test(location.pathname)
-          )
-            dark = localStorage.getItem("church.slides.appearance") !== "light";
+          const user = JSON.parse(
+            localStorage.getItem("epsilon.offline.account.v1") || "null",
+          );
+          const preferences =
+            user &&
+            JSON.parse(
+              localStorage.getItem("epsilon.account.appearance:" + user.id) ||
+                "null",
+            );
+          if (preferences?.theme === "dark" || preferences?.theme === "light")
+            account = preferences.theme;
           if (app === "charts")
-            dark = localStorage.getItem("church.charts.lightMode") !== "true";
+            theme =
+              localStorage.getItem("church.charts.appearance") ||
+              (localStorage.getItem("church.charts.lightMode") === "true"
+                ? "light"
+                : "dark");
+          else if (app === "slides")
+            theme = localStorage.getItem("church.slides.appearance") || "dark";
+          else theme = account;
         } catch {}
-        document.documentElement.dataset.bootAppearance = dark
-          ? "dark"
-          : "light";
+        document.documentElement.dataset.bootAppearance =
+          document.documentElement.dataset.bootOutput === "true"
+            ? "dark"
+            : theme === "epsilon"
+              ? account
+              : theme === "system"
+                ? system
+                : theme === "light"
+                  ? "light"
+                  : "dark";
         document.documentElement.dataset.bootSlides =
           app === "slides" ? "true" : "false";
       })();
@@ -58,11 +81,12 @@
         --boot-panel: #e5e5e1;
         --boot-line: #b9b9b4;
         background: var(--boot-bg);
+        color-scheme: light;
       }
       html[data-boot-appearance="dark"] {
         --boot-bg: #000;
-        --boot-panel: #090909;
-        --boot-line: #414141;
+        --boot-panel: #161616;
+        --boot-line: #484848;
         color-scheme: dark;
       }
       body {

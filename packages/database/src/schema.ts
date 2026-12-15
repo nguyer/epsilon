@@ -279,6 +279,11 @@ export const slideOperators = pgTable(
     chartsShowAlbumArt: boolean("charts_show_album_art")
       .notNull()
       .default(true),
+    appearanceTheme: text("appearance_theme")
+      .$type<"light" | "dark" | "system">()
+      .notNull()
+      .default("system"),
+    appearanceAccentColor: text("appearance_accent_color"),
     slidesAccentColor: text("slides_accent_color"),
     chartsAccentColor: text("charts_accent_color"),
     chartsChordsUseAccentColor: boolean("charts_chords_use_accent_color")
@@ -297,6 +302,10 @@ export const slideOperators = pgTable(
     check(
       "user_photo_valid",
       sql`(${t.photoData} is null and ${t.photoVersion} is null) or (${t.photoData} is not null and ${t.photoVersion} is not null and octet_length(${t.photoData}) between 1 and 524288)`,
+    ),
+    check(
+      "user_appearance_theme",
+      sql`${t.appearanceTheme} in ('light', 'dark', 'system')`,
     ),
     check(
       "user_language_supported",

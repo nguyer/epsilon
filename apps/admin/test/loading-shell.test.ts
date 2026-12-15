@@ -6,8 +6,8 @@ const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const bootstrap = /<script>([\s\S]*?)<\/script>/.exec(html)![1];
 function boot(
   pathname: string,
-  appearance: string | null = null,
-  blocked = false,
+  storage: Record<string, string> = {},
+  { blocked = false, dark = false } = {},
 ) {
   const document = {
     title: "",
@@ -16,10 +16,11 @@ function boot(
   runInNewContext(bootstrap, {
     document,
     location: { pathname },
+    matchMedia: () => ({ matches: dark }),
     localStorage: {
-      getItem() {
+      getItem(key: string) {
         if (blocked) throw new Error("Blocked");
-        return appearance;
+        return storage[key] ?? null;
       },
     },
   });
@@ -36,14 +37,46 @@ test("app titles are set before loading JavaScript application modules", () => {
   assert.equal(boot("/").title, "εpsilon");
 });
 test("loading shell respects Slides appearance, public black outputs and blocked storage", () => {
-  assert.equal(boot("/slides/services/test", "dark").bootAppearance, "dark");
-  assert.equal(boot("/slides", "light").bootAppearance, "light");
-  assert.equal(boot("/slides", "dark", true).bootAppearance, "dark");
-  assert.equal(boot("/songs", "dark").bootAppearance, "light");
+  const account = {
+    "epsilon.offline.account.v1": JSON.stringify({ id: "test" }),
+    "epsilon.account.appearance:test": JSON.stringify({ theme: "light" }),
+  };
+  assert.equal(
+    boot("/slides/services/test", { "church.slides.appearance": "dark" })
+      .bootAppearance,
+    "dark",
+  );
+  assert.equal(
+    boot("/slides", { "church.slides.appearance": "light" }).bootAppearance,
+    "light",
+  );
+  assert.equal(boot("/slides", {}, { blocked: true }).bootAppearance, "dark");
+  assert.equal(boot("/songs", {}, { dark: true }).bootAppearance, "dark");
+  assert.equal(boot("/songs", account, { dark: true }).bootAppearance, "light");
   assert.equal(boot("/slides").bootAppearance, "dark");
   assert.equal(boot("/charts").bootAppearance, "dark");
-  assert.equal(boot("/charts", "true").bootAppearance, "light");
-  assert.equal(boot("/charts", "true", true).bootAppearance, "dark");
+  assert.equal(
+    boot("/charts", { "church.charts.lightMode": "true" }).bootAppearance,
+    "light",
+  );
+  assert.equal(
+    boot("/charts", { "church.charts.appearance": "system" }, { dark: false })
+      .bootAppearance,
+    "light",
+  );
+  assert.equal(
+    boot(
+      "/slides",
+      { ...account, "church.slides.appearance": "epsilon" },
+      { dark: true },
+    ).bootAppearance,
+    "light",
+  );
+  assert.equal(
+    boot("/charts", { "church.charts.lightMode": "true" }, { blocked: true })
+      .bootAppearance,
+    "dark",
+  );
   for (const output of ["audience", "confidence"]) {
     const state = boot(`/slides/services/test/${output}`);
     assert.equal(state.bootAppearance, "dark");

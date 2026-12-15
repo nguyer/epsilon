@@ -4,7 +4,7 @@ import { routeId, writeRoute } from "./routes";
 export const settingsSections = {
   charts: ["display", "audio", "pedals", "offline"],
   slides: ["display", "audio", "outputs", "offline"],
-  account: ["profile", "password", "preferences"],
+  account: ["profile", "password", "appearance", "preferences"],
   settings: ["appearance", "data-management", "language-location"],
 } as const;
 export type SettingsApp = keyof typeof settingsSections;

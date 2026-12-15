@@ -40,7 +40,7 @@
   --staffing-action-size: 40px;
   position: relative;
   container-type: inline-size;
-  background: var(--control);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--ui-radius);
   padding: 0 var(--staffing-group-inset);
@@ -282,6 +282,7 @@
   justify-content: start;
   padding: 18px;
   border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
   background: var(--panel);
   gap: 14px;
   min-width: 0;
@@ -310,6 +311,14 @@
   min-width: 0;
   overflow-wrap: anywhere;
   margin: 0;
+}
+.assignment-service-link {
+  text-decoration: none;
+}
+.assignment-service-link:is(:hover, [data-pointer-hover], :focus-visible):not(
+    :where([data-input-modality="touch"] *)
+  ) {
+  text-decoration: underline;
 }
 .assignment-card-header > .assignment-card-status {
   flex: 0 0 auto;

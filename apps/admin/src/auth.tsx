@@ -19,7 +19,15 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useBrowserBoolean, chartsLightModeKey } from "./browser-setting";
+import {
+  AccountAppearanceContext,
+  accentStyle,
+  resolveTheme,
+  useSystemAppearance,
+  useWorkspaceTheme,
+  type Appearance,
+} from "./appearance";
+import { useAccountDisplayPreferences } from "./display-preferences";
 import { trackInputModality } from "./input-modality";
 import { trackControlPress } from "./control-press";
 import { setAudioCacheUser } from "./audio/range-cache";
@@ -27,7 +35,6 @@ import "./signin.css";
 import { api } from "./api";
 import { SidebarProvider } from "./Sidebar";
 import { LoadingShell } from "./LoadingShell";
-import { readAppearance } from "./slides/appearance";
 import { AccountToolbar, AppBrand } from "./AppHeader";
 import { canAccess, type CurrentUser } from "./access";
 export { canAccess } from "./access";
@@ -103,7 +110,16 @@ export function AuthGate({
   useLanguage();
   const path = pathname.split("/")[1] || "";
   const workspaceApp = workspacePathname.split("/")[1] || "";
-  const [chartsLightMode] = useBrowserBoolean(chartsLightModeKey, false);
+  const system = useSystemAppearance();
+  const chartsTheme = useWorkspaceTheme("charts");
+  const slidesTheme = useWorkspaceTheme("slides");
+  const [lastAccountId] = useState(() => {
+    try {
+      return readOfflineAccount(localStorage)?.id ?? "";
+    } catch {
+      return "";
+    }
+  });
 
   useEffect(
     () =>
@@ -120,22 +136,34 @@ export function AuthGate({
     [hasLogo, setHasLogo] = useState(false),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const preferenceUser = user?.id ?? (loaded ? "" : lastAccountId);
+  const preferences = useAccountDisplayPreferences(
+    preferenceUser,
+    offline || !user,
+  );
+  const accountAppearance = resolveTheme(preferences.theme, system, system);
+  const currentAppearance = resolveTheme(
+    workspaceApp === "charts"
+      ? chartsTheme.mode
+      : workspaceApp === "slides"
+        ? slidesTheme.mode
+        : preferences.theme,
+    system,
+    accountAppearance,
+  );
+  const customAccent =
+    (workspaceApp === "charts" && chartsTheme.mode !== "epsilon") ||
+    (workspaceApp === "slides" && slidesTheme.mode !== "epsilon")
+      ? null
+      : preferences.accentColor;
   const publicOutput =
     /^\/slides\/services\/[^/]+\/(audience|confidence)\/?$/.test(pathname);
   useLayoutEffect(() => {
     const { dataset } = document.documentElement;
     dataset.bootOutput = String(publicOutput);
     dataset.bootSlides = String(path === "slides");
-    dataset.bootAppearance = publicOutput
-      ? "dark"
-      : path === "charts"
-        ? chartsLightMode
-          ? "light"
-          : "dark"
-        : path === "slides"
-          ? readAppearance({ getItem: (key) => localStorage.getItem(key) })
-          : "light";
-  }, [chartsLightMode, path, publicOutput]);
+    dataset.bootAppearance = publicOutput ? "dark" : currentAppearance;
+  }, [currentAppearance, path, publicOutput]);
   useEffect(() => {
     if (publicOutput) {
       const controller = new AbortController();
@@ -298,7 +326,10 @@ export function AuthGate({
   if (!loaded) return <LoadingShell />;
   if (!user)
     return (
-      <div className="signin-page">
+      <div
+        className="signin-page platform-app"
+        data-appearance={currentAppearance}
+      >
         <main className="people-signin">
           {hasLogo && <SignInLogo />}
           <h1>{setup ? tr("Create your Admin account") : tr("Sign in")}</h1>
@@ -374,69 +405,74 @@ export function AuthGate({
         </main>
       </div>
     );
-  if (user.mustChangePassword) return <RequiredPasswordChange />;
+  if (user.mustChangePassword)
+    return <RequiredPasswordChange appearance={currentAppearance} />;
   const allowed =
     path === "" ||
     path === "account" ||
     (path === "settings" ? user.userType === "Admin" : canAccess(user, path));
   return (
     <Auth.Provider value={user}>
-      <OfflineSession.Provider value={offline}>
-        <SidebarProvider key={workspaceApp} app={workspaceApp}>
-          <div
-            key={user.id}
-            className="platform-app"
-            data-appearance={
-              workspaceApp === "charts" && !chartsLightMode ? "dark" : "light"
-            }
-          >
-            {offline && !supportsOfflineRoute("/" + path) ? (
-              <main className="content">
-                <h1>{tr("εpsilon is offline")}</h1>
-                <p>
-                  {tr(
-                    "You can open saved services in Charts or Slides while offline.",
-                  )}
-                </p>
-                {canAccess(user, "charts") && (
+      <AccountAppearanceContext.Provider
+        value={{ ...preferences, appearance: accountAppearance, system }}
+      >
+        <OfflineSession.Provider value={offline}>
+          <SidebarProvider key={workspaceApp} app={workspaceApp}>
+            <div
+              key={user.id}
+              className="platform-app"
+              data-appearance={currentAppearance}
+              data-custom-accent={customAccent ? "true" : undefined}
+              style={accentStyle(customAccent)}
+            >
+              {offline && !supportsOfflineRoute("/" + path) ? (
+                <main className="content">
+                  <h1>{tr("εpsilon is offline")}</h1>
                   <p>
-                    <a
-                      href={appHref("/charts")}
-                      onClick={(event) => followAppLink(event, offline)}
-                    >
-                      {tr("Open Charts")}
-                    </a>
+                    {tr(
+                      "You can open saved services in Charts or Slides while offline.",
+                    )}
                   </p>
-                )}
-                {canAccess(user, "slides") && (
-                  <p>
-                    <a
-                      href={appHref("/slides")}
-                      onClick={(event) => followAppLink(event, offline)}
-                    >
-                      {tr("Open Slides")}
-                    </a>
-                  </p>
-                )}
-              </main>
-            ) : allowed ? (
-              children
-            ) : (
-              <>
-                <header>
-                  <AppBrand app="home" title={tr("Access unavailable")} />
-                  <AccountToolbar />
-                </header>
-                <p className="content">
-                  {tr(
-                    "Your account does not have access to this app. Choose an available app, or ask an Admin for access.",
+                  {canAccess(user, "charts") && (
+                    <p>
+                      <a
+                        href={appHref("/charts")}
+                        onClick={(event) => followAppLink(event, offline)}
+                      >
+                        {tr("Open Charts")}
+                      </a>
+                    </p>
                   )}
-                </p>
-              </>
-            )}
-          </div>
-        </SidebarProvider>
-      </OfflineSession.Provider>
+                  {canAccess(user, "slides") && (
+                    <p>
+                      <a
+                        href={appHref("/slides")}
+                        onClick={(event) => followAppLink(event, offline)}
+                      >
+                        {tr("Open Slides")}
+                      </a>
+                    </p>
+                  )}
+                </main>
+              ) : allowed ? (
+                children
+              ) : (
+                <>
+                  <header>
+                    <AppBrand app="home" title={tr("Access unavailable")} />
+                    <AccountToolbar />
+                  </header>
+                  <p className="content">
+                    {tr(
+                      "Your account does not have access to this app. Choose an available app, or ask an Admin for access.",
+                    )}
+                  </p>
+                </>
+              )}
+            </div>
+          </SidebarProvider>
+        </OfflineSession.Provider>
+      </AccountAppearanceContext.Provider>
     </Auth.Provider>
   );
 }
@@ -447,7 +483,7 @@ function SignInLogo() {
   );
 }
 
-function RequiredPasswordChange() {
+function RequiredPasswordChange({ appearance }: { appearance: Appearance }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [hasLogo, setHasLogo] = useState(false);
@@ -466,7 +502,7 @@ function RequiredPasswordChange() {
     return () => controller.abort();
   }, []);
   return (
-    <div className="signin-page">
+    <div className="signin-page platform-app" data-appearance={appearance}>
       <main className="people-signin">
         {hasLogo && <SignInLogo />}
         <h1>{tr("Change your password to continue.")}</h1>

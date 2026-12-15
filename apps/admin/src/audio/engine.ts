@@ -1,5 +1,5 @@
 import { t as tr } from "../i18n";
-import { fadeToSilence, restoreCueGain } from "./cue-fade";
+import { afterCueFade, fadeToSilence, restoreCueGain } from "./cue-fade";
 import {
   padCrossfadeIn,
   padEnvelope,
@@ -17,7 +17,8 @@ import {
   type OutputRoute,
 } from "@church/music-model";
 import { playbackRoute, routeValue } from "./routing";
-import { audioCache } from "./range-cache";
+import { audioCache, type AudioPriority } from "./range-cache";
+import { decodedAudio } from "./decoded-cache";
 import { isWav, streamTiming } from "./preparation";
 import { openWav, wavBuffer, type WavInfo, type WavChunk } from "./wav";
 export type { OutputRoute } from "@church/music-model";
@@ -38,8 +39,8 @@ type Track = {
   wav?: WavInfo;
   resource: Resource;
   duration: number;
-  gain: GainNode;
-  volume: number;
+  fader: GainNode;
+  gate: GainNode;
   muted: boolean;
   splitter: ChannelSplitterNode;
   mono: GainNode;
@@ -48,6 +49,18 @@ type LevelMeter = {
   source: GainNode;
   splitter: ChannelSplitterNode;
   channels: { analyser: AnalyserNode; samples: Float32Array<ArrayBuffer> }[];
+};
+type PadPlaybackCue = {
+  seconds: number;
+  eased: boolean;
+  hasOutgoingPad?: () => boolean;
+  started?: (when: number) => void;
+  failed?: (error: string) => void;
+};
+type StreamChunk = {
+  start: number;
+  end: number;
+  buffers: Map<string, WavChunk>;
 };
 /** All sources share one local audio clock, start time and seek offset. */
 export class RehearsalEngine {
@@ -72,6 +85,8 @@ export class RehearsalEngine {
   private disposed = false;
   private looping = false;
   private loopEnvelope?: PadEnvelope;
+  private cancelLoopRelease?: () => void;
+  private streamCacheOnly = false;
   playing = false;
   duration = 0;
   buffering = false;
@@ -85,7 +100,7 @@ export class RehearsalEngine {
   private chunkSeconds = 2;
   private prepared: {
     offset: number;
-    chunks: { start: number; end: number; buffers: Map<string, WavChunk> }[];
+    chunks: StreamChunk[];
   } | null = null;
   get outputContext() {
     return this.context;
@@ -144,15 +159,49 @@ export class RehearsalEngine {
     resources: Resource[],
     signal: AbortSignal,
     progress: (count: number) => void,
-    looping?: { cacheOnly?: boolean },
+    looping?: {
+      cacheOnly?: boolean;
+      priority?: AudioPriority;
+      maxDecodedMiB?: number;
+    },
   ) {
     const loop = looping !== undefined;
     this.looping = loop;
     if (resources.length > 32)
       throw new Error(tr("Playback supports up to 32 stems per arrangement."));
+    this.streamCacheOnly = looping?.cacheOnly ?? false;
+    const priority = looping?.priority ?? "playback";
+    const wavs = resources.filter(isWav);
+    const headers = new Map<string, WavInfo>();
+    if (!loop || wavs.length === resources.length) {
+      let nextHeader = 0;
+      try {
+        const scans = await Promise.allSettled(
+          Array.from({ length: Math.min(4, wavs.length) }, async () => {
+            while (nextHeader < wavs.length) {
+              const resource = wavs[nextHeader++];
+              signal.throwIfAborted();
+              headers.set(
+                resource.id,
+                await openWav(resource, signal, priority, this.streamCacheOnly),
+              );
+            }
+          }),
+        );
+        const failure = scans.find((scan) => scan.status === "rejected");
+        if (failure) throw failure.reason;
+      } catch (error) {
+        if (!loop) throw error;
+        signal.throwIfAborted();
+        headers.clear();
+      }
+      // Native looping is cheaper for clips short enough to fit in one chunk.
+      if (loop && ![...headers.values()].some(({ duration }) => duration >= 1))
+        headers.clear();
+    }
     if (
       resources
-        .filter((r) => loop || !isWav(r))
+        .filter(({ id }) => !headers.has(id))
         .reduce((sum, r) => sum + r.bytes, 0) >
       250 * 1024 * 1024
     )
@@ -163,36 +212,35 @@ export class RehearsalEngine {
             : "Compressed audio exceeds the 250 MB loading limit. Use PCM WAV stems for large arrangements.",
         ),
       );
-    const decodedBudget = !loop && resources.some(isWav) ? 128 : 512;
-    const wavs = loop ? [] : resources.filter(isWav),
-      headers = new Map<string, WavInfo>();
-    let nextHeader = 0;
-    await Promise.all(
-      Array.from({ length: Math.min(4, wavs.length) }, async () => {
-        while (nextHeader < wavs.length) {
-          const resource = wavs[nextHeader++];
-          signal.throwIfAborted();
-          headers.set(resource.id, await openWav(resource, signal));
-        }
-      }),
-    );
+    const decodedBudget =
+      looping?.maxDecodedMiB ?? (!loop && headers.size > 0 ? 128 : 512);
     let memory = 0;
     for (const resource of resources) {
       signal.throwIfAborted();
-      let buffer: AudioBuffer | undefined, wav: WavInfo | undefined;
-      if (!loop && isWav(resource)) wav = headers.get(resource.id)!;
-      else {
+      const wav = headers.get(resource.id);
+      let buffer: AudioBuffer | undefined;
+      if (!wav) {
         try {
-          buffer = await this.context.decodeAudioData(
-            await audioCache.range(
-              resource,
-              0,
-              resource.bytes - 1,
-              signal,
-              "playback",
-              looping?.cacheOnly,
-            ),
-          );
+          const namespace = audioCache.namespace;
+          const cacheKey = loop
+            ? `${namespace}:pad:${resource.id}:${resource.bytes}:${this.context.sampleRate}`
+            : undefined;
+          buffer = cacheKey ? decodedAudio.get(cacheKey) : undefined;
+          if (!buffer) {
+            buffer = await this.context.decodeAudioData(
+              await audioCache.range(
+                resource,
+                0,
+                resource.bytes - 1,
+                signal,
+                looping?.priority ?? "playback",
+                looping?.cacheOnly,
+              ),
+            );
+            signal.throwIfAborted();
+            if (cacheKey && namespace === audioCache.namespace)
+              decodedAudio.put(cacheKey, buffer);
+          }
         } catch (error) {
           signal.throwIfAborted();
           throw new Error(
@@ -216,24 +264,26 @@ export class RehearsalEngine {
       signal.throwIfAborted();
       if (this.disposed) throw new Error(tr("Player closed"));
       const duration = wav?.duration ?? buffer!.duration;
-      const gain = this.context.createGain();
-      gain.channelCount = 2;
-      gain.channelCountMode = "explicit";
-      gain.channelInterpretation = "speakers";
+      const fader = this.context.createGain();
+      fader.channelCount = 2;
+      fader.channelCountMode = "explicit";
+      fader.channelInterpretation = "speakers";
+      const gate = this.context.createGain();
+      fader.connect(gate);
       const splitter = this.context.createChannelSplitter(2);
       const mono = this.context.createGain();
       mono.channelCount = 1;
       mono.channelCountMode = "explicit";
       mono.channelInterpretation = "speakers";
-      gain.connect(splitter);
-      gain.connect(mono);
+      gate.connect(splitter);
+      gate.connect(mono);
       this.tracks.set(resource.id, {
         buffer,
         wav,
         resource,
         duration,
-        gain,
-        volume: 1,
+        fader,
+        gate,
         muted: false,
         splitter,
         mono,
@@ -248,7 +298,7 @@ export class RehearsalEngine {
       progress(this.tracks.size);
     }
     if (!this.duration) throw new Error(tr("No playable audio found"));
-    if (loop) {
+    if (loop && !this.streaming) {
       // Every layer repeats on the same sample. Short exports get silence to
       // the end of the longest layer, so they cannot drift on later repeats.
       const tracks = [...this.tracks.values()];
@@ -289,7 +339,7 @@ export class RehearsalEngine {
     this.chunkSeconds = timing.chunk;
     this.streamWindow = timing.window;
     // A complete local copy needs less startup runway than an internet stream.
-    const saved = (await audioCache.status()).files;
+    const saved = loop ? [] : (await audioCache.status()).files;
     const local = resources
       .filter(isWav)
       .every((resource) =>
@@ -301,30 +351,31 @@ export class RehearsalEngine {
             file.savedBlocks === file.blocks,
         ),
       );
-    this.startupWindow = local
-      ? Math.min(timing.window, Math.max(4, timing.chunk * 2))
-      : timing.window;
+    this.startupWindow =
+      local || loop
+        ? Math.min(timing.window, Math.max(4, timing.chunk * 2))
+        : timing.window;
     if (this.streaming) {
-      const chunks = await this.prepareWindow(0, signal);
+      const chunks = await this.prepareWindow(0, signal, priority);
       signal.throwIfAborted();
       if (this.disposed) throw new Error(tr("Player closed"));
       this.prepared = { offset: 0, chunks };
     }
   }
-  get position() {
-    return Math.min(
-      this.duration,
-      this.playing
-        ? this.offset + Math.max(0, this.context.currentTime - this.startedAt)
-        : this.offset,
+  private get streamPosition() {
+    return (
+      this.offset +
+      (this.playing
+        ? Math.max(0, this.context.currentTime - this.startedAt)
+        : 0)
     );
   }
-  async play(loopCue?: {
-    seconds: number;
-    eased: boolean;
-    hasOutgoingPad?: () => boolean;
-    started?: (when: number) => void;
-  }) {
+  get position() {
+    return this.looping && this.duration
+      ? this.streamPosition % this.duration
+      : Math.min(this.duration, this.streamPosition);
+  }
+  async play(loopCue?: PadPlaybackCue) {
     if (this.playing || this.buffering || !this.duration || this.disposed)
       return;
     const command = ++this.command;
@@ -341,21 +392,14 @@ export class RehearsalEngine {
     if (!loopCue) restoreCueGain(this.cueGain.gain, this.context.currentTime);
     if (this.offset >= this.duration) this.offset = 0;
     if (this.streaming) {
-      await this.playStream(command);
+      await this.playStream(command, loopCue);
       return;
     }
     const when = this.context.currentTime + 0.08;
     this.startedAt = when;
     this.playing = true;
     try {
-      if (loopCue) {
-        const { seconds, eased, hasOutgoingPad } = loopCue;
-        this.setLoopEnvelope(
-          hasOutgoingPad?.()
-            ? padCrossfadeIn(when, seconds, eased)
-            : padEnvelope(0, 1, when, seconds, eased),
-        );
-      }
+      this.startLoopFade(when, loopCue);
       this.startBufferedTracks(when, command);
       loopCue?.started?.(when);
     } catch (error) {
@@ -363,13 +407,22 @@ export class RehearsalEngine {
       throw error;
     }
   }
+  private startLoopFade(when: number, cue?: PadPlaybackCue) {
+    if (!cue) return;
+    const { seconds, eased } = cue;
+    this.setLoopEnvelope(
+      cue.hasOutgoingPad?.()
+        ? padCrossfadeIn(when, seconds, eased)
+        : padEnvelope(0, 1, when, seconds, eased),
+    );
+  }
   private startBufferedTracks(when: number, command: number) {
     for (const track of this.tracks.values()) {
       if (track.wav || this.offset >= track.duration) continue;
       const source = this.context.createBufferSource();
       source.buffer = track.buffer!;
       source.loop = this.looping;
-      source.connect(track.gain);
+      source.connect(track.fader);
       source.onended = () => {
         source.disconnect();
         if (command === this.command && track.duration === this.duration) {
@@ -385,6 +438,8 @@ export class RehearsalEngine {
   }
   pause() {
     this.stopTones();
+    this.cancelLoopRelease?.();
+    this.cancelLoopRelease = undefined;
     this.offset = this.position;
     this.playing = false;
     this.buffering = false;
@@ -433,6 +488,14 @@ export class RehearsalEngine {
     gain.setValueAtTime(current, now);
     if (at > now && seconds) gain.linearRampToValueAtTime(from, at);
     this.setLoopEnvelope(padEnvelope(from, 0, at, seconds, eased));
+    if (this.streaming) {
+      // A chunk may end during the fade. Keep queuing until the bus is silent.
+      this.cancelLoopRelease = afterCueFade(this.context, at + seconds, () => {
+        this.pause();
+        dispose();
+      });
+      return;
+    }
     for (const source of this.sources) source.stop(at + seconds);
     this.sources[0].onended = () => {
       this.playing = false;
@@ -453,7 +516,38 @@ export class RehearsalEngine {
     this.offset = Math.max(0, Math.min(this.duration, seconds));
     if (wasPlaying && this.offset < this.duration) await this.play();
   }
-  private async prepareChunk(start: number, end: number, signal: AbortSignal) {
+  private chunkBounds(timelineStart: number) {
+    if (!this.looping)
+      return {
+        cycle: 0,
+        start: timelineStart,
+        end: Math.min(this.duration, timelineStart + this.chunkSeconds),
+      };
+    const cycle = Math.floor((timelineStart + 1e-8) / this.duration);
+    const position = timelineStart - cycle * this.duration;
+    const start = position < 1e-8 ? 0 : position;
+    // Equal chunks avoid a very short final fragment at the loop boundary.
+    const slice = this.duration / Math.ceil(this.duration / this.chunkSeconds);
+    const end = start + slice;
+    return {
+      cycle,
+      start,
+      end: end > this.duration - 1e-8 ? this.duration : end,
+    };
+  }
+  private wrapsTrack(track: Track) {
+    return (
+      this.looping &&
+      track.wav &&
+      Math.abs(track.duration - this.duration) < 0.5 / track.wav.sampleRate
+    );
+  }
+  private async prepareChunk(
+    timelineStart: number,
+    signal: AbortSignal,
+    priority: AudioPriority = "playback",
+  ): Promise<StreamChunk> {
+    const { cycle, start, end } = this.chunkBounds(timelineStart);
     const entries = [...this.tracks.entries()].filter(
       ([, track]) => track.wav && start < track.duration,
     );
@@ -464,6 +558,7 @@ export class RehearsalEngine {
         while (next < entries.length) {
           signal.throwIfAborted();
           const [id, track] = entries[next++];
+          const wrap = this.wrapsTrack(track);
           const buffer = await wavBuffer(
             this.context,
             track.resource,
@@ -471,36 +566,45 @@ export class RehearsalEngine {
             start,
             Math.min(end, track.duration),
             signal,
+            priority,
+            {
+              cacheOnly: this.streamCacheOnly,
+              wrapStart: !!wrap && cycle > 0 && start === 0,
+              wrapEnd: !!wrap && end >= this.duration,
+            },
           );
           if (buffer) buffers.set(id, buffer);
         }
       }),
     );
-    return buffers;
+    return { start: timelineStart, end: cycle * this.duration + end, buffers };
   }
-  private scheduleChunk(
-    buffers: Map<string, WavChunk>,
-    start: number,
-    end: number,
-    when: number,
-    command: number,
-  ) {
+  private scheduleChunk(chunk: StreamChunk, command: number) {
+    const { cycle, start, end } = this.chunkBounds(chunk.start);
+    const when = this.startedAt + (chunk.start - this.offset);
     for (const [id, track] of this.tracks) {
       if (!track.wav || start >= track.duration) continue;
-      const chunk = buffers.get(id);
-      if (!chunk)
+      const samples = chunk.buffers.get(id);
+      // A short final per-stem fragment may round to zero source samples.
+      if (
+        !samples &&
+        Math.round(start * track.wav.sampleRate) >= track.wav.frames
+      )
+        continue;
+      if (!samples)
         throw new Error(
           tr("Audio is missing for {v0}.", { v0: track.resource.name }),
         );
+      const wrap = this.wrapsTrack(track);
       const scheduled = connectWavChunk(
         this.context,
-        chunk,
+        samples,
         start,
         Math.min(end, track.duration),
         when,
-        this.offset,
-        track.duration,
-        track.gain,
+        cycle === 0 ? this.offset : wrap ? -1 : 0,
+        wrap ? Infinity : track.duration,
+        track.fader,
       );
       const source = scheduled.source;
       this.sourceEnvelopes.set(source, scheduled.envelope);
@@ -511,6 +615,7 @@ export class RehearsalEngine {
         const index = this.sources.indexOf(source);
         if (index >= 0) this.sources.splice(index, 1);
         if (
+          !this.looping &&
           command === this.command &&
           end >= this.duration &&
           track.duration === this.duration
@@ -524,35 +629,31 @@ export class RehearsalEngine {
       this.sources.push(source);
       source.start(scheduled.readWhen);
     }
-    this.queuedUntil = end;
+    this.queuedUntil = chunk.end;
   }
-  private async prepareWindow(offset: number, signal: AbortSignal) {
-    const prepared: {
-      start: number;
-      end: number;
-      buffers: Map<string, WavChunk>;
-    }[] = [];
-    for (
-      let start = offset;
-      start < Math.min(this.duration, offset + this.startupWindow);
-      start += this.chunkSeconds
-    ) {
-      const end = Math.min(this.duration, start + this.chunkSeconds);
-      prepared.push({
-        start,
-        end,
-        buffers: await this.prepareChunk(start, end, signal),
-      });
+  private async prepareWindow(
+    offset: number,
+    signal: AbortSignal,
+    priority: AudioPriority = "playback",
+  ) {
+    const prepared: StreamChunk[] = [];
+    const limit = this.looping
+      ? offset + this.startupWindow
+      : Math.min(this.duration, offset + this.startupWindow);
+    for (let start = offset; start < limit;) {
+      const chunk = await this.prepareChunk(start, signal, priority);
+      prepared.push(chunk);
+      start = chunk.end;
     }
     return prepared;
   }
-  private async playStream(command: number) {
+  private async playStream(command: number, cue?: PadPlaybackCue) {
     this.buffering = true;
     const controller = new AbortController();
     this.streamAbort = controller;
     try {
       const warmed = this.prepared;
-      this.prepared = null;
+      if (!this.looping) this.prepared = null;
       const prepared =
         warmed?.offset === this.offset
           ? warmed.chunks
@@ -561,87 +662,94 @@ export class RehearsalEngine {
       this.startedAt = this.context.currentTime + 0.15;
       this.playing = true;
       this.buffering = false;
+      this.startLoopFade(this.startedAt, cue);
       this.startBufferedTracks(this.startedAt, command);
-      for (const chunk of prepared)
-        this.scheduleChunk(
-          chunk.buffers,
-          chunk.start,
-          chunk.end,
-          this.startedAt + (chunk.start - this.offset),
-          command,
-        );
+      for (const chunk of prepared) this.scheduleChunk(chunk, command);
       this.streamTimer = setInterval(
-        () => this.streamTick(command, controller),
+        () => this.streamTick(command, controller, cue),
         250,
       );
+      cue?.started?.(this.startedAt);
     } catch (error) {
       if (command !== this.command || this.disposed) return;
       this.pause();
       throw error;
     }
   }
-  private streamTick(command: number, controller: AbortController) {
+  private streamTick(
+    command: number,
+    controller: AbortController,
+    cue?: PadPlaybackCue,
+  ) {
     if (command !== this.command || !this.playing) return;
-    const remaining = this.queuedUntil - this.position;
-    if (this.queuedUntil < this.duration && remaining < 0.12) {
+    const remaining = this.queuedUntil - this.streamPosition;
+    const needsChunks = this.looping || this.queuedUntil < this.duration;
+    if (needsChunks && remaining < 0.12) {
       const resumeAt = Math.min(this.position, this.queuedUntil);
       this.pause();
       this.offset = resumeAt;
       this.runtimeError = tr(
         "Playback stopped because the audio buffer ran out. Check the connection and press Play to buffer and resume all stems together.",
       );
+      cue?.failed?.(this.runtimeError);
       return;
     }
     if (
       this.streamPending ||
-      this.queuedUntil >= this.duration ||
+      !needsChunks ||
       remaining >= this.streamWindow - this.chunkSeconds
     )
       return;
     this.streamPending = true;
-    const start = this.queuedUntil,
-      end = Math.min(this.duration, start + this.chunkSeconds);
-    void this.prepareChunk(start, end, controller.signal)
-      .then((buffers) => {
+    void this.prepareChunk(this.queuedUntil, controller.signal)
+      .then((chunk) => {
         if (command !== this.command || !this.playing) return;
-        const when = this.startedAt + (start - this.offset);
+        const when = this.startedAt + (chunk.start - this.offset);
         if (when < this.context.currentTime + 0.05)
           throw new Error(
             tr("Audio arrived too late for synchronized playback."),
           );
-        this.scheduleChunk(buffers, start, end, when, command);
+        this.scheduleChunk(chunk, command);
       })
       .catch((error) => {
-        if (command !== this.command || this.disposed) return;
+        if (command !== this.command || !this.playing) return;
         this.pause();
         this.runtimeError = tr(
           "Playback stopped: {v0} Press Play to buffer and resume all stems together.",
           { v0: (error as Error).message },
         );
+        cue?.failed?.(this.runtimeError);
       })
       .finally(() => {
-        if (command === this.command) this.streamPending = false;
+        if (command !== this.command) return;
+        this.streamPending = false;
+        if (this.looping) this.streamTick(command, controller, cue);
       });
   }
   setTrack(id: string, volume: number, muted: boolean) {
     const track = this.tracks.get(id);
     if (!track) return;
-    track.volume = Math.max(
+    const level = Math.max(
       0,
       Math.min(maxMixerGain, Number.isFinite(volume) ? volume : 0),
     );
+    track.fader.gain.setTargetAtTime(level, this.context.currentTime, 0.01);
     track.muted = muted;
-    this.updateTrackGain(id, track);
+    this.updateTrackGate(id, track);
   }
   setSoloTracks(ids: Iterable<string>) {
     this.soloTracks = new Set([...ids].filter((id) => this.tracks.has(id)));
-    for (const [id, track] of this.tracks) this.updateTrackGain(id, track);
+    for (const [id, track] of this.tracks) this.updateTrackGate(id, track);
   }
-  private updateTrackGain(id: string, track: Track) {
-    const audible =
-      !track.muted && (!this.soloTracks.size || this.soloTracks.has(id));
-    track.gain.gain.setTargetAtTime(
-      audible ? track.volume : 0,
+  isTrackMuted(id: string) {
+    return (
+      this.tracks.get(id)?.muted === true ||
+      (this.soloTracks.size > 0 && !this.soloTracks.has(id))
+    );
+  }
+  private updateTrackGate(id: string, track: Track) {
+    track.gate.gain.setTargetAtTime(
+      this.isTrackMuted(id) ? 0 : 1,
       this.context.currentTime,
       0.01,
     );
@@ -804,10 +912,10 @@ export class RehearsalEngine {
       });
       this.meters.set(id, { source, splitter, channels: readers });
     };
-    for (const [id, track] of this.tracks) attach(id, track.gain, 2);
+    for (const [id, track] of this.tracks) attach(id, track.fader, 2);
     attach("master", this.master, this.outputChannels);
   }
-  /** Post-fader sample peak across every channel; never downmix opposite phases. */
+  /** Sample peak across all channels, after the fader and before stem mute. */
   meterPeak(id = "master") {
     if (!this.playing || this.context.state !== "running") return 0;
     let peak = 0;
@@ -876,7 +984,8 @@ export class RehearsalEngine {
     this.prepared = null;
     this.setMetering(false);
     this.tracks.forEach((track) => {
-      track.gain.disconnect();
+      track.fader.disconnect();
+      track.gate.disconnect();
       track.splitter.disconnect();
       track.mono.disconnect();
     });

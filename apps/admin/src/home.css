@@ -42,7 +42,6 @@
   flex: 0 1 150px;
   min-height: 164px;
   padding: 24px 12px;
-  color: var(--cue);
   border: 1px solid transparent;
   border-radius: var(--ui-radius);
   text-decoration: none;
@@ -55,19 +54,8 @@
   font-size: 18px;
   font-weight: 500;
 }
-.platform-app[data-appearance]
-  .home-app:any-link:is(:hover, [data-pointer-hover]):not(
-    :where([data-input-modality="touch"] *)
-  ) {
-  background: var(--panel);
-  border-color: var(--line);
-}
-.home-app:focus-visible:not(:where([data-input-modality="touch"] *)) {
-  outline: 2px solid var(--cue);
-  outline-offset: 4px;
-}
 .home-wordmark {
-  color: #deded8;
+  color: color-mix(in srgb, var(--ink) 9%, var(--surface));
   font-size: clamp(60px, 13vw, 180px);
   font-weight: 200;
   line-height: 1;
@@ -136,7 +124,7 @@
     width: 36px;
     height: 36px;
   }
-  .epsilon-home:has(.dashboard-assignments) .home-app span {
+  .home-app span {
     font-size: 16px;
   }
 }
@@ -155,7 +143,7 @@
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-  .epsilon-home:has(.dashboard-assignments) .home-app span {
+  .home-app span {
     font-size: 14px;
   }
 }

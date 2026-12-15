@@ -42,7 +42,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 0 12px;
+  padding-inline: 12px;
 }
 .musician-toolbar {
   display: flex;
@@ -207,11 +207,14 @@
 }
 .musician-audio {
   flex-shrink: 0;
-  background: #fff;
-  border-top: 1px solid #b7c9bc;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
   --audio-dock-gutter: 12px;
   padding: 0 var(--audio-dock-gutter) env(safe-area-inset-bottom);
   position: relative;
+}
+.charts-main > .musician-audio {
+  z-index: 20;
 }
 .musician-audio .player {
   margin: 0;
@@ -284,10 +287,16 @@
   white-space: nowrap;
 }
 
-/* Charts uses the shared dark console palette. PDFs retain their original paper. */
-.platform-app[data-appearance="dark"] .musician-app {
-  background: var(--surface);
-  color: var(--ink);
+/* The reading surface and mixer have independent backgrounds. */
+.platform-app[data-appearance] .musician-app {
+  --chart-page-background: var(--surface);
+  background: var(--chart-page-background);
+}
+.platform-app[data-appearance="light"] .musician-app {
+  --chart-page-background: #fff;
+}
+.platform-app[data-appearance="dark"] .musician-app .player-mixer-panel {
+  --panel: #000;
 }
 .platform-app[data-appearance="dark"]
   .musician-app
@@ -312,6 +321,7 @@
     :where(
       .mixer-solo,
       .mixer-mute,
+      .chart-pad-toggle[aria-pressed="true"],
       .menu-item,
       .people-tabs *,
       .app-settings-menu > button
@@ -328,6 +338,7 @@
     :where(
       .mixer-solo,
       .mixer-mute,
+      .chart-pad-toggle[aria-pressed="true"],
       .menu-item,
       .people-tabs *,
       .app-settings-menu > button
@@ -370,7 +381,7 @@
   overflow: visible;
 }
 .musician-app .music-paper.chord-paper {
-  background: var(--surface);
+  background: var(--chart-page-background, var(--surface));
   color: var(--ink);
   box-shadow: none;
 }
@@ -821,11 +832,20 @@
   cursor: ns-resize;
   touch-action: none;
 }
+:is(
+    .platform-app[data-appearance="dark"] .musician-app,
+    .slides-app[data-appearance="dark"]
+  )
+  .player
+  .mixer-fader
+  input[type="range"] {
+  background-color: transparent;
+}
 .player .mixer-fader input::-webkit-slider-runnable-track {
   width: 5px;
   height: 100%;
-  background: #151817;
-  border: 1px solid #505653;
+  background: var(--fader-track, #151817);
+  border: 1px solid var(--fader-track-line, #505653);
   border-radius: 3px;
 }
 .player .mixer-fader input::-webkit-slider-thumb {
@@ -846,8 +866,8 @@
 }
 .player .mixer-fader input::-moz-range-track {
   width: 5px;
-  background: #151817;
-  border: 1px solid #505653;
+  background: var(--fader-track, #151817);
+  border: 1px solid var(--fader-track-line, #505653);
 }
 .player .mixer-fader input::-moz-range-thumb {
   width: 20px;
@@ -1030,15 +1050,18 @@
   margin: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid #444a46;
+  border: 1px solid var(--fader-track-line, #444a46);
   border-radius: 2px;
-  background: #101512;
+  background: var(--meter-trough, #101512);
   --meter-level: 0;
 }
 .player .mixer-level-fill {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to top, #29bb55 0 68%, #e4cd28 85%, #f03535 98%);
+  background: var(
+    --meter-gradient,
+    linear-gradient(to top, #29bb55 0 68%, #e4cd28 85%, #f03535 98%)
+  );
   clip-path: inset(calc((1 - var(--meter-level)) * 100%) 0 0 0);
 }
 .player .mixer-level-meter[data-clip="true"]::after {
@@ -1048,6 +1071,10 @@
   height: 5px;
   background: #ff2424;
   box-shadow: 0 0 5px #ff2424;
+}
+.player .mixer-level-meter[data-muted="true"] .mixer-level-fill,
+.player .mixer-level-meter[data-muted="true"]::after {
+  filter: grayscale(1);
 }
 .player .mixer-db-scale {
   position: relative;
@@ -1069,6 +1096,7 @@
     :where(
       .mixer-solo,
       .mixer-mute,
+      .chart-pad-toggle[aria-pressed="true"],
       .menu-item,
       .people-tabs *,
       .app-settings-menu > button
@@ -1171,6 +1199,10 @@
   pointer-events: none;
   transition: visibility 0s linear var(--mixer-motion-duration);
 }
+/* Keep the animated panel above the playback dock's fixed top border. */
+.charts-main > .musician-audio .player-mixer-viewport {
+  bottom: calc(100% + 1px);
+}
 .musician-player.expanded > .player-mixer-viewport {
   visibility: visible;
   pointer-events: auto;
@@ -1182,6 +1214,9 @@
   border-bottom: 1px solid var(--line, #39413e);
   transform: translateY(100%);
   transition: transform var(--mixer-motion-duration) var(--panel-ease-out);
+}
+.charts-main > .musician-audio .player-mixer-viewport .player-mixer-panel {
+  border-bottom: 0;
 }
 .musician-player.expanded .player-mixer-viewport .player-mixer-panel {
   transform: translateY(0);
@@ -1283,6 +1318,9 @@
 }
 
 .platform-app .player .mixer-reconnect {
+  --secondary-bg: var(--control);
+  --secondary-border: var(--line);
+  --secondary-ink: var(--ink);
   display: grid;
   place-items: center;
   min-height: 36px;
@@ -1731,20 +1769,22 @@
   border-color: var(--cue);
   box-shadow: inset 0 0 0 1px var(--cue);
 }
-.musician-app .chart-pad-toggle[data-fading="true"] {
-  animation: charts-pad-fade-pulse 1.6s ease-in-out infinite;
+.platform-app[data-appearance]
+  .musician-app
+  .charts-playback-bar
+  > .chart-pad-toggle[aria-pressed="true"] {
+  background: var(--control);
+  color: color-mix(in srgb, var(--cue) var(--pad-highlight, 100%), var(--ink));
+  border-color: color-mix(
+    in srgb,
+    var(--cue) var(--pad-highlight, 100%),
+    var(--line)
+  );
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--cue) var(--pad-highlight, 100%), transparent);
 }
-@keyframes charts-pad-fade-pulse {
-  50% {
-    color: var(--ink);
-    border-color: var(--line);
-    box-shadow: inset 0 0 0 1px transparent;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .musician-app .chart-pad-toggle[data-fading="true"] {
-    animation: none;
-  }
+.musician-player .charts-playback-bar > .chart-pad-toggle:enabled {
+  cursor: pointer;
 }
 .musician-player
   .charts-playback-bar[data-ready="false"]
@@ -1784,4 +1824,157 @@
 .pad-track-empty {
   margin: 12px;
   color: var(--muted);
+}
+
+:is(
+    .platform-app[data-appearance="light"] .musician-app,
+    .slides-app[data-appearance="light"]
+  )
+  .musician-audio {
+  --fader-track: #d4d4cf;
+  --fader-track-line: #a6a6a0;
+  --meter-trough: #e1e1dd;
+  --meter-gradient: linear-gradient(
+    to top,
+    #48ca73 0 68%,
+    #f0d34e 85%,
+    #f36a6a 98%
+  );
+}
+
+.platform-app[data-appearance] .charts-main > .musician-audio .player {
+  background: transparent;
+}
+
+:is(
+    .platform-app[data-appearance="light"] .musician-app,
+    .slides-app[data-appearance="light"]
+  )
+  .player
+  .mixer-track
+  .mixer-db-value {
+  background: var(--control);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:is(
+    .platform-app[data-appearance="light"] .musician-app,
+    .slides-app[data-appearance="light"]
+  )
+  .player
+  .mixer-track
+  :is(.mixer-mute, .mixer-solo)[aria-pressed="false"] {
+  background: var(--control);
+}
+:is(
+    .platform-app[data-appearance="light"] .musician-app,
+    .slides-app[data-appearance="light"]
+  )
+  .player
+  .mixer-track
+  .mixer-mute[aria-pressed="false"] {
+  color: #923540;
+}
+:is(
+    .platform-app[data-appearance="light"] .musician-app,
+    .slides-app[data-appearance="light"]
+  )
+  .player
+  .mixer-track
+  .mixer-solo[aria-pressed="false"] {
+  color: #77500c;
+}
+
+:is(
+    .platform-app[data-appearance="light"] .musician-app,
+    .slides-app[data-appearance="light"]
+  )
+  .charts-playback-bar
+  .player-seek
+  input {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: 0;
+  --seek-track: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--cue) 45%, var(--panel)) var(--playback-progress),
+    #c8c8c3 var(--playback-progress)
+  );
+}
+:is(
+    .platform-app[data-appearance="light"] .musician-app,
+    .slides-app[data-appearance="light"]
+  )
+  .charts-playback-bar
+  .player-seek
+  input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--seek-track);
+}
+:is(
+    .platform-app[data-appearance="light"] .musician-app,
+    .slides-app[data-appearance="light"]
+  )
+  .charts-playback-bar
+  .player-seek
+  input::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--seek-track);
+}
+:is(
+    .platform-app[data-appearance="light"] .musician-app,
+    .slides-app[data-appearance="light"]
+  )
+  .charts-playback-bar
+  .player-seek
+  input::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cue);
+}
+:is(
+    .platform-app[data-appearance="light"] .musician-app,
+    .slides-app[data-appearance="light"]
+  )
+  .charts-playback-bar
+  .player-seek
+  input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cue);
+}
+
+.platform-app[data-appearance]
+  :is(.musician-app, .slides-app)
+  .charts-playback-bar
+  :is(button:where(.charts-playback-bar > button), .charts-track-menu):not(
+    .chart-pad-toggle[aria-pressed="true"]
+  ) {
+  background: var(--control);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.platform-app[data-appearance]
+  :is(.musician-app, .slides-app)
+  .charts-playback-bar
+  :is(button:where(.charts-playback-bar > button), .charts-track-menu):not(
+    .chart-pad-toggle[aria-pressed="true"]
+  ):enabled:is(
+    :is(:hover, [data-pointer-hover]):not(
+      :where([data-input-modality="touch"] *)
+    ),
+    :active
+  ) {
+  border-color: var(--muted);
 }

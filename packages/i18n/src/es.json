@@ -1434,5 +1434,7 @@
   "UTC offset": "Desfase UTC",
   "Choose a time zone": "Selecciona una zona horaria",
   "Search time zones": "Buscar zonas horarias",
-  "No matching time zones": "No se encontraron zonas horarias"
+  "No matching time zones": "No se encontraron zonas horarias",
+  "Follow system": "Seguir el sistema",
+  "Follow εpsilon": "Seguir εpsilon"
 }
