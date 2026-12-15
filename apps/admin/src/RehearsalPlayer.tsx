@@ -556,6 +556,9 @@ export function RehearsalPlayer({
                           getLevel={() =>
                             engine.current?.meterPeak(stem.id) ?? 0
                           }
+                          getMuted={() =>
+                            engine.current?.isTrackMuted(stem.id) ?? false
+                          }
                           onChange={(volume) =>
                             changeTrack(stem.id, volume, track.muted)
                           }

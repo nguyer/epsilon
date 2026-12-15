@@ -14,20 +14,22 @@ export function VolumeFader({
   gain,
   onChange,
   getLevel,
+  getMuted,
   active = true,
 }: {
   name: string;
   gain: number;
   onChange: (gain: number) => void;
   getLevel?: () => number;
+  getMuted?: () => boolean;
   active?: boolean;
 }) {
   const [editing, setEditing] = useState(false),
     [draft, setDraft] = useState("");
   const cancelled = useRef(false);
   const meter = useRef<HTMLDivElement>(null);
-  const readLevel = useRef(getLevel);
-  readLevel.current = getLevel;
+  const readMeter = useRef({ getLevel, getMuted });
+  readMeter.current = { getLevel, getMuted };
   const gesture = useRef({ x: 0, y: 0, moved: false, lastTap: 0 });
   useEffect(() => {
     if (!active) return;
@@ -37,7 +39,7 @@ export function VolumeFader({
       clippedUntil = 0;
     const draw = (now: number) => {
       if (now - lastFrame >= 33) {
-        const peak = readLevel.current?.() ?? 0;
+        const peak = readMeter.current.getLevel?.() ?? 0;
         displayed = Math.max(
           peak,
           displayed * Math.pow(0.08, (now - lastFrame) / 1000),
@@ -50,6 +52,9 @@ export function VolumeFader({
               : 0;
           meter.current.style.setProperty("--meter-level", String(height));
           meter.current.dataset.clip = String(now < clippedUntil);
+          meter.current.dataset.muted = String(
+            readMeter.current.getMuted?.() ?? false,
+          );
         }
         lastFrame = now;
       }

@@ -38,8 +38,8 @@ type Track = {
   wav?: WavInfo;
   resource: Resource;
   duration: number;
-  gain: GainNode;
-  volume: number;
+  fader: GainNode;
+  gate: GainNode;
   muted: boolean;
   splitter: ChannelSplitterNode;
   mono: GainNode;
@@ -216,24 +216,26 @@ export class RehearsalEngine {
       signal.throwIfAborted();
       if (this.disposed) throw new Error(tr("Player closed"));
       const duration = wav?.duration ?? buffer!.duration;
-      const gain = this.context.createGain();
-      gain.channelCount = 2;
-      gain.channelCountMode = "explicit";
-      gain.channelInterpretation = "speakers";
+      const fader = this.context.createGain();
+      fader.channelCount = 2;
+      fader.channelCountMode = "explicit";
+      fader.channelInterpretation = "speakers";
+      const gate = this.context.createGain();
+      fader.connect(gate);
       const splitter = this.context.createChannelSplitter(2);
       const mono = this.context.createGain();
       mono.channelCount = 1;
       mono.channelCountMode = "explicit";
       mono.channelInterpretation = "speakers";
-      gain.connect(splitter);
-      gain.connect(mono);
+      gate.connect(splitter);
+      gate.connect(mono);
       this.tracks.set(resource.id, {
         buffer,
         wav,
         resource,
         duration,
-        gain,
-        volume: 1,
+        fader,
+        gate,
         muted: false,
         splitter,
         mono,
@@ -369,7 +371,7 @@ export class RehearsalEngine {
       const source = this.context.createBufferSource();
       source.buffer = track.buffer!;
       source.loop = this.looping;
-      source.connect(track.gain);
+      source.connect(track.fader);
       source.onended = () => {
         source.disconnect();
         if (command === this.command && track.duration === this.duration) {
@@ -500,7 +502,7 @@ export class RehearsalEngine {
         when,
         this.offset,
         track.duration,
-        track.gain,
+        track.fader,
       );
       const source = scheduled.source;
       this.sourceEnvelopes.set(source, scheduled.envelope);
@@ -626,22 +628,27 @@ export class RehearsalEngine {
   setTrack(id: string, volume: number, muted: boolean) {
     const track = this.tracks.get(id);
     if (!track) return;
-    track.volume = Math.max(
+    const level = Math.max(
       0,
       Math.min(maxMixerGain, Number.isFinite(volume) ? volume : 0),
     );
+    track.fader.gain.setTargetAtTime(level, this.context.currentTime, 0.01);
     track.muted = muted;
-    this.updateTrackGain(id, track);
+    this.updateTrackGate(id, track);
   }
   setSoloTracks(ids: Iterable<string>) {
     this.soloTracks = new Set([...ids].filter((id) => this.tracks.has(id)));
-    for (const [id, track] of this.tracks) this.updateTrackGain(id, track);
+    for (const [id, track] of this.tracks) this.updateTrackGate(id, track);
   }
-  private updateTrackGain(id: string, track: Track) {
-    const audible =
-      !track.muted && (!this.soloTracks.size || this.soloTracks.has(id));
-    track.gain.gain.setTargetAtTime(
-      audible ? track.volume : 0,
+  isTrackMuted(id: string) {
+    return (
+      this.tracks.get(id)?.muted === true ||
+      (this.soloTracks.size > 0 && !this.soloTracks.has(id))
+    );
+  }
+  private updateTrackGate(id: string, track: Track) {
+    track.gate.gain.setTargetAtTime(
+      this.isTrackMuted(id) ? 0 : 1,
       this.context.currentTime,
       0.01,
     );
@@ -804,10 +811,10 @@ export class RehearsalEngine {
       });
       this.meters.set(id, { source, splitter, channels: readers });
     };
-    for (const [id, track] of this.tracks) attach(id, track.gain, 2);
+    for (const [id, track] of this.tracks) attach(id, track.fader, 2);
     attach("master", this.master, this.outputChannels);
   }
-  /** Post-fader sample peak across every channel; never downmix opposite phases. */
+  /** Sample peak across all channels, after the fader and before stem mute. */
   meterPeak(id = "master") {
     if (!this.playing || this.context.state !== "running") return 0;
     let peak = 0;
@@ -876,7 +883,8 @@ export class RehearsalEngine {
     this.prepared = null;
     this.setMetering(false);
     this.tracks.forEach((track) => {
-      track.gain.disconnect();
+      track.fader.disconnect();
+      track.gate.disconnect();
       track.splitter.disconnect();
       track.mono.disconnect();
     });

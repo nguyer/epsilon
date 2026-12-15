@@ -385,11 +385,10 @@ export function useChartPads({
     button: (settings.enabled || active) && (
       <button
         type="button"
-        className="secondary chart-pad-toggle charts-tool-toggle"
+        className="secondary chart-pad-toggle"
         aria-label={playbackLabel}
         title={playbackLabel}
         aria-pressed={active}
-        data-active={active}
         data-fading={active && fading}
         aria-busy={loading}
         disabled={!active && !loading && !canStart}
@@ -488,6 +487,9 @@ export function useChartPads({
                   gain={mix?.volume ?? 1}
                   active={catalogOpen}
                   getLevel={() => peak(stem.id)}
+                  getMuted={() =>
+                    current.current?.player.isTrackMuted(stem.id) ?? false
+                  }
                   onChange={(volume) => editPart(stem.id, { volume })}
                 />
                 <label className="output-route" title={routeLabel(route)}>

@@ -224,7 +224,13 @@ test("solo isolates selected tracks without modifying their faders or mutes", as
         ([target]) => (target as FakeNode)?.kind === "splitter2",
       ),
   );
-  const levels = () => channels.map(({ gain }) => gain.value);
+  const faders = channels.map((gate) =>
+    context.nodes.find((node) =>
+      node.connections.some(([target]) => target === gate),
+    )!,
+  );
+  const levels = () =>
+    channels.map(({ gain }, index) => gain.value * faders[index].gain.value);
   try {
     engine.setTrack("0", 0.5, false);
     engine.setTrack("1", 0.75, false);
@@ -232,11 +238,13 @@ test("solo isolates selected tracks without modifying their faders or mutes", as
     assert.deepEqual(levels(), [0.5, 0]);
     engine.setTrack("1", 0.9, false);
     assert.deepEqual(levels(), [0.5, 0]);
+    assert.equal(faders[1].gain.value, 0.9);
     engine.setSoloTracks(["0", "1"]);
     assert.deepEqual(levels(), [0.5, 0.9]);
     engine.setTrack("0", 0.5, true);
     engine.setSoloTracks([]);
     assert.deepEqual(levels(), [0, 0.9]);
+    assert.equal(faders[0].gain.value, 0.5);
   } finally {
     engine.dispose();
     mock.restoreAll();
@@ -769,12 +777,15 @@ test("shared arrangement gain composes with personal master volume without chang
 test("dB fader boost reaches stem and master gains without clamping at unity; mute and shared level still apply", async () => {
   const { engine, context } = await loaded();
   const master = context.nodes.find((node) => node.kind === "gain")!;
-  const stem = context.nodes.find(
+  const gate = context.nodes.find(
     (node) =>
       node.kind === "gain" &&
       node.connections.some(
         (connection) => (connection[0] as FakeNode)?.kind === "splitter2",
       ),
+  )!;
+  const stem = context.nodes.find((node) =>
+    node.connections.some(([target]) => target === gate),
   )!;
   let masterGain = 0,
     stemGain = 0;
@@ -793,7 +804,8 @@ test("dB fader boost reaches stem and master gains without clamping at unity; mu
     engine.setArrangementLevel(-6);
     assert.ok(Math.abs(masterGain - boost * Math.pow(10, -6 / 20)) < 1e-12);
     engine.setTrack("0", boost, true);
-    assert.equal(stemGain, 0);
+    assert.equal(stemGain, boost);
+    assert.equal(gate.gain.value, 0);
     engine.setMaster(0);
     assert.equal(masterGain, 0);
   } finally {
@@ -805,19 +817,27 @@ test("dB fader boost reaches stem and master gains without clamping at unity; mu
 test("live meters preserve audio routing, read separate stereo/output channels, and release their branches when hidden", async () => {
   const { engine, context } = await loaded();
   const master = context.nodes.find((node) => node.kind === "gain")!;
-  const stem = context.nodes.find(
+  const gate = context.nodes.find(
     (node) =>
       node.kind === "gain" &&
       node.connections.some(
         (connection) => (connection[0] as FakeNode)?.kind === "splitter2",
       ),
   )!;
+  const stem = context.nodes.find((node) =>
+    node.connections.some(([target]) => target === gate),
+  )!;
+  const gateConnections = [...gate.connections];
   const masterConnections = [...master.connections],
     stemConnections = [...stem.connections];
   try {
     assert.equal(context.analysers.length, 0);
     engine.setMetering(true);
     assert.equal(context.analysers.length, 8); // Two channels per stem, four master outputs.
+    assert.deepEqual(gate.connections, gateConnections);
+    assert.equal(stem.connections[0][0], gate);
+    const tap = stem.connections[1][0] as FakeNode;
+    assert.equal(tap.connections[0][0], context.analysers[0]);
     engine.setMetering(true);
     assert.equal(context.analysers.length, 8);
     context.analysers[0].level = 0.7;
@@ -827,6 +847,19 @@ test("live meters preserve audio routing, read separate stereo/output channels, 
     await engine.play();
     assert.ok(Math.abs(engine.meterPeak("0") - 0.7) < 1e-6);
     assert.equal(engine.meterPeak(), 1.25);
+    engine.setTrack("0", 1, true);
+    assert.equal(engine.isTrackMuted("0"), true);
+    assert.equal(gate.gain.value, 0);
+    assert.ok(Math.abs(engine.meterPeak("0") - 0.7) < 1e-6);
+    engine.setTrack("0", 1, false);
+    engine.setSoloTracks(["1"]);
+    assert.equal(engine.isTrackMuted("0"), true);
+    assert.equal(engine.isTrackMuted("1"), false);
+    assert.equal(gate.gain.value, 0);
+    assert.ok(Math.abs(engine.meterPeak("0") - 0.7) < 1e-6);
+    engine.setSoloTracks([]);
+    assert.equal(engine.isTrackMuted("0"), false);
+    assert.equal(gate.gain.value, 1);
     engine.pause();
     assert.equal(engine.meterPeak(), 0);
     engine.setMetering(false);

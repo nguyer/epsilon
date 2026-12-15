@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { t as tr } from "./i18n";
 import { AppIcon } from "./AppIcon";
 import type { SaveState } from "./audio/preferences";
@@ -100,6 +100,15 @@ export function PlaybackBar({
           max={duration}
           step={0.1}
           value={position}
+          style={
+            dock
+              ? ({
+                  "--playback-progress": duration
+                    ? `${(position / duration) * 100}%`
+                    : "0%",
+                } as CSSProperties)
+              : undefined
+          }
           disabled={!ready || loading || working}
           onChange={(e) => seek?.(Number(e.target.value))}
         />

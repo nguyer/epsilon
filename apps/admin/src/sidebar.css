@@ -273,7 +273,7 @@
   .app-brand
   :is(
     .hamburger-toggle,
-    :where(.global-settings-toolbar) .app-settings-back
+    :where(.global-settings-toolbar, .musician-top) .app-settings-back
   ).secondary {
   background: var(--control);
   color: var(--ink);
