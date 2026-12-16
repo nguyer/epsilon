@@ -617,6 +617,43 @@
   filter: grayscale(1);
 }
 
+.service-pane-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 20px;
+}
+
+.service-pane-navigation > .workspace-back {
+  margin-bottom: 0;
+}
+
+.service-pane-neighbors {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.platform-app[data-appearance] .service-pane-neighbors button.secondary {
+  --secondary-bg: var(--control);
+  --secondary-border: var(--line);
+  --secondary-ink: var(--ink);
+  display: grid;
+  place-items: center;
+  inline-size: var(--button-min-height);
+  block-size: var(--button-min-height);
+  padding: 0;
+}
+
+.service-pane-neighbors button:disabled {
+  cursor: default;
+}
+
+.plan-archived-notice {
+  border-radius: var(--ui-radius);
+}
+
 .service-pane-actions {
   display: flex;
   flex-wrap: wrap;

@@ -4,7 +4,10 @@ import { useConfirmation } from "./Confirmation";
 import { ModalPresence } from "./slides/Modal";
 import { ServiceStaffing } from "./ServiceStaffing";
 import { StaffingIndicator } from "./StaffingIndicator";
-import { plannerServiceGroups } from "./planner-service-groups";
+import {
+  adjacentPlannerServices,
+  plannerServiceGroups,
+} from "./planner-service-groups";
 import { t as tr, getLanguage } from "./i18n";
 import {
   ServiceTypeFilterPopover,
@@ -224,6 +227,10 @@ export function ServicePlanner({
         past: [],
       }
     : plannerServiceGroups(visible);
+  const adjacent =
+    plan && !plan.isTemplate
+      ? adjacentPlannerServices(plans, plan, includeArchived)
+      : null;
   const activeTab = manageTypes
     ? "types"
     : viewTemplates
@@ -478,7 +485,40 @@ export function ServicePlanner({
             aria-busy={busy || loadingPlan}
             inert={loadingPlan}
           >
-            <WorkspaceBack label={listLabel} href={listRoute} />
+            <div className="service-pane-navigation">
+              <WorkspaceBack label={listLabel} href={listRoute} />
+              {adjacent && (
+                <div
+                  className="service-pane-neighbors"
+                  role="group"
+                  aria-label={listLabel}
+                >
+                  {(
+                    [
+                      ["previous", "Previous service", "back"],
+                      ["next", "Next service", "forward"],
+                    ] as const
+                  ).map(([direction, label, icon]) => {
+                    const target = adjacent[direction];
+                    return (
+                      <button
+                        key={direction}
+                        className="secondary"
+                        type="button"
+                        aria-label={tr(label)}
+                        title={tr(label)}
+                        disabled={busy || !catalogReady || !target}
+                        onClick={() =>
+                          target && openAppRoute(servicePath(target))
+                        }
+                      >
+                        <AppIcon name={icon} />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             {error && (
               <p className="error" role="alert">
                 {error}
@@ -553,7 +593,7 @@ export function ServicePlanner({
                   />
                 </div>
                 {plan.archivedAt && (
-                  <p className="device-banner">
+                  <p className="device-banner plan-archived-notice">
                     {plan.isTemplate
                       ? tr("Archived template. Restore it to make changes.")
                       : tr("Archived service. Restore it to make changes.")}

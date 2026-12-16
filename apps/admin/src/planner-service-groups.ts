@@ -11,3 +11,24 @@ export function plannerServiceGroups(
     past: groups.previous,
   };
 }
+
+export function adjacentPlannerServices(
+  services: ServicePlan[],
+  current: ServicePlan,
+  includeArchived: boolean,
+) {
+  if (!current.serviceDate) return { previous: undefined, next: undefined };
+  const visible = services.filter(
+    (service) =>
+      service.id !== current.id && (includeArchived || !service.archivedAt),
+  );
+  const { today, previous, upcoming } = groupServices(
+    [...visible, current],
+    current.serviceDate,
+  );
+  const index = today.findIndex((service) => service.id === current.id);
+  return {
+    previous: today[index - 1] ?? previous[0],
+    next: today[index + 1] ?? upcoming[0],
+  };
+}
