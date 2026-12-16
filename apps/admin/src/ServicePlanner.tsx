@@ -485,7 +485,7 @@ export function ServicePlanner({
             aria-busy={busy || loadingPlan}
             inert={loadingPlan}
           >
-            <div className="service-pane-navigation">
+            <div className="workspace-detail-navigation">
               <WorkspaceBack label={listLabel} href={listRoute} />
               {adjacent && (
                 <div

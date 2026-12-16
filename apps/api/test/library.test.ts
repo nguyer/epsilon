@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -598,6 +599,85 @@ test(
       if (songId) await c.db.delete(songs).where(eq(songs.id, songId));
       if (folderId)
         await c.db.delete(songFolders).where(eq(songFolders.id, folderId));
+      await c.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "PDF import saves the original with the reviewed chart and is safe to retry",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const c = connect(process.env.TEST_DATABASE_URL!);
+    const dir = await mkdtemp(join(tmpdir(), "church-pdf-import-"));
+    const app = await buildApp(c.db, dir);
+    const createdSongs: string[] = [];
+    const importId = randomUUID();
+    const original = "%PDF-1.4\n%%EOF\n";
+    const arrangement = {
+      name: "Default",
+      musicalKey: "Bb",
+      chart: "[Coro]\n[Bb]Sample lyrics",
+    };
+    const importPdf = (metadata: object, contents = original) => {
+      const form = new FormData();
+      form.set("metadata", JSON.stringify(metadata));
+      form.set(
+        "file",
+        new Blob([contents], { type: "application/pdf" }),
+        "chart.pdf",
+      );
+      const request = new Request("http://localhost/api/songs/import-pdf", {
+        method: "POST",
+        body: form,
+      });
+      return request.arrayBuffer().then((body) =>
+        app.inject({
+          method: "POST",
+          url: "/api/songs/import-pdf",
+          headers: Object.fromEntries(request.headers),
+          payload: Buffer.from(body),
+        }),
+      );
+    };
+    try {
+      const newSong = {
+        song: { title: "Imported integration song" },
+        arrangement,
+      };
+      const invalid = await importPdf({ ...newSong, importId }, "not a PDF");
+      assert.equal(invalid.statusCode, 400, invalid.body);
+      const created = await importPdf({ ...newSong, importId });
+      assert.equal(created.statusCode, 201, created.body);
+      const { songId, arrangementId } = created.json();
+      createdSongs.push(songId);
+      const retry = await importPdf({ ...newSong, importId });
+      assert.equal(retry.statusCode, 200, retry.body);
+      assert.deepEqual(retry.json(), { songId, arrangementId });
+      const attached = await importPdf({
+        songId,
+        arrangement: { ...arrangement, name: "Acoustic" },
+        importId: randomUUID(),
+      });
+      assert.equal(attached.statusCode, 201, attached.body);
+      assert.equal(attached.json().songId, songId);
+      const song = (await app.inject(`/api/songs/${songId}`)).json();
+      assert.equal(song.arrangements.length, 2);
+      const saved = song.arrangements.find(
+        (entry: { id: string }) => entry.id === arrangementId,
+      );
+      assert.equal(saved.chart, arrangement.chart);
+      assert.equal(saved.resources[0].id, importId);
+      assert.equal(saved.resources[0].kind, "pdf");
+      assert.equal(saved.resources[0].musicalKey, "Bb");
+      const resource = await app.inject(`/api/resources/${importId}`);
+      assert.equal(resource.statusCode, 200, resource.body);
+      assert.equal(resource.body, original);
+    } finally {
+      await app.close();
+      if (createdSongs.length)
+        await c.db.delete(songs).where(inArray(songs.id, createdSongs));
       await c.close();
       await rm(dir, { recursive: true, force: true });
     }

@@ -1438,5 +1438,19 @@
   "Search time zones": "Search time zones",
   "No matching time zones": "No matching time zones",
   "Follow system": "Follow system",
-  "Follow εpsilon": "Follow εpsilon"
+  "Follow εpsilon": "Follow εpsilon",
+  "Check chord placement against the original PDF before saving.": "Check chord placement against the original PDF before saving.",
+  "Check the song title, arrangement and key before saving.": "Check the song title, arrangement and key before saving.",
+  "Choose a PDF file.": "Choose a PDF file.",
+  "Choose key": "Choose key",
+  "Could not read this PDF. Check that it opens without a password.": "Could not read this PDF. Check that it opens without a password.",
+  "Digital PDF": "Digital PDF",
+  "Import PDF": "Import PDF",
+  "Invalid PDF import.": "Invalid PDF import.",
+  "No selectable song text was found. Scanned PDFs are not supported by this importer.": "No selectable song text was found. Scanned PDFs are not supported by this importer.",
+  "Original PDF": "Original PDF",
+  "Page {v0} of {v1}": "Page {v0} of {v1}",
+  "Reading PDF…": "Reading PDF…",
+  "Save import": "Save import",
+  "Some pages had no selectable text. Review the draft against the original PDF.": "Some pages had no selectable text. Review the draft against the original PDF."
 }

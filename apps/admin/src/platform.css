@@ -617,7 +617,7 @@
   filter: grayscale(1);
 }
 
-.service-pane-navigation {
+.workspace-detail-navigation {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -625,7 +625,7 @@
   margin-block-end: 20px;
 }
 
-.service-pane-navigation > .workspace-back {
+.workspace-detail-navigation > .workspace-back {
   margin-bottom: 0;
 }
 

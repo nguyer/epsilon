@@ -447,6 +447,133 @@ export async function library(
     });
     return reply.code(201).send(song);
   });
+  app.post("/api/songs/import-pdf", async (req, reply) => {
+    await auth.requireApps(req, "songs");
+    const file = await req.file({
+      limits: {
+        fileSize: 100 * 1024 * 1024,
+        files: 1,
+        fields: 1,
+        fieldSize: 512 * 1024,
+      },
+    });
+    if (!file) return reply.code(400).send({ message: "Choose a file" });
+    const metadata = file.fields.metadata;
+    let input: unknown;
+    try {
+      if (
+        !Array.isArray(metadata) &&
+        metadata?.type === "field" &&
+        typeof metadata.value === "string"
+      )
+        input = JSON.parse(metadata.value);
+    } catch {
+      // The schema below reports malformed metadata.
+    }
+    const parsed = z
+      .object({
+        importId: id,
+        song: songInput.optional(),
+        songId: id.optional(),
+        arrangement: arrangementInput,
+        folderId: folderIdInput.default(null),
+      })
+      .refine(({ song, songId }) => Boolean(song) !== Boolean(songId))
+      .safeParse(input);
+    if (!parsed.success || file.mimetype !== "application/pdf") {
+      file.file.resume();
+      return reply.code(400).send({ message: "Invalid PDF import." });
+    }
+    const data = parsed.data;
+    async function imported() {
+      const [result] = await db
+        .select({ songId: arrangements.songId, arrangementId: arrangements.id })
+        .from(resources)
+        .innerJoin(arrangements, eq(arrangements.id, resources.arrangementId))
+        .where(eq(resources.id, data.importId));
+      return result;
+    }
+    const previous = await imported();
+    if (previous) {
+      file.file.resume();
+      return reply.code(200).send(previous);
+    }
+    if (!data.songId && !(await folderExists(data.folderId))) {
+      file.file.resume();
+      return reply.code(404).send({ message: "Folder not found." });
+    }
+
+    const storageKey = randomUUID();
+    const temporary = await temporaryMediaFile();
+    let bytes = 0;
+    let prefix = Buffer.alloc(0);
+    try {
+      await pipeline(
+        file.file,
+        new Transform({
+          transform(chunk, _encoding, callback) {
+            bytes += chunk.length;
+            if (prefix.length < 5)
+              prefix = Buffer.concat([
+                prefix,
+                chunk.subarray(0, 5 - prefix.length),
+              ]);
+            callback(null, chunk);
+          },
+        }),
+        createWriteStream(temporary.path, { flags: "wx" }),
+      );
+      if (file.file.truncated)
+        throw Object.assign(new Error("File exceeds the upload size limit."), {
+          statusCode: 413,
+        });
+      if (prefix.toString() !== "%PDF-")
+        throw Object.assign(new Error("Invalid PDF import."), {
+          statusCode: 400,
+        });
+      await storage.putFile(storageKey, temporary.path, "application/pdf");
+      const result = await db.transaction(async (tx) => {
+        await enforceStorageQuota(tx, bytes);
+        const [song] = data.songId
+          ? await tx
+              .select({ id: songs.id })
+              .from(songs)
+              .where(and(eq(songs.id, data.songId), isNull(songs.deletedAt)))
+              .for("update")
+          : await tx
+              .insert(songs)
+              .values({ ...data.song!, folderId: data.folderId })
+              .returning({ id: songs.id });
+        if (!song)
+          throw Object.assign(new Error("Song not found."), {
+            statusCode: 404,
+          });
+        const [arrangement] = await tx
+          .insert(arrangements)
+          .values({ ...data.arrangement, songId: song.id })
+          .returning({ id: arrangements.id });
+        await tx.insert(resources).values({
+          id: data.importId,
+          arrangementId: arrangement.id,
+          kind: "pdf",
+          musicalKey: data.arrangement.musicalKey,
+          name: file.filename.slice(0, 255),
+          mime: "application/pdf",
+          storageKey,
+          bytes,
+        });
+        return { songId: song.id, arrangementId: arrangement.id };
+      });
+      return reply.code(201).send(result);
+    } catch (error) {
+      await storage.delete(storageKey).catch(() => {});
+      const previous = await imported().catch(() => undefined);
+      if (previous) return reply.code(200).send(previous);
+      throw error;
+    } finally {
+      await temporary.release();
+    }
+  });
   app.get<{ Params: { id: string } }>(
     "/api/songs/:id/scheduling-history",
     async (req): Promise<SongSchedulingHistory> => {

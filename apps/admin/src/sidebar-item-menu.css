@@ -20,6 +20,8 @@ button.sidebar-item-more svg {
 }
 .sidebar-item-menu {
   display: none;
+  /* Keep the column layout while display animates to none. */
+  flex-direction: column;
   position: fixed;
   inset: auto;
   right: var(--popover-end, auto);
@@ -32,7 +34,6 @@ button.sidebar-item-more svg {
 /* Keep rows at their content height when WebKit sizes a top-layer popover. */
 .sidebar-item-menu:popover-open {
   display: flex;
-  flex-direction: column;
 }
 .sidebar-item-menu > * {
   flex: none;

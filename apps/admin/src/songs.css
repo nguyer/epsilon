@@ -601,3 +601,93 @@
   background: var(--cue-fill);
   box-shadow: inset 0 0 0 1px var(--cue);
 }
+
+.workspace-detail-navigation .song-import-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.slides-modal.pdf-song-import {
+  width: min(1120px, calc(100vw - 32px));
+}
+
+.pdf-song-review {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  --pdf-field-label-height: 18px;
+  --pdf-field-label-gap: 7px;
+  gap: 8px 20px;
+  margin-block-start: 16px;
+}
+
+.pdf-song-preview {
+  min-width: 0;
+  padding-block-start: calc(
+    var(--pdf-field-label-height) + var(--pdf-field-label-gap)
+  );
+}
+
+.pdf-song-pagination {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pdf-song-pagination button {
+  display: grid;
+  place-items: center;
+  width: var(--button-min-height);
+  padding: 0;
+}
+
+.pdf-song-preview canvas:not([hidden]) {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+}
+
+.pdf-song-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pdf-song-draft .grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pdf-song-draft label {
+  margin: 0;
+  line-height: var(--pdf-field-label-height);
+  gap: var(--pdf-field-label-gap);
+}
+
+.pdf-song-chart-field,
+.pdf-song-chart-field textarea {
+  flex: 1;
+}
+
+.pdf-song-chart-field textarea {
+  min-height: 180px;
+  resize: none;
+}
+
+.pdf-song-draft p {
+  margin: 0;
+}
+
+@media (max-width: 780px) {
+  .pdf-song-review {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 16px;
+  }
+
+  .pdf-song-preview {
+    padding-block-start: 0;
+  }
+}

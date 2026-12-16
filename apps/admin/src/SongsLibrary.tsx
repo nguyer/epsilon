@@ -48,6 +48,7 @@ import { AppIcon } from "./AppIcon";
 import { ActionPopover } from "./SidebarItemMenu";
 import type { ResourceAction } from "./ResourceList";
 import { SongHistory } from "./SongHistory";
+import { ImportSongPdf } from "./ImportSongPdf";
 import "./songs.css";
 import { PadsLibrary } from "./PadsLibrary";
 import { TagEditor, type ChangeLibraryTag } from "./TagEditor";
@@ -162,6 +163,11 @@ export const SongsLibrary = forwardRef<
   );
   const songForm = useRef<HTMLFormElement>(null),
     arrangementEditor = useRef<ArrangementEditorHandle>(null);
+  const pdfInput = useRef<HTMLInputElement>(null);
+  const [importingPdf, setImportingPdf] = useState<{
+    file: File;
+    songId: string | null;
+  } | null>(null);
   const [leaving, setLeaving] = useState(false),
     [savingBeforeLeave, setSavingBeforeLeave] = useState(false),
     [leaveError, setLeaveError] = useState("");
@@ -453,6 +459,7 @@ export const SongsLibrary = forwardRef<
     setTrashedSong(null);
     setSelected(null);
     setAdding(false);
+    setImportingPdf(null);
     setCreating(requestingNew);
     const current = new URL(location.href);
     writeRoute(current.pathname, Object.fromEntries(current.searchParams));
@@ -610,15 +617,46 @@ export const SongsLibrary = forwardRef<
             />
             {showEditor && (
               <section className="people-detail songs-content">
-                <WorkspaceBack
-                  label={tr("Songs")}
-                  href={songLibraryHref(
-                    showTrash ? "/songs?trash=1" : "/songs",
-                    url.searchParams,
+                <div className="workspace-detail-navigation">
+                  <WorkspaceBack
+                    label={tr("Songs")}
+                    href={songLibraryHref(
+                      showTrash ? "/songs?trash=1" : "/songs",
+                      url.searchParams,
+                    )}
+                    beforeNavigate={beforeLeave}
+                    disabled={busy}
+                  />
+                  {!readOnly && !showTrash && (
+                    <input
+                      ref={pdfInput}
+                      type="file"
+                      accept=".pdf,application/pdf"
+                      hidden
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = "";
+                        if (!file) return;
+                        if (requestingNew)
+                          setImportingPdf({ file, songId: null });
+                        else if (songId)
+                          void navigate(() =>
+                            setImportingPdf({ file, songId }),
+                          );
+                      }}
+                    />
                   )}
-                  beforeNavigate={beforeLeave}
-                  disabled={busy}
-                />
+                  {requestingNew && !showTrash && (
+                    <button
+                      type="button"
+                      className="secondary song-import-button"
+                      disabled={busy}
+                      onClick={() => pdfInput.current?.click()}
+                    >
+                      <AppIcon name="upload" /> {tr("Import PDF")}
+                    </button>
+                  )}
+                </div>
                 {error && (
                   <p role="alert" className="error">
                     {error}
@@ -689,6 +727,12 @@ export const SongsLibrary = forwardRef<
                             className="library-options-icon"
                             disabled={busy}
                             actions={[
+                              {
+                                id: "import-pdf",
+                                label: tr("Import PDF"),
+                                icon: "upload",
+                                choose: () => pdfInput.current?.click(),
+                              },
                               {
                                 id: "delete",
                                 label: tr("Delete"),
@@ -1043,6 +1087,40 @@ export const SongsLibrary = forwardRef<
             )}
           </div>
         </div>
+        <ModalPresence>
+          {importingPdf &&
+            !readOnly &&
+            !showTrash &&
+            (requestingNew
+              ? importingPdf.songId === null
+              : importingPdf.songId === songId) && (
+              <ImportSongPdf
+                key={importingPdf.songId ?? "new"}
+                initialFile={importingPdf.file}
+                target={
+                  importingPdf.songId
+                    ? { songId: importingPdf.songId }
+                    : {
+                        songFields: draft,
+                        folderId: url.searchParams.get("folder"),
+                      }
+                }
+                close={() => setImportingPdf(null)}
+                imported={({ songId, arrangementId }) => {
+                  setImportingPdf(null);
+                  const href = songLibraryHref(
+                    `/songs/${songId}`,
+                    url.searchParams,
+                  );
+                  openAppRoute(
+                    href +
+                      (href.includes("?") ? "&" : "?") +
+                      new URLSearchParams({ arrangement: arrangementId }),
+                  );
+                }}
+              />
+            )}
+        </ModalPresence>
         <ModalPresence>
           {leaving && (
             <Modal

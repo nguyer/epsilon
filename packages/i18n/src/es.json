@@ -1438,5 +1438,19 @@
   "Search time zones": "Buscar zonas horarias",
   "No matching time zones": "No se encontraron zonas horarias",
   "Follow system": "Seguir el sistema",
-  "Follow εpsilon": "Seguir εpsilon"
+  "Follow εpsilon": "Seguir εpsilon",
+  "Check chord placement against the original PDF before saving.": "Revisa la ubicación de los acordes en el PDF original antes de guardar.",
+  "Check the song title, arrangement and key before saving.": "Revisa el título de la canción, el arreglo y la tonalidad antes de guardar.",
+  "Choose a PDF file.": "Selecciona un archivo PDF.",
+  "Choose key": "Selecciona una tonalidad",
+  "Could not read this PDF. Check that it opens without a password.": "No se pudo leer este PDF. Comprueba que se abra sin contraseña.",
+  "Digital PDF": "PDF digital",
+  "Import PDF": "Importar PDF",
+  "Invalid PDF import.": "La importación del PDF no es válida.",
+  "No selectable song text was found. Scanned PDFs are not supported by this importer.": "No se encontró texto seleccionable de la canción. Este importador no admite PDF escaneados.",
+  "Original PDF": "PDF original",
+  "Page {v0} of {v1}": "Página {v0} de {v1}",
+  "Reading PDF…": "Leyendo PDF…",
+  "Save import": "Guardar importación",
+  "Some pages had no selectable text. Review the draft against the original PDF.": "Algunas páginas no tenían texto seleccionable. Compara el borrador con el PDF original."
 }
