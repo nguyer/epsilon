@@ -1489,7 +1489,9 @@
 }
 .musician-player
   .charts-playback-bar[data-ready="false"]
-  :is(button, input):not(:where(.charts-playback-actions *)) {
+  :is(button, input):not(:where(.charts-playback-actions *)):not(
+    [aria-busy="true"]
+  ) {
   cursor: default;
 }
 

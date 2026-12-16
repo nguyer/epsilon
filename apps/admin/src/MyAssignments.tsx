@@ -22,7 +22,10 @@ type Assignment = {
 export function MyAssignments() {
   const [assignments, setAssignments] = useState<Assignment[]>([]),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [response, setResponse] = useState<{
+      assignmentId: string;
+      status: AssignmentStatus;
+    }>();
   const pending = useRef<AbortController | null>(null);
   const responding = useRef(false);
   const refresh = useCallback(async () => {
@@ -157,11 +160,15 @@ export function MyAssignments() {
                   className={
                     status === "Confirmed" ? "" : "secondary assignment-decline"
                   }
-                  disabled={busy || assignment.status === status}
+                  disabled={!!response || assignment.status === status}
+                  aria-busy={
+                    response?.assignmentId === assignment.id &&
+                    response.status === status
+                  }
                   onClick={async () => {
                     responding.current = true;
                     pending.current?.abort();
-                    setBusy(true);
+                    setResponse({ assignmentId: assignment.id, status });
                     setError("");
                     try {
                       setAssignments(
@@ -177,7 +184,7 @@ export function MyAssignments() {
                       await refresh();
                     } finally {
                       responding.current = false;
-                      setBusy(false);
+                      setResponse(undefined);
                     }
                   }}
                 >

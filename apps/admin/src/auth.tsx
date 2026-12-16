@@ -398,7 +398,7 @@ export function AuthGate({
                 {error}
               </p>
             )}
-            <button disabled={busy}>
+            <button disabled={busy} aria-busy={busy}>
               {setup ? tr("Create Admin account") : tr("Sign in")}
             </button>
           </form>
@@ -576,7 +576,9 @@ function RequiredPasswordChange({ appearance }: { appearance: Appearance }) {
             </p>
           )}
           <div className="row">
-            <button disabled={busy}>{tr("Change password")}</button>
+            <button disabled={busy} aria-busy={busy}>
+              {tr("Change password")}
+            </button>
             <button
               type="button"
               className="secondary"

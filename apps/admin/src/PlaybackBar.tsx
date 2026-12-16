@@ -67,6 +67,7 @@ export function PlaybackBar({
           buffering ? tr("Buffering audio") : playing ? tr("Pause") : tr("Play")
         }
         disabled={!ready || loading || working}
+        aria-busy={loading || buffering || working}
         onClick={togglePlayback}
       >
         {dock ? (
