@@ -173,6 +173,7 @@ export async function exportPowerPoint(
               key={index}
               text={slide.text}
               reference={slide.reference}
+              bounds={!slide.media ? slide.bounds : undefined}
               style={{ ...slide.style, backgroundMedia: undefined }}
               label={tr("PowerPoint slide")}
             />

@@ -228,6 +228,30 @@ const slideTextMargin = z
   .min(slideTextMarginRange.min)
   .max(slideTextMarginRange.max)
   .default(slideTextMarginRange.default);
+export const slideWidth = 1280;
+export const slideHeight = 720;
+export const slideBoxInput = z
+  .object({
+    x: z.number().min(0).max(slideWidth),
+    y: z.number().min(0).max(slideHeight),
+    width: z.number().positive().max(slideWidth),
+    height: z.number().positive().max(slideHeight),
+  })
+  .strict()
+  .refine(
+    ({ x, y, width, height }) =>
+      x + width <= slideWidth + 0.000001 &&
+      y + height <= slideHeight + 0.000001,
+    "The box must fit on the slide.",
+  );
+export type SlideBox = z.infer<typeof slideBoxInput>;
+export const fullSlideBox: SlideBox = {
+  x: 0,
+  y: 0,
+  width: slideWidth,
+  height: slideHeight,
+};
+
 const styleSchema = z
   .object({
     linesPerSlide: z.number().int().min(1).max(8).default(4),
@@ -267,6 +291,10 @@ const styleSchema = z
     verticalAlign: z.enum(["top", "center", "bottom"]).default("center"),
     textMarginHorizontal: slideTextMargin,
     textMarginVertical: slideTextMargin,
+    textBox: slideBoxInput.optional(),
+    lyricBoxes: z
+      .record(z.string().regex(/^\d+:\d+$/), slideBoxInput)
+      .optional(),
     foreground: z
       .string()
       .regex(/^#[0-9a-f]{6}$/i)
@@ -321,6 +349,15 @@ export function slideTextMargins(
     vertical: style.textMarginVertical ?? slideTextMarginRange.default,
   };
 }
+export function slideTextBox(style: SlideStyle): SlideBox {
+  if (style.textBox) return style.textBox;
+  const { horizontal, vertical } = slideTextMargins(style);
+  const x = (slideWidth * horizontal) / 100;
+  const y = (slideHeight * vertical) / 100;
+  return { x, y, width: slideWidth - 2 * x, height: slideHeight - 2 * y };
+}
+export const lyricBoxKey = (start: number, end: number) => `${start}:${end}`;
+
 export function resolvedFontWeight(style: Partial<SlideStyle>) {
   return (
     style.fontWeight ??
@@ -338,20 +375,31 @@ export const fontWeights = [
   { value: 800, label: "Extra Bold" },
   { value: 900, label: "Black" },
 ];
-export const themeAppearanceInput = styleSchema.omit({ breaks: true }).strict();
+export const themeAppearanceInput = styleSchema
+  .omit({ breaks: true, lyricBoxes: true })
+  .strict();
 export type ThemeAppearance = z.infer<typeof themeAppearanceInput>;
 export const appearanceKeys = Object.keys(
   themeAppearanceInput.shape,
 ) as (keyof ThemeAppearance)[];
 export type ThemeOverrides = Omit<
   Partial<ThemeAppearance>,
-  "backgroundMedia" | "watermark"
-> & { backgroundMedia?: MediaReference | null; watermark?: Watermark | null };
+  "backgroundMedia" | "watermark" | "textBox"
+> & {
+  backgroundMedia?: MediaReference | null;
+  watermark?: Watermark | null;
+  textBox?: SlideBox | null;
+};
 export const themeOverridesInput = z
   .record(z.string(), z.unknown())
   .superRefine((data, ctx) => {
     for (const [key, value] of Object.entries(data)) {
-      if ((key === "backgroundMedia" || key === "watermark") && value === null)
+      if (
+        (key === "backgroundMedia" ||
+          key === "watermark" ||
+          key === "textBox") &&
+        value === null
+      )
         continue;
       const schema = themeAppearanceInput.shape[key as keyof ThemeAppearance];
       if (
@@ -401,7 +449,7 @@ export type ThemeCatalog = {
   revision: number;
 };
 export function themeAppearance(style: SlideStyle): ThemeAppearance {
-  const { breaks, ...appearance } = style;
+  const { breaks, lyricBoxes, ...appearance } = style;
   return themeAppearanceInput.parse(appearance);
 }
 export function preserveLegacyLineLimit(
@@ -433,9 +481,11 @@ export function resolveThemeStyle(
   const appearance = { ...base, ...binding.overrides };
   if (appearance.backgroundMedia === null) delete appearance.backgroundMedia;
   if (appearance.watermark === null) delete appearance.watermark;
+  if (appearance.textBox === null) delete appearance.textBox;
   return styleInput.parse({
     ...appearance,
     breaks: local.breaks,
+    ...(local.lyricBoxes && { lyricBoxes: local.lyricBoxes }),
   });
 }
 export function themeChanges(
@@ -446,7 +496,9 @@ export function themeChanges(
   for (const key of appearanceKeys)
     if (JSON.stringify(previous[key]) !== JSON.stringify(next[key]))
       changed[key] =
-        (key === "backgroundMedia" || key === "watermark") &&
+        (key === "backgroundMedia" ||
+          key === "watermark" ||
+          key === "textBox") &&
         next[key] === undefined
           ? null
           : next[key];
@@ -721,12 +773,18 @@ export function lyricSlides(lines: LyricLine[], style: SlideStyle) {
     text: string;
     start: number;
     end: number;
+    bounds?: SlideBox;
   }[] = [];
   let group: LyricLine[] = [];
   const flush = () => {
     if (group.length) {
+      const bounds =
+        style.lyricBoxes?.[
+          lyricBoxKey(group[0].index, group[group.length - 1].index)
+        ];
       result.push({
         id: `lyrics:${group[0].index}`,
+        ...(bounds && { bounds }),
         section: group[0].section,
         text: group.some((l) => l.text)
           ? group.map((l) => l.text).join("\n")
@@ -761,6 +819,7 @@ export const customInput = z
             id: z.string().uuid(),
             text: z.string().max(2000),
             reference: z.string().max(250).optional(),
+            bounds: slideBoxInput.optional(),
             media: slideMediaReference.optional(),
           })
           .strict(),
@@ -783,6 +842,7 @@ export type Slide = {
   id: string;
   text: string;
   reference?: string;
+  bounds?: SlideBox;
   section: string;
   start?: number;
   end?: number;
@@ -830,6 +890,7 @@ export type OutputState = OutputWatermark & {
   slideId: string | null;
   text: string;
   reference?: string;
+  bounds?: SlideBox;
   style: SlideStyle;
   blank: boolean;
   blackoutTransition?: Pick<
@@ -1267,6 +1328,7 @@ export function outputForSlide(
     ...itemWatermark,
     text: slide.text,
     ...(slide.reference && { reference: slide.reference }),
+    ...(slide.bounds && { bounds: slide.bounds }),
     media: slide.media,
     style: item.style,
     blank: false,

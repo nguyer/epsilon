@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { slideTextMargins, type SlideStyle } from "@church/slides-model";
+import { slideTextBox, type SlideStyle } from "@church/slides-model";
 import { getLanguage, localizeMessage, t } from "../i18n";
 import { useBrowserBoolean } from "../browser-setting";
 import {
@@ -89,7 +89,7 @@ function wrapPassage(style: SlideStyle, language: string) {
   }
   // Match the slide's 1280px design width and reserve its text-box padding.
   const width =
-    1280 * (1 - (2 * slideTextMargins(style).horizontal) / 100) -
+    slideTextBox(style).width -
     (style.textBackgroundOpacity ? 0.24 * style.fontSize : 0);
   const segmenter = new Intl.Segmenter(
     Intl.DisplayNames.supportedLocalesOf([

@@ -860,8 +860,6 @@
   "Services without a type use the standard outputs.": "Services without a type use the standard outputs.",
   "Connect to change service type outputs.": "Connect to change service type outputs.",
   "Outputs": "Outputs",
-  "Horizontal margin": "Horizontal margin",
-  "Vertical margin": "Vertical margin",
   "Vertical alignment": "Vertical alignment",
   "Top": "Top",
   "Bottom": "Bottom",
@@ -1477,5 +1475,12 @@
   "Include translation name": "Include translation name",
   "Start chapter": "Start chapter",
   "End chapter": "End chapter",
-  "Hide opening verse number": "Hide opening verse number"
+  "Hide opening verse number": "Hide opening verse number",
+  "Move box": "Move box",
+  "Resize from top left": "Resize from top left",
+  "Resize from top right": "Resize from top right",
+  "Resize from bottom left": "Resize from bottom left",
+  "Resize from bottom right": "Resize from bottom right",
+  "Reset box": "Reset box",
+  "Text box": "Text box"
 }

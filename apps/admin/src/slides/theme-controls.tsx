@@ -15,8 +15,7 @@ const fields: Record<string, keyof ThemeOverrides> = {
   "Shrink text without wrapping": "shrinkWithoutWrapping",
   Alignment: "align",
   "Vertical alignment": "verticalAlign",
-  "Horizontal margin": "textMarginHorizontal",
-  "Vertical margin": "textMarginVertical",
+  "Text box": "textBox",
   "Text color": "foreground",
   "Drop shadow": "dropShadow",
   "Shadow angle": "shadowAngle",
@@ -62,7 +61,7 @@ export function markThemeControls(
     const children = props.children
       ? markThemeControls(props.children, overrides, reset)
       : props.children;
-    if (child.type === "label" && overridden)
+    if ((child.type === "label" || child.type === "fieldset") && overridden)
       return cloneElement(child, {
         "data-theme-override": true,
         children: (

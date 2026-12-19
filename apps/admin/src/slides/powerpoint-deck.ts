@@ -3,8 +3,10 @@ import PptxGenJS from "pptxgenjs";
 import {
   resolvedFontWeight,
   slideFontName,
-  slideTextMargins,
+  slideTextBox,
+  fullSlideBox,
 } from "@church/slides-model";
+import { fitSlideMedia } from "./slide-box";
 import type { PowerPointSlide } from "./powerpoint-model";
 export type PowerPointImage = { data: string; width: number; height: number };
 export type PowerPointTextLayout = {
@@ -41,27 +43,24 @@ export function powerPointDeck(title: string) {
         [images.content, false],
       ] as const) {
         if (!image) continue;
-        const scale = cover
-          ? Math.max(W / image.width, H / image.height)
-          : Math.min(W / image.width, H / image.height);
-        const w = image.width * scale,
-          h = image.height * scale;
+        const bounds = cover
+          ? fullSlideBox
+          : fitSlideMedia(image.width / image.height, spec.bounds);
+        const scale = Math.max(W / image.width, H / image.height);
+        const w = cover ? image.width * scale : bounds.width / dpi;
+        const h = cover ? image.height * scale : bounds.height / dpi;
         slide.addImage({
           data: image.data,
-          x: (W - w) / 2,
-          y: (H - h) / 2,
+          x: cover ? (W - w) / 2 : bounds.x / dpi,
+          y: cover ? (H - h) / 2 : bounds.y / dpi,
           w,
           h,
         });
       }
       if (spec.text.trim()) {
-        const margins = slideTextMargins(style);
         const metrics = layout ?? {
           fontSize: style.fontSize,
-          x: 1280 * (margins.horizontal / 100),
-          y: 720 * (margins.vertical / 100),
-          width: 1280 * ((100 - 2 * margins.horizontal) / 100),
-          height: 720 * ((100 - 2 * margins.vertical) / 100),
+          ...((spec.media ? undefined : spec.bounds) ?? slideTextBox(style)),
         };
         const opacity = style.textBackgroundOpacity ?? 0;
         if (opacity > 0)

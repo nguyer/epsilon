@@ -1933,6 +1933,7 @@ export function SlidesApp({
                               >
                                 <SlideCanvas
                                   media={slide.media}
+                                  bounds={slide.bounds}
                                   reference={slide.reference}
                                   countdown={countdown}
                                   text={

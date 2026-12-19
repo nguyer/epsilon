@@ -202,7 +202,7 @@
   height: 32px;
 }
 
-.slide-content-layer > .slide-media.media-content {
+.slide-media-box .slide-media.media-content {
   z-index: 1;
   background: transparent;
 }
@@ -244,4 +244,120 @@
   overflow-wrap: anywhere;
   margin-top: 0.4em;
   font-size: 0.5em;
+}
+
+.slide-media-box {
+  position: absolute;
+  z-index: 1;
+}
+
+.editor-preview-heading {
+  position: relative;
+}
+.slides-app[data-appearance] .editor-preview-heading .preview-box-reset {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  padding: 0;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  z-index: 1;
+}
+
+.slide-box-editor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--cue);
+}
+.slide-box-drag-area {
+  position: absolute;
+  z-index: 0;
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+.slide-box-editable-text .slide-text-layout span {
+  pointer-events: auto;
+}
+.slide-box-outline {
+  position: absolute;
+  z-index: 4;
+  outline: 1px solid currentColor;
+  outline-offset: -0.5px;
+}
+.slides-app[data-appearance] .slide-box-editor .slide-box-handle {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  pointer-events: auto;
+  touch-action: none;
+}
+.slide-box-handle::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid currentColor;
+  background: var(--surface);
+}
+.slide-box-handle.move {
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, -15%);
+  cursor: move;
+}
+.slide-box-handle.move::before {
+  width: 20px;
+  height: 5px;
+  background: currentColor;
+}
+.slide-box-handle.top-left {
+  top: 0;
+  left: 0;
+  transform: translate(-50%, -50%);
+  cursor: nwse-resize;
+}
+.slide-box-handle.top-right {
+  top: 0;
+  right: 0;
+  transform: translate(50%, -50%);
+  cursor: nesw-resize;
+}
+.slide-box-handle.bottom-left {
+  bottom: 0;
+  left: 0;
+  transform: translate(-50%, 50%);
+  cursor: nesw-resize;
+}
+.slide-box-handle.bottom-right {
+  bottom: 0;
+  right: 0;
+  transform: translate(50%, 50%);
+  cursor: nwse-resize;
+}
+.slide-box-guide {
+  position: absolute;
+  z-index: 3;
+  border-color: currentColor;
+  border-style: dashed;
+  border-width: 0;
+}
+.slide-box-guide.vertical {
+  inset-block: 0;
+  border-left-width: 1px;
+}
+.slide-box-guide.horizontal {
+  inset-inline: 0;
+  border-top-width: 1px;
 }

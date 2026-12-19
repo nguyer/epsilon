@@ -9,6 +9,11 @@ const paths: Record<string, string> = {
   close: "M6 6l12 12M18 6 6 18",
   bold: "M6 4h7a4 4 0 0 1 0 8H6Zm0 8h8a4 4 0 0 1 0 8H6Z",
   italic: "M10 4h10M4 20h10M15 4 9 20",
+  alignLeft: "M4 5h16M4 10h10M4 15h16M4 20h10",
+  alignCenter: "M4 5h16M7 10h10M4 15h16M7 20h10",
+  alignTop: "M3 4h18M5 9h14M8 13h8",
+  alignMiddle: "M3 4h18M5 10h14M8 14h8M3 20h18",
+  alignBottom: "M8 11h8M5 15h14M3 20h18",
   capitalA: "M4 20 12 4l8 16M7 14h10",
   folder: "M3 7V4h6l3 3h9v13H3ZM3 7h9",
   fullscreen:

@@ -7,17 +7,21 @@ export function PdfSlide({
   page,
   large,
   onReady,
+  onAspectRatio,
 }: {
   source: string | Blob;
   fallbackSource?: string;
   page: number;
   large: boolean;
   onReady?: () => void;
+  onAspectRatio?: (ratio: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [failed, setFailed] = useState(false);
   const ready = useRef(onReady);
   ready.current = onReady;
+  const aspect = useRef(onAspectRatio);
+  aspect.current = onAspectRatio;
   useEffect(() => {
     setFailed(false);
     const controller = new AbortController();
@@ -39,6 +43,8 @@ export function PdfSlide({
         canvas.width = pageCanvas.width;
         canvas.height = pageCanvas.height;
         canvas.getContext("2d")?.drawImage(pageCanvas, 0, 0);
+        if (canvas.width && canvas.height)
+          aspect.current?.(canvas.width / canvas.height);
         ready.current?.();
       })
       .catch(() => {

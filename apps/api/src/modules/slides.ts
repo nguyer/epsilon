@@ -284,7 +284,7 @@ export async function slides(
         item.kind === "song" &&
         !!config?.sourceHash &&
         config.sourceHash !== sourceHash;
-      if (changed) style = { ...style, breaks: [] };
+      if (changed) style = { ...style, breaks: [], lyricBoxes: undefined };
       const outputRecord = records.find(
         ({ key }) => key === outputThemeRecordKey(item.id),
       );

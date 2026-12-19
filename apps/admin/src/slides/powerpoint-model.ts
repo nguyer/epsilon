@@ -1,9 +1,15 @@
 import { t as tr } from "../i18n";
-import type { Room, SlideStyle, SlideMedia } from "@church/slides-model";
+import type {
+  Room,
+  SlideStyle,
+  SlideMedia,
+  SlideBox,
+} from "@church/slides-model";
 export type PowerPointSlide = {
   title: string;
   text: string;
   reference?: string;
+  bounds?: SlideBox;
   notes: string;
   style: SlideStyle;
   media?: SlideMedia;
@@ -18,6 +24,7 @@ export function powerPointSlides(room: Room): PowerPointSlide[] {
         title: item.title,
         text: slide.text,
         ...(slide.reference && { reference: slide.reference }),
+        ...(slide.bounds && { bounds: slide.bounds }),
         notes: [item.title, slide.section, slide.text, slide.reference]
           .filter(Boolean)
           .join("\n\n"),

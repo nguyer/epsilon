@@ -11,8 +11,8 @@ import {
   audioActionsFor,
   slideAudioActionsInput,
   slideFontSizeRange,
-  slideTextMarginRange,
-  slideTextMargins,
+  lyricBoxKey,
+  type SlideBox,
   watermarkCorners,
   watermarkInput,
   countdownText,
@@ -694,6 +694,35 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           : (nextSlides[0]?.id ?? null),
       });
     }
+    function changeBounds(slide: Slide, bounds?: SlideBox) {
+      const current = historyRef.current.current;
+      if (themeMode) {
+        style({ ...current.document.style, textBox: bounds });
+      } else if (
+        base.kind === "song" &&
+        slide.start !== undefined &&
+        slide.end !== undefined
+      ) {
+        const key = lyricBoxKey(slide.start, slide.end);
+        const lyricBoxes = { ...current.document.style.lyricBoxes };
+        if (bounds) lyricBoxes[key] = bounds;
+        else delete lyricBoxes[key];
+        style({
+          ...current.document.style,
+          lyricBoxes: Object.keys(lyricBoxes).length ? lyricBoxes : undefined,
+        });
+      } else {
+        commit({
+          ...current,
+          document: {
+            ...current.document,
+            slides: current.document.slides.map((entry) =>
+              entry.id === slide.id ? { ...entry, bounds } : entry,
+            ),
+          },
+        });
+      }
+    }
     function applyTheme(id: string) {
       const current = historyRef.current.current;
       if (id === "custom") {
@@ -879,7 +908,11 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     const itemOutputOverrides = new Map(
       Object.entries(frame.document.outputThemeOverrides ?? {}),
     );
-    const textMargins = slideTextMargins(frame.document.style);
+    const visibleThemeOverrides = Object.keys(
+      frame.document.theme?.overrides ?? {},
+    ).filter(
+      (key) => key !== "textMarginHorizontal" && key !== "textMarginVertical",
+    );
     const format = (
       <section className="editor-format" aria-label={tr("Slide formatting")}>
         {themeMode && <h2>{tr("Style")}</h2>}
@@ -920,35 +953,34 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   : ""}
               </p>
             )}
-            {frame.document.theme &&
-              Object.keys(frame.document.theme.overrides).length > 0 && (
-                <details className="theme-overrides">
-                  <summary>{tr("Item overrides")}</summary>
-                  {Object.keys(frame.document.theme.overrides).map((key) => (
-                    <div className="theme-override" key={key}>
-                      <span>{themeFieldLabel(key)}</span>
-                      <button
-                        onClick={() => resetThemeOverride(key)}
-                        aria-label={tr("Reset {v0} to theme", {
-                          v0: themeFieldLabel(key),
-                        })}
-                      >
-                        {tr("Reset to theme")}
-                      </button>
-                    </div>
-                  ))}
-                  <button onClick={() => resetThemeOverride()}>
-                    {tr("Reset all overrides")}
-                  </button>
-                </details>
-              )}
+            {visibleThemeOverrides.length > 0 && (
+              <details className="theme-overrides">
+                <summary>{tr("Item overrides")}</summary>
+                {visibleThemeOverrides.map((key) => (
+                  <div className="theme-override" key={key}>
+                    <span>{themeFieldLabel(key)}</span>
+                    <button
+                      onClick={() => resetThemeOverride(key)}
+                      aria-label={tr("Reset {v0} to theme", {
+                        v0: themeFieldLabel(key),
+                      })}
+                    >
+                      {tr("Reset to theme")}
+                    </button>
+                  </div>
+                ))}
+                <button onClick={() => resetThemeOverride()}>
+                  {tr("Reset all overrides")}
+                </button>
+              </details>
+            )}
           </div>
         )}
         {!themeMode &&
           themeCatalog &&
           outputThemeWriter &&
           liveOutputs.length > 0 && (
-            <details className="format-section" open>
+            <details className="format-section">
               <summary>{tr("Live output themes")}</summary>
               <div className="format-section-body">
                 {liveOutputs.map((output) => (
@@ -1118,58 +1150,59 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               />
               {tr("Shrink text without wrapping")}
             </label>
-            <label>
-              {tr("Alignment")}
-              <select
-                value={frame.document.style.align}
-                onChange={(e) =>
-                  style({
-                    ...frame.document.style,
-                    align: e.target.value as "left" | "center",
-                  })
-                }
-              >
-                <option value="center">{tr("Center")}</option>
-                <option value="left">{tr("Left")}</option>
-              </select>
-            </label>
-            <label>
-              {tr("Vertical alignment")}
-              <select
-                value={frame.document.style.verticalAlign ?? "center"}
-                onChange={(e) =>
-                  style({
-                    ...frame.document.style,
-                    verticalAlign: e.target.value as
-                      "top" | "center" | "bottom",
-                  })
-                }
-              >
-                <option value="center">{tr("Center")}</option>
-                <option value="top">{tr("Top")}</option>
-                <option value="bottom">{tr("Bottom")}</option>
-              </select>
-            </label>
-            <NumericSlider
-              label={tr("Horizontal margin")}
-              unit="%"
-              value={textMargins.horizontal}
-              min={slideTextMarginRange.min}
-              max={slideTextMarginRange.max}
-              change={(value) =>
-                style({ ...frame.document.style, textMarginHorizontal: value })
-              }
-            />
-            <NumericSlider
-              label={tr("Vertical margin")}
-              unit="%"
-              value={textMargins.vertical}
-              min={slideTextMarginRange.min}
-              max={slideTextMarginRange.max}
-              change={(value) =>
-                style({ ...frame.document.style, textMarginVertical: value })
-              }
-            />
+            <fieldset className="slide-alignment" aria-label={tr("Alignment")}>
+              <legend>{tr("Alignment")}</legend>
+              <div className="text-style-toggles">
+                {(
+                  [
+                    ["left", "Left", "alignLeft"],
+                    ["center", "Center", "alignCenter"],
+                  ] as const
+                ).map(([align, label, icon]) => (
+                  <button
+                    type="button"
+                    key={align}
+                    aria-label={tr(label)}
+                    title={tr(label)}
+                    aria-pressed={frame.document.style.align === align}
+                    onClick={() => style({ ...frame.document.style, align })}
+                  >
+                    <SlidesIcon name={icon} />
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset
+              className="slide-alignment"
+              aria-label={tr("Vertical alignment")}
+            >
+              <legend>{tr("Vertical alignment")}</legend>
+              <div className="text-style-toggles">
+                {(
+                  [
+                    ["top", "Top", "alignTop"],
+                    ["center", "Center", "alignMiddle"],
+                    ["bottom", "Bottom", "alignBottom"],
+                  ] as const
+                ).map(([verticalAlign, label, icon]) => (
+                  <button
+                    type="button"
+                    key={verticalAlign}
+                    aria-label={tr(label)}
+                    title={tr(label)}
+                    aria-pressed={
+                      (frame.document.style.verticalAlign ?? "center") ===
+                      verticalAlign
+                    }
+                    onClick={() =>
+                      style({ ...frame.document.style, verticalAlign })
+                    }
+                  >
+                    <SlidesIcon name={icon} />
+                  </button>
+                ))}
+              </div>
+            </fieldset>
           </div>
         </details>
         <details className="format-section">
@@ -1366,35 +1399,37 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             </button>
             {watermark && (
               <>
-                <label>
-                  {tr("Corner")}
-                  <select
-                    value={watermark.corner}
-                    onChange={(event) => {
-                      const corner = watermarkCorners.find(
-                        (value) => value === event.target.value,
+                <fieldset className="slide-alignment">
+                  <legend>{tr("Corner")}</legend>
+                  <div className="watermark-corners">
+                    {watermarkCorners.map((corner, index) => {
+                      const label = tr(
+                        [
+                          "Top left",
+                          "Top right",
+                          "Bottom left",
+                          "Bottom right",
+                        ][index],
                       );
-                      if (corner)
-                        style({
-                          ...frame.document.style,
-                          watermark: { ...watermark, corner },
-                        });
-                    }}
-                  >
-                    {watermarkCorners.map((corner, index) => (
-                      <option key={corner} value={corner}>
-                        {tr(
-                          [
-                            "Top left",
-                            "Top right",
-                            "Bottom left",
-                            "Bottom right",
-                          ][index],
-                        )}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                      return (
+                        <button
+                          type="button"
+                          key={corner}
+                          className={corner}
+                          aria-label={label}
+                          title={label}
+                          aria-pressed={watermark.corner === corner}
+                          onClick={() =>
+                            style({
+                              ...frame.document.style,
+                              watermark: { ...watermark, corner },
+                            })
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                </fieldset>
                 <NumericSlider
                   label={tr("Opacity")}
                   unit="%"
@@ -1835,17 +1870,39 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           }}
         >
           <div className="editor-preview">
-            <h3>
-              {selected
-                ? tr("Slide {v0}", {
-                    v0: slides.findIndex((s) => s.id === selected.id) + 1,
-                  })
-                : tr("No slide selected")}
-              {!mutable && !themeMode && tr(" · ChordPro lyrics")}
-            </h3>
+            <div className="editor-preview-heading">
+              <h3>
+                {selected
+                  ? tr("Slide {v0}", {
+                      v0: slides.findIndex((s) => s.id === selected.id) + 1,
+                    })
+                  : tr("No slide selected")}
+                {!mutable && !themeMode && tr(" · ChordPro lyrics")}
+              </h3>
+              {selected &&
+                (themeMode ? frame.document.style.textBox : selected.bounds) &&
+                connected &&
+                !removed && (
+                  <button
+                    type="button"
+                    className="secondary preview-box-reset"
+                    aria-label={tr("Reset box")}
+                    title={tr("Reset box")}
+                    onClick={() => changeBounds(selected)}
+                  >
+                    <AppIcon name="reload" />
+                  </button>
+                )}
+            </div>
             {selected ? (
               <SlideCanvas
                 media={selected.media}
+                bounds={selected.bounds}
+                onBoundsChange={
+                  connected && !removed
+                    ? (bounds) => changeBounds(selected, bounds)
+                    : undefined
+                }
                 reference={selected.reference}
                 watermark={frame.document.style.watermark}
                 countdown={selectedCountdown}
@@ -2156,6 +2213,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                       >
                         <SlideCanvas
                           media={slide.media}
+                          bounds={slide.bounds}
                           reference={slide.reference}
                           text={slide.text}
                           style={frame.document.style}
@@ -2242,6 +2300,7 @@ function SortableSlide({
       >
         <SlideCanvas
           media={slide.media}
+          bounds={slide.bounds}
           reference={slide.reference}
           countdown={countdown}
           text={

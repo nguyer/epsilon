@@ -860,8 +860,6 @@
   "Services without a type use the standard outputs.": "Los servicios sin tipo usan las salidas estándar.",
   "Connect to change service type outputs.": "Conéctate para cambiar las salidas del tipo de servicio.",
   "Outputs": "Salidas",
-  "Horizontal margin": "Margen horizontal",
-  "Vertical margin": "Margen vertical",
   "Vertical alignment": "Alineación vertical",
   "Top": "Arriba",
   "Bottom": "Abajo",
@@ -1477,5 +1475,12 @@
   "Include translation name": "Incluir el nombre de la traducción",
   "Start chapter": "Capítulo inicial",
   "End chapter": "Capítulo final",
-  "Hide opening verse number": "Ocultar el número del versículo inicial"
+  "Hide opening verse number": "Ocultar el número del versículo inicial",
+  "Move box": "Mover cuadro",
+  "Resize from top left": "Cambiar tamaño desde la esquina superior izquierda",
+  "Resize from top right": "Cambiar tamaño desde la esquina superior derecha",
+  "Resize from bottom left": "Cambiar tamaño desde la esquina inferior izquierda",
+  "Resize from bottom right": "Cambiar tamaño desde la esquina inferior derecha",
+  "Reset box": "Restablecer cuadro",
+  "Text box": "Cuadro de texto"
 }

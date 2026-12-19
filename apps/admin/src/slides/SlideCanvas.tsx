@@ -16,7 +16,10 @@ import {
 import {
   countdownText,
   countdownTextStyle,
-  slideTextMargins,
+  slideTextBox,
+  fullSlideBox,
+  slideWidth,
+  type SlideBox,
   type CountdownPresentation,
   defaultStyle,
   type OutputState,
@@ -32,6 +35,8 @@ import { SlideWatermark } from "./SlideWatermark";
 import { PdfSlide } from "./PdfSlide";
 import { mediaUrl } from "@church/slides-model";
 import { textAppearance } from "./text-style";
+import { SlideBoxEditor } from "./SlideBoxEditor";
+import { boxPosition, fitSlideMedia, adjustSlideBox } from "./slide-box";
 import "./media.css";
 type SlideCanvasProps = {
   media?: SlideMedia;
@@ -39,6 +44,8 @@ type SlideCanvasProps = {
   mutedMedia?: boolean;
   text: string;
   reference?: string;
+  bounds?: SlideBox;
+  onBoundsChange?: (bounds: SlideBox) => void;
   style: SlideStyle;
   blank?: boolean;
   keyColor?: string;
@@ -56,7 +63,7 @@ type SlideCanvasProps = {
 };
 type ContentFrame = Pick<
   SlideCanvasProps,
-  "media" | "text" | "reference" | "style" | "countdown"
+  "media" | "text" | "reference" | "bounds" | "style" | "countdown"
 > & {
   key: string;
   blank: boolean;
@@ -92,7 +99,8 @@ export function SlideCanvas(props: SlideCanvasProps) {
     playMedia = false,
     cueKey,
   } = props;
-  const editing = editable || !!props.onCountdownTextChange;
+  const editing =
+    editable || !!props.onCountdownTextChange || !!props.onBoundsChange;
   const now = useCountdownClock(props.countdownAt);
   const key = blank ? "blackout" : (cueKey ?? "current");
   const transitions = blackoutTransition ?? style;
@@ -101,6 +109,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
     style,
     countdown: props.countdown,
     reference: props.reference,
+    bounds: props.bounds,
     text:
       props.countdownAt !== undefined
         ? countdownText(props.countdownAt, now)
@@ -150,6 +159,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
     previous.style !== style ||
     previous.text !== frame.text ||
     previous.reference !== frame.reference ||
+    previous.bounds !== frame.bounds ||
     previous.countdown !== frame.countdown ||
     previous.media !== media
   ) {
@@ -215,6 +225,8 @@ export function SlideCanvas(props: SlideCanvasProps) {
               media={layer.media}
               text={layer.text}
               reference={layer.reference}
+              bounds={layer.bounds}
+              onBoundsChange={outgoing ? undefined : props.onBoundsChange}
               countdown={layer.countdown}
               style={layer.style}
               editable={!outgoing && editable}
@@ -263,6 +275,8 @@ export function SlideCanvas(props: SlideCanvasProps) {
 }
 
 function SlideContent({
+  bounds,
+  onBoundsChange,
   text,
   reference,
   countdown,
@@ -287,6 +301,30 @@ function SlideContent({
   delay?: number;
   ready?: () => void;
 }) {
+  const [mediaRatio, setMediaRatio] = useState<{ id: string; ratio: number }>();
+  const [draft, setDraft] = useState<ReturnType<typeof adjustSlideBox> | null>(
+    null,
+  );
+  const mediaKey = media
+    ? media.kind === "pdf"
+      ? `${media.id}:${media.page}`
+      : media.id
+    : undefined;
+  const ratio = mediaRatio?.id === mediaKey ? mediaRatio?.ratio : undefined;
+  const baseBounds = media
+    ? fitSlideMedia(ratio, bounds ?? fullSlideBox)
+    : (bounds ?? slideTextBox(style));
+  const contentBounds = draft?.bounds ?? baseBounds;
+  const reportAspect =
+    onBoundsChange && mediaKey
+      ? (value: number) =>
+          setMediaRatio((prior) =>
+            prior?.id === mediaKey && prior.ratio === value
+              ? prior
+              : { id: mediaKey, ratio: value },
+          )
+      : undefined;
+
   const font = slideFont(style);
   const timerStyle = countdown ? countdownTextStyle(style, countdown) : style;
   const timerFont = countdown && slideFont(timerStyle);
@@ -329,7 +367,7 @@ function SlideContent({
     if (!box.current || !textLayout.current || !textViewport.current) return;
     const fit = () => {
       if (!box.current || !textLayout.current || !textViewport.current) return;
-      const scale = box.current.clientWidth / 1280;
+      const scale = box.current.clientWidth / slideWidth;
       let size = style.fontSize * scale;
       textLayout.current.style.fontSize = `${size}px`;
       while (
@@ -383,7 +421,6 @@ function SlideContent({
     !!onCountdownTextChange,
   ]);
   const hasText = text.trim().length > 0 || !!reference;
-  const margins = slideTextMargins(style);
   function caption(position: "above" | "below") {
     const label = tr(
       position === "above" ? "Text above timer" : "Text below timer",
@@ -419,33 +456,40 @@ function SlideContent({
         animationDelay: delay ? `${delay}ms` : undefined,
       }}
     >
-      {media?.kind === "pdf" && pdfSource && (
-        <PdfSlide
-          source={pdfSource}
-          fallbackSource={pdfFallback}
-          page={media.page}
-          large={playMedia}
-          onReady={ready}
-        />
-      )}
-      {media && media.kind !== "pdf" && (
-        <MediaLayer
-          key={media.id}
-          media={media}
-          background={false}
-          playing={playMedia}
-          silent={mutedMedia}
-          onReady={ready}
-          onEnded={outgoing ? undefined : onVideoEnded}
-        />
+      {media && (
+        <div className="slide-media-box" style={boxPosition(contentBounds)}>
+          {media?.kind === "pdf" && pdfSource && (
+            <PdfSlide
+              source={pdfSource}
+              fallbackSource={pdfFallback}
+              page={media.page}
+              large={playMedia}
+              onReady={ready}
+              onAspectRatio={reportAspect}
+            />
+          )}
+          {media && media.kind !== "pdf" && (
+            <MediaLayer
+              key={media.id}
+              media={media}
+              background={false}
+              playing={playMedia}
+              silent={mutedMedia}
+              onReady={ready}
+              onAspectRatio={reportAspect}
+              onEnded={outgoing ? undefined : onVideoEnded}
+            />
+          )}
+        </div>
       )}
       {(hasText || editable) && (
         <div
-          className="slide-text"
+          className={
+            onBoundsChange ? "slide-text slide-box-editable-text" : "slide-text"
+          }
           ref={textViewport}
           style={{
-            insetBlock: `${margins.vertical}%`,
-            insetInline: `${margins.horizontal}%`,
+            ...boxPosition(media ? slideTextBox(style) : contentBounds),
             justifyContent:
               style.verticalAlign === "top"
                 ? "flex-start"
@@ -501,6 +545,15 @@ function SlideContent({
             )}
           </div>
         </div>
+      )}
+      {onBoundsChange && (!media || ratio) && (
+        <SlideBoxEditor
+          bounds={baseBounds}
+          ratio={ratio}
+          draft={draft}
+          preview={setDraft}
+          commit={onBoundsChange}
+        />
       )}
     </div>
   );

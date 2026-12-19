@@ -124,6 +124,7 @@ export function MediaLayer({
   silent = false,
   onReady,
   onEnded,
+  onAspectRatio,
 }: {
   media: MediaReference;
   background: boolean;
@@ -131,6 +132,7 @@ export function MediaLayer({
   silent?: boolean;
   onReady?: () => void;
   onEnded?: () => void;
+  onAspectRatio?: (ratio: number) => void;
 }) {
   const prepared = useContext(PresentationAssets);
   const original = mediaUrl(media);
@@ -197,6 +199,8 @@ export function MediaLayer({
   ready.current = onReady;
   const ended = useRef(onEnded);
   ended.current = onEnded;
+  const aspect = useRef(onAspectRatio);
+  aspect.current = onAspectRatio;
   useLayoutEffect(() => {
     if (media.kind !== "video" || !playing || !source || !videoHost.current)
       return;
@@ -212,6 +216,12 @@ export function MediaLayer({
       setVideoFrame(source);
       ready.current?.();
     };
+    const dimensionsReady = () => {
+      if (node.videoWidth && node.videoHeight)
+        aspect.current?.(node.videoWidth / node.videoHeight);
+    };
+    node.onloadedmetadata = dimensionsReady;
+    dimensionsReady();
     node.onloadeddata = frameReady;
     node.onplaying = frameReady;
     node.onerror = failed;
@@ -234,6 +244,7 @@ export function MediaLayer({
     return () => {
       active = false;
       window.clearTimeout(retryLocal);
+      node.onloadedmetadata = null;
       node.onloadeddata = null;
       node.onplaying = null;
       node.onerror = null;
@@ -290,7 +301,11 @@ export function MediaLayer({
           className={className}
           src={source}
           alt=""
-          onLoad={() => ready.current?.()}
+          onLoad={({ currentTarget: image }) => {
+            if (image.naturalWidth && image.naturalHeight)
+              aspect.current?.(image.naturalWidth / image.naturalHeight);
+            ready.current?.();
+          }}
           onError={failed}
         />
       )}
