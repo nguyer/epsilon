@@ -12,6 +12,7 @@ export function HeadingField({
   maxLength = 200,
   edit,
   cancel,
+  options,
   type = "text",
   editable,
   busy,
@@ -26,6 +27,7 @@ export function HeadingField({
   maxLength?: number;
   edit?: [draft: string | null, setDraft: (value: string | null) => void];
   cancel?: () => void;
+  options?: { id: string; name: string }[];
   type?: "text" | "date" | "time";
   editable: boolean;
   busy: boolean;
@@ -41,6 +43,29 @@ export function HeadingField({
       {value ? <span title={text}>{text}</span> : <em>{text}</em>}
     </>
   );
+  if (editable && options) {
+    return (
+      <div className="plan-heading-value plan-heading-picker">
+        {display}
+        <select
+          aria-label={label}
+          title={label}
+          value={value}
+          disabled={busy}
+          onChange={(event) => {
+            const next = event.currentTarget.value;
+            if (next !== value) void save(next);
+          }}
+        >
+          {options.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
   const displayControl = editable ? (
     <button
       ref={trigger}

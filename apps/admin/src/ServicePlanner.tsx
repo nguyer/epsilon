@@ -556,6 +556,7 @@ export function ServicePlanner({
                   key={"heading:" + plan.id}
                 >
                   <ServiceHeading
+                    types={types}
                     plan={plan}
                     editable={!readOnly && !plan.archivedAt}
                     busy={busy}

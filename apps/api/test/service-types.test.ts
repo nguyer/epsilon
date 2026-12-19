@@ -68,6 +68,61 @@ test(
           name: "Sunday Morning",
           defaultThemeId: b.id,
         });
+      const admin = token;
+      await call("POST", "/api/people/users", {
+        name: "planner",
+        password: "planner-test-password",
+        userType: "User",
+        enabled: true,
+        appAccess: ["plans"],
+      });
+      const beforeNewTheme = await call("GET", "/api/slides/themes");
+      token = (
+        await call("POST", "/api/auth/login", {
+          name: "planner",
+          password: "planner-test-password",
+        })
+      ).token;
+      assert.equal((await raw("GET", "/api/slides/themes")).statusCode, 403);
+      const typeWithTheme = await call("POST", "/api/service-types", {
+        name: "  Evening Worship  ",
+        createTheme: true,
+      });
+      assert.equal(typeWithTheme.name, "Evening Worship");
+      assert.equal(
+        (
+          await raw("POST", "/api/service-types", {
+            name: "Youth",
+            createTheme: true,
+          })
+        ).statusCode,
+        409,
+      );
+      assert.equal(
+        (
+          await raw("POST", "/api/service-types", {
+            name: "Youth Service",
+            createTheme: true,
+          })
+        ).statusCode,
+        409,
+      );
+      token = admin;
+      const afterNewTheme = await call("GET", "/api/slides/themes");
+      const newTheme = afterNewTheme.themes.find(
+        ({ id }: { id: string }) => id === typeWithTheme.defaultThemeId,
+      );
+      const defaultTheme = beforeNewTheme.themes.find(
+        ({ id }: { id: string }) => id === beforeNewTheme.defaultThemeId,
+      );
+      assert.equal(newTheme.name, typeWithTheme.name);
+      assert.equal(newTheme.updatedBy, "planner");
+      assert.deepEqual(newTheme.style, defaultTheme.style);
+      assert.equal(afterNewTheme.revision, beforeNewTheme.revision + 1);
+      assert.equal(
+        afterNewTheme.themes.length,
+        beforeNewTheme.themes.length + 1,
+      );
       assert.equal(
         (
           await raw("PUT", `/api/service-types/${youth.id}`, {
@@ -289,6 +344,37 @@ test(
       });
       assert.equal(
         (await call("GET", `/api/slides/services/${repeat.id}`)).items[0].style
+          .fontSize,
+        64,
+      );
+      const changeType = (plan: typeof service, serviceTypeId: string | null) =>
+        call("PUT", `/api/services/${plan.id}`, {
+          title: plan.title,
+          serviceDate: plan.serviceDate,
+          startTime: plan.startTime,
+          location: plan.location,
+          notes: plan.notes,
+          revision: plan.revision,
+          isTemplate: plan.isTemplate,
+          serviceTypeId,
+        });
+      template = await changeType(template, sunday.id);
+      assert.equal(template.serviceTypeId, sunday.id);
+      assert.equal(
+        (await call("GET", `/api/services/${service.id}`)).serviceTypeId,
+        youth.id,
+      );
+      const originalItems = service.items;
+      service = await changeType(service, sunday.id);
+      assert.deepEqual(service.items, originalItems);
+      const switched = await call("GET", `/api/slides/services/${service.id}`);
+      assert.equal(switched.items[0].style.background, "#445566");
+      assert.equal(switched.items[1].slides[0].text, "Welcome everyone");
+      service = await changeType(service, null);
+      assert.equal(service.serviceTypeId, null);
+      service = await changeType(service, youth.id);
+      assert.equal(
+        (await call("GET", `/api/slides/services/${service.id}`)).items[0].style
           .fontSize,
         64,
       );

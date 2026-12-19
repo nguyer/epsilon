@@ -551,6 +551,20 @@ export async function people(
       );
     },
   );
+  app.put<{ Params: { id: string } }>("/api/people/roles/:id", async (req) => {
+    await auth.requireApps(req, "people");
+    const { name } = z
+      .object({ name: z.string().trim().min(1).max(100) })
+      .strict()
+      .parse(req.body);
+    const [role] = await db
+      .update(roles)
+      .set({ name })
+      .where(eq(roles.id, z.uuid().parse(req.params.id)))
+      .returning();
+    if (!role) fail(404, "Role not found.");
+    return role;
+  });
   app.delete<{ Params: { id: string } }>(
     "/api/people/roles/:id",
     async (req) => {

@@ -427,7 +427,10 @@
   text-align: start;
 }
 .platform-app[data-appearance]
-  button.plan-heading-value:not(:disabled):is(:hover, [data-pointer-hover]):not(
+  :is(
+    button.plan-heading-value:not(:disabled),
+    .plan-heading-picker:has(select:enabled)
+  ):is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
   )
   > :is(span, em) {
@@ -459,6 +462,26 @@
   height: var(--plan-heading-row-height);
   min-height: var(--plan-heading-row-height);
   padding: 4px 8px;
+}
+.plan-heading-picker {
+  position: relative;
+  width: fit-content;
+}
+.plan-heading-picker > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+}
+.plan-heading-picker > select:enabled {
+  cursor: pointer;
+}
+.plan-heading-picker:has(select:focus-visible) {
+  outline: 2px solid var(--cue);
+  outline-offset: 2px;
 }
 .planner-inline-status {
   position: absolute;

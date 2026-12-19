@@ -139,9 +139,17 @@ export function ServiceStaffing({
     }
   }
   const disabled = readOnly || busy;
+  const { compare } = new Intl.Collator(getLanguage(), {
+    sensitivity: "base",
+    numeric: true,
+  });
+  const byName = (a: { name: string }, b: { name: string }) =>
+    compare(a.name, b.name);
   const groupIds = staffing?.groups.map((group) => group.groupId) ?? [];
   const availableGroups =
-    directory?.groups.filter((group) => !groupIds.includes(group.id)) ?? [];
+    directory?.groups
+      .filter((group) => !groupIds.includes(group.id))
+      .sort(byName) ?? [];
   return (
     <AnimatedDetails
       className="plan-settings service-staffing"
@@ -177,13 +185,21 @@ export function ServiceStaffing({
                 : tr("Create groups and roles in People to start scheduling.")}
             </p>
           )}
-          {staffing.groups.map((group) => {
-            const roles = directory.roles.filter(
-              (r) => r.groupId === group.groupId,
+          {[...staffing.groups].sort(byName).map((group) => {
+            const roles = directory.roles
+              .filter((r) => r.groupId === group.groupId)
+              .sort(byName);
+            const roleNames = new Map(
+              roles.map((role) => [role.id, role.name]),
             );
-            const slots = staffing.slots.filter(
-              (slot) => slot.serviceGroupId === group.id,
-            );
+            const slots = staffing.slots
+              .filter((slot) => slot.serviceGroupId === group.id)
+              .sort((a, b) =>
+                compare(
+                  roleNames.get(a.roleId) ?? "",
+                  roleNames.get(b.roleId) ?? "",
+                ),
+              );
             const openSlots = slots.filter(
               (slot) =>
                 !directory.users.some((user) => user.id === slot.userId),
@@ -291,7 +307,7 @@ export function ServiceStaffing({
                     <div className="staffing-slot" key={slot.id}>
                       <div className="staffing-role-name">
                         <strong>
-                          {roles.find((r) => r.id === slot.roleId)?.name}
+                          {roleNames.get(slot.roleId)}
                           {staffing.slots.filter(
                             (s) =>
                               s.serviceGroupId === group.id &&

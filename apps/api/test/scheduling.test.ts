@@ -663,6 +663,17 @@ test(
       );
       assert.equal(mine.length, 1);
       assert.equal(mine[0].roleName, "Singer");
+      const previousAssignment = mine[0];
+      await ok(
+        "PUT",
+        `/api/people/roles/${role.id}`,
+        { name: "Lead Singer" },
+        admin.token,
+      );
+      mine = await ok("GET", "/api/auth/assignments", undefined, singer.token);
+      assert.deepEqual(mine, [
+        { ...previousAssignment, roleName: "Lead Singer" },
+      ]);
       assert.equal("itemTitle" in mine[0], false);
       assert.deepEqual(
         await ok("GET", "/api/auth/assignments", undefined, alternate.token),

@@ -133,7 +133,7 @@ export async function buildApp(db: Database, mediaDir: string) {
   await chartPreferences(app, db, auth);
   await planning(app, db, auth);
   await scheduling(app, db, auth);
-  await serviceTypeRoutes(app, db);
+  await serviceTypeRoutes(app, db, auth);
   await slides(app, db, mediaDir, auth);
   registerScripture(app, db, mediaDir, auth);
   slideFonts(app);

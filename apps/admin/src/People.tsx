@@ -904,6 +904,9 @@ function GroupEditor({
   const confirmAction = useConfirmation();
   const [name, setName] = useState(group.name),
     [role, setRole] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(
+    null,
+  );
   return (
     <section className="people-detail people-group">
       <WorkspaceBack label={tr("Groups")} href={groupsRoute} />
@@ -928,30 +931,90 @@ function GroupEditor({
         <button disabled={busy}>{tr("Rename")}</button>
       </form>
       <h3>{tr("Roles")}</h3>
-      {roles.map((r) => (
-        <div className="people-inline" key={r.id}>
-          <span>{r.name}</span>
-          <button
-            className="secondary"
-            disabled={busy}
-            aria-label={tr("Remove {v0}", { v0: r.name })}
-            onClick={async () => {
-              if (
-                await confirmAction(
-                  tr("Remove {v0} from this group and its members?", {
-                    v0: r.name,
-                  }),
-                )
-              )
-                save(async () => {
-                  await request(`/roles/${r.id}`, "DELETE");
-                });
+      {roles.map((r) =>
+        renaming?.id === r.id ? (
+          <form
+            className="people-inline people-role-row-actions"
+            key={r.id}
+            onSubmit={(event) => {
+              event.preventDefault();
+              save(async () => {
+                await request(`/roles/${r.id}`, "PUT", { name: renaming.name });
+                setRenaming(null);
+              });
             }}
           >
-            ×
-          </button>
-        </div>
-      ))}
+            <input
+              aria-label={tr("Role name")}
+              required
+              autoFocus
+              maxLength={100}
+              value={renaming.name}
+              onChange={(event) =>
+                setRenaming({ id: r.id, name: event.target.value })
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !busy) {
+                  event.preventDefault();
+                  setRenaming(null);
+                }
+              }}
+              disabled={busy}
+            />
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => setRenaming(null)}
+            >
+              {tr("Cancel")}
+            </button>
+            <button
+              type="submit"
+              disabled={
+                busy || !renaming.name.trim() || renaming.name.trim() === r.name
+              }
+            >
+              {tr("Save")}
+            </button>
+          </form>
+        ) : (
+          <div className="people-inline people-role-row-actions" key={r.id}>
+            <span>{r.name}</span>
+            <button
+              type="button"
+              className="secondary people-role-button"
+              disabled={busy}
+              aria-label={tr("Rename {v0}", { v0: r.name })}
+              title={tr("Rename {v0}", { v0: r.name })}
+              onClick={() => setRenaming({ id: r.id, name: r.name })}
+            >
+              <AppIcon name="edit" />
+            </button>
+            <button
+              type="button"
+              className="secondary people-role-button"
+              disabled={busy}
+              title={tr("Remove {v0}", { v0: r.name })}
+              aria-label={tr("Remove {v0}", { v0: r.name })}
+              onClick={async () => {
+                if (
+                  await confirmAction(
+                    tr("Remove {v0} from this group and its members?", {
+                      v0: r.name,
+                    }),
+                  )
+                )
+                  save(async () => {
+                    await request(`/roles/${r.id}`, "DELETE");
+                  });
+              }}
+            >
+              <AppIcon name="close" />
+            </button>
+          </div>
+        ),
+      )}
       <form
         className="people-inline"
         onSubmit={(e) => {

@@ -282,7 +282,20 @@ test(
       let catalog = await ok("GET", "/api/people", undefined, admin);
       assert.equal(catalog.members.length, 2);
       assert.ok(!JSON.stringify(catalog.users).includes("passwordHash"));
-      await ok("DELETE", `/api/people/roles/${role.id}`, undefined, admin);
+      const renamePath = `/api/people/roles/${role.id}`;
+      assert.equal(
+        (await call("PUT", renamePath, { name: "Lead Guitar" })).statusCode,
+        401,
+      );
+      assert.equal(
+        (await call("PUT", renamePath, { name: "z Singer" }, v)).statusCode,
+        409,
+      );
+      const renamed = await ok("PUT", renamePath, { name: " Lead Guitar " }, v);
+      assert.deepEqual(renamed, { ...role, name: "Lead Guitar" });
+      const afterRename = await ok("GET", "/api/people", undefined, admin);
+      assert.deepEqual(afterRename.members, catalog.members);
+      await ok("DELETE", renamePath, undefined, admin);
       catalog = await ok("GET", "/api/people", undefined, admin);
       assert.deepEqual(
         catalog.members.find((m: any) => m.groupId === group.id).roleIds,

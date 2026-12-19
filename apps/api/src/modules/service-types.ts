@@ -5,13 +5,20 @@ import {
   slideThemeCatalog,
   type Database,
 } from "@church/database";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { churchDefaultThemeId, outputsInput } from "@church/slides-model";
-export async function serviceTypeRoutes(app: FastifyInstance, db: Database) {
+import type { peopleAuth } from "./people.js";
+
+export async function serviceTypeRoutes(
+  app: FastifyInstance,
+  db: Database,
+  auth: ReturnType<typeof peopleAuth>,
+) {
+  const name = z.string().trim().min(1).max(100);
   const input = z
     .object({
-      name: z.string().trim().min(1).max(100),
+      name,
       defaultThemeId: z.string().uuid().default(churchDefaultThemeId),
     })
     .strict();
@@ -24,18 +31,47 @@ export async function serviceTypeRoutes(app: FastifyInstance, db: Database) {
       .from(slideThemes)
       .orderBy(slideThemes.name),
   }));
-  app.post("/api/service-types", async (req, reply) =>
-    reply
-      .code(201)
-      .send(
-        (
-          await db
-            .insert(serviceTypes)
-            .values(input.parse(req.body))
-            .returning()
-        )[0],
-      ),
-  );
+  const createInput = z.union([
+    input,
+    z.object({ name, createTheme: z.literal(true) }).strict(),
+  ]);
+  app.post("/api/service-types", async (req, reply) => {
+    const data = createInput.parse(req.body);
+    if (!("createTheme" in data)) {
+      const [type] = await db.insert(serviceTypes).values(data).returning();
+      return reply.code(201).send(type);
+    }
+    const user = await auth.operator(req);
+    const type = await db.transaction(async (tx) => {
+      await tx
+        .update(slideThemeCatalog)
+        .set({ revision: sql`${slideThemeCatalog.revision}+1` });
+      const [base] = await tx
+        .select({ style: slideThemes.style })
+        .from(slideThemes)
+        .where(eq(slideThemes.id, churchDefaultThemeId));
+      if (!base)
+        throw Object.assign(new Error("The Default theme is unavailable."), {
+          statusCode: 409,
+        });
+      const [theme] = await tx
+        .insert(slideThemes)
+        .values({ name: data.name, style: base.style, updatedBy: user.name })
+        .onConflictDoNothing()
+        .returning({ id: slideThemes.id });
+      if (!theme)
+        throw Object.assign(
+          new Error("A theme with that name already exists."),
+          { statusCode: 409 },
+        );
+      const [created] = await tx
+        .insert(serviceTypes)
+        .values({ name: data.name, defaultThemeId: theme.id })
+        .returning();
+      return created;
+    });
+    return reply.code(201).send(type);
+  });
   app.put<{ Params: { id: string } }>(
     "/api/service-types/:id",
     async (req, reply) => {

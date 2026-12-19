@@ -1482,5 +1482,11 @@
   "Resize from bottom left": "Resize from bottom left",
   "Resize from bottom right": "Resize from bottom right",
   "Reset box": "Reset box",
-  "Text box": "Text box"
+  "Text box": "Text box",
+  "Role name": "Role name",
+  "Role not found.": "Role not found.",
+  "Create a new theme": "Create a new theme",
+  "The Default theme is unavailable.": "The Default theme is unavailable.",
+  "Change the template’s service type to “{v0}”? Slide themes, breaks and outputs may change. Services already created will keep their current type.": "Change the template’s service type to “{v0}”? Slide themes, breaks and outputs may change. Services already created will keep their current type.",
+  "Change the service type to “{v0}”? Slide themes, breaks and outputs may change.": "Change the service type to “{v0}”? Slide themes, breaks and outputs may change."
 }

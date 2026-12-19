@@ -612,3 +612,32 @@
 .workspace-panel > .people-detail {
   flex: 1;
 }
+
+.people-role-row-actions {
+  align-items: center;
+}
+.people-role-row-actions > :is(input, span) {
+  flex: 1;
+  min-width: 0;
+}
+.people-role-row-actions > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.people-group .people-role-row-actions > :is(input, button) {
+  height: 36px;
+  min-height: 36px;
+  margin: 0;
+}
+.people-role-row-actions > button.people-role-button {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  padding: 0;
+}
+.people-role-button > .app-icon {
+  width: 22px;
+  height: 22px;
+}

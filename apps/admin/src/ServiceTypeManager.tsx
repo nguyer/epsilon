@@ -16,6 +16,7 @@ export type ServiceTypeCatalog = {
   themes: { id: string; name: string }[];
 };
 const typesRoute = "/plans?tab=types";
+const newTheme = "new";
 
 export function ServiceTypeManager({
   catalog,
@@ -36,7 +37,7 @@ export function ServiceTypeManager({
   const id = params.get("type");
   const creating = params.get("new") === "1" && !readOnly;
   const selected = catalog.types.find((type) => type.id === id);
-  const defaultTheme = catalog.themes[0]?.id ?? "";
+  const defaultTheme = creating ? newTheme : churchDefaultThemeId;
   const nameFilter = useState("");
   const [name, setName] = useState(selected?.name ?? ""),
     [theme, setTheme] = useState(selected?.defaultThemeId ?? defaultTheme),
@@ -135,7 +136,9 @@ export function ServiceTypeManager({
                     selected ? "PUT" : "POST",
                     {
                       name,
-                      defaultThemeId: theme,
+                      ...(creating && theme === newTheme
+                        ? { createTheme: true }
+                        : { defaultThemeId: theme }),
                       ...(selected ? { revision: selected.revision } : {}),
                     },
                   );
@@ -167,6 +170,9 @@ export function ServiceTypeManager({
                   value={theme}
                   onChange={(e) => setTheme(e.target.value)}
                 >
+                  {creating && (
+                    <option value={newTheme}>{tr("Create a new theme")}</option>
+                  )}
                   {catalog.themes.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.id === churchDefaultThemeId ? tr("Default") : t.name}
