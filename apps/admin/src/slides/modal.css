@@ -72,3 +72,50 @@
 .google-font-results > button {
   text-align: start;
 }
+
+.slides-modal.scripture-picker {
+  width: min(100% - 2rem, 520px);
+}
+.scripture-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.scripture-fields label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.scripture-fields select {
+  min-width: 0;
+  width: 100%;
+}
+.scripture-translation {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.scripture-fields .scripture-one-verse {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: end;
+  min-height: 36px;
+}
+
+.scripture-reference-field {
+  grid-column: 1 / -1;
+}
+
+.scripture-translation select,
+.scripture-translation > button {
+  box-sizing: border-box;
+  block-size: var(--button-min-height);
+  min-block-size: var(--button-min-height);
+}
+
+.scripture-translation > label {
+  margin: 0;
+}

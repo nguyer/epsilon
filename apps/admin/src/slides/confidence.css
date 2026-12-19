@@ -101,3 +101,9 @@
 .confidence-elapsed {
   margin-inline-end: auto;
 }
+
+.confidence-scripture-reference {
+  margin-top: 0.25em;
+  font-size: 0.55em;
+  overflow-wrap: anywhere;
+}

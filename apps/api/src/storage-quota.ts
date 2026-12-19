@@ -12,7 +12,8 @@ export function mediaQuotaBytes() {
 export async function storageUsage(db: Database | Transaction) {
   const [row] = await db.execute(sql`select
     (select coalesce(sum(bytes::bigint), 0) from resources) +
-    (select coalesce(sum(bytes::bigint), 0) from media_assets) as bytes`);
+    (select coalesce(sum(bytes::bigint), 0) from media_assets) +
+    (select coalesce(sum(bytes::bigint), 0) from scripture_translations) as bytes`);
   return Number(row.bytes);
 }
 export async function enforceStorageQuota(tx: Transaction, addedBytes: number) {

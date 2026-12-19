@@ -1,0 +1,5639 @@
+{
+  "revision": "61622da8959f66266a977e50effd9534e9093384",
+  "languages": [
+    {
+      "code": "aceh",
+      "label": "Aceh",
+      "translations": [
+        {
+          "id": "AcehBible.xml",
+          "label": "Aceh"
+        }
+      ]
+    },
+    {
+      "code": "wsg",
+      "label": "Adilabad Gondi",
+      "translations": [
+        {
+          "id": "AdilabadGondiBible.xml",
+          "label": "Adilabad Gondi"
+        }
+      ]
+    },
+    {
+      "code": "af",
+      "label": "Afrikaans",
+      "translations": [
+        {
+          "id": "Afrikaans1983Bible.xml",
+          "label": "1983"
+        },
+        {
+          "id": "Afrikaans2020Bible.xml",
+          "label": "2020"
+        },
+        {
+          "id": "Afrikaans2023Bible.xml",
+          "label": "2023"
+        },
+        {
+          "id": "AfrikaansABABible.xml",
+          "label": "ABA"
+        },
+        {
+          "id": "AfrikaansBible.xml",
+          "label": "Afrikaans"
+        },
+        {
+          "id": "AfrikaansDBBible.xml",
+          "label": "DB"
+        },
+        {
+          "id": "AfrikaansNLVBible.xml",
+          "label": "NLV"
+        }
+      ]
+    },
+    {
+      "code": "ahr",
+      "label": "Ahirani",
+      "translations": [
+        {
+          "id": "AhiraniBible.xml",
+          "label": "Ahirani"
+        }
+      ]
+    },
+    {
+      "code": "sq",
+      "label": "Albanian",
+      "translations": [
+        {
+          "id": "Albanian1872Bible.xml",
+          "label": "1872"
+        },
+        {
+          "id": "Albanian1879Bible.xml",
+          "label": "1879"
+        },
+        {
+          "id": "Albanian2018Bible.xml",
+          "label": "2018"
+        },
+        {
+          "id": "AlbanianALTMK27Bible.xml",
+          "label": "ALTMK27"
+        },
+        {
+          "id": "AlbanianBible.xml",
+          "label": "Albanian"
+        }
+      ]
+    },
+    {
+      "code": "am",
+      "label": "Amharic",
+      "translations": [
+        {
+          "id": "Amharic2000Bible.xml",
+          "label": "2000"
+        },
+        {
+          "id": "AmharicBible.xml",
+          "label": "Amharic"
+        },
+        {
+          "id": "AmharicCatholicBible.xml",
+          "label": "Catholic"
+        },
+        {
+          "id": "AmharicDawroBible.xml",
+          "label": "Dawro"
+        },
+        {
+          "id": "AmharicDawroDFBEBible.xml",
+          "label": "Dawro DFBE"
+        },
+        {
+          "id": "AmharicDawroDFBLVLBible.xml",
+          "label": "Dawro DFBLVL"
+        },
+        {
+          "id": "AmharicDawroDWRNTBible.xml",
+          "label": "Dawro DWRNT"
+        },
+        {
+          "id": "AmharicDawroWWIBible.xml",
+          "label": "Dawro WWI"
+        },
+        {
+          "id": "AmharicGamo2017Bible.xml",
+          "label": "Gamo 2017"
+        },
+        {
+          "id": "AmharicGamoBible.xml",
+          "label": "Gamo"
+        },
+        {
+          "id": "AmharicGamoGMBible.xml",
+          "label": "Gamo GM"
+        },
+        {
+          "id": "AmharicGamoWordBible.xml",
+          "label": "Gamo Word"
+        },
+        {
+          "id": "AmharicGofaBible.xml",
+          "label": "Gofa"
+        },
+        {
+          "id": "AmharicGofaGFBEVFBible.xml",
+          "label": "Gofa GFBEVF"
+        },
+        {
+          "id": "AmharicGofaGFBLVFBible.xml",
+          "label": "Gofa GFBLVF"
+        },
+        {
+          "id": "AmharicGofaRNTBible.xml",
+          "label": "Gofa RNT"
+        },
+        {
+          "id": "AmharicGofaWWIBible.xml",
+          "label": "Gofa WWI"
+        },
+        {
+          "id": "AmharicNASVBible.xml",
+          "label": "NASV"
+        },
+        {
+          "id": "AmharicNSTBible.xml",
+          "label": "NST"
+        },
+        {
+          "id": "AmharicTigrinya15Bible.xml",
+          "label": "Tigrinya 15"
+        },
+        {
+          "id": "AmharicTigrinya2024Bible.xml",
+          "label": "Tigrinya 2024"
+        },
+        {
+          "id": "AmharicTigrinyaBible.xml",
+          "label": "Tigrinya"
+        }
+      ]
+    },
+    {
+      "code": "ar",
+      "label": "Arabic",
+      "translations": [
+        {
+          "id": "Arabic1978Bible.xml",
+          "label": "1978"
+        },
+        {
+          "id": "Arabic2016Bible.xml",
+          "label": "2016"
+        },
+        {
+          "id": "Arabic2018Bible.xml",
+          "label": "2018"
+        },
+        {
+          "id": "Arabic2023Bible.xml",
+          "label": "2023"
+        },
+        {
+          "id": "ArabicAPDBible.xml",
+          "label": "APD"
+        },
+        {
+          "id": "ArabicAVDBible.xml",
+          "label": "AVD"
+        },
+        {
+          "id": "ArabicAVDDVBible.xml",
+          "label": "AVDDV"
+        },
+        {
+          "id": "ArabicAlgeriaBible.xml",
+          "label": "Algeria"
+        },
+        {
+          "id": "ArabicBible.xml",
+          "label": "Arabic"
+        },
+        {
+          "id": "ArabicERVBible.xml",
+          "label": "ERV"
+        },
+        {
+          "id": "ArabicGNABible.xml",
+          "label": "GNA"
+        },
+        {
+          "id": "ArabicGOVBible.xml",
+          "label": "GOV"
+        },
+        {
+          "id": "ArabicLABible.xml",
+          "label": "LA"
+        },
+        {
+          "id": "ArabicLebaneseBible.xml",
+          "label": "Lebanese"
+        },
+        {
+          "id": "ArabicMorocco2023Bible.xml",
+          "label": "Morocco 2023"
+        },
+        {
+          "id": "ArabicMoroccoBible.xml",
+          "label": "Morocco"
+        },
+        {
+          "id": "ArabicSABBible.xml",
+          "label": "SAB"
+        },
+        {
+          "id": "ArabicSABible.xml",
+          "label": "SA"
+        },
+        {
+          "id": "ArabicSVDBible.xml",
+          "label": "SVD"
+        },
+        {
+          "id": "ArabicTMABible.xml",
+          "label": "TMA"
+        },
+        {
+          "id": "ArabicTU2022Bible.xml",
+          "label": "TU2022"
+        },
+        {
+          "id": "ArabicTunisianBible.xml",
+          "label": "Tunisian"
+        }
+      ]
+    },
+    {
+      "code": "aramaic",
+      "label": "Aramaic",
+      "translations": [
+        {
+          "id": "AramaicBible.xml",
+          "label": "Aramaic"
+        }
+      ]
+    },
+    {
+      "code": "hy",
+      "label": "Armenian",
+      "translations": [
+        {
+          "id": "Armenian1853Bible.xml",
+          "label": "1853"
+        },
+        {
+          "id": "Armenian2017Bible.xml",
+          "label": "2017"
+        },
+        {
+          "id": "Armenian2018Bible.xml",
+          "label": "2018"
+        },
+        {
+          "id": "Armenian2019Bible.xml",
+          "label": "2019"
+        },
+        {
+          "id": "ArmenianAraratBible.xml",
+          "label": "Ararat"
+        },
+        {
+          "id": "ArmenianBible.xml",
+          "label": "Armenian"
+        },
+        {
+          "id": "ArmenianEasternBible.xml",
+          "label": "Eastern"
+        },
+        {
+          "id": "ArmenianNEABible.xml",
+          "label": "NEA"
+        }
+      ]
+    },
+    {
+      "code": "as",
+      "label": "Assamese",
+      "translations": [
+        {
+          "id": "AssameseBible.xml",
+          "label": "Assamese"
+        }
+      ]
+    },
+    {
+      "code": "avar",
+      "label": "Avar",
+      "translations": [
+        {
+          "id": "AvarBible.xml",
+          "label": "Avar"
+        }
+      ]
+    },
+    {
+      "code": "awa",
+      "label": "Awadhi",
+      "translations": [
+        {
+          "id": "AwadhiBible.xml",
+          "label": "Awadhi"
+        }
+      ]
+    },
+    {
+      "code": "ay",
+      "label": "Aymara",
+      "translations": [
+        {
+          "id": "Aymara1986Bible.xml",
+          "label": "1986"
+        },
+        {
+          "id": "Aymara1997Bible.xml",
+          "label": "1997"
+        },
+        {
+          "id": "AymaraBible.xml",
+          "label": "Aymara"
+        }
+      ]
+    },
+    {
+      "code": "azerbaijan",
+      "label": "Azerbaijan",
+      "translations": [
+        {
+          "id": "Azerbaijan2013Bible.xml",
+          "label": "2013"
+        },
+        {
+          "id": "AzerbaijanBible.xml",
+          "label": "Azerbaijan"
+        },
+        {
+          "id": "AzerbaijanSouthBible.xml",
+          "label": "South"
+        }
+      ]
+    },
+    {
+      "code": "bgq",
+      "label": "Bagri",
+      "translations": [
+        {
+          "id": "BagriBible.xml",
+          "label": "Bagri"
+        }
+      ]
+    },
+    {
+      "code": "ban",
+      "label": "Balinese",
+      "translations": [
+        {
+          "id": "BalineseBible.xml",
+          "label": "Balinese"
+        }
+      ]
+    },
+    {
+      "code": "bqo",
+      "label": "Balo",
+      "translations": [
+        {
+          "id": "BalochiArabicBible.xml",
+          "label": "chi Arabic"
+        },
+        {
+          "id": "BalochiBible.xml",
+          "label": "chi"
+        },
+        {
+          "id": "BalochiSoutherenBible.xml",
+          "label": "chi Southeren"
+        },
+        {
+          "id": "BalochiSoutherenLatinBible.xml",
+          "label": "chi Southeren Latin"
+        }
+      ]
+    },
+    {
+      "code": "bci",
+      "label": "Baoulé",
+      "translations": [
+        {
+          "id": "Baoule1974Bible.xml",
+          "label": "1974"
+        },
+        {
+          "id": "Baoule1998Bible.xml",
+          "label": "1998"
+        },
+        {
+          "id": "BaouleBible.xml",
+          "label": "Baoulé"
+        }
+      ]
+    },
+    {
+      "code": "ba",
+      "label": "Bashkir",
+      "translations": [
+        {
+          "id": "Bashkir2023Bible.xml",
+          "label": "2023"
+        },
+        {
+          "id": "BashkirBible.xml",
+          "label": "Bashkir"
+        }
+      ]
+    },
+    {
+      "code": "eu",
+      "label": "Basque",
+      "translations": [
+        {
+          "id": "Basque2008Bible.xml",
+          "label": "2008"
+        },
+        {
+          "id": "BasqueBible.xml",
+          "label": "Basque"
+        }
+      ]
+    },
+    {
+      "code": "bar",
+      "label": "Bavarian",
+      "translations": [
+        {
+          "id": "BavarianBible.xml",
+          "label": "Bavarian"
+        }
+      ]
+    },
+    {
+      "code": "be",
+      "label": "Belarusian",
+      "translations": [
+        {
+          "id": "Belarusian2017Bible.xml",
+          "label": "2017"
+        },
+        {
+          "id": "BelarusianBible.xml",
+          "label": "Belarusian"
+        },
+        {
+          "id": "BelarusianBokunBible.xml",
+          "label": "Bokun"
+        },
+        {
+          "id": "BelarusianCHNTBible.xml",
+          "label": "CHNT"
+        },
+        {
+          "id": "BelarusianNTJSBible.xml",
+          "label": "NTJS"
+        }
+      ]
+    },
+    {
+      "code": "bemba",
+      "label": "Bemba",
+      "translations": [
+        {
+          "id": "BembaBible.xml",
+          "label": "Bemba"
+        }
+      ]
+    },
+    {
+      "code": "bn",
+      "label": "Bengali",
+      "translations": [
+        {
+          "id": "Bengali2017Bible.xml",
+          "label": "2017"
+        },
+        {
+          "id": "Bengali2023Bible.xml",
+          "label": "2023"
+        },
+        {
+          "id": "BengaliBACIBBible.xml",
+          "label": "BACIB"
+        },
+        {
+          "id": "BengaliBCVBible.xml",
+          "label": "BCV"
+        },
+        {
+          "id": "BengaliBSIBible.xml",
+          "label": "BSI"
+        },
+        {
+          "id": "BengaliBible.xml",
+          "label": "Bengali"
+        },
+        {
+          "id": "BengaliCLBSIBible.xml",
+          "label": "CLBSI"
+        },
+        {
+          "id": "BengaliERVBible.xml",
+          "label": "ERV"
+        },
+        {
+          "id": "BengaliIRVBENBible.xml",
+          "label": "IRVBEN"
+        },
+        {
+          "id": "BengaliMBCLBible.xml",
+          "label": "MBCL"
+        },
+        {
+          "id": "BengaliSBCLBible.xml",
+          "label": "SBCL"
+        }
+      ]
+    },
+    {
+      "code": "berber",
+      "label": "Berber",
+      "translations": [
+        {
+          "id": "BerberBible.xml",
+          "label": "Berber"
+        }
+      ]
+    },
+    {
+      "code": "bhi",
+      "label": "Bhilali",
+      "translations": [
+        {
+          "id": "BhilaliBible.xml",
+          "label": "Bhilali"
+        }
+      ]
+    },
+    {
+      "code": "bodo",
+      "label": "Bodo",
+      "translations": [
+        {
+          "id": "BodoBible.xml",
+          "label": "Bodo"
+        },
+        {
+          "id": "BodoNTBPL20Bible.xml",
+          "label": "NTBPL20"
+        }
+      ]
+    },
+    {
+      "code": "bs",
+      "label": "Bosnian",
+      "translations": [
+        {
+          "id": "BosnianBible.xml",
+          "label": "Bosnian"
+        }
+      ]
+    },
+    {
+      "code": "bra",
+      "label": "Braj",
+      "translations": [
+        {
+          "id": "BrajBible.xml",
+          "label": "Braj"
+        }
+      ]
+    },
+    {
+      "code": "bugis",
+      "label": "Bugis",
+      "translations": [
+        {
+          "id": "BugisBible.xml",
+          "label": "Bugis"
+        }
+      ]
+    },
+    {
+      "code": "bg",
+      "label": "Bulgarian",
+      "translations": [
+        {
+          "id": "Bulgarian2015Bible.xml",
+          "label": "2015"
+        },
+        {
+          "id": "BulgarianBOBBible.xml",
+          "label": "BOB"
+        },
+        {
+          "id": "BulgarianBPBBible.xml",
+          "label": "BPB"
+        },
+        {
+          "id": "BulgarianBible.xml",
+          "label": "Bulgarian"
+        },
+        {
+          "id": "BulgarianCBTBible.xml",
+          "label": "CBT"
+        },
+        {
+          "id": "BulgarianSPBBible.xml",
+          "label": "SPB"
+        },
+        {
+          "id": "BulgarianTZABible.xml",
+          "label": "TZA"
+        },
+        {
+          "id": "BulgarianVerensBible.xml",
+          "label": "Verens"
+        }
+      ]
+    },
+    {
+      "code": "bns",
+      "label": "Bundeli",
+      "translations": [
+        {
+          "id": "BundeliBible.xml",
+          "label": "Bundeli"
+        }
+      ]
+    },
+    {
+      "code": "my",
+      "label": "Burmese",
+      "translations": [
+        {
+          "id": "Burmese1928Bible.xml",
+          "label": "1928"
+        },
+        {
+          "id": "Burmese2021Bible.xml",
+          "label": "2021"
+        },
+        {
+          "id": "BurmeseBible.xml",
+          "label": "Burmese"
+        },
+        {
+          "id": "BurmeseJBZVBible.xml",
+          "label": "JBZV"
+        },
+        {
+          "id": "BurmeseMSBUBible.xml",
+          "label": "MSBU"
+        },
+        {
+          "id": "BurmeseMSBZBible.xml",
+          "label": "MSBZ"
+        }
+      ]
+    },
+    {
+      "code": "ca",
+      "label": "Catalan",
+      "translations": [
+        {
+          "id": "CatalanBCIBible.xml",
+          "label": "BCI"
+        },
+        {
+          "id": "CatalanBECBible.xml",
+          "label": "BEC"
+        }
+      ]
+    },
+    {
+      "code": "ceb",
+      "label": "Cebuano",
+      "translations": [
+        {
+          "id": "Cebuano1999Bible.xml",
+          "label": "1999"
+        },
+        {
+          "id": "Cebuano2011Bible.xml",
+          "label": "2011"
+        },
+        {
+          "id": "CebuanoAPSDBible.xml",
+          "label": "APSD"
+        },
+        {
+          "id": "CebuanoBible.xml",
+          "label": "Cebuano"
+        },
+        {
+          "id": "CebuanoRCPVBible.xml",
+          "label": "RCPV"
+        }
+      ]
+    },
+    {
+      "code": "ruk",
+      "label": "Che",
+      "translations": [
+        {
+          "id": "Chewa1992Bible.xml",
+          "label": "wa 1992"
+        },
+        {
+          "id": "Chewa2014Bible.xml",
+          "label": "wa 2014"
+        },
+        {
+          "id": "Chewa2016Bible.xml",
+          "label": "wa 2016"
+        },
+        {
+          "id": "ChewaBLYDCBible.xml",
+          "label": "wa BLYDC"
+        }
+      ]
+    },
+    {
+      "code": "ce",
+      "label": "Chechen",
+      "translations": [
+        {
+          "id": "ChechenBible.xml",
+          "label": "Chechen"
+        }
+      ]
+    },
+    {
+      "code": "hne",
+      "label": "Chhattisgarhi",
+      "translations": [
+        {
+          "id": "ChhattisgarhiBible.xml",
+          "label": "Chhattisgarhi"
+        }
+      ]
+    },
+    {
+      "code": "chibemba",
+      "label": "Chibemba",
+      "translations": [
+        {
+          "id": "ChibembaBible.xml",
+          "label": "Chibemba"
+        }
+      ]
+    },
+    {
+      "code": "chin",
+      "label": "Chin",
+      "translations": [
+        {
+          "id": "Chin2010Bible.xml",
+          "label": "2010"
+        },
+        {
+          "id": "ChinBSIBible.xml",
+          "label": "BSI"
+        },
+        {
+          "id": "ChinCSHBible.xml",
+          "label": "CSH"
+        },
+        {
+          "id": "ChinDNTBible.xml",
+          "label": "DNT"
+        },
+        {
+          "id": "ChinKNTPBible.xml",
+          "label": "KNTP"
+        },
+        {
+          "id": "ChinMatupi2006Bible.xml",
+          "label": "Matupi 2006"
+        },
+        {
+          "id": "ChinMatupiBible.xml",
+          "label": "Matupi"
+        },
+        {
+          "id": "ChinSCB2Bible.xml",
+          "label": "SCB2"
+        },
+        {
+          "id": "ChinTB77Bible.xml",
+          "label": "TB77"
+        },
+        {
+          "id": "ChinTBR17Bible.xml",
+          "label": "TBR17"
+        },
+        {
+          "id": "ChinTDBBible.xml",
+          "label": "TDB"
+        },
+        {
+          "id": "ChinTedim2011Bible.xml",
+          "label": "Tedim 2011"
+        },
+        {
+          "id": "ChinTedimBible.xml",
+          "label": "Tedim"
+        }
+      ]
+    },
+    {
+      "code": "zh",
+      "label": "Chinese",
+      "translations": [
+        {
+          "id": "Chinese1886Bible.xml",
+          "label": "1886"
+        },
+        {
+          "id": "Chinese1919Bible.xml",
+          "label": "1919"
+        },
+        {
+          "id": "Chinese1927Bible.xml",
+          "label": "1927"
+        },
+        {
+          "id": "Chinese1933Bible.xml",
+          "label": "1933"
+        },
+        {
+          "id": "Chinese1941Bible.xml",
+          "label": "1941"
+        },
+        {
+          "id": "Chinese1967Bible.xml",
+          "label": "1967"
+        },
+        {
+          "id": "ChineseCCBSBible.xml",
+          "label": "CCBS"
+        },
+        {
+          "id": "ChineseCCBTBible.xml",
+          "label": "CCBT"
+        },
+        {
+          "id": "ChineseCSBSBible.xml",
+          "label": "CSBS"
+        },
+        {
+          "id": "ChineseCSBTBible.xml",
+          "label": "CSBT"
+        },
+        {
+          "id": "ChineseCUNPSSBible.xml",
+          "label": "CUNPSS"
+        },
+        {
+          "id": "ChineseCUNPSTBible.xml",
+          "label": "CUNPST"
+        },
+        {
+          "id": "ChineseNankingBible.xml",
+          "label": "Nanking"
+        },
+        {
+          "id": "ChinesePekingBible.xml",
+          "label": "Peking"
+        },
+        {
+          "id": "ChineseRCUVSSBible.xml",
+          "label": "RCUVSS"
+        },
+        {
+          "id": "ChineseRCUVTBible.xml",
+          "label": "RCUVT"
+        },
+        {
+          "id": "ChineseSimplifiedBible.xml",
+          "label": "Simplified"
+        },
+        {
+          "id": "ChineseSimplifiedNewBible.xml",
+          "label": "Simplified New"
+        },
+        {
+          "id": "ChineseTCV2019TBible.xml",
+          "label": "TCV2019 T"
+        },
+        {
+          "id": "ChineseTHV2012Bible.xml",
+          "label": "THV2012"
+        },
+        {
+          "id": "ChineseTTVHBible.xml",
+          "label": "TTVH"
+        },
+        {
+          "id": "ChineseTTVRBible.xml",
+          "label": "TTVR"
+        },
+        {
+          "id": "ChineseTraditionalBible.xml",
+          "label": "Traditional"
+        },
+        {
+          "id": "ChineseTraditionalERVBible.xml",
+          "label": "Traditional ERV"
+        },
+        {
+          "id": "ChineseTraditionalNewBible.xml",
+          "label": "Traditional New"
+        },
+        {
+          "id": "ChineseUnion2010Bible.xml",
+          "label": "Union 2010"
+        },
+        {
+          "id": "ChineseWenli1823Bible.xml",
+          "label": "Wenli 1823"
+        },
+        {
+          "id": "ChineseWenli1885Bible.xml",
+          "label": "Wenli 1885"
+        },
+        {
+          "id": "ChineseWenli1897Bible.xml",
+          "label": "Wenli 1897"
+        },
+        {
+          "id": "ChineseWenliBible.xml",
+          "label": "Wenli"
+        },
+        {
+          "id": "ChineseWenliEasyBible.xml",
+          "label": "Wenli Easy"
+        }
+      ]
+    },
+    {
+      "code": "cv",
+      "label": "Chuvash",
+      "translations": [
+        {
+          "id": "ChuvashBible.xml",
+          "label": "Chuvash"
+        },
+        {
+          "id": "ChuvashRSOBible.xml",
+          "label": "RSO"
+        }
+      ]
+    },
+    {
+      "code": "cop",
+      "label": "Coptic",
+      "translations": [
+        {
+          "id": "CopticBible.xml",
+          "label": "Coptic"
+        },
+        {
+          "id": "CopticCNTVBible.xml",
+          "label": "CNTV"
+        },
+        {
+          "id": "CopticSahidicBible.xml",
+          "label": "Sahidic"
+        }
+      ]
+    },
+    {
+      "code": "hr",
+      "label": "Croatian",
+      "translations": [
+        {
+          "id": "CroatianBKJBible.xml",
+          "label": "BKJ"
+        },
+        {
+          "id": "CroatianBible.xml",
+          "label": "Croatian"
+        },
+        {
+          "id": "CroatianCNTBible.xml",
+          "label": "CNT"
+        },
+        {
+          "id": "CroatianGKSBible.xml",
+          "label": "GKS"
+        },
+        {
+          "id": "CroatianSHPBible.xml",
+          "label": "SHP"
+        }
+      ]
+    },
+    {
+      "code": "cs",
+      "label": "Czech",
+      "translations": [
+        {
+          "id": "Czech1922Bible.xml",
+          "label": "1922"
+        },
+        {
+          "id": "Czech1947Bible.xml",
+          "label": "1947"
+        },
+        {
+          "id": "Czech1951Bible.xml",
+          "label": "1951"
+        },
+        {
+          "id": "CzechBible.xml",
+          "label": "Czech"
+        },
+        {
+          "id": "CzechEkumenickyBible.xml",
+          "label": "Ekumenicky"
+        },
+        {
+          "id": "CzechKralichka1613Bible.xml",
+          "label": "Kralichka 1613"
+        },
+        {
+          "id": "CzechKralichka1998Bible.xml",
+          "label": "Kralichka 1998"
+        },
+        {
+          "id": "CzechPMPZBible.xml",
+          "label": "PMPZ"
+        },
+        {
+          "id": "CzechPrekladBible.xml",
+          "label": "Preklad"
+        },
+        {
+          "id": "CzechSNCBible.xml",
+          "label": "SNC"
+        }
+      ]
+    },
+    {
+      "code": "dag",
+      "label": "Dagbani",
+      "translations": [
+        {
+          "id": "DagbaniBible.xml",
+          "label": "Dagbani"
+        }
+      ]
+    },
+    {
+      "code": "da",
+      "label": "Danish",
+      "translations": [
+        {
+          "id": "Danish1819Bible.xml",
+          "label": "1819"
+        },
+        {
+          "id": "Danish2015Bible.xml",
+          "label": "2015"
+        },
+        {
+          "id": "DanishBible.xml",
+          "label": "Danish"
+        },
+        {
+          "id": "DanishLBBible.xml",
+          "label": "LB"
+        },
+        {
+          "id": "DanishWIEBible.xml",
+          "label": "WIE"
+        }
+      ]
+    },
+    {
+      "code": "din",
+      "label": "Dinka",
+      "translations": [
+        {
+          "id": "Dinka2006Bible.xml",
+          "label": "2006"
+        },
+        {
+          "id": "DinkaBible.xml",
+          "label": "Dinka"
+        },
+        {
+          "id": "DinkaLEKJOTBible.xml",
+          "label": "LEKJOT"
+        }
+      ]
+    },
+    {
+      "code": "dogri",
+      "label": "Dogri",
+      "translations": [
+        {
+          "id": "DogriBible.xml",
+          "label": "Dogri"
+        }
+      ]
+    },
+    {
+      "code": "nl",
+      "label": "Dutch",
+      "translations": [
+        {
+          "id": "Dutch1939Bible.xml",
+          "label": "1939"
+        },
+        {
+          "id": "Dutch2007Bible.xml",
+          "label": "2007"
+        },
+        {
+          "id": "DutchBBBible.xml",
+          "label": "BB"
+        },
+        {
+          "id": "DutchBible.xml",
+          "label": "Dutch"
+        },
+        {
+          "id": "DutchEBV24Bible.xml",
+          "label": "EBV24"
+        },
+        {
+          "id": "DutchFrisianBible.xml",
+          "label": "Frisian"
+        },
+        {
+          "id": "DutchGBVNTBible.xml",
+          "label": "GBVNT"
+        },
+        {
+          "id": "DutchHSVBible.xml",
+          "label": "HSV"
+        },
+        {
+          "id": "DutchHTBBible.xml",
+          "label": "HTB"
+        },
+        {
+          "id": "DutchNBGBible.xml",
+          "label": "NBG"
+        },
+        {
+          "id": "DutchReimerBible.xml",
+          "label": "Reimer"
+        },
+        {
+          "id": "DutchSVVBible.xml",
+          "label": "SVV"
+        },
+        {
+          "id": "DutchVBBible.xml",
+          "label": "VB"
+        }
+      ]
+    },
+    {
+      "code": "dyu",
+      "label": "Dyula",
+      "translations": [
+        {
+          "id": "DyulaJulaBible.xml",
+          "label": "Jula"
+        },
+        {
+          "id": "DyulaKumaBible.xml",
+          "label": "Kuma"
+        },
+        {
+          "id": "DyulaLayidukuraBible.xml",
+          "label": "Layidukura"
+        }
+      ]
+    },
+    {
+      "code": "edo",
+      "label": "Edo",
+      "translations": [
+        {
+          "id": "EdoBible.xml",
+          "label": "Edo"
+        }
+      ]
+    },
+    {
+      "code": "en",
+      "label": "English",
+      "translations": [
+        {
+          "id": "EnglishASVBible.xml",
+          "label": "ASV"
+        },
+        {
+          "id": "EnglishAmplifiedBible.xml",
+          "label": "Amplified"
+        },
+        {
+          "id": "EnglishAmplifiedClassicBible.xml",
+          "label": "Amplified Classic"
+        },
+        {
+          "id": "EnglishBereanBible.xml",
+          "label": "Berean"
+        },
+        {
+          "id": "EnglishCSBBible.xml",
+          "label": "CSB"
+        },
+        {
+          "id": "EnglishDarbyBible.xml",
+          "label": "Darby"
+        },
+        {
+          "id": "EnglishEASYBible.xml",
+          "label": "EASY"
+        },
+        {
+          "id": "EnglishERVBible.xml",
+          "label": "ERV"
+        },
+        {
+          "id": "EnglishESVBible.xml",
+          "label": "ESV"
+        },
+        {
+          "id": "EnglishGNTBible.xml",
+          "label": "GNT"
+        },
+        {
+          "id": "EnglishGWBible.xml",
+          "label": "GW"
+        },
+        {
+          "id": "EnglishHCSBBible.xml",
+          "label": "HCSB"
+        },
+        {
+          "id": "EnglishKJBible.xml",
+          "label": "KJV"
+        },
+        {
+          "id": "EnglishLSBBible.xml",
+          "label": "LSB"
+        },
+        {
+          "id": "EnglishMEVBible.xml",
+          "label": "MEV"
+        },
+        {
+          "id": "EnglishNASBBible.xml",
+          "label": "NASB"
+        },
+        {
+          "id": "EnglishNASUBible.xml",
+          "label": "NASU"
+        },
+        {
+          "id": "EnglishNETBible.xml",
+          "label": "NET"
+        },
+        {
+          "id": "EnglishNIRVBible.xml",
+          "label": "NIRV"
+        },
+        {
+          "id": "EnglishNIVBible.xml",
+          "label": "NIV"
+        },
+        {
+          "id": "EnglishNKJBible.xml",
+          "label": "NKJ"
+        },
+        {
+          "id": "EnglishNLTBible.xml",
+          "label": "NLT"
+        },
+        {
+          "id": "EnglishNRSVBible.xml",
+          "label": "NRSV"
+        },
+        {
+          "id": "EnglishPassionBible.xml",
+          "label": "Passion"
+        },
+        {
+          "id": "EnglishRSVBible.xml",
+          "label": "RSV"
+        },
+        {
+          "id": "EnglishTLBible.xml",
+          "label": "TL"
+        },
+        {
+          "id": "EnglishTyndale1537Bible.xml",
+          "label": "Tyndale 1537"
+        },
+        {
+          "id": "EnglishYLTBible.xml",
+          "label": "YLT"
+        }
+      ]
+    },
+    {
+      "code": "eo",
+      "label": "Esperanto",
+      "translations": [
+        {
+          "id": "EsperantoBible.xml",
+          "label": "Esperanto"
+        }
+      ]
+    },
+    {
+      "code": "et",
+      "label": "Estonian",
+      "translations": [
+        {
+          "id": "Estonian2022Bible.xml",
+          "label": "2022"
+        },
+        {
+          "id": "EstonianBible.xml",
+          "label": "Estonian"
+        },
+        {
+          "id": "EstonianEEPBible.xml",
+          "label": "EEP"
+        }
+      ]
+    },
+    {
+      "code": "ee",
+      "label": "Ewe",
+      "translations": [
+        {
+          "id": "Ewe1913Bible.xml",
+          "label": "1913"
+        },
+        {
+          "id": "Ewe2014Bible.xml",
+          "label": "2014"
+        },
+        {
+          "id": "Ewe2020Bible.xml",
+          "label": "2020"
+        },
+        {
+          "id": "EweBible.xml",
+          "label": "Ewe"
+        }
+      ]
+    },
+    {
+      "code": "fi",
+      "label": "Finnish",
+      "translations": [
+        {
+          "id": "Finnish1776Bible.xml",
+          "label": "1776"
+        },
+        {
+          "id": "Finnish1992Bible.xml",
+          "label": "1992"
+        },
+        {
+          "id": "FinnishBible.xml",
+          "label": "Finnish"
+        },
+        {
+          "id": "FinnishFINRKBible.xml",
+          "label": "FINRK"
+        },
+        {
+          "id": "FinnishSTLKBible.xml",
+          "label": "STLK"
+        }
+      ]
+    },
+    {
+      "code": "fon",
+      "label": "Fon",
+      "translations": [
+        {
+          "id": "FonBible.xml",
+          "label": "Fon"
+        }
+      ]
+    },
+    {
+      "code": "fr",
+      "label": "French",
+      "translations": [
+        {
+          "id": "French2004Bible.xml",
+          "label": "2004"
+        },
+        {
+          "id": "FrenchBBBBible.xml",
+          "label": "BBB"
+        },
+        {
+          "id": "FrenchBDSBible.xml",
+          "label": "BDS"
+        },
+        {
+          "id": "FrenchBFCBible.xml",
+          "label": "BFC"
+        },
+        {
+          "id": "FrenchBible.xml",
+          "label": "French"
+        },
+        {
+          "id": "FrenchCramponBible.xml",
+          "label": "Crampon"
+        },
+        {
+          "id": "FrenchDarbyBible.xml",
+          "label": "Darby"
+        },
+        {
+          "id": "FrenchJerusalemBible.xml",
+          "label": "Jerusalem"
+        },
+        {
+          "id": "FrenchLeonBible.xml",
+          "label": "Leon"
+        },
+        {
+          "id": "FrenchMachairaBible.xml",
+          "label": "Machaira"
+        },
+        {
+          "id": "FrenchMartinBible.xml",
+          "label": "Martin"
+        },
+        {
+          "id": "FrenchNBSBible.xml",
+          "label": "NBS"
+        },
+        {
+          "id": "FrenchNEG79Bible.xml",
+          "label": "NEG79"
+        },
+        {
+          "id": "FrenchNFCBible.xml",
+          "label": "NFC"
+        },
+        {
+          "id": "FrenchNVS78Bible.xml",
+          "label": "NVS78"
+        },
+        {
+          "id": "FrenchOSTBible.xml",
+          "label": "OST"
+        },
+        {
+          "id": "FrenchOstervaldBible.xml",
+          "label": "Ostervald"
+        },
+        {
+          "id": "FrenchPDV2017Bible.xml",
+          "label": "PDV2017"
+        },
+        {
+          "id": "FrenchPerretBible.xml",
+          "label": "Perret"
+        },
+        {
+          "id": "FrenchS21Bible.xml",
+          "label": "S21"
+        },
+        {
+          "id": "FrenchVigourouxBible.xml",
+          "label": "Vigouroux"
+        }
+      ]
+    },
+    {
+      "code": "fulfulde",
+      "label": "Fulfulde",
+      "translations": [
+        {
+          "id": "Fulfulde2010Bible.xml",
+          "label": "2010"
+        },
+        {
+          "id": "FulfuldeAadiBible.xml",
+          "label": "Aadi"
+        },
+        {
+          "id": "FulfuldeAdamawaBible.xml",
+          "label": "Adamawa"
+        },
+        {
+          "id": "FulfuldeAlkawalBible.xml",
+          "label": "Alkawal"
+        },
+        {
+          "id": "FulfuldeArabicBible.xml",
+          "label": "Arabic"
+        },
+        {
+          "id": "FulfuldeBeninBible.xml",
+          "label": "Benin"
+        },
+        {
+          "id": "FulfuldeBurkinaFasoBible.xml",
+          "label": "Burkina Faso"
+        },
+        {
+          "id": "FulfuldeDewtereBible.xml",
+          "label": "Dewtere"
+        },
+        {
+          "id": "FulfuldeWestNigerBible.xml",
+          "label": "West Niger"
+        }
+      ]
+    },
+    {
+      "code": "gap",
+      "label": "Gal",
+      "translations": [
+        {
+          "id": "GalacianSEPTBible.xml",
+          "label": "acian SEPT"
+        }
+      ]
+    },
+    {
+      "code": "gbm",
+      "label": "Garhwali",
+      "translations": [
+        {
+          "id": "GarhwaliBible.xml",
+          "label": "Garhwali"
+        },
+        {
+          "id": "GarhwaliGBMBible.xml",
+          "label": "GBM"
+        }
+      ]
+    },
+    {
+      "code": "ka",
+      "label": "Georgian",
+      "translations": [
+        {
+          "id": "Georgian2002Bible.xml",
+          "label": "2002"
+        },
+        {
+          "id": "Georgian2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "GeorgianBible.xml",
+          "label": "Georgian"
+        }
+      ]
+    },
+    {
+      "code": "de",
+      "label": "German",
+      "translations": [
+        {
+          "id": "German1545Bible.xml",
+          "label": "1545"
+        },
+        {
+          "id": "German2011Bible.xml",
+          "label": "2011"
+        },
+        {
+          "id": "GermanAlbrecht1926Bible.xml",
+          "label": "Albrecht 1926"
+        },
+        {
+          "id": "GermanBible.xml",
+          "label": "German"
+        },
+        {
+          "id": "GermanElber1905Bible.xml",
+          "label": "Elber 1905"
+        },
+        {
+          "id": "GermanGruenewaldBible.xml",
+          "label": "Gruenewald"
+        },
+        {
+          "id": "GermanHFABible.xml",
+          "label": "HFA"
+        },
+        {
+          "id": "GermanHeuteBible.xml",
+          "label": "Heute"
+        },
+        {
+          "id": "GermanInterlinearBible.xml",
+          "label": "Interlinear"
+        },
+        {
+          "id": "GermanLUT17Bible.xml",
+          "label": "LUT17"
+        },
+        {
+          "id": "GermanLuther1912Bible.xml",
+          "label": "Luther 1912"
+        },
+        {
+          "id": "GermanLutherHeuteBible.xml",
+          "label": "Luther Heute"
+        },
+        {
+          "id": "GermanSchlachter2000Bible.xml",
+          "label": "Schlachter 2000"
+        },
+        {
+          "id": "GermanTKWBible.xml",
+          "label": "TKW"
+        },
+        {
+          "id": "GermanTafelBible.xml",
+          "label": "Tafel"
+        },
+        {
+          "id": "GermanUbersetzung2014Bible.xml",
+          "label": "Ubersetzung 2014"
+        }
+      ]
+    },
+    {
+      "code": "bbj",
+      "label": "Ghomálá'",
+      "translations": [
+        {
+          "id": "GhomalaBible.xml",
+          "label": "Ghomálá'"
+        }
+      ]
+    },
+    {
+      "code": "el",
+      "label": "Greek",
+      "translations": [
+        {
+          "id": "Greek1550Bible.xml",
+          "label": "1550"
+        },
+        {
+          "id": "GreekBYZ04Bible.xml",
+          "label": "BYZ04"
+        },
+        {
+          "id": "GreekBYZ18Bible.xml",
+          "label": "BYZ18"
+        },
+        {
+          "id": "GreekBible.xml",
+          "label": "Greek"
+        },
+        {
+          "id": "GreekElzevirBible.xml",
+          "label": "Elzevir"
+        },
+        {
+          "id": "GreekF35Bible.xml",
+          "label": "F35"
+        },
+        {
+          "id": "GreekFPBBible.xml",
+          "label": "FPB"
+        },
+        {
+          "id": "GreekGNTBible.xml",
+          "label": "GNT"
+        },
+        {
+          "id": "GreekLMGNTBible.xml",
+          "label": "LMGNT"
+        },
+        {
+          "id": "GreekModern1904Bible.xml",
+          "label": "Modern 1904"
+        },
+        {
+          "id": "GreekModernFPBBible.xml",
+          "label": "Modern FPB"
+        },
+        {
+          "id": "GreekNTVBible.xml",
+          "label": "NTV"
+        },
+        {
+          "id": "GreekSBLGNTBible.xml",
+          "label": "SBLGNT"
+        },
+        {
+          "id": "GreekTCGNTBible.xml",
+          "label": "TCGNT"
+        },
+        {
+          "id": "GreekTGVBible.xml",
+          "label": "TGV"
+        },
+        {
+          "id": "GreekTHGNTBible.xml",
+          "label": "THGNT"
+        },
+        {
+          "id": "GreekTR1894Bible.xml",
+          "label": "TR1894"
+        }
+      ]
+    },
+    {
+      "code": "gn",
+      "label": "Guarani",
+      "translations": [
+        {
+          "id": "Guarani1913Bible.xml",
+          "label": "1913"
+        },
+        {
+          "id": "Guarani1970Bible.xml",
+          "label": "1970"
+        },
+        {
+          "id": "Guarani1996Bible.xml",
+          "label": "1996"
+        },
+        {
+          "id": "Guarani2001Bible.xml",
+          "label": "2001"
+        },
+        {
+          "id": "Guarani2015Bible.xml",
+          "label": "2015"
+        },
+        {
+          "id": "Guarani2017Bible.xml",
+          "label": "2017"
+        },
+        {
+          "id": "GuaraniBible.xml",
+          "label": "Guarani"
+        },
+        {
+          "id": "GuaraniMBYABible.xml",
+          "label": "MBYA"
+        },
+        {
+          "id": "GuaraniSIMBABible.xml",
+          "label": "SIMBA"
+        }
+      ]
+    },
+    {
+      "code": "gu",
+      "label": "Gujarati",
+      "translations": [
+        {
+          "id": "Gujarati2016Bible.xml",
+          "label": "2016"
+        },
+        {
+          "id": "Gujarati2017Bible.xml",
+          "label": "2017"
+        },
+        {
+          "id": "GujaratiBible.xml",
+          "label": "Gujarati"
+        },
+        {
+          "id": "GujaratiGUOVBible.xml",
+          "label": "GUOV"
+        }
+      ]
+    },
+    {
+      "code": "gussi",
+      "label": "Gussi",
+      "translations": [
+        {
+          "id": "GussiBible.xml",
+          "label": "Gussi"
+        }
+      ]
+    },
+    {
+      "code": "hdy",
+      "label": "Hadiyya",
+      "translations": [
+        {
+          "id": "HadiyyaBible.xml",
+          "label": "Hadiyya"
+        }
+      ]
+    },
+    {
+      "code": "ht",
+      "label": "Haitian",
+      "translations": [
+        {
+          "id": "HaitianBSABible.xml",
+          "label": "BSA"
+        },
+        {
+          "id": "HaitianBible.xml",
+          "label": "Haitian"
+        },
+        {
+          "id": "HaitianHWPBible.xml",
+          "label": "HWP"
+        },
+        {
+          "id": "HaitianVFKBible.xml",
+          "label": "VFK"
+        }
+      ]
+    },
+    {
+      "code": "bgc",
+      "label": "Haryanvi",
+      "translations": [
+        {
+          "id": "HaryanviBible.xml",
+          "label": "Haryanvi"
+        }
+      ]
+    },
+    {
+      "code": "ha",
+      "label": "Hausa",
+      "translations": [
+        {
+          "id": "Hausa2010Bible.xml",
+          "label": "2010"
+        },
+        {
+          "id": "Hausa2013Bible.xml",
+          "label": "2013"
+        },
+        {
+          "id": "HausaARBible.xml",
+          "label": "AR"
+        }
+      ]
+    },
+    {
+      "code": "he",
+      "label": "Hebrew",
+      "translations": [
+        {
+          "id": "Hebrew1885Bible.xml",
+          "label": "1885"
+        },
+        {
+          "id": "HebrewAleppoCodexBible.xml",
+          "label": "Aleppo Codex"
+        },
+        {
+          "id": "HebrewBSIBible.xml",
+          "label": "BSI"
+        },
+        {
+          "id": "HebrewBible.xml",
+          "label": "Hebrew"
+        },
+        {
+          "id": "HebrewHHHBible.xml",
+          "label": "HHH"
+        },
+        {
+          "id": "HebrewLeningradCodexBible.xml",
+          "label": "Leningrad Codex"
+        },
+        {
+          "id": "HebrewMHBBible.xml",
+          "label": "MHB"
+        },
+        {
+          "id": "HebrewMHNT2020Bible.xml",
+          "label": "MHNT2020"
+        },
+        {
+          "id": "HebrewTDBible.xml",
+          "label": "TD"
+        }
+      ]
+    },
+    {
+      "code": "hi",
+      "label": "Hindi",
+      "translations": [
+        {
+          "id": "Hindi2017Bible.xml",
+          "label": "2017"
+        },
+        {
+          "id": "HindiBible.xml",
+          "label": "Hindi"
+        },
+        {
+          "id": "HindiCLBSIBible.xml",
+          "label": "CLBSI"
+        },
+        {
+          "id": "HindiERVBible.xml",
+          "label": "ERV"
+        },
+        {
+          "id": "HindiFijiBible.xml",
+          "label": "Fiji"
+        },
+        {
+          "id": "HindiHSBBible.xml",
+          "label": "HSB"
+        },
+        {
+          "id": "HindiHSSBible.xml",
+          "label": "HSS"
+        },
+        {
+          "id": "HindiIRVBible.xml",
+          "label": "IRV"
+        },
+        {
+          "id": "HindiOVBSIBible.xml",
+          "label": "OVBSI"
+        },
+        {
+          "id": "HindiRomanBible.xml",
+          "label": "Roman"
+        }
+      ]
+    },
+    {
+      "code": "hmn",
+      "label": "Hmong",
+      "translations": [
+        {
+          "id": "Hmong2000Bible.xml",
+          "label": "2000"
+        },
+        {
+          "id": "Hmong2004Bible.xml",
+          "label": "2004"
+        }
+      ]
+    },
+    {
+      "code": "hu",
+      "label": "Hungarian",
+      "translations": [
+        {
+          "id": "HungarianBDUZBible.xml",
+          "label": "BDUZ"
+        },
+        {
+          "id": "HungarianBUZBible.xml",
+          "label": "BUZ"
+        },
+        {
+          "id": "HungarianBible.xml",
+          "label": "Hungarian"
+        },
+        {
+          "id": "HungarianCSIABible.xml",
+          "label": "CSIA"
+        },
+        {
+          "id": "HungarianCSUZBible.xml",
+          "label": "CSUZ"
+        },
+        {
+          "id": "HungarianEFOBible.xml",
+          "label": "EFO"
+        },
+        {
+          "id": "HungarianEIVBible.xml",
+          "label": "EIV"
+        },
+        {
+          "id": "HungarianERVBible.xml",
+          "label": "ERV"
+        },
+        {
+          "id": "HungarianKIBBible.xml",
+          "label": "KIB"
+        },
+        {
+          "id": "HungarianKNBBible.xml",
+          "label": "KNB"
+        },
+        {
+          "id": "HungarianKSZEBible.xml",
+          "label": "KSZE"
+        },
+        {
+          "id": "HungarianKaroliBible.xml",
+          "label": "Karoli"
+        },
+        {
+          "id": "HungarianMRUZBible.xml",
+          "label": "MRUZ"
+        },
+        {
+          "id": "HungarianRLUZBible.xml",
+          "label": "RLUZ"
+        },
+        {
+          "id": "HungarianRUFBible.xml",
+          "label": "RUF"
+        },
+        {
+          "id": "HungarianSIUZBible.xml",
+          "label": "SIUZ"
+        },
+        {
+          "id": "HungarianVSUZBible.xml",
+          "label": "VSUZ"
+        }
+      ]
+    },
+    {
+      "code": "iba",
+      "label": "Iban",
+      "translations": [
+        {
+          "id": "IbanBible.xml",
+          "label": "Iban"
+        }
+      ]
+    },
+    {
+      "code": "ibb",
+      "label": "Ibibio",
+      "translations": [
+        {
+          "id": "IbibioBible.xml",
+          "label": "Ibibio"
+        }
+      ]
+    },
+    {
+      "code": "is",
+      "label": "Icelandic",
+      "translations": [
+        {
+          "id": "Icelandic1981Bible.xml",
+          "label": "1981"
+        },
+        {
+          "id": "IcelandicBible.xml",
+          "label": "Icelandic"
+        }
+      ]
+    },
+    {
+      "code": "ig",
+      "label": "Igbo",
+      "translations": [
+        {
+          "id": "Igbo1988Bible.xml",
+          "label": "1988"
+        },
+        {
+          "id": "Igbo2006Bible.xml",
+          "label": "2006"
+        },
+        {
+          "id": "Igbo2020Bible.xml",
+          "label": "2020"
+        }
+      ]
+    },
+    {
+      "code": "ikk",
+      "label": "Ika",
+      "translations": [
+        {
+          "id": "IkaBible.xml",
+          "label": "Ika"
+        }
+      ]
+    },
+    {
+      "code": "ilokano",
+      "label": "Ilokano",
+      "translations": [
+        {
+          "id": "Ilokano1973Bible.xml",
+          "label": "1973"
+        },
+        {
+          "id": "IlokanoBible.xml",
+          "label": "Ilokano"
+        }
+      ]
+    },
+    {
+      "code": "ilonggo",
+      "label": "Ilonggo",
+      "translations": [
+        {
+          "id": "Ilonggo2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "IlonggoAPDBible.xml",
+          "label": "APD"
+        },
+        {
+          "id": "IlonggoBible.xml",
+          "label": "Ilonggo"
+        }
+      ]
+    },
+    {
+      "code": "id",
+      "label": "Indonesian",
+      "translations": [
+        {
+          "id": "IndonesianAGSBible.xml",
+          "label": "AGS"
+        },
+        {
+          "id": "IndonesianAMD2021Bible.xml",
+          "label": "AMD2021"
+        },
+        {
+          "id": "IndonesianBISBible.xml",
+          "label": "BIS"
+        },
+        {
+          "id": "IndonesianBPJBible.xml",
+          "label": "BPJ"
+        },
+        {
+          "id": "IndonesianBible.xml",
+          "label": "Indonesian"
+        },
+        {
+          "id": "IndonesianFAYHBible.xml",
+          "label": "FAYH"
+        },
+        {
+          "id": "IndonesianINOTAZIBible.xml",
+          "label": "INOTAZI"
+        },
+        {
+          "id": "IndonesianPBTB2Bible.xml",
+          "label": "PBTB2"
+        },
+        {
+          "id": "IndonesianTLBible.xml",
+          "label": "TL"
+        },
+        {
+          "id": "IndonesianTSIBible.xml",
+          "label": "TSI"
+        },
+        {
+          "id": "IndonesianVMDBible.xml",
+          "label": "VMD"
+        }
+      ]
+    },
+    {
+      "code": "ga",
+      "label": "Irish",
+      "translations": [
+        {
+          "id": "Irish1817Bible.xml",
+          "label": "1817"
+        },
+        {
+          "id": "Irish1951Bible.xml",
+          "label": "1951"
+        },
+        {
+          "id": "Irish1970Bible.xml",
+          "label": "1970"
+        },
+        {
+          "id": "Irish2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "IrishBible.xml",
+          "label": "Irish"
+        }
+      ]
+    },
+    {
+      "code": "it",
+      "label": "Italian",
+      "translations": [
+        {
+          "id": "Italian1649Bible.xml",
+          "label": "1649"
+        },
+        {
+          "id": "Italian2014Bible.xml",
+          "label": "2014"
+        },
+        {
+          "id": "Italian2020Bible.xml",
+          "label": "2020"
+        },
+        {
+          "id": "ItalianBible.xml",
+          "label": "Italian"
+        },
+        {
+          "id": "ItalianCEI2008Bible.xml",
+          "label": "CEI2008"
+        },
+        {
+          "id": "ItalianIPNBible.xml",
+          "label": "IPN"
+        },
+        {
+          "id": "ItalianLaNuovaDiodatiBible.xml",
+          "label": "La Nuova Diodati"
+        },
+        {
+          "id": "ItalianNR1994Bible.xml",
+          "label": "NR1994"
+        },
+        {
+          "id": "ItalianRivedutaBible.xml",
+          "label": "Riveduta"
+        }
+      ]
+    },
+    {
+      "code": "ium",
+      "label": "Iu Mien",
+      "translations": [
+        {
+          "id": "IuMienBible.xml",
+          "label": "Iu Mien"
+        },
+        {
+          "id": "IuMienThaiBible.xml",
+          "label": "Thai"
+        }
+      ]
+    },
+    {
+      "code": "jamaican",
+      "label": "Jamaican",
+      "translations": [
+        {
+          "id": "JamaicanBible.xml",
+          "label": "Jamaican"
+        }
+      ]
+    },
+    {
+      "code": "ja",
+      "label": "Japanese",
+      "translations": [
+        {
+          "id": "Japanese1965Bible.xml",
+          "label": "1965"
+        },
+        {
+          "id": "Japanese1987Bible.xml",
+          "label": "1987"
+        },
+        {
+          "id": "Japanese2017Bible.xml",
+          "label": "2017"
+        },
+        {
+          "id": "JapaneseBible.xml",
+          "label": "Japanese"
+        },
+        {
+          "id": "JapaneseCO1955Bible.xml",
+          "label": "CO1955"
+        },
+        {
+          "id": "JapaneseERVBible.xml",
+          "label": "ERV"
+        },
+        {
+          "id": "JapaneseJCBBible.xml",
+          "label": "JCB"
+        }
+      ]
+    },
+    {
+      "code": "jv",
+      "label": "Javanese",
+      "translations": [
+        {
+          "id": "JavaneseBible.xml",
+          "label": "Javanese"
+        },
+        {
+          "id": "JavaneseJVNBible.xml",
+          "label": "JVN"
+        },
+        {
+          "id": "JavaneseKJS17Bible.xml",
+          "label": "KJS17"
+        }
+      ]
+    },
+    {
+      "code": "quc",
+      "label": "K'iche'",
+      "translations": [
+        {
+          "id": "Kiche1995Bible.xml",
+          "label": "1995"
+        },
+        {
+          "id": "Kiche2022Bible.xml",
+          "label": "2022"
+        },
+        {
+          "id": "KicheBible.xml",
+          "label": "K'iche'"
+        },
+        {
+          "id": "KicheQUCNBible.xml",
+          "label": "QUCN"
+        }
+      ]
+    },
+    {
+      "code": "kbd",
+      "label": "Kabardian",
+      "translations": [
+        {
+          "id": "KabardianBible.xml",
+          "label": "Kabardian"
+        }
+      ]
+    },
+    {
+      "code": "kab",
+      "label": "Kabyle",
+      "translations": [
+        {
+          "id": "KabyleBible.xml",
+          "label": "Kabyle"
+        }
+      ]
+    },
+    {
+      "code": "kac",
+      "label": "Kachin",
+      "translations": [
+        {
+          "id": "KachinJCLBBible.xml",
+          "label": "JCLB"
+        },
+        {
+          "id": "KachinJHVT3Bible.xml",
+          "label": "JHVT3"
+        }
+      ]
+    },
+    {
+      "code": "kln",
+      "label": "Kalenjin",
+      "translations": [
+        {
+          "id": "Kalenjin2019Bible.xml",
+          "label": "2019"
+        },
+        {
+          "id": "KalenjinBible.xml",
+          "label": "Kalenjin"
+        },
+        {
+          "id": "KalenjinRevisedBible.xml",
+          "label": "Revised"
+        }
+      ]
+    },
+    {
+      "code": "kdx",
+      "label": "Kam",
+      "translations": [
+        {
+          "id": "KambaBible.xml",
+          "label": "ba"
+        },
+        {
+          "id": "KambaMBIVLIABible.xml",
+          "label": "ba MBIVLIA"
+        }
+      ]
+    },
+    {
+      "code": "xnr",
+      "label": "Kangri",
+      "translations": [
+        {
+          "id": "KangriBible.xml",
+          "label": "Kangri"
+        }
+      ]
+    },
+    {
+      "code": "kn",
+      "label": "Kannada",
+      "translations": [
+        {
+          "id": "Kannada2022Bible.xml",
+          "label": "2022"
+        },
+        {
+          "id": "KannadaBSIBible.xml",
+          "label": "BSI"
+        },
+        {
+          "id": "KannadaBSIJVBible.xml",
+          "label": "BSIJV"
+        },
+        {
+          "id": "KannadaBible.xml",
+          "label": "Kannada"
+        },
+        {
+          "id": "KannadaIRVBible.xml",
+          "label": "IRV"
+        },
+        {
+          "id": "KannadaKNCLBible.xml",
+          "label": "KNCL"
+        }
+      ]
+    },
+    {
+      "code": "kaa",
+      "label": "Kara-Kalpak",
+      "translations": [
+        {
+          "id": "Karakalpak2004Bible.xml",
+          "label": "2004"
+        },
+        {
+          "id": "Karakalpak2022Bible.xml",
+          "label": "2022"
+        },
+        {
+          "id": "KarakalpakK2022Bible.xml",
+          "label": "K2022"
+        }
+      ]
+    },
+    {
+      "code": "kk",
+      "label": "Kazakh",
+      "translations": [
+        {
+          "id": "Kazakhstan2023Bible.xml",
+          "label": "stan 2023"
+        },
+        {
+          "id": "KazakhstanBible.xml",
+          "label": "stan"
+        }
+      ]
+    },
+    {
+      "code": "kenya",
+      "label": "Kenya",
+      "translations": [
+        {
+          "id": "KenyaGIKCLBible.xml",
+          "label": "GIKCL"
+        }
+      ]
+    },
+    {
+      "code": "km",
+      "label": "Khmer",
+      "translations": [
+        {
+          "id": "Khmer2005Bible.xml",
+          "label": "2005"
+        },
+        {
+          "id": "Khmer2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "Khmer2014Bible.xml",
+          "label": "2014"
+        },
+        {
+          "id": "Khmer2016Bible.xml",
+          "label": "2016"
+        },
+        {
+          "id": "Khmer2019Bible.xml",
+          "label": "2019"
+        },
+        {
+          "id": "KhmerBFBSBible.xml",
+          "label": "BFBS"
+        },
+        {
+          "id": "KhmerBible.xml",
+          "label": "Khmer"
+        }
+      ]
+    },
+    {
+      "code": "ki",
+      "label": "Kikuyu",
+      "translations": [
+        {
+          "id": "Kikuyu2013Bible.xml",
+          "label": "2013"
+        },
+        {
+          "id": "Kikuyu2014Bible.xml",
+          "label": "2014"
+        },
+        {
+          "id": "Kikuyu2019Bible.xml",
+          "label": "2019"
+        }
+      ]
+    },
+    {
+      "code": "kikwango",
+      "label": "Kikwango",
+      "translations": [
+        {
+          "id": "KikwangoBible.xml",
+          "label": "Kikwango"
+        }
+      ]
+    },
+    {
+      "code": "kia",
+      "label": "Kim",
+      "translations": [
+        {
+          "id": "KimiiruBible.xml",
+          "label": "iiru"
+        }
+      ]
+    },
+    {
+      "code": "kmb",
+      "label": "Kimbundu",
+      "translations": [
+        {
+          "id": "KimbunduBible.xml",
+          "label": "Kimbundu"
+        }
+      ]
+    },
+    {
+      "code": "rw",
+      "label": "Kinyarwanda",
+      "translations": [
+        {
+          "id": "Kinyarwanda2001Bible.xml",
+          "label": "2001"
+        },
+        {
+          "id": "Kinyarwanda2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "KinyarwandaBIRBible.xml",
+          "label": "BIR"
+        }
+      ]
+    },
+    {
+      "code": "kirundi",
+      "label": "Kirundi",
+      "translations": [
+        {
+          "id": "KirundiCorosheBible.xml",
+          "label": "Coroshe"
+        },
+        {
+          "id": "KirundiRishaBible.xml",
+          "label": "Risha"
+        }
+      ]
+    },
+    {
+      "code": "kituba",
+      "label": "Kituba",
+      "translations": [
+        {
+          "id": "KitubaBible.xml",
+          "label": "Kituba"
+        }
+      ]
+    },
+    {
+      "code": "fuj",
+      "label": "Ko",
+      "translations": [
+        {
+          "id": "KonkaniBible.xml",
+          "label": "nkani"
+        }
+      ]
+    },
+    {
+      "code": "ko",
+      "label": "Korean",
+      "translations": [
+        {
+          "id": "Korean2021Bible.xml",
+          "label": "2021"
+        },
+        {
+          "id": "KoreanAEBBible.xml",
+          "label": "AEB"
+        },
+        {
+          "id": "KoreanBible.xml",
+          "label": "Korean"
+        },
+        {
+          "id": "KoreanCatholicBible.xml",
+          "label": "Catholic"
+        },
+        {
+          "id": "KoreanKLBBible.xml",
+          "label": "KLB"
+        },
+        {
+          "id": "KoreanNKRVBible.xml",
+          "label": "NKRV"
+        },
+        {
+          "id": "KoreanNLTNKBible.xml",
+          "label": "NLTNK"
+        },
+        {
+          "id": "KoreanRNKSVBible.xml",
+          "label": "RNKSV"
+        },
+        {
+          "id": "KoreanRentierBible.xml",
+          "label": "Rentier"
+        },
+        {
+          "id": "KoreanTKVBible.xml",
+          "label": "TKV"
+        },
+        {
+          "id": "KoreanWoorimalBible.xml",
+          "label": "Woorimal"
+        }
+      ]
+    },
+    {
+      "code": "kff",
+      "label": "Koya",
+      "translations": [
+        {
+          "id": "KoyaBible.xml",
+          "label": "Koya"
+        }
+      ]
+    },
+    {
+      "code": "kri",
+      "label": "Krio",
+      "translations": [
+        {
+          "id": "KrioBible.xml",
+          "label": "Krio"
+        }
+      ]
+    },
+    {
+      "code": "kfy",
+      "label": "Kumaoni",
+      "translations": [
+        {
+          "id": "KumaoniBible.xml",
+          "label": "Kumaoni"
+        }
+      ]
+    },
+    {
+      "code": "ku",
+      "label": "Kurdish",
+      "translations": [
+        {
+          "id": "Kurdish2005Bible.xml",
+          "label": "2005"
+        },
+        {
+          "id": "Kurdish2017Bible.xml",
+          "label": "2017"
+        },
+        {
+          "id": "KurdishBHDBible.xml",
+          "label": "BHD"
+        },
+        {
+          "id": "KurdishBible.xml",
+          "label": "Kurdish"
+        },
+        {
+          "id": "KurdishKMRNTCBible.xml",
+          "label": "KMRNTC"
+        },
+        {
+          "id": "KurdishKMRNTLBible.xml",
+          "label": "KMRNTL"
+        },
+        {
+          "id": "KurdishPNTZSBible.xml",
+          "label": "PNTZS"
+        },
+        {
+          "id": "KurdishSKBBible.xml",
+          "label": "SKB"
+        },
+        {
+          "id": "KurdishSKVBible.xml",
+          "label": "SKV"
+        }
+      ]
+    },
+    {
+      "code": "kru",
+      "label": "Kurukh",
+      "translations": [
+        {
+          "id": "Kurukh2025Bible.xml",
+          "label": "2025"
+        },
+        {
+          "id": "KurukhBible.xml",
+          "label": "Kurukh"
+        }
+      ]
+    },
+    {
+      "code": "kyrgyz",
+      "label": "Kyrgyz",
+      "translations": [
+        {
+          "id": "Kyrgyz2004Bible.xml",
+          "label": "2004"
+        },
+        {
+          "id": "Kyrgyz2005Bible.xml",
+          "label": "2005"
+        }
+      ]
+    },
+    {
+      "code": "lhu",
+      "label": "Lahu",
+      "translations": [
+        {
+          "id": "LahuBible.xml",
+          "label": "Lahu"
+        },
+        {
+          "id": "LahuLHINTBible.xml",
+          "label": "LHINT"
+        }
+      ]
+    },
+    {
+      "code": "lmn",
+      "label": "Lambadi",
+      "translations": [
+        {
+          "id": "LambadiBible.xml",
+          "label": "Lambadi"
+        }
+      ]
+    },
+    {
+      "code": "lango",
+      "label": "Lango",
+      "translations": [
+        {
+          "id": "Lango1979Bible.xml",
+          "label": "1979"
+        },
+        {
+          "id": "LangoBible.xml",
+          "label": "Lango"
+        }
+      ]
+    },
+    {
+      "code": "lo",
+      "label": "Lao",
+      "translations": [
+        {
+          "id": "Lao2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "LaoBible.xml",
+          "label": "Lao"
+        },
+        {
+          "id": "LaoLCVBible.xml",
+          "label": "LCV"
+        }
+      ]
+    },
+    {
+      "code": "la",
+      "label": "Latin",
+      "translations": [
+        {
+          "id": "LatinBible.xml",
+          "label": "Latin"
+        },
+        {
+          "id": "LatinClementina1914Bible.xml",
+          "label": "Clementina 1914"
+        },
+        {
+          "id": "LatinClementineBible.xml",
+          "label": "Clementine"
+        },
+        {
+          "id": "LatinNovaVulgataBible.xml",
+          "label": "Nova Vulgata"
+        },
+        {
+          "id": "LatinSistinaBible.xml",
+          "label": "Sistina"
+        }
+      ]
+    },
+    {
+      "code": "lv",
+      "label": "Latvian",
+      "translations": [
+        {
+          "id": "Latvian1965Bible.xml",
+          "label": "1965"
+        },
+        {
+          "id": "Latvian2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "Latvian2024Bible.xml",
+          "label": "2024"
+        },
+        {
+          "id": "LatvianBible.xml",
+          "label": "Latvian"
+        },
+        {
+          "id": "LatvianGluckBible.xml",
+          "label": "Gluck"
+        },
+        {
+          "id": "LatvianLG8Bible.xml",
+          "label": "LG8"
+        },
+        {
+          "id": "LatvianLTV1965Bible.xml",
+          "label": "LTV1965"
+        },
+        {
+          "id": "LatvianNLBDCBible.xml",
+          "label": "NLBDC"
+        }
+      ]
+    },
+    {
+      "code": "liberian",
+      "label": "Liberian",
+      "translations": [
+        {
+          "id": "LiberianKreyolBible.xml",
+          "label": "Kreyol"
+        }
+      ]
+    },
+    {
+      "code": "ln",
+      "label": "Lingala",
+      "translations": [
+        {
+          "id": "Lingala2002Bible.xml",
+          "label": "2002"
+        },
+        {
+          "id": "Lingala2020Bible.xml",
+          "label": "2020"
+        }
+      ]
+    },
+    {
+      "code": "lt",
+      "label": "Lithuanian",
+      "translations": [
+        {
+          "id": "Lithuanian2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "Lithuanian2012EKUBible.xml",
+          "label": "2012 EKU"
+        },
+        {
+          "id": "Lithuanian2012KANBible.xml",
+          "label": "2012 KAN"
+        },
+        {
+          "id": "LithuanianBible.xml",
+          "label": "Lithuanian"
+        },
+        {
+          "id": "LithuanianKJBible.xml",
+          "label": "KJ"
+        },
+        {
+          "id": "LithuanianLBDBible.xml",
+          "label": "LBD"
+        }
+      ]
+    },
+    {
+      "code": "ngl",
+      "label": "Lomwe",
+      "translations": [
+        {
+          "id": "LomweBible.xml",
+          "label": "Lomwe"
+        }
+      ]
+    },
+    {
+      "code": "lgg",
+      "label": "Lugbara",
+      "translations": [
+        {
+          "id": "LugbaraBible.xml",
+          "label": "Lugbara"
+        }
+      ]
+    },
+    {
+      "code": "ruf",
+      "label": "Luguru",
+      "translations": [
+        {
+          "id": "LuguruBible.xml",
+          "label": "Luguru"
+        }
+      ]
+    },
+    {
+      "code": "khb",
+      "label": "Lü",
+      "translations": [
+        {
+          "id": "Luganda2003Bible.xml",
+          "label": "ganda 2003"
+        },
+        {
+          "id": "LugandaBIBU1Bible.xml",
+          "label": "ganda BIBU1"
+        },
+        {
+          "id": "LugandaBible.xml",
+          "label": "ganda"
+        },
+        {
+          "id": "LugandaEEEEBible.xml",
+          "label": "ganda EEEE"
+        },
+        {
+          "id": "LugandaLBRBible.xml",
+          "label": "ganda LBR"
+        },
+        {
+          "id": "Luo1985Bible.xml",
+          "label": "o 1985"
+        },
+        {
+          "id": "Luo2015Bible.xml",
+          "label": "o 2015"
+        },
+        {
+          "id": "Luo2020Bible.xml",
+          "label": "o 2020"
+        }
+      ]
+    },
+    {
+      "code": "cma",
+      "label": "Maa",
+      "translations": [
+        {
+          "id": "Maasai1970Bible.xml",
+          "label": "sai 1970"
+        },
+        {
+          "id": "Maasai2020Bible.xml",
+          "label": "sai 2020"
+        },
+        {
+          "id": "MaasaiBible.xml",
+          "label": "sai"
+        },
+        {
+          "id": "MaasaiMBSBible.xml",
+          "label": "sai MBS"
+        }
+      ]
+    },
+    {
+      "code": "mk",
+      "label": "Macedonian",
+      "translations": [
+        {
+          "id": "Macedonian1990Bible.xml",
+          "label": "1990"
+        },
+        {
+          "id": "Macedonian2006Bible.xml",
+          "label": "2006"
+        },
+        {
+          "id": "Macedonian2006DBible.xml",
+          "label": "2006 D"
+        },
+        {
+          "id": "Macedonian2023Bible.xml",
+          "label": "2023"
+        },
+        {
+          "id": "MacedonianMKB1999Bible.xml",
+          "label": "MKB1999"
+        },
+        {
+          "id": "MacedonianMNT1999Bible.xml",
+          "label": "MNT1999"
+        }
+      ]
+    },
+    {
+      "code": "mad",
+      "label": "Madurese",
+      "translations": [
+        {
+          "id": "MadureseBible.xml",
+          "label": "Madurese"
+        }
+      ]
+    },
+    {
+      "code": "mai",
+      "label": "Maithili",
+      "translations": [
+        {
+          "id": "MaithiliBible.xml",
+          "label": "Maithili"
+        }
+      ]
+    },
+    {
+      "code": "vmw",
+      "label": "Makhuwa",
+      "translations": [
+        {
+          "id": "Makhuwa2021Bible.xml",
+          "label": "2021"
+        },
+        {
+          "id": "MakhuwaBible.xml",
+          "label": "Makhuwa"
+        },
+        {
+          "id": "MakhuwaVMKBible.xml",
+          "label": "VMK"
+        }
+      ]
+    },
+    {
+      "code": "kde",
+      "label": "Makonde",
+      "translations": [
+        {
+          "id": "MakondeBible.xml",
+          "label": "Makonde"
+        },
+        {
+          "id": "MakondeShiBible.xml",
+          "label": "Shi"
+        }
+      ]
+    },
+    {
+      "code": "mlf",
+      "label": "Mal",
+      "translations": [
+        {
+          "id": "Malaysian1996Bible.xml",
+          "label": "aysian 1996"
+        },
+        {
+          "id": "Malaysian2017Bible.xml",
+          "label": "aysian 2017"
+        },
+        {
+          "id": "Malaysian2020Bible.xml",
+          "label": "aysian 2020"
+        },
+        {
+          "id": "MalaysianBible.xml",
+          "label": "aysian"
+        }
+      ]
+    },
+    {
+      "code": "mg",
+      "label": "Malagasy",
+      "translations": [
+        {
+          "id": "Malagasy1865Bible.xml",
+          "label": "1865"
+        },
+        {
+          "id": "Malagasy2003Bible.xml",
+          "label": "2003"
+        },
+        {
+          "id": "Malagasy2004Bible.xml",
+          "label": "2004"
+        },
+        {
+          "id": "Malagasy2011Bible.xml",
+          "label": "2011"
+        },
+        {
+          "id": "MalagasyBible.xml",
+          "label": "Malagasy"
+        },
+        {
+          "id": "MalagasyMRVBible.xml",
+          "label": "MRV"
+        }
+      ]
+    },
+    {
+      "code": "ml",
+      "label": "Malayalam",
+      "translations": [
+        {
+          "id": "Malayalam1910Bible.xml",
+          "label": "1910"
+        },
+        {
+          "id": "Malayalam2013Bible.xml",
+          "label": "2013"
+        },
+        {
+          "id": "MalayalamBCSBible.xml",
+          "label": "BCS"
+        },
+        {
+          "id": "MalayalamBSIBible.xml",
+          "label": "BSI"
+        },
+        {
+          "id": "MalayalamBible.xml",
+          "label": "Malayalam"
+        },
+        {
+          "id": "MalayalamCVBible.xml",
+          "label": "CV"
+        },
+        {
+          "id": "MalayalamMalovBible.xml",
+          "label": "Malov"
+        },
+        {
+          "id": "MalayalamWBTCBible.xml",
+          "label": "WBTC"
+        }
+      ]
+    },
+    {
+      "code": "mi",
+      "label": "Maori",
+      "translations": [
+        {
+          "id": "Maori2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "MaoriBible.xml",
+          "label": "Maori"
+        }
+      ]
+    },
+    {
+      "code": "mr",
+      "label": "Marathi",
+      "translations": [
+        {
+          "id": "Marathi2015Bible.xml",
+          "label": "2015"
+        },
+        {
+          "id": "MarathiBSIBible.xml",
+          "label": "BSI"
+        },
+        {
+          "id": "MarathiBible.xml",
+          "label": "Marathi"
+        },
+        {
+          "id": "MarathiIRVMARBible.xml",
+          "label": "IRVMAR"
+        },
+        {
+          "id": "MarathiMRCVBible.xml",
+          "label": "MRCV"
+        }
+      ]
+    },
+    {
+      "code": "mwr",
+      "label": "Marwari",
+      "translations": [
+        {
+          "id": "MarwariBible.xml",
+          "label": "Marwari"
+        }
+      ]
+    },
+    {
+      "code": "mzn",
+      "label": "Mazanderani",
+      "translations": [
+        {
+          "id": "MazanderaniBible.xml",
+          "label": "Mazanderani"
+        },
+        {
+          "id": "MazanderaniGMBBible.xml",
+          "label": "GMB"
+        },
+        {
+          "id": "MazanderaniWMBBible.xml",
+          "label": "WMB"
+        }
+      ]
+    },
+    {
+      "code": "meitei",
+      "label": "Meitei",
+      "translations": [
+        {
+          "id": "MeiteiBible.xml",
+          "label": "Meitei"
+        }
+      ]
+    },
+    {
+      "code": "mende",
+      "label": "Mende",
+      "translations": [
+        {
+          "id": "MendeBible.xml",
+          "label": "Mende"
+        }
+      ]
+    },
+    {
+      "code": "mtr",
+      "label": "Mewari",
+      "translations": [
+        {
+          "id": "MewariBible.xml",
+          "label": "Mewari"
+        }
+      ]
+    },
+    {
+      "code": "mizo",
+      "label": "Mizo",
+      "translations": [
+        {
+          "id": "MizoBible.xml",
+          "label": "Mizo"
+        },
+        {
+          "id": "MizoCLBSIBible.xml",
+          "label": "CLBSI"
+        },
+        {
+          "id": "MizoOVBSIBible.xml",
+          "label": "OVBSI"
+        }
+      ]
+    },
+    {
+      "code": "mfq",
+      "label": "Moba",
+      "translations": [
+        {
+          "id": "MobaBible.xml",
+          "label": "Moba"
+        }
+      ]
+    },
+    {
+      "code": "moldovian",
+      "label": "Moldovian",
+      "translations": [
+        {
+          "id": "MoldovianCyrillicBible.xml",
+          "label": "Cyrillic"
+        },
+        {
+          "id": "MoldovianLatinBible.xml",
+          "label": "Latin"
+        }
+      ]
+    },
+    {
+      "code": "mn",
+      "label": "Mongolian",
+      "translations": [
+        {
+          "id": "Mongolian2004Bible.xml",
+          "label": "2004"
+        },
+        {
+          "id": "Mongolian2013Bible.xml",
+          "label": "2013"
+        }
+      ]
+    },
+    {
+      "code": "mfe",
+      "label": "Morisyen",
+      "translations": [
+        {
+          "id": "Morisyen2021Bible.xml",
+          "label": "2021"
+        },
+        {
+          "id": "MorisyenBible.xml",
+          "label": "Morisyen"
+        }
+      ]
+    },
+    {
+      "code": "mos",
+      "label": "Mossi",
+      "translations": [
+        {
+          "id": "Mossi2014Bible.xml",
+          "label": "2014"
+        },
+        {
+          "id": "MossiSBBible.xml",
+          "label": "SB"
+        },
+        {
+          "id": "MossiSSDCBible.xml",
+          "label": "SSDC"
+        }
+      ]
+    },
+    {
+      "code": "unx",
+      "label": "Munda",
+      "translations": [
+        {
+          "id": "Munda2020Bible.xml",
+          "label": "2020"
+        },
+        {
+          "id": "MundaBible.xml",
+          "label": "Munda"
+        }
+      ]
+    },
+    {
+      "code": "nbt",
+      "label": "Na",
+      "translations": [
+        {
+          "id": "Nahuatl2012Bible.xml",
+          "label": "huatl 2012"
+        },
+        {
+          "id": "Nahuatl2017Bible.xml",
+          "label": "huatl 2017"
+        },
+        {
+          "id": "NahuatlBible.xml",
+          "label": "huatl"
+        },
+        {
+          "id": "NahuatlGUBible.xml",
+          "label": "huatl GU"
+        },
+        {
+          "id": "NahuatlNHEBible.xml",
+          "label": "huatl NHE"
+        }
+      ]
+    },
+    {
+      "code": "ndc",
+      "label": "Ndau",
+      "translations": [
+        {
+          "id": "Ndau2023Bible.xml",
+          "label": "2023"
+        },
+        {
+          "id": "NdauBible.xml",
+          "label": "Ndau"
+        }
+      ]
+    },
+    {
+      "code": "ndebele",
+      "label": "Ndebele",
+      "translations": [
+        {
+          "id": "Ndebele2002Bible.xml",
+          "label": "2002"
+        },
+        {
+          "id": "Ndebele2003Bible.xml",
+          "label": "2003"
+        },
+        {
+          "id": "Ndebele2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "NdebeleBible.xml",
+          "label": "Ndebele"
+        }
+      ]
+    },
+    {
+      "code": "nepali",
+      "label": "Nepali",
+      "translations": [
+        {
+          "id": "Nepali2008Bible.xml",
+          "label": "2008"
+        },
+        {
+          "id": "Nepali2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "Nepali2021Bible.xml",
+          "label": "2021"
+        },
+        {
+          "id": "NepaliBible.xml",
+          "label": "Nepali"
+        },
+        {
+          "id": "NepaliTamangBible.xml",
+          "label": "Tamang"
+        }
+      ]
+    },
+    {
+      "code": "pcm",
+      "label": "Nigerian Pidgin",
+      "translations": [
+        {
+          "id": "NigerianPidginBible.xml",
+          "label": "Nigerian Pidgin"
+        }
+      ]
+    },
+    {
+      "code": "no",
+      "label": "Norwegian",
+      "translations": [
+        {
+          "id": "Norwegian1921Bible.xml",
+          "label": "1921"
+        },
+        {
+          "id": "Norwegian1938Bible.xml",
+          "label": "1938"
+        },
+        {
+          "id": "Norwegian1978Bible.xml",
+          "label": "1978"
+        },
+        {
+          "id": "Norwegian2007Bible.xml",
+          "label": "2007"
+        },
+        {
+          "id": "Norwegian2011Bible.xml",
+          "label": "2011"
+        },
+        {
+          "id": "Norwegian2018Bible.xml",
+          "label": "2018"
+        },
+        {
+          "id": "NorwegianBGOBible.xml",
+          "label": "BGO"
+        },
+        {
+          "id": "NorwegianBIBEL1978Bible.xml",
+          "label": "BIBEL1978"
+        },
+        {
+          "id": "NorwegianBible.xml",
+          "label": "Norwegian"
+        },
+        {
+          "id": "NorwegianELBBible.xml",
+          "label": "ELB"
+        },
+        {
+          "id": "NorwegianN78BMBible.xml",
+          "label": "N78 BM"
+        },
+        {
+          "id": "NorwegianN78NNBible.xml",
+          "label": "N78 NN"
+        },
+        {
+          "id": "NorwegianNY2011Bible.xml",
+          "label": "NY2011"
+        }
+      ]
+    },
+    {
+      "code": "nus",
+      "label": "Nuer",
+      "translations": [
+        {
+          "id": "NuerBible.xml",
+          "label": "Nuer"
+        }
+      ]
+    },
+    {
+      "code": "nyn",
+      "label": "Nyankole",
+      "translations": [
+        {
+          "id": "Nyankole1964Bible.xml",
+          "label": "1964"
+        },
+        {
+          "id": "NyankoleBible.xml",
+          "label": "Nyankole"
+        }
+      ]
+    },
+    {
+      "code": "ory",
+      "label": "Odia",
+      "translations": [
+        {
+          "id": "Odia2024Bible.xml",
+          "label": "2024"
+        },
+        {
+          "id": "OdiaBSIBible.xml",
+          "label": "BSI"
+        },
+        {
+          "id": "OdiaBible.xml",
+          "label": "Odia"
+        },
+        {
+          "id": "OdiaERVBible.xml",
+          "label": "ERV"
+        },
+        {
+          "id": "OdiaOROVBible.xml",
+          "label": "OROV"
+        }
+      ]
+    },
+    {
+      "code": "bhf",
+      "label": "Odiai",
+      "translations": [
+        {
+          "id": "OdiaIRV2017Bible.xml",
+          "label": "RV2017"
+        },
+        {
+          "id": "OdiaIRVBible.xml",
+          "label": "RV"
+        }
+      ]
+    },
+    {
+      "code": "original",
+      "label": "Original",
+      "translations": [
+        {
+          "id": "OriginalGreekBible.xml",
+          "label": "Greek"
+        },
+        {
+          "id": "OriginalHebrewBible.xml",
+          "label": "Hebrew"
+        }
+      ]
+    },
+    {
+      "code": "om",
+      "label": "Oromo",
+      "translations": [
+        {
+          "id": "OromoGUJBible.xml",
+          "label": "GUJ"
+        },
+        {
+          "id": "OromoGujiBible.xml",
+          "label": "Guji"
+        },
+        {
+          "id": "OromoKakuuHaaraakaBible.xml",
+          "label": "Kakuu Haaraaka"
+        },
+        {
+          "id": "OromoKitaabaWaaqaBible.xml",
+          "label": "Kitaaba Waaqa"
+        },
+        {
+          "id": "OromoKitaabaWoyyuuBible.xml",
+          "label": "Kitaaba Woyyuu"
+        },
+        {
+          "id": "OromoWaadaaHaarawaBible.xml",
+          "label": "Waadaa Haarawa"
+        },
+        {
+          "id": "OromoWaadaaLammataaBible.xml",
+          "label": "Waadaa Lammataa"
+        }
+      ]
+    },
+    {
+      "code": "pam",
+      "label": "Pampanga",
+      "translations": [
+        {
+          "id": "PampangaBible.xml",
+          "label": "Pampanga"
+        }
+      ]
+    },
+    {
+      "code": "papua",
+      "label": "Papua",
+      "translations": [
+        {
+          "id": "PapuaNewGuineaBible.xml",
+          "label": "New Guinea"
+        },
+        {
+          "id": "PapuaNewGuineaTokPisinBible.xml",
+          "label": "New Guinea Tok Pisin"
+        }
+      ]
+    },
+    {
+      "code": "pashto",
+      "label": "Pashto",
+      "translations": [
+        {
+          "id": "Pashto2019Bible.xml",
+          "label": "2019"
+        },
+        {
+          "id": "Pashto2023Bible.xml",
+          "label": "2023"
+        },
+        {
+          "id": "PashtoBible.xml",
+          "label": "Pashto"
+        }
+      ]
+    },
+    {
+      "code": "fa",
+      "label": "Persian",
+      "translations": [
+        {
+          "id": "Persian2005Bible.xml",
+          "label": "2005"
+        },
+        {
+          "id": "Persian2014Bible.xml",
+          "label": "2014"
+        },
+        {
+          "id": "PersianBible.xml",
+          "label": "Persian"
+        },
+        {
+          "id": "PersianDariBible.xml",
+          "label": "Dari"
+        },
+        {
+          "id": "PersianTPVBible.xml",
+          "label": "TPV"
+        }
+      ]
+    },
+    {
+      "code": "pl",
+      "label": "Polish",
+      "translations": [
+        {
+          "id": "Polish2016Bible.xml",
+          "label": "2016"
+        },
+        {
+          "id": "Polish2018Bible.xml",
+          "label": "2018"
+        },
+        {
+          "id": "PolishBible.xml",
+          "label": "Polish"
+        },
+        {
+          "id": "PolishGdansk2017Bible.xml",
+          "label": "Gdansk 2017"
+        },
+        {
+          "id": "PolishGdanskBible.xml",
+          "label": "Gdansk"
+        },
+        {
+          "id": "PolishNBGBible.xml",
+          "label": "NBG"
+        },
+        {
+          "id": "PolishNPDBible.xml",
+          "label": "NPD"
+        },
+        {
+          "id": "PolishSNPD4Bible.xml",
+          "label": "SNPD4"
+        }
+      ]
+    },
+    {
+      "code": "pt",
+      "label": "Portuguese",
+      "translations": [
+        {
+          "id": "Portuguese1969Bible.xml",
+          "label": "1969"
+        },
+        {
+          "id": "PortugueseA21Bible.xml",
+          "label": "A21"
+        },
+        {
+          "id": "PortugueseARCBible.xml",
+          "label": "ARC"
+        },
+        {
+          "id": "PortugueseAlmeida1628Bible.xml",
+          "label": "Almeida 1628"
+        },
+        {
+          "id": "PortugueseAlmeida1753Bible.xml",
+          "label": "Almeida 1753"
+        },
+        {
+          "id": "PortugueseBLTBible.xml",
+          "label": "BLT"
+        },
+        {
+          "id": "PortugueseBPT09Bible.xml",
+          "label": "BPT09"
+        },
+        {
+          "id": "PortugueseBible.xml",
+          "label": "Portuguese"
+        },
+        {
+          "id": "PortugueseCAPBible.xml",
+          "label": "CAP"
+        },
+        {
+          "id": "PortugueseMZNVIBible.xml",
+          "label": "MZNVI"
+        },
+        {
+          "id": "PortugueseNAABible.xml",
+          "label": "NAA"
+        },
+        {
+          "id": "PortugueseNBV2007Bible.xml",
+          "label": "NBV2007"
+        },
+        {
+          "id": "PortugueseNTLHBible.xml",
+          "label": "NTLH"
+        },
+        {
+          "id": "PortugueseNVI2023Bible.xml",
+          "label": "NVI2023"
+        },
+        {
+          "id": "PortugueseNVIBible.xml",
+          "label": "NVI"
+        },
+        {
+          "id": "PortugueseNVTBible.xml",
+          "label": "NVT"
+        },
+        {
+          "id": "PortugueseOLBible.xml",
+          "label": "OL"
+        },
+        {
+          "id": "PortugueseTBBible.xml",
+          "label": "TB"
+        },
+        {
+          "id": "PortugueseVFLBible.xml",
+          "label": "VFL"
+        }
+      ]
+    },
+    {
+      "code": "fuf",
+      "label": "Pular",
+      "translations": [
+        {
+          "id": "PularBible.xml",
+          "label": "Pular"
+        }
+      ]
+    },
+    {
+      "code": "punjabi",
+      "label": "Punjabi",
+      "translations": [
+        {
+          "id": "Punjabi2016Bible.xml",
+          "label": "2016"
+        },
+        {
+          "id": "Punjabi2020Bible.xml",
+          "label": "2020"
+        },
+        {
+          "id": "Punjabi2021Bible.xml",
+          "label": "2021"
+        },
+        {
+          "id": "Punjabi2022Bible.xml",
+          "label": "2022"
+        },
+        {
+          "id": "Punjabi2023Bible.xml",
+          "label": "2023"
+        },
+        {
+          "id": "PunjabiBible.xml",
+          "label": "Punjabi"
+        },
+        {
+          "id": "PunjabiERVBible.xml",
+          "label": "ERV"
+        },
+        {
+          "id": "PunjabiIRVBible.xml",
+          "label": "IRV"
+        }
+      ]
+    },
+    {
+      "code": "qeqchi",
+      "label": "Qeqchi",
+      "translations": [
+        {
+          "id": "QeqchiBible.xml",
+          "label": "Qeqchi"
+        }
+      ]
+    },
+    {
+      "code": "qu",
+      "label": "Quechua",
+      "translations": [
+        {
+          "id": "Quechuan2010Bible.xml",
+          "label": "n 2010"
+        },
+        {
+          "id": "QuechuanBible.xml",
+          "label": "n"
+        },
+        {
+          "id": "QuechuanQVBMBible.xml",
+          "label": "n QVBM"
+        },
+        {
+          "id": "QuechuanQVSBible.xml",
+          "label": "n QVS"
+        },
+        {
+          "id": "QuechuanQVWBible.xml",
+          "label": "n QVW"
+        },
+        {
+          "id": "QuechuanQXOBible.xml",
+          "label": "n QXO"
+        }
+      ]
+    },
+    {
+      "code": "rmm",
+      "label": "Roma",
+      "translations": [
+        {
+          "id": "Romani2004Bible.xml",
+          "label": "ni 2004"
+        },
+        {
+          "id": "Romani2007Bible.xml",
+          "label": "ni 2007"
+        },
+        {
+          "id": "RomaniBACHROBible.xml",
+          "label": "ni BACHRO"
+        },
+        {
+          "id": "RomaniBaltic2019Bible.xml",
+          "label": "ni Baltic 2019"
+        },
+        {
+          "id": "RomaniBalticLT2019Bible.xml",
+          "label": "ni Baltic LT2019"
+        },
+        {
+          "id": "RomaniBible.xml",
+          "label": "ni"
+        },
+        {
+          "id": "RomaniCHERGASHBible.xml",
+          "label": "ni CHERGASH"
+        },
+        {
+          "id": "RomaniGSPBible.xml",
+          "label": "ni GSP"
+        },
+        {
+          "id": "RomaniKALD2004Bible.xml",
+          "label": "ni KALD2004"
+        },
+        {
+          "id": "RomaniKALD2020Bible.xml",
+          "label": "ni KALD2020"
+        },
+        {
+          "id": "RomaniRMCBible.xml",
+          "label": "ni RMC"
+        },
+        {
+          "id": "RomaniROM07Bible.xml",
+          "label": "ni ROM07"
+        },
+        {
+          "id": "RomaniROM6Bible.xml",
+          "label": "ni ROM6"
+        },
+        {
+          "id": "RomaniSERBible.xml",
+          "label": "ni SER"
+        },
+        {
+          "id": "RomaniSINT2024Bible.xml",
+          "label": "ni SINT2024"
+        }
+      ]
+    },
+    {
+      "code": "ro",
+      "label": "Romanian",
+      "translations": [
+        {
+          "id": "Romanian1928Bible.xml",
+          "label": "1928"
+        },
+        {
+          "id": "Romanian1931Bible.xml",
+          "label": "1931"
+        },
+        {
+          "id": "Romanian2009Bible.xml",
+          "label": "2009"
+        },
+        {
+          "id": "Romanian2014Bible.xml",
+          "label": "2014"
+        },
+        {
+          "id": "Romanian2015Bible.xml",
+          "label": "2015"
+        },
+        {
+          "id": "Romanian2018Bible.xml",
+          "label": "2018"
+        },
+        {
+          "id": "Romanian2020Bible.xml",
+          "label": "2020"
+        },
+        {
+          "id": "Romanian2021Bible.xml",
+          "label": "2021"
+        },
+        {
+          "id": "Romanian2022Bible.xml",
+          "label": "2022"
+        },
+        {
+          "id": "Romanian2023Bible.xml",
+          "label": "2023"
+        },
+        {
+          "id": "RomanianBDKBible.xml",
+          "label": "BDK"
+        },
+        {
+          "id": "RomanianBible.xml",
+          "label": "Romanian"
+        },
+        {
+          "id": "RomanianSBIRBible.xml",
+          "label": "SBIR"
+        }
+      ]
+    },
+    {
+      "code": "ru",
+      "label": "Russian",
+      "translations": [
+        {
+          "id": "Russian2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "RussianAGPBible.xml",
+          "label": "AGP"
+        },
+        {
+          "id": "RussianBTI2015Bible.xml",
+          "label": "BTI2015"
+        },
+        {
+          "id": "RussianCARSABible.xml",
+          "label": "CARSA"
+        },
+        {
+          "id": "RussianCARSBible.xml",
+          "label": "CARS"
+        },
+        {
+          "id": "RussianCASBible.xml",
+          "label": "CAS"
+        },
+        {
+          "id": "RussianCSLAVBible.xml",
+          "label": "CSLAV"
+        },
+        {
+          "id": "RussianJewishBible.xml",
+          "label": "Jewish"
+        },
+        {
+          "id": "RussianJubileeBible.xml",
+          "label": "Jubilee"
+        },
+        {
+          "id": "RussianMengeBible.xml",
+          "label": "Menge"
+        },
+        {
+          "id": "RussianNRTBible.xml",
+          "label": "NRT"
+        },
+        {
+          "id": "RussianRSPBible.xml",
+          "label": "RSP"
+        },
+        {
+          "id": "RussianRSTBible.xml",
+          "label": "RST"
+        },
+        {
+          "id": "RussianReceptusBible.xml",
+          "label": "Receptus"
+        },
+        {
+          "id": "RussianSlovoBible.xml",
+          "label": "Slovo"
+        },
+        {
+          "id": "RussianSynodalBible.xml",
+          "label": "Synodal"
+        },
+        {
+          "id": "RussianWBTCBible.xml",
+          "label": "WBTC"
+        }
+      ]
+    },
+    {
+      "code": "sck",
+      "label": "Sadri",
+      "translations": [
+        {
+          "id": "SadriBible.xml",
+          "label": "Sadri"
+        }
+      ]
+    },
+    {
+      "code": "sa",
+      "label": "Sanskrit",
+      "translations": [
+        {
+          "id": "SanskritDevanagariBible.xml",
+          "label": "Devanagari"
+        }
+      ]
+    },
+    {
+      "code": "sat",
+      "label": "Santali",
+      "translations": [
+        {
+          "id": "SantaliBangladeshBible.xml",
+          "label": "Bangladesh"
+        },
+        {
+          "id": "SantaliCommonBible.xml",
+          "label": "Common"
+        }
+      ]
+    },
+    {
+      "code": "sas",
+      "label": "Sasak",
+      "translations": [
+        {
+          "id": "SasakBible.xml",
+          "label": "Sasak"
+        }
+      ]
+    },
+    {
+      "code": "gd",
+      "label": "Scottish Gaelic",
+      "translations": [
+        {
+          "id": "Gaelic1875Bible.xml",
+          "label": "1875"
+        },
+        {
+          "id": "GaelicABGBible.xml",
+          "label": "ABG"
+        },
+        {
+          "id": "GaelicABIGBible.xml",
+          "label": "ABIG"
+        },
+        {
+          "id": "GaelicATNBible.xml",
+          "label": "ATN"
+        }
+      ]
+    },
+    {
+      "code": "seh",
+      "label": "Sena",
+      "translations": [
+        {
+          "id": "Sena2014Bible.xml",
+          "label": "2014"
+        },
+        {
+          "id": "SenaBible.xml",
+          "label": "Sena"
+        },
+        {
+          "id": "SenaMalawiBible.xml",
+          "label": "Malawi"
+        }
+      ]
+    },
+    {
+      "code": "sry",
+      "label": "Sera",
+      "translations": [
+        {
+          "id": "SeraikiBible.xml",
+          "label": "iki"
+        }
+      ]
+    },
+    {
+      "code": "sr",
+      "label": "Serbian",
+      "translations": [
+        {
+          "id": "SerbianBible.xml",
+          "label": "Serbian"
+        },
+        {
+          "id": "SerbianCNZBible.xml",
+          "label": "CNZ"
+        },
+        {
+          "id": "SerbianERVBible.xml",
+          "label": "ERV"
+        },
+        {
+          "id": "SerbianLatinBible.xml",
+          "label": "Latin"
+        },
+        {
+          "id": "SerbianNSTBible.xml",
+          "label": "NST"
+        },
+        {
+          "id": "SerbianNSTLBible.xml",
+          "label": "NSTL"
+        },
+        {
+          "id": "SerbianSDSBible.xml",
+          "label": "SDS"
+        }
+      ]
+    },
+    {
+      "code": "swv",
+      "label": "Shekhawati",
+      "translations": [
+        {
+          "id": "ShekhawatiBible.xml",
+          "label": "Shekhawati"
+        }
+      ]
+    },
+    {
+      "code": "shk",
+      "label": "Shilluk",
+      "translations": [
+        {
+          "id": "ShillukBible.xml",
+          "label": "Shilluk"
+        }
+      ]
+    },
+    {
+      "code": "sn",
+      "label": "Shona",
+      "translations": [
+        {
+          "id": "Shona1949Bible.xml",
+          "label": "1949"
+        },
+        {
+          "id": "Shona2002Bible.xml",
+          "label": "2002"
+        },
+        {
+          "id": "ShonaBDSCBible.xml",
+          "label": "BDSC"
+        },
+        {
+          "id": "ShonaBible.xml",
+          "label": "Shona"
+        },
+        {
+          "id": "ShonaSCLBBible.xml",
+          "label": "SCLB"
+        },
+        {
+          "id": "ShonaSUBBible.xml",
+          "label": "SUB"
+        }
+      ]
+    },
+    {
+      "code": "sid",
+      "label": "Sidamo",
+      "translations": [
+        {
+          "id": "SidamoBible.xml",
+          "label": "Sidamo"
+        }
+      ]
+    },
+    {
+      "code": "sd",
+      "label": "Sindhi",
+      "translations": [
+        {
+          "id": "SindhiBible.xml",
+          "label": "Sindhi"
+        },
+        {
+          "id": "SindhiCommonBible.xml",
+          "label": "Common"
+        },
+        {
+          "id": "SindhiHinduBible.xml",
+          "label": "Hindu"
+        },
+        {
+          "id": "SindhiMuslimBible.xml",
+          "label": "Muslim"
+        }
+      ]
+    },
+    {
+      "code": "si",
+      "label": "Sinhala",
+      "translations": [
+        {
+          "id": "SinhalaNRSVBible.xml",
+          "label": "NRSV"
+        },
+        {
+          "id": "SinhalaSCVBible.xml",
+          "label": "SCV"
+        },
+        {
+          "id": "SinhalaSNRVBible.xml",
+          "label": "SNRV"
+        },
+        {
+          "id": "SinhalaSROVBible.xml",
+          "label": "SROV"
+        }
+      ]
+    },
+    {
+      "code": "siswati",
+      "label": "Siswati",
+      "translations": [
+        {
+          "id": "SiswatiBible.xml",
+          "label": "Siswati"
+        }
+      ]
+    },
+    {
+      "code": "sk",
+      "label": "Slovak",
+      "translations": [
+        {
+          "id": "Slovakian2015Bible.xml",
+          "label": "ian 2015"
+        },
+        {
+          "id": "Slovakian2017Bible.xml",
+          "label": "ian 2017"
+        },
+        {
+          "id": "SlovakianBible.xml",
+          "label": "ian"
+        },
+        {
+          "id": "SlovakianNPK2023Bible.xml",
+          "label": "ian NPK2023"
+        },
+        {
+          "id": "SlovakianNPKBible.xml",
+          "label": "ian NPK"
+        },
+        {
+          "id": "SlovakianRomaniBible.xml",
+          "label": "ian Romani"
+        },
+        {
+          "id": "SlovakianSEBBible.xml",
+          "label": "ian SEB"
+        },
+        {
+          "id": "SlovakianSLBBible.xml",
+          "label": "ian SLB"
+        },
+        {
+          "id": "SlovakianSSVBible.xml",
+          "label": "ian SSV"
+        }
+      ]
+    },
+    {
+      "code": "sl",
+      "label": "Slovenian",
+      "translations": [
+        {
+          "id": "Slovenian1584Bible.xml",
+          "label": "1584"
+        },
+        {
+          "id": "Slovenian1882Bible.xml",
+          "label": "1882"
+        },
+        {
+          "id": "Slovenian1928Bible.xml",
+          "label": "1928"
+        },
+        {
+          "id": "Slovenian1990Bible.xml",
+          "label": "1990"
+        },
+        {
+          "id": "Slovenian2014Bible.xml",
+          "label": "2014"
+        },
+        {
+          "id": "SlovenianBible.xml",
+          "label": "Slovenian"
+        },
+        {
+          "id": "SlovenianEKUBible.xml",
+          "label": "EKU"
+        },
+        {
+          "id": "SlovenianSSPBible.xml",
+          "label": "SSP"
+        }
+      ]
+    },
+    {
+      "code": "xog",
+      "label": "Soga",
+      "translations": [
+        {
+          "id": "SogaBible.xml",
+          "label": "Soga"
+        }
+      ]
+    },
+    {
+      "code": "so",
+      "label": "Somali",
+      "translations": [
+        {
+          "id": "Somalian2018Bible.xml",
+          "label": "an 2018"
+        },
+        {
+          "id": "Somalian2024Bible.xml",
+          "label": "an 2024"
+        },
+        {
+          "id": "SomalianBible.xml",
+          "label": "an"
+        }
+      ]
+    },
+    {
+      "code": "sop",
+      "label": "Songe",
+      "translations": [
+        {
+          "id": "SongeBible.xml",
+          "label": "Songe"
+        }
+      ]
+    },
+    {
+      "code": "es",
+      "label": "Spanish",
+      "translations": [
+        {
+          "id": "Spanish1569Bible.xml",
+          "label": "1569"
+        },
+        {
+          "id": "Spanish1858Bible.xml",
+          "label": "1858"
+        },
+        {
+          "id": "Spanish1989Bible.xml",
+          "label": "1989"
+        },
+        {
+          "id": "SpanishBDOBible.xml",
+          "label": "BDO"
+        },
+        {
+          "id": "SpanishBHTIBible.xml",
+          "label": "BHTI"
+        },
+        {
+          "id": "SpanishBLPBible.xml",
+          "label": "BLP"
+        },
+        {
+          "id": "SpanishBLPHBible.xml",
+          "label": "BLPH"
+        },
+        {
+          "id": "SpanishBTIBible.xml",
+          "label": "BTI"
+        },
+        {
+          "id": "SpanishBTXBible.xml",
+          "label": "BTX"
+        },
+        {
+          "id": "SpanishBible.xml",
+          "label": "Spanish"
+        },
+        {
+          "id": "SpanishDHHBible.xml",
+          "label": "DHH"
+        },
+        {
+          "id": "SpanishJBSBible.xml",
+          "label": "JBS"
+        },
+        {
+          "id": "SpanishLBLABible.xml",
+          "label": "LBLA"
+        },
+        {
+          "id": "SpanishNBLABible.xml",
+          "label": "NBLA"
+        },
+        {
+          "id": "SpanishNBVBible.xml",
+          "label": "NBV"
+        },
+        {
+          "id": "SpanishNTBIZBible.xml",
+          "label": "NTBIZ"
+        },
+        {
+          "id": "SpanishNTVBible.xml",
+          "label": "NTV"
+        },
+        {
+          "id": "SpanishNVIBible.xml",
+          "label": "NVI"
+        },
+        {
+          "id": "SpanishNVISBible.xml",
+          "label": "NVIS"
+        },
+        {
+          "id": "SpanishPDTBible.xml",
+          "label": "PDT"
+        },
+        {
+          "id": "SpanishRV2020Bible.xml",
+          "label": "RV2020"
+        },
+        {
+          "id": "SpanishRVA2015Bible.xml",
+          "label": "RVA2015"
+        },
+        {
+          "id": "SpanishRVCBible.xml",
+          "label": "RVC"
+        },
+        {
+          "id": "SpanishRVESBible.xml",
+          "label": "RVES"
+        },
+        {
+          "id": "SpanishRVGBible.xml",
+          "label": "RVG"
+        },
+        {
+          "id": "SpanishRVR1960Bible.xml",
+          "label": "RVR1960"
+        },
+        {
+          "id": "SpanishRVR1995Bible.xml",
+          "label": "RVR1995"
+        },
+        {
+          "id": "SpanishRevisedRVR1960Bible.xml",
+          "label": "Revised RVR1960"
+        },
+        {
+          "id": "SpanishTLABible.xml",
+          "label": "TLA"
+        },
+        {
+          "id": "SpanishVBL2022Bible.xml",
+          "label": "VBL2022"
+        },
+        {
+          "id": "SpanishVBLBible.xml",
+          "label": "VBL"
+        }
+      ]
+    },
+    {
+      "code": "suk",
+      "label": "Sukuma",
+      "translations": [
+        {
+          "id": "Sukuma1960Bible.xml",
+          "label": "1960"
+        },
+        {
+          "id": "SukumaBible.xml",
+          "label": "Sukuma"
+        }
+      ]
+    },
+    {
+      "code": "su",
+      "label": "Sundanese",
+      "translations": [
+        {
+          "id": "SundaneseBible.xml",
+          "label": "Sundanese"
+        }
+      ]
+    },
+    {
+      "code": "swahili",
+      "label": "Swahili",
+      "translations": [
+        {
+          "id": "Swahili1850Bible.xml",
+          "label": "1850"
+        },
+        {
+          "id": "Swahili2001Bible.xml",
+          "label": "2001"
+        },
+        {
+          "id": "Swahili2017Bible.xml",
+          "label": "2017"
+        },
+        {
+          "id": "Swahili2024Bible.xml",
+          "label": "2024"
+        },
+        {
+          "id": "SwahiliBHNTLKBible.xml",
+          "label": "BHNTLK"
+        },
+        {
+          "id": "SwahiliBible.xml",
+          "label": "Swahili"
+        },
+        {
+          "id": "SwahiliContemporaryBible.xml",
+          "label": "Contemporary"
+        },
+        {
+          "id": "SwahiliNMMBible.xml",
+          "label": "NMM"
+        },
+        {
+          "id": "SwahiliRSUVDCBible.xml",
+          "label": "RSUVDC"
+        },
+        {
+          "id": "SwahiliSCLDC10Bible.xml",
+          "label": "SCLDC10"
+        },
+        {
+          "id": "SwahiliSRB37Bible.xml",
+          "label": "SRB37"
+        },
+        {
+          "id": "SwahiliSUVBible.xml",
+          "label": "SUV"
+        },
+        {
+          "id": "SwahiliSWC02Bible.xml",
+          "label": "SWC02"
+        },
+        {
+          "id": "SwahiliSWZZB1921Bible.xml",
+          "label": "SWZZB1921"
+        }
+      ]
+    },
+    {
+      "code": "sv",
+      "label": "Swedish",
+      "translations": [
+        {
+          "id": "Swedish1873Bible.xml",
+          "label": "1873"
+        },
+        {
+          "id": "Swedish2000Bible.xml",
+          "label": "2000"
+        },
+        {
+          "id": "Swedish2015Bible.xml",
+          "label": "2015"
+        },
+        {
+          "id": "Swedish2019Bible.xml",
+          "label": "2019"
+        },
+        {
+          "id": "SwedishBible.xml",
+          "label": "Swedish"
+        },
+        {
+          "id": "SwedishFolkBible.xml",
+          "label": "Folk"
+        },
+        {
+          "id": "SwedishNLBBible.xml",
+          "label": "NLB"
+        },
+        {
+          "id": "SwedishSB2016Bible.xml",
+          "label": "SB2016"
+        },
+        {
+          "id": "SwedishSFBBible.xml",
+          "label": "SFB"
+        }
+      ]
+    },
+    {
+      "code": "syl",
+      "label": "Sylheti",
+      "translations": [
+        {
+          "id": "SylhetiBible.xml",
+          "label": "Sylheti"
+        },
+        {
+          "id": "SylhetiSYLLBible.xml",
+          "label": "SYLL"
+        }
+      ]
+    },
+    {
+      "code": "sss",
+      "label": "Sô",
+      "translations": [
+        {
+          "id": "Sotho1951Bible.xml",
+          "label": "tho 1951"
+        },
+        {
+          "id": "Sotho1989Bible.xml",
+          "label": "tho 1989"
+        },
+        {
+          "id": "Sotho2000Bible.xml",
+          "label": "tho 2000"
+        },
+        {
+          "id": "SothoBible.xml",
+          "label": "tho"
+        }
+      ]
+    },
+    {
+      "code": "tl",
+      "label": "Tagalog",
+      "translations": [
+        {
+          "id": "Tagalog2001Bible.xml",
+          "label": "2001"
+        },
+        {
+          "id": "Tagalog2005Bible.xml",
+          "label": "2005"
+        },
+        {
+          "id": "Tagalog2012Bible.xml",
+          "label": "2012"
+        },
+        {
+          "id": "Tagalog2015Bible.xml",
+          "label": "2015"
+        },
+        {
+          "id": "TagalogBible.xml",
+          "label": "Tagalog"
+        },
+        {
+          "id": "TagalogRevised2005Bible.xml",
+          "label": "Revised 2005"
+        },
+        {
+          "id": "TagalogTLBABible.xml",
+          "label": "TLBA"
+        }
+      ]
+    },
+    {
+      "code": "tg",
+      "label": "Tajik",
+      "translations": [
+        {
+          "id": "Tajik1992Bible.xml",
+          "label": "1992"
+        },
+        {
+          "id": "TajikKMOBible.xml",
+          "label": "KMO"
+        },
+        {
+          "id": "TajikNTBible.xml",
+          "label": "NT"
+        }
+      ]
+    },
+    {
+      "code": "taq",
+      "label": "Tamasheq",
+      "translations": [
+        {
+          "id": "TamasheqBible.xml",
+          "label": "Tamasheq"
+        }
+      ]
+    },
+    {
+      "code": "ta",
+      "label": "Tamil",
+      "translations": [
+        {
+          "id": "Tamil2017Bible.xml",
+          "label": "2017"
+        },
+        {
+          "id": "TamilBible.xml",
+          "label": "Tamil"
+        },
+        {
+          "id": "TamilIRVBible.xml",
+          "label": "IRV"
+        },
+        {
+          "id": "TamilRomanisedBible.xml",
+          "label": "Romanised"
+        },
+        {
+          "id": "TamilTCVBible.xml",
+          "label": "TCV"
+        },
+        {
+          "id": "TamilTRVBible.xml",
+          "label": "TRV"
+        },
+        {
+          "id": "TamilWBTCBible.xml",
+          "label": "WBTC"
+        }
+      ]
+    },
+    {
+      "code": "rif",
+      "label": "Tarifit",
+      "translations": [
+        {
+          "id": "TarifitBible.xml",
+          "label": "Tarifit"
+        }
+      ]
+    },
+    {
+      "code": "tashelhayt",
+      "label": "Tashelhayt",
+      "translations": [
+        {
+          "id": "TashelhaytMoroccoBible.xml",
+          "label": "Morocco"
+        }
+      ]
+    },
+    {
+      "code": "tt",
+      "label": "Tatar",
+      "translations": [
+        {
+          "id": "Tatar2001Bible.xml",
+          "label": "2001"
+        },
+        {
+          "id": "Tatar2015Bible.xml",
+          "label": "2015"
+        },
+        {
+          "id": "Tatar2025Bible.xml",
+          "label": "2025"
+        },
+        {
+          "id": "TatarRBBLBible.xml",
+          "label": "RBBL"
+        }
+      ]
+    },
+    {
+      "code": "te",
+      "label": "Telugu",
+      "translations": [
+        {
+          "id": "Telugu2016Bible.xml",
+          "label": "2016"
+        },
+        {
+          "id": "Telugu2019Bible.xml",
+          "label": "2019"
+        },
+        {
+          "id": "TeluguBible.xml",
+          "label": "Telugu"
+        },
+        {
+          "id": "TeluguTCVBible.xml",
+          "label": "TCV"
+        },
+        {
+          "id": "TeluguWBTCBible.xml",
+          "label": "WBTC"
+        }
+      ]
+    },
+    {
+      "code": "teo",
+      "label": "Teso",
+      "translations": [
+        {
+          "id": "Teso2020Bible.xml",
+          "label": "2020"
+        },
+        {
+          "id": "TesoBible.xml",
+          "label": "Teso"
+        }
+      ]
+    },
+    {
+      "code": "thy",
+      "label": "Tha",
+      "translations": [
+        {
+          "id": "ThadoBible.xml",
+          "label": "do"
+        }
+      ]
+    },
+    {
+      "code": "th",
+      "label": "Thai",
+      "translations": [
+        {
+          "id": "Thai1940Bible.xml",
+          "label": "1940"
+        },
+        {
+          "id": "Thai1971Bible.xml",
+          "label": "1971"
+        },
+        {
+          "id": "ThaiBible.xml",
+          "label": "Thai"
+        },
+        {
+          "id": "ThaiERVBible.xml",
+          "label": "ERV"
+        },
+        {
+          "id": "ThaiKJVBible.xml",
+          "label": "KJV"
+        },
+        {
+          "id": "ThaiNTVBible.xml",
+          "label": "NTV"
+        },
+        {
+          "id": "ThaiTCVBible.xml",
+          "label": "TCV"
+        },
+        {
+          "id": "ThaiTHSBible.xml",
+          "label": "THS"
+        },
+        {
+          "id": "ThaiTNCVBible.xml",
+          "label": "TNCV"
+        }
+      ]
+    },
+    {
+      "code": "tibetian",
+      "label": "Tibetian",
+      "translations": [
+        {
+          "id": "TibetianBible.xml",
+          "label": "Tibetian"
+        },
+        {
+          "id": "TibetianCBTBible.xml",
+          "label": "CBT"
+        }
+      ]
+    },
+    {
+      "code": "tiv",
+      "label": "Tiv",
+      "translations": [
+        {
+          "id": "TivBible.xml",
+          "label": "Tiv"
+        }
+      ]
+    },
+    {
+      "code": "tshiluba",
+      "label": "Tshiluba",
+      "translations": [
+        {
+          "id": "Tshiluba1996Bible.xml",
+          "label": "1996"
+        },
+        {
+          "id": "Tshiluba2003Bible.xml",
+          "label": "2003"
+        }
+      ]
+    },
+    {
+      "code": "tshivenda",
+      "label": "Tshivenda",
+      "translations": [
+        {
+          "id": "TshivendaBible.xml",
+          "label": "Tshivenda"
+        }
+      ]
+    },
+    {
+      "code": "ts",
+      "label": "Tsonga",
+      "translations": [
+        {
+          "id": "Tsonga1989Bible.xml",
+          "label": "1989"
+        },
+        {
+          "id": "Tsonga2014Bible.xml",
+          "label": "2014"
+        },
+        {
+          "id": "Tsonga2024Bible.xml",
+          "label": "2024"
+        },
+        {
+          "id": "TsongaBible.xml",
+          "label": "Tsonga"
+        }
+      ]
+    },
+    {
+      "code": "tn",
+      "label": "Tswana",
+      "translations": [
+        {
+          "id": "Tswana1890Bible.xml",
+          "label": "1890"
+        },
+        {
+          "id": "Tswana1970Bible.xml",
+          "label": "1970"
+        },
+        {
+          "id": "Tswana1993Bible.xml",
+          "label": "1993"
+        },
+        {
+          "id": "Tswana2024Bible.xml",
+          "label": "2024"
+        },
+        {
+          "id": "TswanaBible.xml",
+          "label": "Tswana"
+        }
+      ]
+    },
+    {
+      "code": "tcy",
+      "label": "Tulu",
+      "translations": [
+        {
+          "id": "TuluBible.xml",
+          "label": "Tulu"
+        }
+      ]
+    },
+    {
+      "code": "tuv",
+      "label": "Turkana",
+      "translations": [
+        {
+          "id": "TurkanaBible.xml",
+          "label": "Turkana"
+        }
+      ]
+    },
+    {
+      "code": "tr",
+      "label": "Turkish",
+      "translations": [
+        {
+          "id": "Turkish2018Bible.xml",
+          "label": "2018"
+        },
+        {
+          "id": "TurkishBible.xml",
+          "label": "Turkish"
+        },
+        {
+          "id": "TurkishHADIBible.xml",
+          "label": "HADI"
+        },
+        {
+          "id": "TurkishKKDEUBible.xml",
+          "label": "KKDEU"
+        },
+        {
+          "id": "TurkishKMEYABible.xml",
+          "label": "KMEYA"
+        },
+        {
+          "id": "TurkishNTBBible.xml",
+          "label": "NTB"
+        },
+        {
+          "id": "TurkishTKKBible.xml",
+          "label": "TKK"
+        },
+        {
+          "id": "TurkishTTTBible.xml",
+          "label": "TTT"
+        },
+        {
+          "id": "TurkishYTCBible.xml",
+          "label": "YTC"
+        }
+      ]
+    },
+    {
+      "code": "tk",
+      "label": "Turkmen",
+      "translations": [
+        {
+          "id": "Turkmen2016Bible.xml",
+          "label": "2016"
+        },
+        {
+          "id": "TurkmenCyrillic2002Bible.xml",
+          "label": "Cyrillic 2002"
+        },
+        {
+          "id": "TurkmenLatin2002Bible.xml",
+          "label": "Latin 2002"
+        },
+        {
+          "id": "TurkmenLatin2017Bible.xml",
+          "label": "Latin 2017"
+        }
+      ]
+    },
+    {
+      "code": "tw",
+      "label": "Twi",
+      "translations": [
+        {
+          "id": "TwiAkuapemBible.xml",
+          "label": "Akuapem"
+        },
+        {
+          "id": "TwiAsanteBible.xml",
+          "label": "Asante"
+        },
+        {
+          "id": "TwiDCBible.xml",
+          "label": "DC"
+        },
+        {
+          "id": "TwiKronkronBible.xml",
+          "label": "Kronkron"
+        },
+        {
+          "id": "TwiRevisedBible.xml",
+          "label": "Revised"
+        }
+      ]
+    },
+    {
+      "code": "uk",
+      "label": "Ukrainian",
+      "translations": [
+        {
+          "id": "Ukrainian1903Bible.xml",
+          "label": "1903"
+        },
+        {
+          "id": "Ukrainian1905Bible.xml",
+          "label": "1905"
+        },
+        {
+          "id": "Ukrainian2004Bible.xml",
+          "label": "2004"
+        },
+        {
+          "id": "Ukrainian2006Bible.xml",
+          "label": "2006"
+        },
+        {
+          "id": "Ukrainian2011Bible.xml",
+          "label": "2011"
+        },
+        {
+          "id": "Ukrainian2021Bible.xml",
+          "label": "2021"
+        },
+        {
+          "id": "Ukrainian2022Bible.xml",
+          "label": "2022"
+        },
+        {
+          "id": "UkrainianBible.xml",
+          "label": "Ukrainian"
+        },
+        {
+          "id": "UkrainianHOMBible.xml",
+          "label": "HOM"
+        },
+        {
+          "id": "UkrainianTUBBible.xml",
+          "label": "TUB"
+        },
+        {
+          "id": "UkrainianUKDERBible.xml",
+          "label": "UKDER"
+        },
+        {
+          "id": "UkrainianUMTBible.xml",
+          "label": "UMT"
+        }
+      ]
+    },
+    {
+      "code": "umb",
+      "label": "Umbundu",
+      "translations": [
+        {
+          "id": "UmbunduBible.xml",
+          "label": "Umbundu"
+        }
+      ]
+    },
+    {
+      "code": "ur",
+      "label": "Urdu",
+      "translations": [
+        {
+          "id": "Urdu2017Bible.xml",
+          "label": "2017"
+        },
+        {
+          "id": "UrduBible.xml",
+          "label": "Urdu"
+        },
+        {
+          "id": "UrduDGVBible.xml",
+          "label": "DGV"
+        },
+        {
+          "id": "UrduGVRBible.xml",
+          "label": "GVR"
+        },
+        {
+          "id": "UrduIRVURDBible.xml",
+          "label": "IRVURD"
+        },
+        {
+          "id": "UrduUCVBible.xml",
+          "label": "UCV"
+        },
+        {
+          "id": "UrduUCVDBible.xml",
+          "label": "UCVD"
+        },
+        {
+          "id": "UrduUGVBible.xml",
+          "label": "UGV"
+        },
+        {
+          "id": "UrduURDBible.xml",
+          "label": "URD"
+        },
+        {
+          "id": "UrduURDGVHBible.xml",
+          "label": "URDGVH"
+        },
+        {
+          "id": "UrduURDR55Bible.xml",
+          "label": "URDR55"
+        }
+      ]
+    },
+    {
+      "code": "uyghur",
+      "label": "Uyghur",
+      "translations": [
+        {
+          "id": "UyghurArabicBible.xml",
+          "label": "Arabic"
+        },
+        {
+          "id": "UyghurCyrillicBible.xml",
+          "label": "Cyrillic"
+        },
+        {
+          "id": "UyghurLatinBible.xml",
+          "label": "Latin"
+        }
+      ]
+    },
+    {
+      "code": "uz",
+      "label": "Uzbek",
+      "translations": [
+        {
+          "id": "UzbekUZBBible.xml",
+          "label": "UZB"
+        },
+        {
+          "id": "UzbekUZCBible.xml",
+          "label": "UZC"
+        },
+        {
+          "id": "UzbekUZLBCBible.xml",
+          "label": "UZLBC"
+        }
+      ]
+    },
+    {
+      "code": "vi",
+      "label": "Vietnamese",
+      "translations": [
+        {
+          "id": "Vietnamese1994Bible.xml",
+          "label": "1994"
+        },
+        {
+          "id": "Vietnamese2011Bible.xml",
+          "label": "2011"
+        },
+        {
+          "id": "Vietnamese2015Bible.xml",
+          "label": "2015"
+        },
+        {
+          "id": "VietnameseBible.xml",
+          "label": "Vietnamese"
+        },
+        {
+          "id": "VietnameseERVBible.xml",
+          "label": "ERV"
+        },
+        {
+          "id": "VietnameseNVBBible.xml",
+          "label": "NVB"
+        },
+        {
+          "id": "VietnameseVIEBible.xml",
+          "label": "VIE"
+        }
+      ]
+    },
+    {
+      "code": "wbf",
+      "label": "Wara",
+      "translations": [
+        {
+          "id": "WarayBible.xml",
+          "label": "y"
+        }
+      ]
+    },
+    {
+      "code": "cy",
+      "label": "Welsh",
+      "translations": [
+        {
+          "id": "Welsh1894Bible.xml",
+          "label": "1894"
+        },
+        {
+          "id": "Welsh1945Bible.xml",
+          "label": "1945"
+        },
+        {
+          "id": "Welsh2015Bible.xml",
+          "label": "2015"
+        },
+        {
+          "id": "WelshBMWBible.xml",
+          "label": "BMW"
+        },
+        {
+          "id": "WelshBible.xml",
+          "label": "Welsh"
+        },
+        {
+          "id": "WelshCTEBible.xml",
+          "label": "CTE"
+        },
+        {
+          "id": "WelshSBYBible.xml",
+          "label": "SBY"
+        }
+      ]
+    },
+    {
+      "code": "wal",
+      "label": "Wolaytta",
+      "translations": [
+        {
+          "id": "WolayttaBible.xml",
+          "label": "Wolaytta"
+        }
+      ]
+    },
+    {
+      "code": "wo",
+      "label": "Wolof",
+      "translations": [
+        {
+          "id": "WolofBible.xml",
+          "label": "Wolof"
+        },
+        {
+          "id": "WolofKYGBible.xml",
+          "label": "KYG"
+        }
+      ]
+    },
+    {
+      "code": "xh",
+      "label": "Xhosa",
+      "translations": [
+        {
+          "id": "Xhosa1920Bible.xml",
+          "label": "1920"
+        },
+        {
+          "id": "Xhosa1996Bible.xml",
+          "label": "1996"
+        },
+        {
+          "id": "Xhosa2022Bible.xml",
+          "label": "2022"
+        },
+        {
+          "id": "XhosaBible.xml",
+          "label": "Xhosa"
+        }
+      ]
+    },
+    {
+      "code": "yo",
+      "label": "Yoruba",
+      "translations": [
+        {
+          "id": "Yoruba2010Bible.xml",
+          "label": "2010"
+        },
+        {
+          "id": "Yoruba2014Bible.xml",
+          "label": "2014"
+        },
+        {
+          "id": "YorubaBible.xml",
+          "label": "Yoruba"
+        }
+      ]
+    },
+    {
+      "code": "zande",
+      "label": "Zande",
+      "translations": [
+        {
+          "id": "ZandeBible.xml",
+          "label": "Zande"
+        }
+      ]
+    },
+    {
+      "code": "dje",
+      "label": "Zarma",
+      "translations": [
+        {
+          "id": "ZarmaBible.xml",
+          "label": "Zarma"
+        }
+      ]
+    },
+    {
+      "code": "zu",
+      "label": "Zulu",
+      "translations": [
+        {
+          "id": "Zulu2020Bible.xml",
+          "label": "2020"
+        },
+        {
+          "id": "Zulu2023Bible.xml",
+          "label": "2023"
+        },
+        {
+          "id": "ZuluBible.xml",
+          "label": "Zulu"
+        }
+      ]
+    }
+  ]
+}

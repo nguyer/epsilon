@@ -455,6 +455,7 @@ export function themeChanges(
 export type ChordAt = { column: number; chord: string };
 export type ConfidenceLine = { text: string; chords: ChordAt[] };
 export type ConfidenceState = {
+  reference?: string;
   countdownAt?: number | null;
   countdownLabels?: Pick<CountdownPresentation, "above" | "below">;
   lines: ConfidenceLine[];
@@ -759,6 +760,7 @@ export const customInput = z
           .object({
             id: z.string().uuid(),
             text: z.string().max(2000),
+            reference: z.string().max(250).optional(),
             media: slideMediaReference.optional(),
           })
           .strict(),
@@ -780,6 +782,7 @@ export type Slide = {
   media?: SlideMedia;
   id: string;
   text: string;
+  reference?: string;
   section: string;
   start?: number;
   end?: number;
@@ -826,6 +829,7 @@ export type OutputState = OutputWatermark & {
   itemId: string | null;
   slideId: string | null;
   text: string;
+  reference?: string;
   style: SlideStyle;
   blank: boolean;
   blackoutTransition?: Pick<
@@ -1062,16 +1066,20 @@ export function confidenceOutput(output: OutputState): ConfidenceState {
     nextLine: "",
     itemStartedAt: null,
   };
+  const visible =
+    !output.blank && output.reference
+      ? { ...confidence, reference: output.reference }
+      : confidence;
   return !output.blank && output.countdownAt !== undefined
     ? {
-        ...confidence,
+        ...visible,
         countdownAt: output.countdownAt,
         countdownLabels: output.countdown && {
           above: output.countdown.above,
           below: output.countdown.below,
         },
       }
-    : confidence;
+    : visible;
 }
 
 export function countdownText(at: number | null, now: number) {
@@ -1258,6 +1266,7 @@ export function outputForSlide(
     slideId: slide.id,
     ...itemWatermark,
     text: slide.text,
+    ...(slide.reference && { reference: slide.reference }),
     media: slide.media,
     style: item.style,
     blank: false,

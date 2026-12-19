@@ -238,3 +238,10 @@
 .slide-watermark .bottom-right .slide-media {
   object-position: right bottom;
 }
+
+.scripture-reference {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin-top: 0.4em;
+  font-size: 0.5em;
+}

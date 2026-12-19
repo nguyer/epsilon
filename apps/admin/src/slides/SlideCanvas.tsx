@@ -38,6 +38,7 @@ type SlideCanvasProps = {
   playMedia?: boolean;
   mutedMedia?: boolean;
   text: string;
+  reference?: string;
   style: SlideStyle;
   blank?: boolean;
   keyColor?: string;
@@ -55,7 +56,7 @@ type SlideCanvasProps = {
 };
 type ContentFrame = Pick<
   SlideCanvasProps,
-  "media" | "text" | "style" | "countdown"
+  "media" | "text" | "reference" | "style" | "countdown"
 > & {
   key: string;
   blank: boolean;
@@ -99,6 +100,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
     key,
     style,
     countdown: props.countdown,
+    reference: props.reference,
     text:
       props.countdownAt !== undefined
         ? countdownText(props.countdownAt, now)
@@ -147,6 +149,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
   } else if (
     previous.style !== style ||
     previous.text !== frame.text ||
+    previous.reference !== frame.reference ||
     previous.countdown !== frame.countdown ||
     previous.media !== media
   ) {
@@ -211,6 +214,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
               {...props}
               media={layer.media}
               text={layer.text}
+              reference={layer.reference}
               countdown={layer.countdown}
               style={layer.style}
               editable={!outgoing && editable}
@@ -260,6 +264,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
 
 function SlideContent({
   text,
+  reference,
   countdown,
   style,
   editable = false,
@@ -358,6 +363,7 @@ function SlideContent({
     };
   }, [
     text,
+    reference,
     style.fontSize,
     style.font,
     fontAsset,
@@ -376,7 +382,7 @@ function SlideContent({
     editable,
     !!onCountdownTextChange,
   ]);
-  const hasText = text.trim().length > 0;
+  const hasText = text.trim().length > 0 || !!reference;
   const margins = slideTextMargins(style);
   function caption(position: "above" | "below") {
     const label = tr(
@@ -453,8 +459,10 @@ function SlideContent({
             className="slide-text-layout"
             style={{
               lineHeight: style.lineHeight ?? 1.25,
-              whiteSpace: style.shrinkWithoutWrapping ? "pre" : undefined,
-              overflowWrap: style.shrinkWithoutWrapping ? "normal" : undefined,
+              whiteSpace:
+                reference || style.shrinkWithoutWrapping ? "pre" : undefined,
+              overflowWrap:
+                reference || style.shrinkWithoutWrapping ? "normal" : undefined,
             }}
           >
             {countdown ? (
@@ -481,6 +489,15 @@ function SlideContent({
                 label={tr("Slide text")}
                 onChange={editable ? onChange : undefined}
               />
+            )}
+            {reference && (
+              <div className="scripture-reference" dir="auto">
+                <span
+                  style={{ ...textAppearance(style), textTransform: "none" }}
+                >
+                  {reference}
+                </span>
+              </div>
             )}
           </div>
         </div>

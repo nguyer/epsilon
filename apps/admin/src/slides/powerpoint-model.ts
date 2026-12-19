@@ -3,6 +3,7 @@ import type { Room, SlideStyle, SlideMedia } from "@church/slides-model";
 export type PowerPointSlide = {
   title: string;
   text: string;
+  reference?: string;
   notes: string;
   style: SlideStyle;
   media?: SlideMedia;
@@ -16,7 +17,8 @@ export function powerPointSlides(room: Room): PowerPointSlide[] {
       return {
         title: item.title,
         text: slide.text,
-        notes: [item.title, slide.section, slide.text]
+        ...(slide.reference && { reference: slide.reference }),
+        notes: [item.title, slide.section, slide.text, slide.reference]
           .filter(Boolean)
           .join("\n\n"),
         style: {

@@ -172,6 +172,7 @@ export async function exportPowerPoint(
             <SlideCanvas
               key={index}
               text={slide.text}
+              reference={slide.reference}
               style={{ ...slide.style, backgroundMedia: undefined }}
               label={tr("PowerPoint slide")}
             />
@@ -183,7 +184,8 @@ export async function exportPowerPoint(
       node.style.borderRadius = "0";
       await wait(frame().then(frame), signal, tr("Slide layout"));
       const textLayout = node.querySelector<HTMLElement>(".slide-text-layout"),
-        span = textLayout?.querySelector("span");
+        span = textLayout?.querySelector(":scope > span"),
+        reference = textLayout?.querySelector(".scripture-reference span");
       let metrics: PowerPointTextLayout | undefined;
       if (textLayout && span) {
         const origin = node.getBoundingClientRect(),
@@ -194,6 +196,9 @@ export async function exportPowerPoint(
           y: box.top - origin.top,
           width: box.width,
           height: box.height,
+          ...(reference && {
+            referenceY: reference.getBoundingClientRect().top - origin.top,
+          }),
           backgrounds: [...span.getClientRects()].map((rect) => ({
             x: rect.left - origin.left,
             y: rect.top - origin.top,

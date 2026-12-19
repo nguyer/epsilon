@@ -676,3 +676,11 @@ export const assignmentPushJobs = pgTable(
   },
   (t) => [index("assignment_push_due_idx").on(t.runAfter)],
 );
+
+export const scriptureTranslations = pgTable("scripture_translations", {
+  id: text().primaryKey(),
+  language: text().notNull(),
+  title: text().notNull(),
+  storageKey: uuid("storage_key").notNull().unique(),
+  bytes: integer().notNull(),
+});

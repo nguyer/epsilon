@@ -73,6 +73,8 @@ import type {
   Slide,
 } from "@church/slides-model";
 import { SlideCanvas } from "./SlideCanvas";
+import { ScripturePicker } from "./ScripturePicker";
+import type { ScriptureSlide } from "./scripture-pagination";
 import { SlideActionBadges, SlideLoopTiles } from "./SlideActionBadges";
 import { CountdownStyleControls } from "./CountdownStyleControls";
 import { SlideTimingControls, defaultCountdown } from "./SlideTimingControls";
@@ -191,6 +193,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     const [mediaPicker, setMediaPicker] = useState<
       "slide" | "background" | "watermark" | null
     >(null);
+    const [scripturePicker, setScripturePicker] = useState(false);
     const [addMenu, setAddMenu] = useState(false);
     const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
     const addMenuRef = useRef<HTMLDivElement>(null);
@@ -749,19 +752,23 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     function add(
       media: (SlideMedia | undefined)[] = [undefined],
       countdown = false,
+      scripture?: ScriptureSlide[],
     ) {
       setAddMenu(false);
       const current = historyRef.current.current;
+      const additions = scripture
+        ? scripture.map((slide) => ({ id: newSlideId(), ...slide }))
+        : media.map((asset) => ({
+            id: newSlideId(),
+            text: "",
+            ...(asset ? { media: asset } : {}),
+          }));
       if (
         !mutable ||
-        !media.length ||
-        current.document.slides.length + media.length > maxCustomSlides
+        !additions.length ||
+        current.document.slides.length + additions.length > maxCustomSlides
       )
         return;
-      const additions = media.map((asset) => {
-        const id = newSlideId();
-        return { id, text: "", ...(asset ? { media: asset } : {}) };
-      });
       const actions = current.document.audioActions ?? audioDraft;
       if (countdown) setInspector("actions");
       commit({
@@ -820,6 +827,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         if (
           target?.closest("[popover]:popover-open, .slide-thumbnail-menu") ||
           mediaPicker ||
+          scripturePicker ||
           addMenu ||
           event.defaultPrevented ||
           event.repeat ||
@@ -855,7 +863,16 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       }
       window.addEventListener("keydown", keydown);
       return () => window.removeEventListener("keydown", keydown);
-    }, [dragging, mutable, selected, slides, writer, mediaPicker, addMenu]);
+    }, [
+      dragging,
+      mutable,
+      selected,
+      slides,
+      writer,
+      mediaPicker,
+      scripturePicker,
+      addMenu,
+    ]);
     const watermark = frame.document.style.watermark;
     const liveOutputs =
       outputs?.filter(({ kind }) => kind === "audience") ?? [];
@@ -1625,8 +1642,34 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             <AppIcon name="media" />
             {tr("Image/video/PDF slide")}
           </button>
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            onClick={() => {
+              setAddMenu(false);
+              setScripturePicker(true);
+            }}
+          >
+            <AppIcon name="bible" />
+            {tr("Scripture slide")}
+          </button>
         </div>
 
+        <ModalPresence>
+          {scripturePicker && (
+            <ScripturePicker
+              token={mediaToken}
+              style={frame.document.style}
+              remaining={maxCustomSlides - frame.document.slides.length}
+              close={() => setScripturePicker(false)}
+              choose={(scripture) => {
+                add(undefined, false, scripture);
+                setScripturePicker(false);
+              }}
+            />
+          )}
+        </ModalPresence>
         <ModalPresence>
           {mediaPicker === "slide" && (
             <MediaPicker
@@ -1803,6 +1846,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             {selected ? (
               <SlideCanvas
                 media={selected.media}
+                reference={selected.reference}
                 watermark={frame.document.style.watermark}
                 countdown={selectedCountdown}
                 cueKey={selected.id}
@@ -1820,9 +1864,18 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 playMedia
                 mutedMedia
                 label={tr("Editing slide preview")}
-                editable={mutable && !selected.media && !selectedCountdown}
+                editable={
+                  mutable &&
+                  !selected.reference &&
+                  !selected.media &&
+                  !selectedCountdown
+                }
                 onCountdownTextChange={
-                  mutable && selectedCountdown && connected && !removed
+                  mutable &&
+                  !selected.reference &&
+                  selectedCountdown &&
+                  connected &&
+                  !removed
                     ? (position, text) => {
                         const draft =
                           historyRef.current.current.document.audioActions ??
@@ -2056,8 +2109,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                             top: Math.max(
                               8,
                               Math.min(
-                                window.innerHeight - 110,
-                                rect.top - 105,
+                                window.innerHeight - 165,
+                                rect.top - 160,
                               ),
                             ),
                             left: Math.max(
@@ -2103,6 +2156,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                       >
                         <SlideCanvas
                           media={slide.media}
+                          reference={slide.reference}
                           text={slide.text}
                           style={frame.document.style}
                           label={tr("Song slide {v0}", { v0: n + 1 })}
@@ -2188,6 +2242,7 @@ function SortableSlide({
       >
         <SlideCanvas
           media={slide.media}
+          reference={slide.reference}
           countdown={countdown}
           text={
             countdown

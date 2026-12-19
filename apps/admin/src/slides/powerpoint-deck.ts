@@ -13,6 +13,7 @@ export type PowerPointTextLayout = {
   y: number;
   width: number;
   height: number;
+  referenceY?: number;
   backgrounds?: { x: number; y: number; width: number; height: number }[];
 };
 const W = 13.333333,
@@ -130,6 +131,19 @@ export function powerPointDeck(title: string) {
             objectName: tr("Slide text"),
           },
         );
+        if (spec.reference)
+          slide.addText(spec.reference, {
+            x: metrics.x / dpi,
+            y: (metrics.referenceY ?? metrics.y + metrics.height) / dpi,
+            w: metrics.width / dpi,
+            h: Math.max(0.15, metrics.fontSize / (2 * dpi)),
+            fontFace,
+            fontSize: fontSize / 2,
+            color: hex(style.foreground),
+            align: style.align,
+            margin: 0,
+            fit: "shrink",
+          });
       }
       slide.addNotes(spec.notes);
     },

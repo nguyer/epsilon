@@ -32,6 +32,7 @@ export function ConfidenceCanvas({
     if (content.current) content.current.scrollTop = 0;
   }, [
     output.lines,
+    output.reference,
     output.nextLine,
     output.nextChords,
     output.nextLines,
@@ -87,6 +88,11 @@ export function ConfidenceCanvas({
             {rows.map((line, index) => (
               <ConfidenceRow key={index} line={line} />
             ))}
+            {output.reference && (
+              <div className="confidence-scripture-reference" dir="auto">
+                {output.reference}
+              </div>
+            )}
           </div>
           {next.length > 0 && (
             <div className="confidence-next">

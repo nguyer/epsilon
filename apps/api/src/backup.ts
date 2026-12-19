@@ -1,6 +1,11 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import { resources, mediaAssets, type Database } from "@church/database";
+import {
+  resources,
+  mediaAssets,
+  scriptureTranslations,
+  type Database,
+} from "@church/database";
 import { validateStorageKey, type MediaStorage } from "./storage.js";
 
 const mediaEntry = z
@@ -75,8 +80,15 @@ export async function readMediaInventory(
       mime: mediaAssets.mime,
     })
     .from(mediaAssets);
+  const scripture = await tx
+    .select({
+      key: scriptureTranslations.storageKey,
+      bytes: scriptureTranslations.bytes,
+    })
+    .from(scriptureTranslations);
   return [
     ...library,
+    ...scripture.map((entry) => ({ ...entry, mime: "application/xml" })),
     ...projection.map(({ id, ...entry }) => ({
       key: `projection/${id}`,
       ...entry,

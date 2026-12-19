@@ -1,3 +1,4 @@
+import { registerScripture } from "./modules/scripture.js";
 import { assignmentPushRoutes } from "./modules/assignment-notifications.js";
 import { serverControls } from "./modules/server-controls.js";
 import { scheduling } from "./modules/scheduling.js";
@@ -134,6 +135,7 @@ export async function buildApp(db: Database, mediaDir: string) {
   await scheduling(app, db, auth);
   await serviceTypeRoutes(app, db);
   await slides(app, db, mediaDir, auth);
+  registerScripture(app, db, mediaDir, auth);
   slideFonts(app);
   await mediaManagement(app, db, mediaDir, auth);
   return app;

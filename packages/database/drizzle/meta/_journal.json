@@ -379,6 +379,13 @@
       "when": 1797304155395,
       "tag": "0053_account_appearance",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797649787537,
+      "tag": "0054_scripture_translations",
+      "breakpoints": true
     }
   ]
 }
