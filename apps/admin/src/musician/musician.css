@@ -1657,6 +1657,10 @@
   border-color: var(--line);
 }
 .charts-browse > .people-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   flex: 1;
   padding-inline: 8px;
 }
