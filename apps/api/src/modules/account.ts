@@ -93,8 +93,8 @@ export async function accountSettings(
     const data = z
       .object({
         currentPassword: z.string().min(1).max(200),
-        newPassword: z.string().min(10).max(200),
-        confirmPassword: z.string().min(10).max(200),
+        newPassword: z.string().min(1).max(200),
+        confirmPassword: z.string().min(1).max(200),
       })
       .strict()
       .parse(req.body);
@@ -136,7 +136,7 @@ export async function accountSettings(
       await tx
         .update(users)
         .set({
-          passwordHash: await hashPassword(data.newPassword),
+          passwordHash: await hashPassword(tx, data.newPassword),
           mustChangePassword: false,
         })
         .where(eq(users.id, user.id));

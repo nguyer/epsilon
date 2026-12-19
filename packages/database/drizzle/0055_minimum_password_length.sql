@@ -1,0 +1,2 @@
+ALTER TABLE "system_settings" ADD COLUMN "minimum_password_length" integer DEFAULT 8 NOT NULL;--> statement-breakpoint
+ALTER TABLE "system_settings" ADD CONSTRAINT "system_password_length_range" CHECK ("system_settings"."minimum_password_length" between 1 and 200);

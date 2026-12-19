@@ -5,7 +5,7 @@ export const settingsSections = {
   charts: ["display", "audio", "pedals", "offline"],
   slides: ["display", "audio", "outputs", "offline"],
   account: ["profile", "password", "appearance", "preferences"],
-  settings: ["appearance", "data-management", "language-location"],
+  settings: ["appearance", "data-management", "language-location", "security"],
 } as const;
 export type SettingsApp = keyof typeof settingsSections;
 export type SettingsSection = (typeof settingsSections)[SettingsApp][number];

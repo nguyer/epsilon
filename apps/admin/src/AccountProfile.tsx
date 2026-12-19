@@ -225,7 +225,6 @@ export function AccountPassword() {
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={10}
                 maxLength={200}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -237,7 +236,6 @@ export function AccountPassword() {
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={10}
                 maxLength={200}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}

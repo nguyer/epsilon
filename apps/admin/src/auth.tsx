@@ -385,7 +385,6 @@ export function AuthGate({
                 name="password"
                 required
                 type="password"
-                minLength={setup ? 10 : 1}
                 autoComplete={setup ? "new-password" : "current-password"}
               />
             </label>
@@ -553,7 +552,6 @@ function RequiredPasswordChange({ appearance }: { appearance: Appearance }) {
               type="password"
               autoComplete="new-password"
               required
-              minLength={10}
               maxLength={200}
               disabled={busy}
             />
@@ -565,7 +563,6 @@ function RequiredPasswordChange({ appearance }: { appearance: Appearance }) {
               type="password"
               autoComplete="new-password"
               required
-              minLength={10}
               maxLength={200}
               disabled={busy}
             />

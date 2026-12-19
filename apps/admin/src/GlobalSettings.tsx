@@ -1,3 +1,4 @@
+import { SecuritySettings } from "./SecuritySettings";
 import { AccentColorPicker } from "./AccentColorPicker";
 import { defaultAccent, useAccountAppearance } from "./appearance";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -87,6 +88,7 @@ export function GlobalSettings({ route }: { route: string }) {
         system
           ? {
               appearance: <LoginLogoSettings />,
+              security: <SecuritySettings />,
               "data-management": (
                 <>
                   <MediaSettings />

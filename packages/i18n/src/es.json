@@ -1488,5 +1488,9 @@
   "Create a new theme": "Crear un tema nuevo",
   "The Default theme is unavailable.": "El tema predeterminado no está disponible.",
   "Change the template’s service type to “{v0}”? Slide themes, breaks and outputs may change. Services already created will keep their current type.": "¿Cambiar el tipo de servicio de la plantilla a «{v0}»? Los temas, los saltos de diapositiva y las salidas pueden cambiar. Los servicios ya creados conservarán su tipo actual.",
-  "Change the service type to “{v0}”? Slide themes, breaks and outputs may change.": "¿Cambiar el tipo de servicio a «{v0}»? Los temas, los saltos de diapositiva y las salidas pueden cambiar."
+  "Change the service type to “{v0}”? Slide themes, breaks and outputs may change.": "¿Cambiar el tipo de servicio a «{v0}»? Los temas, los saltos de diapositiva y las salidas pueden cambiar.",
+  "Security": "Seguridad",
+  "Minimum password length": "Longitud mínima de la contraseña",
+  "Applies only to new or changed passwords.": "Solo se aplica a las contraseñas nuevas o modificadas.",
+  "Password must be at least {v0} characters long.": "La contraseña debe tener al menos {v0} caracteres."
 }

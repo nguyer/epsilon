@@ -49,7 +49,15 @@ const name = z
   .trim()
   .toLowerCase()
   .regex(/^[a-z0-9_-]{3,40}$/);
-const password = z.string().min(10).max(200);
+// Existing passwords remain valid when the minimum changes.
+const password = z.string().min(1).max(200);
+async function minimumPasswordLength(db: Pick<Database, "select">) {
+  const [settings] = await db
+    .select({ minimum: systemSettings.minimumPasswordLength })
+    .from(systemSettings)
+    .where(eq(systemSettings.id, "church"));
+  return settings?.minimum ?? 8;
+}
 const memberships = z.array(
   z
     .object({ groupId: z.string().uuid(), roleIds: z.array(z.string().uuid()) })
@@ -68,13 +76,20 @@ const account = z
     memberships: memberships.optional(),
   })
   .strict();
-async function digest(value: string) {
+export async function hashPassword(
+  db: Pick<Database, "select">,
+  value: string,
+) {
+  const minimum = await minimumPasswordLength(db);
+  if (Array.from(value).length < minimum)
+    fail(400, `Password must be at least ${minimum} characters long.`);
+
   const salt = randomBytes(16).toString("hex");
   return (
     salt + ":" + ((await derive(value, salt, 64)) as Buffer).toString("hex")
   );
 }
-export { digest as hashPassword, hash as hashSessionToken, sessionCookie };
+export { hash as hashSessionToken, sessionCookie };
 export async function verifyPassword(value: string, encoded?: string) {
   const [salt, expected] = (
     encoded ?? "0".repeat(32) + ":" + "0".repeat(128)
@@ -225,6 +240,22 @@ export async function people(
       .onConflictDoUpdate({ target: systemSettings.id, set: data });
     return data;
   });
+  app.get("/api/settings/security", async (req) => {
+    await admin(req);
+    return { minimumPasswordLength: await minimumPasswordLength(db) };
+  });
+  app.put("/api/settings/security", async (req) => {
+    await admin(req);
+    const data = z
+      .object({ minimumPasswordLength: z.number().int().min(1).max(200) })
+      .strict()
+      .parse(req.body);
+    await db
+      .insert(systemSettings)
+      .values({ id: "church", ...data })
+      .onConflictDoUpdate({ target: systemSettings.id, set: data });
+    return data;
+  });
   app.get("/api/settings/media", async (req) => {
     await admin(req);
     return getMediaUploadSettings(db);
@@ -267,7 +298,7 @@ export async function people(
               .insert(users)
               .values({
                 name: data.name,
-                passwordHash: await digest(data.password),
+                passwordHash: await hashPassword(tx, data.password),
                 userType: "Admin",
               })
               .returning()
@@ -370,7 +401,7 @@ export async function people(
       ...values
     } = account.parse(req.body);
     if (!pw) fail(400, "A password is required.");
-    const encoded = await digest(pw!);
+    const encoded = await hashPassword(db, pw!);
     const u = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(824108)`);
       const [manager] = await tx
@@ -450,7 +481,7 @@ export async function people(
           ...values,
           ...(pw
             ? {
-                passwordHash: await digest(pw),
+                passwordHash: await hashPassword(tx, pw),
                 mustChangePassword: !!mustChangePassword,
               }
             : {}),

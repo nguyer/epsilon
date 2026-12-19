@@ -386,6 +386,13 @@
       "when": 1797649787537,
       "tag": "0054_scripture_translations",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1797709182500,
+      "tag": "0055_minimum_password_length",
+      "breakpoints": true
     }
   ]
 }

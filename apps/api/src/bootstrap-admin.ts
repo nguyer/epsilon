@@ -17,7 +17,6 @@ export async function bootstrapAdmin(
     .regex(/^[a-z0-9_-]{3,40}$/)
     .parse(name);
   password = z.string().min(16).max(200).parse(password);
-  const passwordHash = await hashPassword(password);
   return db.transaction(async (tx) => {
     // Same lock as interactive registration and administrator management.
     await tx.execute(sql`select pg_advisory_xact_lock(824108)`);
@@ -28,7 +27,7 @@ export async function bootstrapAdmin(
       return false; // Never reset credentials or promote an existing account.
     await tx.insert(slideOperators).values({
       name,
-      passwordHash,
+      passwordHash: await hashPassword(tx, password),
       userType: "Admin",
       mustChangePassword: true,
     });

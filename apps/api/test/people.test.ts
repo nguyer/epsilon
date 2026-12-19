@@ -432,6 +432,74 @@ test(
         (await call("DELETE", accountPath, undefined, admin)).statusCode,
         404,
       );
+      const security = "/api/settings/security";
+      const policyUser = {
+        name: "policytest",
+        userType: "User",
+        enabled: true,
+        appAccess: ["people"],
+      };
+      assert.deepEqual(await ok("GET", security, undefined, admin), {
+        minimumPasswordLength: 8,
+      });
+      const createUser = (password: string) =>
+        call("POST", "/api/people/users", { ...policyUser, password }, admin);
+      assert.equal((await createUser("1234567")).statusCode, 400);
+      const createdUser = await createUser("12345678");
+      assert.equal(createdUser.statusCode, 201);
+      const path = "/api/people/users/" + createdUser.json().id;
+      const setMinimum = (minimumPasswordLength: number, token = admin) =>
+        call("PUT", security, { minimumPasswordLength }, token);
+      for (const invalid of [0, 8.5, 201])
+        assert.equal((await setMinimum(invalid)).statusCode, 400);
+      assert.equal((await setMinimum(12)).statusCode, 200);
+      assert.equal(
+        (await ok("GET", security, undefined, admin)).minimumPasswordLength,
+        12,
+      );
+      await ok("PUT", path, { ...policyUser, firstName: "Updated" }, admin);
+      const login = await ok("POST", "/api/auth/login", {
+        name: policyUser.name,
+        password: "12345678",
+      });
+      assert.equal(
+        (await call("GET", security, undefined, login.token)).statusCode,
+        403,
+      );
+      assert.equal((await setMinimum(1, login.token)).statusCode, 403);
+      const tooShort = "12345678901";
+      assert.equal(
+        (
+          await call(
+            "POST",
+            "/api/people/users",
+            { ...policyUser, name: "another", password: tooShort },
+            admin,
+          )
+        ).statusCode,
+        400,
+      );
+      assert.equal(
+        (await call("PUT", path, { ...policyUser, password: tooShort }, admin))
+          .statusCode,
+        400,
+      );
+      const changePassword = (password: string) =>
+        call(
+          "POST",
+          "/api/auth/password",
+          {
+            currentPassword: "12345678",
+            newPassword: password,
+            confirmPassword: password,
+          },
+          login.token,
+        );
+      const rejected = await changePassword(tooShort);
+      assert.equal(rejected.statusCode, 400);
+      assert.match(rejected.json().message, /12/);
+      assert.equal((await changePassword("123456789012")).statusCode, 200);
+
       const cookieLogin = await call("POST", "/api/auth/login", {
         name: "admin",
         password: "admin-password-long",

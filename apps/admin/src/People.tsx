@@ -558,7 +558,7 @@ export function People({
                             <input
                               type="password"
                               autoComplete="new-password"
-                              minLength={10}
+                              maxLength={200}
                               required={!draft.id}
                               value={pw}
                               onChange={(e) => setPw(e.target.value)}

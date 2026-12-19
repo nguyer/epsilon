@@ -548,6 +548,9 @@ export const systemSettings = pgTable(
       .$type<"en" | "es">()
       .notNull()
       .default("en"),
+    minimumPasswordLength: integer("minimum_password_length")
+      .notNull()
+      .default(8),
     mediaUploadLimitMb: integer("media_upload_limit_mb").notNull().default(100),
     allowAllServices: boolean("allow_all_services").notNull().default(false),
     autoArchiveServices: boolean("auto_archive_services")
@@ -564,6 +567,10 @@ export const systemSettings = pgTable(
     loginLogoMime: text("login_logo_mime"),
   },
   (t) => [
+    check(
+      "system_password_length_range",
+      sql`${t.minimumPasswordLength} between 1 and 200`,
+    ),
     check(
       "system_media_upload_limit_range",
       sql`${t.mediaUploadLimitMb} between 1 and 2047`,

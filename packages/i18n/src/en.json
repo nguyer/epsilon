@@ -1488,5 +1488,9 @@
   "Create a new theme": "Create a new theme",
   "The Default theme is unavailable.": "The Default theme is unavailable.",
   "Change the template’s service type to “{v0}”? Slide themes, breaks and outputs may change. Services already created will keep their current type.": "Change the template’s service type to “{v0}”? Slide themes, breaks and outputs may change. Services already created will keep their current type.",
-  "Change the service type to “{v0}”? Slide themes, breaks and outputs may change.": "Change the service type to “{v0}”? Slide themes, breaks and outputs may change."
+  "Change the service type to “{v0}”? Slide themes, breaks and outputs may change.": "Change the service type to “{v0}”? Slide themes, breaks and outputs may change.",
+  "Security": "Security",
+  "Minimum password length": "Minimum password length",
+  "Applies only to new or changed passwords.": "Applies only to new or changed passwords.",
+  "Password must be at least {v0} characters long.": "Password must be at least {v0} characters long."
 }
