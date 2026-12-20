@@ -1,4 +1,8 @@
 {
+  "Create and edit services": "Crear y editar servicios",
+  "Choose permissions for this application": "Elige los permisos para esta aplicación",
+  "Allow access": "Permitir acceso",
+  "Permissions": "Permisos",
   "Add user": "Añadir usuario",
   "Add service type": "Añadir tipo de servicio",
   "Back to {v0}": "Volver a {v0}",

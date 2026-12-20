@@ -9,6 +9,9 @@ import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import {
   connect,
+  slideRecords,
+  mcpPlanActivity,
+  mcpPlanPreviews,
   libraryTags,
   resources,
   serviceAssignments,
@@ -19,12 +22,17 @@ import {
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { buildApp } from "../src/app.js";
-import { scope, parseDocument, redirect } from "../src/mcp/clients.js";
+import {
+  scope,
+  writeScope,
+  parseDocument,
+  redirect,
+} from "../src/mcp/clients.js";
 const clientId = "https://chatgpt.com/oauth/client.json",
   callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 
 test(
-  "MCP OAuth, visibility and read-only tools over Streamable HTTP",
+  "MCP OAuth, visibility, previews and atomic service edits over Streamable HTTP",
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
     const origin = "https://church.example",
@@ -122,13 +130,14 @@ test(
       clientId = "https://chatgpt.com/oauth/client.json",
       callback = "https://chatgpt.com/connector_platform_oauth_redirect",
       selected = ["plans", "songs", "charts", "history"],
+      requestedScope = scope,
     ) {
       const verifier = "v".repeat(56);
       const query = new URLSearchParams({
         client_id: clientId,
         resource,
         redirect_uri: callback,
-        scope,
+        scope: requestedScope,
         state: "test",
         response_type: "code",
         code_challenge_method: "S256",
@@ -152,6 +161,9 @@ test(
       const page = await app.inject({ url, headers: { cookie } });
       const binding = /name="binding" value="([^"]+)"/.exec(page.body)?.[1];
       assert.ok(binding, page.body);
+      if (requestedScope.includes(writeScope))
+        assert.match(page.body, /name="plansWrite" value="yes">/);
+      else assert.ok(!page.body.includes('name="plansWrite"'));
       const consent = (choice: string, from = origin) =>
         app.inject({
           url,
@@ -488,6 +500,245 @@ test(
       ["search_songs", "get_song"],
     );
     assert.equal((await manage("GET", "/api/people", token)).statusCode, 401);
+    const writable = {
+      ...update,
+      permissions: [...config.permissions, "plansWrite"],
+    };
+    const editorPermissions = ["plans", "plansWrite"];
+    const editorPat = { ...pat, permissions: editorPermissions };
+    assert.equal(
+      (await manage("POST", account, admin, editorPat)).statusCode,
+      403,
+    );
+    assert.equal(
+      (await manage("PUT", security, admin, writable)).statusCode,
+      200,
+    );
+    assert.equal(
+      (await manage("POST", account, next, editorPat)).statusCode,
+      403,
+    );
+    assert.equal((await c.listTools()).tools.length, 6);
+    const readOnly = await authorize(
+      admin,
+      clientId,
+      callback,
+      editorPermissions,
+    );
+    assert.equal(readOnly.scope, scope);
+    const writeGrant = await authorize(
+      admin,
+      clientId,
+      callback,
+      editorPermissions,
+      scope + " " + writeScope,
+    );
+    assert.equal(writeGrant.scope, scope + " " + writeScope);
+    const writer = await client(writeGrant.access_token);
+    const another = await client(
+      (await post("auth/mcp", editorPat, admin)).token,
+    );
+    const preview = "preview_service_changes",
+      apply = "apply_service_changes";
+    const listedTools = (await writer.listTools()).tools;
+    assert.equal(
+      listedTools.find((t) => t.name === apply)?.annotations?.readOnlyHint,
+      false,
+    );
+    assert.equal(
+      listedTools.find((t) => t.name === apply)?.annotations?.destructiveHint,
+      true,
+    );
+    assert.equal(
+      (await run(writer, "list_service_types", {})).items[0].id,
+      type.id,
+    );
+    const deniedTool = async (
+      who: Client,
+      name: string,
+      args: Record<string, unknown>,
+    ) => {
+      const response = await who.callTool({ name, arguments: args });
+      assert.equal(response.isError, true, JSON.stringify(response.content));
+    };
+    const confirm = (previewId: string) => ({ previewId, confirmed: true });
+    const fresh = {
+      target: { action: "create_service" },
+      details: {
+        serviceDate: "2031-02-16",
+        title: "MCP test",
+        startTime: "10:30",
+        serviceTypeId: type.id,
+      },
+      changes: [
+        {
+          action: "add_service_item",
+          item: { kind: "prayer", title: "Welcome" },
+        },
+        {
+          action: "add_service_item",
+          item: { kind: "song", arrangementId: a.id, scheduledKey: "D" },
+        },
+      ],
+    };
+    await deniedTool(c, preview, fresh);
+    const proposed = await run(writer, preview, fresh);
+    assert.equal(proposed.after.items[1].songTitle, "Alaba");
+    const find = async () =>
+      (await run(c, "list_services", { from: "2031-02-16", query: "MCP test" }))
+        .items;
+    assert.equal((await find()).length, 0);
+    const accepted = confirm(proposed.previewId);
+    await deniedTool(another, apply, accepted);
+    await deniedTool(writer, apply, { previewId: proposed.previewId });
+    await deniedTool(writer, apply, {
+      ...accepted,
+      details: { title: "Not approved" },
+    });
+    const created = await run(writer, apply, accepted);
+    assert.equal(created.items[1].musicalKey, "D");
+    await deniedTool(writer, apply, accepted);
+    assert.equal((await find()).length, 1);
+    const [welcome, scheduled] = created.items;
+    const edit = {
+      target: {
+        action: "update_service",
+        serviceId: created.id,
+        revision: created.revision,
+      },
+      details: { location: "Hall" },
+      changes: [
+        {
+          action: "reorder_service_items",
+          itemIds: [scheduled.id, welcome.id],
+        },
+        {
+          action: "update_service_item",
+          itemId: scheduled.id,
+          item: { durationMinutes: 4, scheduledKey: "E" },
+        },
+        {
+          action: "add_service_item",
+          beforeItemId: welcome.id,
+          item: { kind: "announcement", title: "Announcements" },
+        },
+        { action: "remove_service_item", itemId: welcome.id },
+      ],
+    };
+    await deniedTool(writer, preview, {
+      ...edit,
+      changes: [
+        ...edit.changes,
+        { action: "remove_service_item", itemId: randomUUID() },
+      ],
+    });
+    const pending = await run(writer, preview, edit);
+    const conflict = await run(writer, preview, edit);
+    assert.equal(
+      (await run(c, "get_service", { serviceId: created.id })).location,
+      "",
+    );
+    const saved = await run(writer, apply, confirm(pending.previewId));
+    assert.equal(saved.revision, created.revision + 1);
+    assert.equal(saved.location, "Hall");
+    assert.deepEqual(
+      saved.items.map((i: { kind: string }) => i.kind),
+      ["song", "announcement"],
+    );
+    assert.equal(saved.items[0].durationMinutes, 4);
+    assert.equal(saved.items[0].musicalKey, "E");
+    await deniedTool(writer, apply, confirm(conflict.previewId));
+    const duplicate = await run(another, preview, {
+      target: {
+        action: "duplicate_service",
+        serviceId: saved.id,
+        revision: saved.revision,
+      },
+      details: { serviceDate: "2031-02-23" },
+      changes: [],
+    });
+    const copied = await run(another, apply, confirm(duplicate.previewId));
+    assert.notEqual(copied.id, saved.id);
+    assert.notEqual(copied.items[0].id, scheduled.id);
+    const source = await post(
+      "services/" + template.id + "/items",
+      {
+        revision: template.revision,
+        item: { kind: "song", placeholder: true },
+      },
+      admin,
+    );
+    const fill = await run(writer, preview, {
+      target: {
+        action: "create_service",
+        templateId: template.id,
+        templateRevision: source.revision,
+      },
+      details: { serviceDate: "2031-03-02" },
+      changes: [
+        {
+          action: "update_service_item",
+          itemId: source.items[0].id,
+          item: { arrangementId: a.id },
+        },
+      ],
+    });
+    const service = await run(writer, apply, confirm(fill.previewId));
+    assert.equal(service.items[0].placeholder, false);
+    assert.equal(service.items[0].songTitle, "Alaba");
+    assert.equal(
+      (await run(c, "get_service", { serviceId: template.id })).items[0]
+        .placeholder,
+      true,
+    );
+    const audit = await db.select().from(mcpPlanActivity);
+    assert.equal(audit.length, 4);
+    assert.equal(
+      audit.find((r) => r.previewId === fill.previewId)?.application,
+      "ChatGPT",
+    );
+    const staleCopy = await run(writer, preview, {
+      target: {
+        action: "duplicate_service",
+        serviceId: saved.id,
+        revision: saved.revision,
+      },
+      details: { serviceDate: "2031-03-23" },
+      changes: [],
+    });
+    await db.insert(slideRecords).values({
+      key: "item:" + saved.items[1].id,
+      updatedBy: "tester",
+      data: {},
+    });
+    await deniedTool(writer, apply, confirm(staleCopy.previewId));
+    assert.equal((await find()).length, 2);
+    const race = await run(writer, preview, {
+      ...fresh,
+      details: { ...fresh.details, title: "Single approval" },
+    });
+    const attempts = await Promise.all(
+      [1, 2].map(() =>
+        writer.callTool({ name: apply, arguments: confirm(race.previewId) }),
+      ),
+    );
+    assert.equal(attempts.filter((r) => !r.isError).length, 1);
+    assert.equal(
+      (
+        await run(c, "list_services", {
+          from: "2031-02-16",
+          query: "Single approval",
+        })
+      ).items.length,
+      1,
+    );
+    const expired = await run(writer, preview, fresh);
+    await db.update(mcpPlanPreviews).set({ expiresAt: new Date(0) });
+    await deniedTool(writer, apply, confirm(expired.previewId));
+    const blocked = await run(writer, preview, fresh);
+    await manage("PUT", security, admin, update);
+    await deniedTool(writer, apply, confirm(blocked.previewId));
+    assert.equal((await find()).length, 2);
     const reg = (uri: string) =>
       app.inject({
         method: "POST",

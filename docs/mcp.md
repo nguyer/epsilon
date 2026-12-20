@@ -1,11 +1,11 @@
-# Read-only MCP integration
+# MCP integration
 
 εpsilon can serve Plans and Songs through Streamable HTTP at `/mcp`. The integration is off by default. It runs in the API process and requires no OpenAI API key. A user approves access to their own account in a browser. The connected client receives the data returned by the tools it calls. That can include service notes and copyrighted chart text. Review your church’s privacy and licensing requirements before enabling it.
 
 ## Enable on a test instance
 
-1. Apply migrations through `0057_mcp_connections` before starting the new API. The Compose migration service runs before the app starts. For development, follow [local development](development.md) and run `pnpm db:migrate`.
-2. As an administrator, open **System settings → Security → MCP integration**. Enable MCP, enter the HTTPS origin shared by the UI and API (for example `https://epsilon.example.org`), choose the maximum read permissions and save. Copy the MCP endpoint. The settings take effect across replicas without restarting them.
+1. Apply migrations through `0058_mcp_plan_changes` before starting the new API. The Compose migration service runs before the app starts. For development, follow [local development](development.md) and run `pnpm db:migrate`.
+2. As an administrator, open **System settings → Security → MCP integration**. Enable MCP, enter the HTTPS origin shared by the UI and API (for example `https://epsilon.example.org`), choose the maximum permissions and save. Copy the MCP endpoint. The settings take effect across replicas without restarting them.
    Before the first settings save, `MCP_PUBLIC_ORIGIN` (Helm `mcpPublicOrigin`) bootstraps an enabled integration if set. Saved database settings take precedence afterward, including when disabled.
 3. Route `/mcp`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, and `/oauth/*` to the same backend. Forward authorization headers and preserve redirects. With Vite, route these paths to the API directly. Do not cache OAuth or MCP responses. Use HTTPS for sign-in and enable secure session cookies on HTTPS deployments.
 4. Verify reachability from outside your private network. ChatGPT needs to reach discovery, token exchange, and MCP endpoints. A private Tailscale name by itself is insufficient. Use an approved public HTTPS deployment or evaluate [OpenAI's private network options](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) for your workspace. Enabling the setting does not open a firewall or tunnel.
@@ -33,7 +33,7 @@ Try asking ChatGPT to do the following.
 
 ## Connect other clients
 
-Use a public OAuth client with S256 PKCE and token endpoint authentication method `none`. Each redirect URI must match an approved address exactly. Use HTTPS or HTTP on loopback for local clients. The MCP endpoint is the resource and the scope is `epsilon.read`. See the [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization).
+Use a public OAuth client with S256 PKCE and token endpoint authentication method `none`. Each redirect URI must match an approved address exactly. Use HTTPS or HTTP on loopback for local clients. The MCP endpoint is the resource and the default scope is `epsilon.read`. See the [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization).
 
 Under **System settings → Security**, choose one registration method.
 
@@ -41,7 +41,7 @@ Under **System settings → Security**, choose one registration method.
 - **Client metadata document (CIMD)** — import the public HTTPS document URL. Verify the identity and every callback before approving. εpsilon uses the approved snapshot. To update it, remove and reimport the client, then reconnect.
 - **Dynamic registration** — enable **Allow dynamic client registration** and save. Clients can then register at `/oauth/register`. Refresh the OAuth clients list, verify the pending entry and approve it. Retry authorization with the same client ID. Registration alone grants no access.
 
-For tools that accept a bearer token, enable **Allow personal access tokens** and save. In **My Account → Connected applications**, give the token a name, choose an expiration (1–365 days) and select read permissions. Copy the secret immediately into the client's secret store. It is shown once. Send it in the `Authorization: Bearer <token>` header to the MCP endpoint. Keep it out of URLs, logs and source control. Both personal tokens and dynamic registration are off by default.
+For tools that accept a bearer token, enable **Allow personal access tokens** and save. In **My Account → Connected applications**, give the token a name, choose an expiration (1–365 days) and select permissions. Copy the secret immediately into the client's secret store. It is shown once. Send it in the `Authorization: Bearer <token>` header to the MCP endpoint. Keep it out of URLs, logs and source control. Both personal tokens and dynamic registration are off by default.
 
 ## Manage connections
 
@@ -63,6 +63,51 @@ Disabling MCP pauses access. Disabling a client or removing it revokes its conne
 List and search tools return up to 25 records per page. Page numbering starts at 1. Plans follows scheduled-service visibility. Plans editors and administrators can see all services and templates. The library tools follow the API’s song read access (Songs, Plans, Charts, Slides or Admin). Scheduling history additionally requires Songs or Admin and respects Plans visibility.
 
 Each request is limited by the connection's grant, current server policy and current account access. The authorization code expires in one minute. Access tokens default to 15 minutes (1–1,440 minutes). Refresh tokens rotate on use. The connection lifetime defaults to 30 days (1–365 days) and is set at authorization. The database stores hashes of credential secrets.
+
+## Optional service editing
+
+Write access is off by default. Enabling it leaves existing connections read-only. A user must have Plans edit access or be an administrator.
+
+1. Under **System settings → Security → MCP integration**, enable **Services and templates** and **Create and edit services**. Save.
+2. For OAuth, refresh client discovery and reconnect requesting both `epsilon.read` and `epsilon.plans.write`. Check **Create and edit services** on the consent screen. It starts unchecked. Clients requesting only `epsilon.read` keep read-only access. For personal access tokens, create a new token with both permissions.
+3. Refresh the client's tool list. Use `list_service_types`, `list_services` and `get_service` to find IDs and revisions. Use `get_song` with library access to find arrangement IDs.
+
+Try asking “Preview a service for next Sunday using the morning template. Fill its first song slot with Alaba in D and show the complete order before saving.”
+
+### Preview and apply
+
+Call `preview_service_changes` for one service. A new service can start empty or inherit an active template. The example below creates a draft from scratch.
+
+```json
+{
+  "target": { "action": "create_service" },
+  "details": {
+    "title": "Sunday worship",
+    "serviceDate": "2031-02-16",
+    "startTime": "10:30"
+  },
+  "changes": [
+    {
+      "action": "add_service_item",
+      "item": {
+        "kind": "prayer",
+        "title": "Opening prayer",
+        "durationMinutes": 3
+      }
+    }
+  ]
+}
+```
+
+- For a template, supply `templateId` and `templateRevision` in the creation target. For `duplicate_service` or `update_service`, supply `serviceId` and `revision`. Creation and duplication require a date. Templates and archived services cannot be edited.
+- Supply only changed service fields in `details`. Use `{}` for item-only changes and `[]` for details-only updates.
+- Changes run in order. Use `update_service_item` with an original `itemId` and a partial `item` to fill a placeholder or change the arrangement, key, notes or duration. Use `remove_service_item` with an `itemId` to remove it. Use `reorder_service_items` with every remaining original ID exactly once in `itemIds` before adding new items. An added item can specify `beforeItemId` on the action.
+
+Show the user the returned before and after plans. Wait for explicit approval, then call `apply_service_changes` with only the returned `previewId` and `confirmed: true`. The client is responsible for collecting confirmation. The server verifies the connection and the exact stored proposal. There is no separate approval dialog in εpsilon.
+
+Previews expire after ten minutes and are bound to one connection. Up to 50 pending previews per connection are allowed. Expired previews are cleaned up on subsequent previews. Changes to the source plan or copied content can invalidate a preview. Check the current plan and request fresh approval after a conflict. If a response is lost, check the service before submitting a new proposal.
+
+PostgreSQL stores the preview across replicas. Applying consumes the preview, saves all edits and records the user ID, application, service ID, revision, time and operation names in `mcp_plan_activity` in one transaction. This permission does not authorize editing the song library, managing people or controlling live slides.
 
 ## Local verification
 

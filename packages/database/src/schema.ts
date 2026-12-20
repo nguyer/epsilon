@@ -365,6 +365,35 @@ export const mcpGrants = pgTable(
   },
   (t) => [index("mcp_user_idx").on(t.userId)],
 );
+export const mcpPlanPreviews = pgTable(
+  "mcp_plan_previews",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => mcpGrants.id, { onDelete: "cascade" }),
+    changes: jsonb().notNull(),
+    fingerprint: text().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("mcp_preview_expiry").on(t.expiresAt),
+    index("mcp_preview_grant").on(t.grantId),
+  ],
+);
+// Audit entries survive disconnection. Don't retain notes or credentials here.
+export const mcpPlanActivity = pgTable("mcp_plan_activity", {
+  previewId: uuid("preview_id").primaryKey(),
+  userId: uuid("user_id").notNull(),
+  clientId: text("client_id"),
+  application: text().notNull(),
+  serviceId: uuid("service_id").notNull(),
+  revision: integer().notNull(),
+  operations: text().array().notNull(),
+  appliedAt: timestamp("applied_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 export const slideRecords = pgTable("slide_records", {
   key: text().primaryKey(),
   revision: integer().notNull().default(1),

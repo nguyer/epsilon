@@ -47,7 +47,7 @@ import {
 } from "@church/planning-model";
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 const id = z.string().uuid();
-class RequestError extends Error {
+export class RequestError extends Error {
   constructor(
     public statusCode: number,
     message: string,
@@ -131,7 +131,11 @@ function validateSchedule(data: {
         : "Choose a service date.",
     );
 }
-async function validateItem(tx: Tx, serviceId: string, item: ServiceItemInput) {
+export async function validateItem(
+  tx: Tx,
+  serviceId: string,
+  item: ServiceItemInput,
+) {
   const [s] = await tx
     .select()
     .from(services)
@@ -147,6 +151,9 @@ async function validateItem(tx: Tx, serviceId: string, item: ServiceItemInput) {
     );
   await checkArrangement(tx, item);
 }
+export function planItemRecordKeys(itemId: string) {
+  return [`item:${itemId}`, `audio:${itemId}`, outputThemeRecordKey(itemId)];
+}
 async function copyItem(
   tx: Tx,
   source: typeof serviceItems.$inferSelect,
@@ -158,13 +165,7 @@ async function copyItem(
   const records = await tx
     .select()
     .from(slideRecords)
-    .where(
-      inArray(slideRecords.key, [
-        `item:${source.id}`,
-        `audio:${source.id}`,
-        outputThemeRecordKey(source.id),
-      ]),
-    );
+    .where(inArray(slideRecords.key, planItemRecordKeys(source.id)));
   if (records.length)
     await tx.insert(slideRecords).values(
       records.map((record) => ({
@@ -176,7 +177,7 @@ async function copyItem(
     );
 }
 
-async function copyItems(tx: Tx, sourceId: string, targetId: string) {
+export async function copyItems(tx: Tx, sourceId: string, targetId: string) {
   const items = await tx
     .select()
     .from(serviceItems)
@@ -185,7 +186,7 @@ async function copyItems(tx: Tx, sourceId: string, targetId: string) {
   for (const item of items) await copyItem(tx, item, targetId);
   await copyStaffing(tx, sourceId, targetId);
 }
-async function createFromTemplate(
+export async function createFromTemplate(
   tx: Tx,
   template: typeof services.$inferSelect,
   data: typeof services.$inferInsert & { serviceDate: string },
@@ -600,67 +601,7 @@ export async function planning(
         itemId = id.parse(req.params.itemId),
         { revision, item } = itemMutationInput.parse(req.body);
       return mutate(serviceId, revision, async (tx) => {
-        await validateItem(tx, serviceId, item);
-        if (item.arrangementId) {
-          const [old] = await tx
-            .select()
-            .from(serviceItems)
-            .where(
-              and(
-                eq(serviceItems.id, itemId),
-                eq(serviceItems.serviceId, serviceId),
-              ),
-            );
-          if (old?.placeholder) {
-            const [source] = await tx
-              .select()
-              .from(slideRecords)
-              .where(eq(slideRecords.key, `item:${itemId}`));
-            const [service] = await tx
-              .select()
-              .from(services)
-              .where(eq(services.id, serviceId));
-            if (source)
-              await tx
-                .insert(slideRecords)
-                .values({
-                  ...source,
-                  data: {
-                    ...(source.data as Record<string, unknown>),
-                    sourceHash: "",
-                    style: {
-                      ...((source.data as any)?.style ?? {}),
-                      breaks: [],
-                    },
-                  },
-                  key: songRecordKey(item.arrangementId, service.serviceTypeId),
-                  revision: 1,
-                  updatedAt: new Date(),
-                })
-                .onConflictDoNothing();
-          }
-        }
-
-        const rows = await tx
-          .update(serviceItems)
-          .set({
-            ...item,
-            placeholder: !!item.placeholder,
-            scheduledKey:
-              item.scheduledKey !== undefined
-                ? item.scheduledKey
-                : item.arrangementId
-                  ? sql`case when ${serviceItems.arrangementId} = ${item.arrangementId} then ${serviceItems.scheduledKey} else null end`
-                  : null,
-          })
-          .where(
-            and(
-              eq(serviceItems.id, itemId),
-              eq(serviceItems.serviceId, serviceId),
-            ),
-          )
-          .returning({ id: serviceItems.id });
-        if (!rows.length) throw new RequestError(404, "Service item not found");
+        await updatePlanItem(tx, serviceId, itemId, item);
       });
     },
   );
@@ -842,4 +783,67 @@ export async function reorderServiceItems(
           ),
         );
   });
+}
+
+export async function updatePlanItem(
+  tx: Tx,
+  serviceId: string,
+  itemId: string,
+  item: ServiceItemInput,
+) {
+  await validateItem(tx, serviceId, item);
+  if (item.arrangementId) {
+    const [old] = await tx
+      .select()
+      .from(serviceItems)
+      .where(
+        and(eq(serviceItems.id, itemId), eq(serviceItems.serviceId, serviceId)),
+      );
+    if (old?.placeholder) {
+      const [source] = await tx
+        .select()
+        .from(slideRecords)
+        .where(eq(slideRecords.key, `item:${itemId}`));
+      const [service] = await tx
+        .select()
+        .from(services)
+        .where(eq(services.id, serviceId));
+      if (source)
+        await tx
+          .insert(slideRecords)
+          .values({
+            ...source,
+            data: {
+              ...(source.data as Record<string, unknown>),
+              sourceHash: "",
+              style: {
+                ...((source.data as any)?.style ?? {}),
+                breaks: [],
+              },
+            },
+            key: songRecordKey(item.arrangementId, service.serviceTypeId),
+            revision: 1,
+            updatedAt: new Date(),
+          })
+          .onConflictDoNothing();
+    }
+  }
+
+  const rows = await tx
+    .update(serviceItems)
+    .set({
+      ...item,
+      placeholder: !!item.placeholder,
+      scheduledKey:
+        item.scheduledKey !== undefined
+          ? item.scheduledKey
+          : item.arrangementId
+            ? sql`case when ${serviceItems.arrangementId} = ${item.arrangementId} then ${serviceItems.scheduledKey} else null end`
+            : null,
+    })
+    .where(
+      and(eq(serviceItems.id, itemId), eq(serviceItems.serviceId, serviceId)),
+    )
+    .returning({ id: serviceItems.id });
+  if (!rows.length) throw new RequestError(404, "Service item not found");
 }

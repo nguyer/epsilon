@@ -30,7 +30,7 @@ export async function settings(db: Database): Promise<McpSettings> {
     row?.config ?? {
       enabled: !!origin,
       origin,
-      permissions: mcpPermission.options,
+      permissions: mcpPermission.options.filter((p) => p !== "plansWrite"),
       accessMinutes: 15,
       refreshDays: 30,
       dynamicRegistration: false,
@@ -44,10 +44,12 @@ export function available(
 ) {
   const admin = user.userType === "Admin";
   const songs = admin || songReadApps.some((a) => user.appAccess.includes(a));
-  return config.permissions.filter(
-    (p) =>
-      p === "plans" ||
-      (songs && (p !== "history" || admin || user.appAccess.includes("songs"))),
+  return config.permissions.filter((p) =>
+    p === "plansWrite"
+      ? admin || user.appAccess.includes("plans")
+      : p === "plans" ||
+        (songs &&
+          (p !== "history" || admin || user.appAccess.includes("songs"))),
   );
 }
 function fail(statusCode: number, message: string): never {
@@ -171,7 +173,7 @@ export function management(app: FastifyInstance, db: Database, auth: Auth) {
     const { name, permissions, days } = z
       .object({
         name: clientName,
-        permissions: z.array(mcpPermission).min(1).max(4),
+        permissions: z.array(mcpPermission).min(1).max(5),
         days: z.number().int().min(1).max(365),
       })
       .strict()
@@ -179,6 +181,7 @@ export function management(app: FastifyInstance, db: Database, auth: Auth) {
     if (
       !config.enabled ||
       !config.personalTokens ||
+      (permissions.includes("plansWrite") && !permissions.includes("plans")) ||
       permissions.some((p) => !available(user, config).includes(p))
     )
       fail(403, "Access denied");

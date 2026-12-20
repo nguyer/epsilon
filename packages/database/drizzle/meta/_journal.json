@@ -407,6 +407,13 @@
       "when": 1797777294163,
       "tag": "0057_mcp_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797784509910,
+      "tag": "0058_mcp_plan_changes",
+      "breakpoints": true
     }
   ]
 }

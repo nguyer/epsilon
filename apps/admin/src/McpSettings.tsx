@@ -98,18 +98,21 @@ function Permissions({
 }) {
   return (
     <>
-      <strong>{t("Read permissions")}</strong>
+      <strong>{t("Permissions")}</strong>
       {options.map((p) => (
         <label key={p}>
           <input
             type="checkbox"
             data-square-checkbox
+            disabled={p === "plansWrite" && !selected.includes("plans")}
             checked={selected.includes(p)}
             onChange={(e) =>
               change(
                 e.target.checked
                   ? [...selected, p]
-                  : selected.filter((q) => q !== p),
+                  : selected.filter(
+                      (q) => q !== p && !(p === "plans" && q === "plansWrite"),
+                    ),
               )
             }
           />

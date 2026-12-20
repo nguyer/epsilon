@@ -8,6 +8,12 @@ import { and, eq, sql, lt } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 
 export const scope = "epsilon.read";
+export const writeScope = "epsilon.plans.write";
+export const scopeInput = z.enum([
+  scope,
+  scope + " " + writeScope,
+  writeScope + " " + scope,
+]);
 export const clientName = z
   .string()
   .trim()
@@ -41,7 +47,7 @@ export const registration = z.object({
     .refine((g) => g.includes("authorization_code"))
     .optional(),
   response_types: z.array(z.literal("code")).min(1).optional(),
-  scope: z.literal(scope).optional(),
+  scope: scopeInput.optional(),
 });
 
 // Only administrators import metadata. Pin a public DNS answer for the TLS
@@ -155,7 +161,7 @@ export async function registerPending(
       client_name: input.client_name,
       redirect_uris: input.redirect_uris,
       token_endpoint_auth_method: "none",
-      scope,
+      scope: input.scope ?? scope,
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
     };

@@ -5,13 +5,13 @@ import {
   slideOperators as users,
   type Database,
 } from "@church/database";
-import { and, eq, gt, isNull, or, lt, exists } from "drizzle-orm";
+import { sql, and, eq, gt, isNull, or, lt, exists } from "drizzle-orm";
 import { translate } from "@church/i18n";
 import { mcpLabels, type McpSettings } from "@church/planning-model";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { consentStyle } from "./consent-style.js";
-import { scope } from "./clients.js";
+import { scope, scopeInput, writeScope } from "./clients.js";
 import { available, digest, random, type Auth } from "./management.js";
 
 const escapeHtml = (s: string) =>
@@ -28,6 +28,8 @@ const approved = (db: Database) =>
       .where(and(eq(clients.id, grants.clientId), eq(clients.approved, true))),
   );
 
+export const supportedScopes = (config: McpSettings) =>
+  config.permissions.includes("plansWrite") ? [scope, writeScope] : [scope];
 export async function mcpViewer(
   db: Database,
   config: McpSettings,
@@ -89,7 +91,7 @@ export function oauth(
     return {
       resource: origin + "/mcp",
       authorization_servers: [origin],
-      scopes_supported: [scope],
+      scopes_supported: supportedScopes(settings(req)),
       bearer_methods_supported: ["header"],
     };
   };
@@ -110,7 +112,7 @@ export function oauth(
       code_challenge_methods_supported: ["S256"],
       response_types_supported: ["code"],
       grant_types_supported: ["authorization_code", "refresh_token"],
-      scopes_supported: [scope],
+      scopes_supported: supportedScopes(settings(req)),
     };
   });
   app.addContentTypeParser(
@@ -128,7 +130,7 @@ export function oauth(
     response_type: z.literal("code"),
     code_challenge_method: z.literal("S256"),
     code_challenge: z.string().regex(/^[\w-]{43}$/),
-    scope: z.literal(scope).optional(),
+    scope: scopeInput.optional(),
     resource: z.string(),
     state: z.string().min(1).max(2048).optional(),
   });
@@ -148,7 +150,11 @@ export function oauth(
       token && !req.headers.authorization
         ? await auth.operator(req).catch(() => null)
         : null;
-    const permissions = user ? available(user, config) : [];
+    const permissions = user
+      ? available(user, config).filter(
+          (p) => p !== "plansWrite" || q.scope?.includes(writeScope),
+        )
+      : [];
     const binding =
       token && user
         ? createHmac("sha256", token)
@@ -190,14 +196,14 @@ export function oauth(
  <p>${t("Return to")} <strong>${escapeHtml(destination)}</strong></p>
  ${
    permissions.length
-     ? `<p>${t("Allow read-only access to the following data?")}</p>
- <div class="permissions">${permissions.map((p) => '<label><input type="checkbox" data-square-checkbox name="' + p + '" value="yes" checked> ' + t(mcpLabels[p]) + "</label>").join("")}</div>
+     ? `<p>${t("Choose permissions for this application")}</p>
+ <div class="permissions">${permissions.map((p) => '<label><input type="checkbox" data-square-checkbox name="' + p + '" value="yes"' + (p === "plansWrite" ? "" : " checked") + "> " + t(mcpLabels[p]) + "</label>").join("")}</div>
  <p>${escapeHtml(translate(language, "Access lasts up to {days} days, even after sign-out. Revoke it in My Account → Connected applications.", { days: config.refreshDays }))}</p>`
      : `<p>${t("No permissions available.")}</p>`
  }
  <input type="hidden" name="binding" value="${binding}">
  <div class="actions"><button class="secondary" name="choice" value="deny">${t("Cancel")}</button>
- ${permissions.length ? `<button name="choice" value="allow">${t("Allow read access")}</button>` : ""}</div></form>`
+ ${permissions.length ? `<button name="choice" value="allow">${t("Allow access")}</button>` : ""}</div></form>`
         : `<p>${t("Sign in to εpsilon in another tab if needed, then continue here to review access.")}</p>
  <div class="actions"><a class="secondary" href="/" target="_blank" rel="noopener">${t("Sign in")}</a>
  <a href="${escapeHtml(req.url)}">${t("Continue")}</a></div>`;
@@ -231,7 +237,11 @@ export function oauth(
     const url = new URL(q.redirect_uri);
     url.searchParams.set("iss", config.origin);
     if (q.state) url.searchParams.set("state", q.state);
-    if (body.data.choice === "deny" || !permissions.length)
+    if (
+      body.data.choice === "deny" ||
+      !permissions.length ||
+      (permissions.includes("plansWrite") && !permissions.includes("plans"))
+    )
       url.searchParams.set("error", "access_denied");
     else {
       const code = random();
@@ -265,7 +275,7 @@ export function oauth(
     .object({
       client_id: z.string().min(1),
       resource: z.string().optional(),
-      scope: z.literal(scope).optional(),
+      scope: scopeInput.optional(),
     })
     .and(
       z.discriminatedUnion("grant_type", [
@@ -300,6 +310,11 @@ export function oauth(
       .update(grants)
       .set({
         challenge: null,
+        ...(data.scope === scope
+          ? {
+              permissions: sql`array_remove(${grants.permissions}, 'plansWrite')`,
+            }
+          : {}),
         accessHash: digest(access),
         refreshHash: digest(refresh),
         accessExpires: new Date(now.getTime() + seconds * 1000),
@@ -324,13 +339,18 @@ export function oauth(
             : eq(grants.refreshHash, digest(data.refresh_token)),
         ),
       )
-      .returning({ expiresAt: grants.expiresAt });
+      .returning({
+        expiresAt: grants.expiresAt,
+        permissions: grants.permissions,
+      });
     if (!grant) return reply.code(400).send({ error: "invalid_grant" });
     return {
       access_token: access,
       refresh_token: refresh,
       token_type: "Bearer",
-      scope,
+      scope: grant.permissions.includes("plansWrite")
+        ? scope + " " + writeScope
+        : scope,
       expires_in: Math.min(
         seconds,
         Math.ceil((grant.expiresAt.getTime() - now.getTime()) / 1000),

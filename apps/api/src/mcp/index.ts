@@ -3,10 +3,10 @@ import type { Database } from "@church/database";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { peopleAuth } from "../modules/people.js";
 import { management, settings } from "./management.js";
-import { scope, registerPending, registration } from "./clients.js";
+import { registerPending, registration } from "./clients.js";
 import type { McpSettings } from "@church/planning-model";
 import type { FastifyRequest } from "fastify";
-import { mcpViewer, oauth } from "./oauth.js";
+import { mcpViewer, oauth, supportedScopes } from "./oauth.js";
 import { tools } from "./tools.js";
 
 export function registerMcp(
@@ -49,7 +49,7 @@ export function registerMcp(
         origin = current.origin,
         resource = origin + "/mcp";
       const viewer = await mcpViewer(db, current, req);
-      const challenge = `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${scope}"`;
+      const challenge = `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${supportedScopes(current).join(" ")}"`;
       if (!viewer)
         return reply
           .header("WWW-Authenticate", challenge)
