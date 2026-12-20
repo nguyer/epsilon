@@ -6,7 +6,10 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from "react";
-import type { AccountAppearancePreferences } from "@church/music-model";
+import {
+  accentForeground,
+  type AccountAppearancePreferences,
+} from "@church/music-model";
 import { chartsLightModeKey } from "./browser-setting";
 
 export type Appearance = "light" | "dark";
@@ -135,17 +138,9 @@ export function defaultAccent(appearance: Appearance) {
 
 export function accentStyle(accent: string | null): CSSProperties | undefined {
   if (!accent) return undefined;
-  const rgb = [1, 3, 5].map(
-    (index) => parseInt(accent.slice(index, index + 2), 16) / 255,
-  );
-  const linear = rgb.map((channel) =>
-    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
-  );
-  const luminance =
-    linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
   return {
     "--cue": accent,
-    "--on-cue": luminance >= 0.179 ? "#000" : "#fff",
+    "--on-cue": accentForeground(accent),
   } as CSSProperties;
 }
 

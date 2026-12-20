@@ -393,6 +393,20 @@
       "when": 1797709182500,
       "tag": "0055_minimum_password_length",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797726869761,
+      "tag": "0056_mcp_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797777294163,
+      "tag": "0057_mcp_connections",
+      "breakpoints": true
     }
   ]
 }

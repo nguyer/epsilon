@@ -1,0 +1,61 @@
+.mcp-panel fieldset,
+.mcp-entry {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mcp-panel fieldset > button {
+  justify-self: start;
+}
+.mcp-panel label {
+  margin: 0;
+}
+.mcp-panel .mcp-line h3 {
+  margin: 0;
+}
+.mcp-panel input:not([type="checkbox"]),
+.mcp-panel select {
+  min-width: 0;
+  width: 100%;
+}
+.mcp-line,
+.mcp-buttons,
+.mcp-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mcp-line {
+  justify-content: space-between;
+}
+.mcp-copy {
+  flex-wrap: nowrap;
+}
+.mcp-copy button {
+  flex: 0 0 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.mcp-copy .app-icon {
+  width: 20px;
+  height: 20px;
+}
+.mcp-entry {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+  gap: 6px;
+}
+.mcp-entry small {
+  color: var(--muted);
+}
+.mcp-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}

@@ -29,6 +29,7 @@ services:
       retries: 3
       start_period: 10s
     environment:
+      MCP_PUBLIC_ORIGIN: ${MCP_PUBLIC_ORIGIN:-}
       LOG_HEALTH_CHECKS: ${LOG_HEALTH_CHECKS:-false}
       TZ: ${TZ:-UTC}
       WEB_PUSH_SUBJECT: ${WEB_PUSH_SUBJECT:-}

@@ -22,6 +22,7 @@
   "globalPassThroughEnv": [
     "DATABASE_URL",
     "TEST_DATABASE_URL",
+    "MCP_PUBLIC_ORIGIN",
     "MEDIA_DIR",
     "PORT",
     "HOST",

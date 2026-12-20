@@ -55,7 +55,11 @@ class RequestError extends Error {
     super(message);
   }
 }
-async function detail(db: Pick<Database, "select">, serviceId: string) {
+export async function serviceDetail(
+  db: Pick<Database, "select">,
+  serviceId: string,
+  visibility?: ReturnType<typeof visibleServices>,
+) {
   const rows = await db
     .select({
       service: services,
@@ -74,7 +78,7 @@ async function detail(db: Pick<Database, "select">, serviceId: string) {
       arrangementArtwork,
       eq(arrangementArtwork.arrangementId, arrangements.id),
     )
-    .where(eq(services.id, serviceId))
+    .where(and(eq(services.id, serviceId), visibility))
     .orderBy(asc(serviceItems.position));
   if (!rows.length) throw new RequestError(404, "Service not found");
   return {
@@ -460,7 +464,7 @@ export async function planning(
             })
             .returning();
           await copyItems(tx, sourceId, created.id);
-          return detail(tx, created.id);
+          return serviceDetail(tx, created.id);
         },
         { isolationLevel: "repeatable read" },
       );
@@ -503,15 +507,15 @@ export async function planning(
             409,
             "A service already exists from this template for that date.",
           );
-        return detail(tx, created.id);
+        return serviceDetail(tx, created.id);
       }
       const [created] = await tx.insert(services).values(data).returning();
-      return detail(tx, created.id);
+      return serviceDetail(tx, created.id);
     });
     return reply.code(201).send(service);
   });
   app.get<{ Params: { id: string } }>("/api/services/:id", async (req) =>
-    detail(db, id.parse(req.params.id)),
+    serviceDetail(db, id.parse(req.params.id)),
   );
   app.get<{ Params: { id: string } }>(
     "/api/services/:id/lyrics",
@@ -727,7 +731,7 @@ function serviceMutations(db: Database) {
         .update(services)
         .set({ revision: revision + 1, updatedAt: new Date() })
         .where(eq(services.id, serviceId));
-      return detail(tx, serviceId);
+      return serviceDetail(tx, serviceId);
     });
   }
   return mutate;

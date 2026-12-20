@@ -1,3 +1,4 @@
+import { McpAdmin, ConnectedApplications } from "./McpSettings";
 import { SecuritySettings } from "./SecuritySettings";
 import { AccentColorPicker } from "./AccentColorPicker";
 import { defaultAccent, useAccountAppearance } from "./appearance";
@@ -88,7 +89,12 @@ export function GlobalSettings({ route }: { route: string }) {
         system
           ? {
               appearance: <LoginLogoSettings />,
-              security: <SecuritySettings />,
+              security: (
+                <>
+                  <SecuritySettings />
+                  <McpAdmin />
+                </>
+              ),
               "data-management": (
                 <>
                   <MediaSettings />
@@ -105,6 +111,7 @@ export function GlobalSettings({ route }: { route: string }) {
             }
           : {
               profile: <AccountProfile />,
+              connections: <ConnectedApplications />,
               password: <AccountPassword />,
               appearance: <AccountAppearanceSettings />,
               preferences: (

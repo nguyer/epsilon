@@ -11,6 +11,8 @@ serviceAccount:
   annotations: {}
 podAnnotations: {}
 replicaCount: 1
+# Optional initial HTTPS origin for read-only MCP (see docs/mcp.md).
+mcpPublicOrigin: ""
 push:
   # Optional existing Secret holding WEB_PUSH_SUBJECT and both VAPID keys.
   existingSecret: ""

@@ -321,6 +321,50 @@ export const slideSessions = pgTable("slide_sessions", {
     .references(() => slideOperators.id, { onDelete: "cascade" }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
+// Only hashes of the short-lived code and rotating OAuth credentials are persisted.
+export const mcpClients = pgTable("mcp_clients", {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  redirects: text().array().notNull(),
+  kind: text().notNull(),
+  approved: boolean().notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+export const mcpGrants = pgTable(
+  "mcp_grants",
+  {
+    // Only legacy connections retain their original sign-out behavior.
+    sessionHash: text("session_hash").references(
+      () => slideSessions.tokenHash,
+      { onDelete: "cascade" },
+    ),
+    id: uuid().defaultRandom().notNull().unique(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => slideOperators.id, { onDelete: "cascade" }),
+    clientId: text("client_id").references(() => mcpClients.id, {
+      onDelete: "cascade",
+    }),
+    name: text().notNull(),
+    redirectUri: text("redirect_uri"),
+    permissions: text().array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    resource: text().notNull(),
+    codeHash: text("code_hash").primaryKey(),
+    challenge: text(),
+    codeExpires: timestamp("code_expires", { withTimezone: true }).notNull(),
+    accessHash: text("access_hash").unique(),
+    accessExpires: timestamp("access_expires", { withTimezone: true }),
+    refreshHash: text("refresh_hash").unique(),
+  },
+  (t) => [index("mcp_user_idx").on(t.userId)],
+);
 export const slideRecords = pgTable("slide_records", {
   key: text().primaryKey(),
   revision: integer().notNull().default(1),
@@ -548,6 +592,7 @@ export const systemSettings = pgTable(
       .$type<"en" | "es">()
       .notNull()
       .default("en"),
+    mcp: jsonb("mcp"),
     minimumPasswordLength: integer("minimum_password_length")
       .notNull()
       .default(8),

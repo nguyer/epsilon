@@ -14,6 +14,7 @@ import {
   pushSubscriptions,
   slideOperators as users,
   slideSessions as sessions,
+  mcpGrants,
   peopleGroups as groups,
   groupRoles as roles,
   groupMembers as members,
@@ -29,6 +30,7 @@ const rememberedSessionMs = 30 * 24 * 3600000;
 const renewWithinMs = 7 * 24 * 3600000;
 const sessionCookie = (token: string, expiresAt: Date) =>
   `church_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000))}${booleanSetting("COOKIE_SECURE") ? "; Secure" : ""}`;
+export const songReadApps = ["songs", "plans", "charts", "slides"] as const;
 export const appNames = [
   "plans",
   "slides",
@@ -496,7 +498,10 @@ export async function people(
         (d.userType !== "Admin" &&
           JSON.stringify([...new Set(old.appAccess)].sort()) !==
             JSON.stringify([...new Set(d.appAccess)].sort()));
-      if (revoked) await tx.delete(sessions).where(eq(sessions.operatorId, id));
+      if (revoked) {
+        await tx.delete(sessions).where(eq(sessions.operatorId, id));
+        await tx.delete(mcpGrants).where(eq(mcpGrants.userId, id));
+      }
       return { user: u, revoked };
     });
     if (result.revoked) auth.revokeUser(id);
@@ -692,9 +697,6 @@ export async function people(
     } else if (servicePath && path.startsWith("/api/chart-preferences/")) {
       await guardService(await auth.requireApps(req, "charts"));
     } else if (/^\/api\/(songs|arrangements|resources)/.test(path))
-      await auth.requireApps(
-        req,
-        ...(read ? ["songs", "plans", "charts", "slides"] : ["songs"]),
-      );
+      await auth.requireApps(req, ...(read ? songReadApps : ["songs"]));
   });
 }

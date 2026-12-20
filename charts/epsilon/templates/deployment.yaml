@@ -37,6 +37,10 @@ spec:
               containerPort: 3001
           env:
             {{- include "epsilon.databaseEnv" . | nindent 12 }}
+            {{- with .Values.mcpPublicOrigin }}
+            - name: MCP_PUBLIC_ORIGIN
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.push }}
             {{- with .existingSecret }}
             {{- $secret := . }}

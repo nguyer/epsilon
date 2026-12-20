@@ -176,6 +176,18 @@ export const chartArrangementChoicePatch = chartArrangementChoicesInput.refine(
 export type ChartArrangementChoices = z.infer<
   typeof chartArrangementChoicesInput
 >;
+export function accentForeground(accent: string) {
+  const rgb = [1, 3, 5].map(
+    (index) => parseInt(accent.slice(index, index + 2), 16) / 255,
+  );
+  const linear = rgb.map((channel) =>
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+  );
+  const luminance =
+    linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+  return luminance >= 0.179 ? "#000" : "#fff";
+}
+
 export const accountAppearancePreferences = z.strictObject({
   theme: z.enum(["light", "dark", "system"]),
   accentColor: z

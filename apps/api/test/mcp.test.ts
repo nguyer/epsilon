@@ -1,0 +1,583 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { sql } from "drizzle-orm";
+import { migrate } from "drizzle-orm/postgres-js/migrator";
+import {
+  connect,
+  libraryTags,
+  resources,
+  serviceAssignments,
+  serviceGroups,
+  peopleGroups,
+  groupRoles,
+} from "@church/database";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { buildApp } from "../src/app.js";
+import { scope, parseDocument, redirect } from "../src/mcp/clients.js";
+const clientId = "https://chatgpt.com/oauth/client.json",
+  callback = "https://chatgpt.com/connector_platform_oauth_redirect";
+
+test(
+  "MCP OAuth, visibility and read-only tools over Streamable HTTP",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const origin = "https://church.example",
+      resource = origin + "/mcp";
+    const root = connect(process.env.TEST_DATABASE_URL!);
+    const database = "mcp_" + randomUUID().replaceAll("-", "");
+    const dir = await mkdtemp(join(tmpdir(), "epsilon-mcp-"));
+    await root.db.execute(sql`create database ${sql.identifier(database)}`);
+    const url = new URL(process.env.TEST_DATABASE_URL!);
+    url.pathname = "/" + database;
+    const conn = connect(url.toString());
+    const db = conn.db;
+    const previous = process.env.MCP_PUBLIC_ORIGIN;
+    t.after(async () => {
+      if (previous === undefined) delete process.env.MCP_PUBLIC_ORIGIN;
+      else process.env.MCP_PUBLIC_ORIGIN = previous;
+      await conn.close();
+      await root.db.execute(sql`drop database ${sql.identifier(database)}`);
+      await root.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+    await migrate(db, {
+      migrationsFolder: fileURLToPath(
+        new URL("../../../packages/database/drizzle", import.meta.url),
+      ),
+    });
+    delete process.env.MCP_PUBLIC_ORIGIN;
+    const disabled = await buildApp(db, dir);
+    assert.equal(
+      (await disabled.inject({ method: "POST", url: "/mcp" })).statusCode,
+      404,
+    );
+    await disabled.close();
+    process.env.MCP_PUBLIC_ORIGIN = origin;
+    const app = await buildApp(db, dir);
+    const address = await app.listen({ port: 0, host: "127.0.0.1" });
+    const clients: Client[] = [];
+    t.after(async () => {
+      for (const c of clients) await c.close();
+      await app.close();
+    });
+    const post = async (
+      path: string,
+      payload: Record<string, unknown>,
+      token?: string,
+    ) => {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/" + path,
+        payload,
+        headers: token ? { authorization: "Bearer " + token } : {},
+      });
+      assert.ok(res.statusCode < 400, res.body);
+      return res.json();
+    };
+    const probe = (token: string) =>
+      app.inject({
+        method: "POST",
+        url: "/mcp",
+        headers: { authorization: "Bearer " + token },
+        payload: {},
+      });
+    const password = "a-test-password";
+    const admin = (await post("auth/register", { name: "admin", password }))
+      .token;
+    const denied = await probe(admin);
+    assert.equal(denied.statusCode, 401);
+    assert.match(
+      String(denied.headers["www-authenticate"]),
+      /oauth-protected-resource/,
+    );
+    assert.equal(
+      (await app.inject("/.well-known/oauth-authorization-server")).json()
+        .issuer,
+      origin,
+    );
+    assert.equal(
+      (await app.inject("/.well-known/oauth-protected-resource/mcp")).json()
+        .resource,
+      resource,
+    );
+    const exchange = (data: Record<string, string>) =>
+      app.inject({
+        method: "POST",
+        url: "/oauth/token",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        payload: new URLSearchParams({
+          client_id: clientId,
+          resource,
+          ...data,
+        }).toString(),
+      });
+    async function authorize(
+      token: string,
+      clientId = "https://chatgpt.com/oauth/client.json",
+      callback = "https://chatgpt.com/connector_platform_oauth_redirect",
+      selected = ["plans", "songs", "charts", "history"],
+    ) {
+      const verifier = "v".repeat(56);
+      const query = new URLSearchParams({
+        client_id: clientId,
+        resource,
+        redirect_uri: callback,
+        scope,
+        state: "test",
+        response_type: "code",
+        code_challenge_method: "S256",
+        code_challenge: createHash("sha256")
+          .update(verifier)
+          .digest("base64url"),
+      });
+      const url = "/oauth/authorize?" + query;
+      const cookie = "church_session=" + token;
+      assert.equal(
+        (
+          await app.inject({
+            url: url.replace(
+              encodeURIComponent(callback),
+              "https://example.org",
+            ),
+          })
+        ).statusCode,
+        400,
+      );
+      const page = await app.inject({ url, headers: { cookie } });
+      const binding = /name="binding" value="([^"]+)"/.exec(page.body)?.[1];
+      assert.ok(binding, page.body);
+      const consent = (choice: string, from = origin) =>
+        app.inject({
+          url,
+          method: "POST",
+          headers: {
+            cookie,
+            origin: from,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          payload: new URLSearchParams({
+            binding,
+            choice,
+            ...Object.fromEntries(selected.map((p) => [p, "yes"])),
+          }).toString(),
+        });
+      assert.equal(
+        (await consent("allow", "https://wrong.example")).statusCode,
+        403,
+      );
+      assert.match(
+        String((await consent("deny")).headers.location),
+        /access_denied/,
+      );
+      const redirect = await consent("allow");
+      assert.equal(redirect.statusCode, 303, redirect.body);
+      const location = new URL(String(redirect.headers.location));
+      assert.equal(location.searchParams.get("iss"), origin);
+      const request = {
+        client_id: clientId,
+        grant_type: "authorization_code",
+        code: location.searchParams.get("code")!,
+        code_verifier: verifier,
+        redirect_uri: callback,
+      };
+      assert.equal(
+        (await exchange({ ...request, code_verifier: "x".repeat(56) }))
+          .statusCode,
+        400,
+      );
+      const res = await exchange(request);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal((await exchange(request)).statusCode, 400);
+      return res.json();
+    }
+    async function client(token: string) {
+      const client = new Client({ name: "epsilon-test", version: "1" });
+      clients.push(client);
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(address + "/mcp"), {
+          requestInit: { headers: { authorization: "Bearer " + token } },
+        }),
+      );
+      return client;
+    }
+    const grant = await authorize(admin);
+    assert.equal(
+      (
+        await app.inject({
+          url: "/api/people",
+          headers: { authorization: "Bearer " + grant.access_token },
+        })
+      ).statusCode,
+      401,
+    );
+    const refresh = {
+      grant_type: "refresh_token",
+      refresh_token: grant.refresh_token,
+    };
+    const renewed = (await exchange(refresh)).json();
+    assert.equal((await exchange(refresh)).statusCode, 400);
+    assert.equal((await probe(grant.access_token)).statusCode, 401);
+    const c = await client(renewed.access_token);
+    const { tools } = await c.listTools();
+    assert.deepEqual(tools.map((t) => t.name).sort(), [
+      "get_chord_chart",
+      "get_service",
+      "get_song",
+      "get_song_history",
+      "list_services",
+      "search_songs",
+    ]);
+    assert.ok(tools.every((t) => t.annotations?.readOnlyHint));
+    const song = await post("songs", { title: "Alaba" }, admin);
+    const a = await post(
+      "songs/" + song.id + "/arrangements",
+      { name: "Sunday", musicalKey: "C", chart: "[C]Example" },
+      admin,
+    );
+    await db
+      .insert(libraryTags)
+      .values({ songId: song.id, name: "Joy", normalizedName: "joy" });
+    await db.insert(resources).values({
+      arrangementId: a.id,
+      musicalKey: "C",
+      kind: "pdf",
+      name: "Sheet",
+      storageKey: "private-path",
+      mime: "application/pdf",
+      bytes: 5,
+    });
+    await db.insert(resources).values({
+      arrangementId: a.id,
+      musicalKey: "C",
+      kind: "practice",
+      name: "Removed recording",
+      storageKey: "deleted-path",
+      mime: "audio/mpeg",
+      bytes: 5,
+      deletedAt: new Date(),
+    });
+    const plan = await post(
+      "services",
+      { title: "Sunday", serviceDate: "2025-02-02" },
+      admin,
+    );
+    const other = await post(
+      "services",
+      { title: "Private", serviceDate: "2025-02-03" },
+      admin,
+    );
+    await post(
+      "services/" + plan.id + "/items",
+      { revision: plan.revision, item: { kind: "song", arrangementId: a.id } },
+      admin,
+    );
+    async function run(
+      client: Client,
+      name: string,
+      args: Record<string, unknown>,
+    ) {
+      const r = await client.callTool({ name, arguments: args });
+      assert.ok(!r.isError, JSON.stringify(r.content));
+      return JSON.parse(JSON.stringify(r.structuredContent));
+    }
+    assert.equal(
+      (
+        await run(c, "search_songs", {
+          query: "ala",
+          chartText: "Example",
+          tag: "joy",
+        })
+      ).items[0].id,
+      song.id,
+    );
+    const detail = await run(c, "get_song", { songId: song.id });
+    assert.ok(!JSON.stringify(detail).includes("private-path"));
+    assert.ok(JSON.stringify(detail).includes("Sheet"));
+    assert.ok(!JSON.stringify(detail).includes("Removed recording"));
+    assert.equal(
+      (
+        await run(c, "list_services", {
+          from: "2025-02-02",
+          to: "2025-02-02",
+          query: "sun",
+        })
+      ).items.length,
+      1,
+    );
+    const type = await post("service-types", { name: "Morning" }, admin);
+    const template = await post(
+      "services",
+      {
+        isTemplate: true,
+        serviceTypeId: type.id,
+        title: "Morning template",
+        serviceDate: null,
+      },
+      admin,
+    );
+    assert.equal(
+      (
+        await run(c, "list_services", {
+          templates: true,
+          serviceType: "Morning",
+        })
+      ).items[0].id,
+      template.id,
+    );
+    assert.equal(
+      (await run(c, "get_chord_chart", { arrangementId: a.id })).chart,
+      "[C]Example",
+    );
+    assert.equal(
+      (await run(c, "get_song_history", { songId: song.id })).entries[0]
+        .serviceId,
+      plan.id,
+    );
+    assert.equal(
+      (await run(c, "get_service", { serviceId: plan.id })).items[0].songTitle,
+      "Alaba",
+    );
+    const user = await post(
+      "people/users",
+      {
+        name: "member",
+        password,
+        userType: "User",
+        appAccess: [],
+        enabled: true,
+      },
+      admin,
+    );
+    const member = (await post("auth/login", { name: "member", password }))
+      .token;
+    const limitedGrant = await authorize(member);
+    const limited = await client(limitedGrant.access_token);
+    assert.equal((await limited.listTools()).tools.length, 2);
+    assert.equal(
+      (await run(limited, "list_services", { from: "2025-02-01" })).items
+        .length,
+      0,
+    );
+    const [group] = await db
+      .insert(peopleGroups)
+      .values({ name: "Band" })
+      .returning();
+    const [role] = await db
+      .insert(groupRoles)
+      .values({ name: "Keys", groupId: group.id })
+      .returning();
+    const [sg] = await db
+      .insert(serviceGroups)
+      .values({ groupId: group.id, serviceId: plan.id })
+      .returning();
+    await db
+      .insert(serviceAssignments)
+      .values({ serviceGroupId: sg.id, roleId: role.id, userId: user.id });
+    const list = await run(limited, "list_services", { from: "2025-02-01" });
+    assert.deepEqual(
+      list.items.map((s: { id: string }) => s.id),
+      [plan.id],
+    );
+    assert.equal(
+      (
+        await limited.callTool({
+          name: "get_service",
+          arguments: { serviceId: other.id },
+        })
+      ).isError,
+      true,
+    );
+    assert.equal(
+      (
+        await limited.callTool({
+          name: "get_song",
+          arguments: { songId: song.id },
+        })
+      ).isError,
+      true,
+    );
+    assert.equal(
+      (
+        await limited.callTool({
+          name: "get_service",
+          arguments: { serviceId: template.id },
+        })
+      ).isError,
+      true,
+    );
+    assert.equal(
+      (await run(limited, "get_service", { serviceId: plan.id })).title,
+      "Sunday",
+    );
+    const manage = (
+      method: "GET" | "PUT" | "POST" | "DELETE",
+      url: string,
+      token: string,
+      payload?: Record<string, unknown>,
+    ) =>
+      app.inject({
+        method,
+        url,
+        headers: { authorization: "Bearer " + token },
+        payload,
+      });
+    const account = "/api/auth/mcp",
+      security = "/api/settings/mcp";
+    const listed = await manage("GET", account, member);
+    assert.ok(!listed.body.includes(limitedGrant.access_token));
+    const link = listed.json().connections[0];
+    assert.ok(link.lastUsedAt);
+    assert.equal(link.name, "ChatGPT");
+    assert.equal(
+      (await manage("DELETE", account + "/" + link.id, admin)).statusCode,
+      404,
+    );
+    assert.equal((await manage("GET", security, member)).statusCode, 403);
+    assert.equal((await manage("PUT", security, member, {})).statusCode, 403);
+    await post("auth/logout", {}, member);
+    assert.equal((await limited.listTools()).tools.length, 2);
+    const next = (await post("auth/login", { name: "member", password })).token;
+    assert.equal(
+      (await manage("DELETE", account + "/" + link.id, next)).statusCode,
+      200,
+    );
+    assert.equal((await probe(limitedGrant.access_token)).statusCode, 401);
+    assert.equal(
+      (
+        await exchange({
+          grant_type: "refresh_token",
+          refresh_token: limitedGrant.refresh_token,
+        })
+      ).statusCode,
+      400,
+    );
+    const config = (await manage("GET", security, admin)).json().settings;
+    const pat = { name: "Example", days: 5, permissions: ["songs"] };
+    assert.equal((await manage("POST", account, admin, pat)).statusCode, 403);
+    assert.equal(
+      (
+        await manage("PUT", security, admin, {
+          ...config,
+          origin: "http://invalid.example",
+        })
+      ).statusCode,
+      400,
+    );
+    const update = {
+      ...config,
+      personalTokens: true,
+      dynamicRegistration: true,
+      refreshDays: 2,
+      accessMinutes: 5,
+    };
+    assert.equal(
+      (await manage("PUT", security, admin, update)).statusCode,
+      200,
+    );
+    assert.equal((await manage("POST", account, next, pat)).statusCode, 403);
+    const { token } = await post("auth/mcp", pat, admin);
+    const personal = await client(token);
+    assert.deepEqual(
+      (await personal.listTools()).tools.map((t) => t.name),
+      ["search_songs", "get_song"],
+    );
+    assert.equal((await manage("GET", "/api/people", token)).statusCode, 401);
+    const reg = (uri: string) =>
+      app.inject({
+        method: "POST",
+        url: "/oauth/register",
+        payload: {
+          client_name: "Local",
+          redirect_uris: [uri],
+          token_endpoint_auth_method: "none",
+        },
+      });
+    assert.equal((await reg("http://example.org/callback")).statusCode, 400);
+    const uri = "http://127.0.0.1:7835/cb";
+    const manual = (
+      await manage("POST", security + "/clients", admin, {
+        client_name: "Desktop client",
+        redirect_uris: [uri],
+      })
+    ).json();
+    assert.equal(manual.approved, true);
+    const restricted = await authorize(admin, manual.id, uri, ["plans"]);
+    const desktop = await client(restricted.access_token);
+    assert.deepEqual(
+      (await desktop.listTools()).tools.map((t) => t.name),
+      ["list_services", "get_service"],
+    );
+    await manage("DELETE", security + "/clients", admin, { id: manual.id });
+    assert.equal((await probe(restricted.access_token)).statusCode, 401);
+    const registered = await reg(uri);
+    assert.equal(registered.statusCode, 201, registered.body);
+    const id = registered.json().client_id;
+    assert.equal(
+      (await manage("GET", security, admin))
+        .json()
+        .clients.find((c: { id: string }) => c.id === id).approved,
+      false,
+    );
+    const approve = (approved: boolean) =>
+      manage("PUT", security + "/clients", admin, { id, approved });
+    assert.equal((await approve(true)).statusCode, 200);
+    const dynamic = await authorize(admin, id, uri);
+    assert.equal(dynamic.expires_in, 300);
+    assert.equal(
+      (
+        await exchange({
+          grant_type: "refresh_token",
+          refresh_token: dynamic.refresh_token,
+        })
+      ).statusCode,
+      400,
+    );
+    const dynamicClient = await client(dynamic.access_token);
+    assert.equal((await dynamicClient.listTools()).tools.length, 6);
+    await approve(false);
+    assert.equal((await probe(dynamic.access_token)).statusCode, 401);
+    await manage("PUT", security, admin, { ...update, permissions: ["plans"] });
+    assert.equal((await c.listTools()).tools.length, 2);
+    assert.equal((await probe(token)).statusCode, 403);
+    await manage("PUT", security, admin, { ...update, enabled: false });
+    assert.equal((await probe(token)).statusCode, 404);
+    assert.equal(
+      (await app.inject("/.well-known/oauth-authorization-server")).statusCode,
+      404,
+    );
+  },
+);
+
+test("CIMD pins the exact document identity and only accepts public clients and safe callbacks", () => {
+  const doc = {
+    client_id: clientId,
+    client_name: "Example",
+    redirect_uris: [callback],
+    token_endpoint_auth_method: "private_key_jwt",
+    token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+  };
+  assert.equal(parseDocument(clientId, doc).client_name, "Example");
+  assert.throws(() =>
+    parseDocument("https://elsewhere.example/client.json", doc),
+  );
+  assert.throws(() =>
+    parseDocument(clientId, {
+      ...doc,
+      token_endpoint_auth_methods_supported: ["private_key_jwt"],
+    }),
+  );
+  for (const uri of [
+    "javascript:alert(1)",
+    "https://example.org/cb#frag",
+    "http://example.org/cb",
+    "https://user@example.org/cb",
+    "https://example.org/cb?code=x",
+  ])
+    assert.equal(redirect.safeParse(uri).success, false);
+});

@@ -582,48 +582,7 @@ export async function library(
       const { page } = z
         .object({ page: z.coerce.number().int().positive().default(1) })
         .parse(req.query);
-      const pageSize = 10;
-      const rows = await db
-        .select({
-          id: serviceItems.id,
-          serviceId: services.id,
-          date: sql<string>`${services.serviceDate}::text`,
-          serviceName: services.title,
-          serviceType: serviceTypes.name,
-          arrangement: arrangements.name,
-          key: sql<string>`coalesce(${serviceItems.scheduledKey}, ${arrangements.musicalKey})`,
-        })
-        .from(arrangements)
-        .innerJoin(songs, eq(songs.id, arrangements.songId))
-        .innerJoin(
-          serviceItems,
-          eq(serviceItems.arrangementId, arrangements.id),
-        )
-        .innerJoin(services, eq(services.id, serviceItems.serviceId))
-        .leftJoin(serviceTypes, eq(serviceTypes.id, services.serviceTypeId))
-        .where(
-          and(
-            eq(songs.id, songId),
-            isNull(songs.deletedAt),
-            eq(serviceItems.kind, "song"),
-            eq(services.isTemplate, false),
-            sql`${services.serviceDate} <= current_date`,
-            visibleServices(viewer, "plans"),
-          ),
-        )
-        .orderBy(
-          desc(services.serviceDate),
-          sql`${services.startTime} desc nulls last`,
-          asc(services.id),
-          asc(serviceItems.position),
-          asc(serviceItems.id),
-        )
-        .limit(pageSize + 1)
-        .offset((page - 1) * pageSize);
-      return {
-        entries: rows.slice(0, pageSize),
-        hasMore: rows.length > pageSize,
-      };
+      return songHistory(db, viewer, songId, page);
     },
   );
   app.get<{ Params: { id: string } }>("/api/songs/:id", async (req, reply) => {
@@ -1194,4 +1153,51 @@ export async function library(
         );
     },
   );
+}
+
+export async function songHistory(
+  db: Database,
+  viewer: Parameters<typeof visibleServices>[0],
+  songId: string,
+  page: number,
+): Promise<SongSchedulingHistory> {
+  const pageSize = 10;
+  const rows = await db
+    .select({
+      id: serviceItems.id,
+      serviceId: services.id,
+      date: sql<string>`${services.serviceDate}::text`,
+      serviceName: services.title,
+      serviceType: serviceTypes.name,
+      arrangement: arrangements.name,
+      key: sql<string>`coalesce(${serviceItems.scheduledKey}, ${arrangements.musicalKey})`,
+    })
+    .from(arrangements)
+    .innerJoin(songs, eq(songs.id, arrangements.songId))
+    .innerJoin(serviceItems, eq(serviceItems.arrangementId, arrangements.id))
+    .innerJoin(services, eq(services.id, serviceItems.serviceId))
+    .leftJoin(serviceTypes, eq(serviceTypes.id, services.serviceTypeId))
+    .where(
+      and(
+        eq(songs.id, songId),
+        isNull(songs.deletedAt),
+        eq(serviceItems.kind, "song"),
+        eq(services.isTemplate, false),
+        sql`${services.serviceDate} <= current_date`,
+        visibleServices(viewer, "plans"),
+      ),
+    )
+    .orderBy(
+      desc(services.serviceDate),
+      sql`${services.startTime} desc nulls last`,
+      asc(services.id),
+      asc(serviceItems.position),
+      asc(serviceItems.id),
+    )
+    .limit(pageSize + 1)
+    .offset((page - 1) * pageSize);
+  return {
+    entries: rows.slice(0, pageSize),
+    hasMore: rows.length > pageSize,
+  };
 }

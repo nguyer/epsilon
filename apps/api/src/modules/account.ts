@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   slideOperators as users,
   slideSessions as sessions,
+  mcpGrants,
   type Database,
 } from "@church/database";
 import { and, eq, gt } from "drizzle-orm";
@@ -140,6 +141,7 @@ export async function accountSettings(
           mustChangePassword: false,
         })
         .where(eq(users.id, user.id));
+      await tx.delete(mcpGrants).where(eq(mcpGrants.userId, user.id));
       await tx.delete(sessions).where(eq(sessions.operatorId, user.id));
       await tx.insert(sessions).values({
         tokenHash: hashSessionToken(nextToken),

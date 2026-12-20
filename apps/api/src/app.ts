@@ -1,3 +1,4 @@
+import { registerMcp } from "./mcp/index.js";
 import { registerScripture } from "./modules/scripture.js";
 import { assignmentPushRoutes } from "./modules/assignment-notifications.js";
 import { serverControls } from "./modules/server-controls.js";
@@ -114,6 +115,7 @@ export async function buildApp(db: Database, mediaDir: string) {
   });
   app.get("/api/runtime", async () => ({ readOnly: false }));
   const auth = peopleAuth(db);
+  await app.register(async (plugin) => registerMcp(plugin, db, auth));
   app.get("/api/operations", async (request, reply) => {
     const user = await auth.operator(request);
     if (user.userType !== "Admin")
