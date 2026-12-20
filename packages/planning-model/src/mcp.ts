@@ -1,5 +1,7 @@
 import { z } from "zod";
 export const mcpLabels = {
+  songsWrite: "Create and edit songs and arrangements",
+  chartsWrite: "Edit ChordPro charts",
   plansWrite: "Create and edit services",
   plans: "Services and templates",
   songs: "Songs and resource details",
@@ -12,8 +14,22 @@ export const mcpPermission = z.enum([
   "charts",
   "history",
   "plansWrite",
+  "songsWrite",
+  "chartsWrite",
 ]);
 export type McpPermission = z.infer<typeof mcpPermission>;
+export const writeRequirements: Partial<
+  Record<McpPermission, McpPermission[]>
+> = {
+  plansWrite: ["plans"],
+  songsWrite: ["songs"],
+  chartsWrite: ["songs", "songsWrite", "charts"],
+};
+export const canGrant = (p: McpPermission, selected: McpPermission[]) =>
+  writeRequirements[p]?.every((required) => selected.includes(required)) ??
+  true;
+export const validPermissions = (selected: McpPermission[]) =>
+  selected.every((p) => canGrant(p, selected));
 export const mcpSettingsInput = z
   .object({
     enabled: z.boolean(),
@@ -29,17 +45,14 @@ export const mcpSettingsInput = z
             new URL(v).protocol === "https:" &&
             new URL(v).origin === v),
       ),
-    permissions: z.array(mcpPermission).max(5),
+    permissions: z.array(mcpPermission).max(mcpPermission.options.length),
     accessMinutes: z.number().int().min(1).max(1440),
     refreshDays: z.number().int().min(1).max(365),
     dynamicRegistration: z.boolean(),
     personalTokens: z.boolean(),
   })
   .strict()
-  .refine(
-    (s) =>
-      !s.permissions.includes("plansWrite") || s.permissions.includes("plans"),
-  )
+  .refine((s) => validPermissions(s.permissions))
   .refine((s) => !s.enabled || (s.origin && s.permissions.length > 0));
 export type McpSettings = z.infer<typeof mcpSettingsInput>;
 export type McpClient = {

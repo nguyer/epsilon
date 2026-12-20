@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   mcpLabels,
+  canGrant,
   mcpSettingsInput,
   mcpPermission,
   type McpAccount,
@@ -104,15 +105,15 @@ function Permissions({
           <input
             type="checkbox"
             data-square-checkbox
-            disabled={p === "plansWrite" && !selected.includes("plans")}
+            disabled={!canGrant(p, selected)}
             checked={selected.includes(p)}
             onChange={(e) =>
               change(
                 e.target.checked
                   ? [...selected, p]
-                  : selected.filter(
-                      (q) => q !== p && !(p === "plans" && q === "plansWrite"),
-                    ),
+                  : selected
+                      .filter((q) => q !== p)
+                      .filter((q, _, remaining) => canGrant(q, remaining)),
               )
             }
           />

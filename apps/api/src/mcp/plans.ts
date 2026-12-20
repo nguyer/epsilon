@@ -4,10 +4,8 @@ import {
   serviceTypes,
   serviceGroups,
   serviceAssignments,
-  mcpPlanPreviews as previews,
   mcpPlanActivity as activity,
   slideRecords,
-  mcpGrants,
   type Database,
 } from "@church/database";
 import {
@@ -18,7 +16,7 @@ import {
   itemKinds,
 } from "@church/planning-model";
 import { musicalKeyInput } from "@church/music-model";
-import { and, asc, eq, gt, lt, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { digest } from "./management.js";
 import {
@@ -31,7 +29,7 @@ import {
   RequestError,
 } from "../modules/planning.js";
 
-type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+import { type Tx, consumePreview, previewChanges } from "./previews.js";
 const fields = serviceInput.shape;
 const details = z.strictObject({
   title: fields.title.optional(),
@@ -92,14 +90,6 @@ export const proposal = z.strictObject({
     ),
 });
 type Proposal = z.infer<typeof proposal>;
-export const applyInput = z.strictObject({
-  previewId: z.uuid(),
-  confirmed: z
-    .literal(true)
-    .describe(
-      "Only after the user has reviewed and explicitly approved this exact preview.",
-    ),
-});
 function reject(message: string): never {
   throw new RequestError(400, message);
 }
@@ -304,56 +294,9 @@ async function execute(tx: Tx, input: Proposal) {
   return { before, after, fingerprint, result };
 }
 
-type Outcome = Awaited<ReturnType<typeof execute>>;
-class PreviewComplete extends Error {
-  constructor(readonly outcome: Outcome) {
-    super();
-  }
+export function previewPlan(db: Database, grantId: string, input: Proposal) {
+  return previewChanges(db, grantId, input, execute);
 }
-export async function previewPlan(
-  db: Database,
-  grantId: string,
-  input: Proposal,
-) {
-  return db.transaction(
-    async (tx) => {
-      // Run the real mutations inside a savepoint, then roll back only that savepoint.
-      let outcome: Outcome;
-      try {
-        await tx.transaction(async (nested) => {
-          throw new PreviewComplete(await execute(nested, input));
-        });
-        throw new Error("Preview did not roll back");
-      } catch (error) {
-        if (!(error instanceof PreviewComplete)) throw error;
-        outcome = error.outcome;
-      }
-      const expiresAt = new Date(Date.now() + 10 * 60_000);
-      await tx.delete(previews).where(lt(previews.expiresAt, new Date()));
-      if ((await tx.$count(previews, eq(previews.grantId, grantId))) >= 50)
-        reject("Too many pending previews. Try again in ten minutes.");
-      const [preview] = await tx
-        .insert(previews)
-        .values({
-          grantId,
-          changes: input,
-          fingerprint: outcome.fingerprint,
-          expiresAt,
-        })
-        .returning({ previewId: previews.id });
-      return {
-        ...preview,
-        expiresAt,
-        action: input.target.action,
-        before: outcome.before,
-        after: outcome.after,
-        requiresConfirmation: true,
-      };
-    },
-    { isolationLevel: "repeatable read" },
-  );
-}
-
 export async function applyPlan(
   db: Database,
   grantId: string,
@@ -361,29 +304,12 @@ export async function applyPlan(
 ) {
   return db.transaction(
     async (tx) => {
-      const [grant] = await tx
-        .select()
-        .from(mcpGrants)
-        .where(
-          and(eq(mcpGrants.id, grantId), gt(mcpGrants.expiresAt, new Date())),
-        )
-        .for("share");
-      if (!grant?.permissions.includes("plansWrite"))
-        reject("Reconnect with permission to edit services.");
-      const [preview] = await tx
-        .delete(previews)
-        .where(
-          and(
-            eq(previews.id, previewId),
-            eq(previews.grantId, grantId),
-            gt(previews.expiresAt, new Date()),
-          ),
-        )
-        .returning();
-      if (!preview)
-        reject(
-          "Preview expired, already applied, or unavailable. Check the service before previewing again.",
-        );
+      const { grant, preview } = await consumePreview(
+        tx,
+        grantId,
+        previewId,
+        "plansWrite",
+      );
       const input = proposal.parse(preview.changes);
       const { result, fingerprint } = await execute(tx, input);
       if (fingerprint !== preview.fingerprint) reject(stale);

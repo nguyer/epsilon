@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import {
   mcpSettingsInput,
+  validPermissions,
+  writeRequirements,
   mcpPermission,
   type McpSettings,
 } from "@church/planning-model";
@@ -30,7 +32,7 @@ export async function settings(db: Database): Promise<McpSettings> {
     row?.config ?? {
       enabled: !!origin,
       origin,
-      permissions: mcpPermission.options.filter((p) => p !== "plansWrite"),
+      permissions: mcpPermission.options.filter((p) => !writeRequirements[p]),
       accessMinutes: 15,
       refreshDays: 30,
       dynamicRegistration: false,
@@ -47,9 +49,11 @@ export function available(
   return config.permissions.filter((p) =>
     p === "plansWrite"
       ? admin || user.appAccess.includes("plans")
-      : p === "plans" ||
-        (songs &&
-          (p !== "history" || admin || user.appAccess.includes("songs"))),
+      : p === "songsWrite" || p === "chartsWrite"
+        ? admin || user.appAccess.includes("songs")
+        : p === "plans" ||
+          (songs &&
+            (p !== "history" || admin || user.appAccess.includes("songs"))),
   );
 }
 function fail(statusCode: number, message: string): never {
@@ -173,7 +177,10 @@ export function management(app: FastifyInstance, db: Database, auth: Auth) {
     const { name, permissions, days } = z
       .object({
         name: clientName,
-        permissions: z.array(mcpPermission).min(1).max(5),
+        permissions: z
+          .array(mcpPermission)
+          .min(1)
+          .max(mcpPermission.options.length),
         days: z.number().int().min(1).max(365),
       })
       .strict()
@@ -181,7 +188,7 @@ export function management(app: FastifyInstance, db: Database, auth: Auth) {
     if (
       !config.enabled ||
       !config.personalTokens ||
-      (permissions.includes("plansWrite") && !permissions.includes("plans")) ||
+      !validPermissions(permissions) ||
       permissions.some((p) => !available(user, config).includes(p))
     )
       fail(403, "Access denied");

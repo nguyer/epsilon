@@ -7,11 +7,16 @@ import {
 } from "@church/database";
 import { sql, and, eq, gt, isNull, or, lt, exists } from "drizzle-orm";
 import { translate } from "@church/i18n";
-import { mcpLabels, type McpSettings } from "@church/planning-model";
+import {
+  validPermissions,
+  writeRequirements,
+  mcpLabels,
+  type McpSettings,
+} from "@church/planning-model";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { consentStyle } from "./consent-style.js";
-import { scope, scopeInput, writeScope } from "./clients.js";
+import { scopeInput, writeScope, songScope, grantedScopes } from "./clients.js";
 import { available, digest, random, type Auth } from "./management.js";
 
 const escapeHtml = (s: string) =>
@@ -29,7 +34,7 @@ const approved = (db: Database) =>
   );
 
 export const supportedScopes = (config: McpSettings) =>
-  config.permissions.includes("plansWrite") ? [scope, writeScope] : [scope];
+  grantedScopes(config.permissions);
 export async function mcpViewer(
   db: Database,
   config: McpSettings,
@@ -46,8 +51,10 @@ export async function mcpViewer(
       userType: users.userType,
       appAccess: users.appAccess,
       grantId: grants.id,
+      clientId: grants.clientId,
       lastUsed: grants.lastUsedAt,
       allowed: grants.permissions,
+      accessPermissions: grants.accessPermissions,
     })
     .from(grants)
     .innerJoin(users, eq(users.id, grants.userId))
@@ -72,11 +79,17 @@ export async function mcpViewer(
       .update(grants)
       .set({ lastUsedAt: now })
       .where(eq(grants.id, viewer.grantId));
+  const eligible = available(viewer, config);
+  const permissions = eligible.filter(
+    (p) =>
+      viewer.allowed.includes(p) &&
+      (!viewer.accessPermissions || viewer.accessPermissions.includes(p)),
+  );
+  // OAuth clients can request more access. Personal tokens have fixed grants.
   return {
     ...viewer,
-    permissions: available(viewer, config).filter((p) =>
-      viewer.allowed.includes(p),
-    ),
+    permissions,
+    discoverable: viewer.clientId ? eligible : permissions,
   };
 }
 
@@ -152,7 +165,11 @@ export function oauth(
         : null;
     const permissions = user
       ? available(user, config).filter(
-          (p) => p !== "plansWrite" || q.scope?.includes(writeScope),
+          (p) =>
+            !writeRequirements[p] ||
+            q.scope
+              ?.split(" ")
+              .includes(p === "plansWrite" ? writeScope : songScope),
         )
       : [];
     const binding =
@@ -197,7 +214,7 @@ export function oauth(
  ${
    permissions.length
      ? `<p>${t("Choose permissions for this application")}</p>
- <div class="permissions">${permissions.map((p) => '<label><input type="checkbox" data-square-checkbox name="' + p + '" value="yes"' + (p === "plansWrite" ? "" : " checked") + "> " + t(mcpLabels[p]) + "</label>").join("")}</div>
+ <div class="permissions">${permissions.map((p) => '<label><input type="checkbox" data-square-checkbox name="' + p + '" value="yes"' + (writeRequirements[p] ? "" : " checked") + "> " + t(mcpLabels[p]) + "</label>").join("")}</div>
  <p>${escapeHtml(translate(language, "Access lasts up to {days} days, even after sign-out. Revoke it in My Account → Connected applications.", { days: config.refreshDays }))}</p>`
      : `<p>${t("No permissions available.")}</p>`
  }
@@ -240,7 +257,7 @@ export function oauth(
     if (
       body.data.choice === "deny" ||
       !permissions.length ||
-      (permissions.includes("plansWrite") && !permissions.includes("plans"))
+      !validPermissions(permissions)
     )
       url.searchParams.set("error", "access_denied");
     else {
@@ -275,7 +292,6 @@ export function oauth(
     .object({
       client_id: z.string().min(1),
       resource: z.string().optional(),
-      scope: scopeInput.optional(),
     })
     .and(
       z.discriminatedUnion("grant_type", [
@@ -287,6 +303,7 @@ export function oauth(
         }),
         z.object({
           grant_type: z.literal("refresh_token"),
+          scope: scopeInput.optional(),
           refresh_token: z.string().length(43),
         }),
       ]),
@@ -306,15 +323,20 @@ export function oauth(
       now = new Date(),
       seconds = config.accessMinutes * 60;
     // Single-use codes and rotating refresh tokens are consumed atomically across replicas.
+    // The authorization code is bound to the consent form. Only refresh requests
+    // can narrow an access token (RFC 6749 sections 4.1.3 and 6).
+    const requested =
+      data.grant_type === "refresh_token" ? data.scope : undefined;
+    let retained = sql`${grants.permissions}`;
+    if (requested && !requested.includes(writeScope))
+      retained = sql`array_remove(${retained}, 'plansWrite')`;
+    if (requested && !requested.includes(songScope))
+      retained = sql`array_remove(array_remove(${retained}, 'songsWrite'), 'chartsWrite')`;
     const [grant] = await db
       .update(grants)
       .set({
         challenge: null,
-        ...(data.scope === scope
-          ? {
-              permissions: sql`array_remove(${grants.permissions}, 'plansWrite')`,
-            }
-          : {}),
+        accessPermissions: requested ? retained : null,
         accessHash: digest(access),
         refreshHash: digest(refresh),
         accessExpires: new Date(now.getTime() + seconds * 1000),
@@ -342,15 +364,16 @@ export function oauth(
       .returning({
         expiresAt: grants.expiresAt,
         permissions: grants.permissions,
+        accessPermissions: grants.accessPermissions,
       });
     if (!grant) return reply.code(400).send({ error: "invalid_grant" });
     return {
       access_token: access,
       refresh_token: refresh,
       token_type: "Bearer",
-      scope: grant.permissions.includes("plansWrite")
-        ? scope + " " + writeScope
-        : scope,
+      scope: grantedScopes(grant.accessPermissions ?? grant.permissions).join(
+        " ",
+      ),
       expires_in: Math.min(
         seconds,
         Math.ceil((grant.expiresAt.getTime() - now.getTime()) / 1000),

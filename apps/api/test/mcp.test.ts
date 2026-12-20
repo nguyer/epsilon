@@ -11,6 +11,7 @@ import {
   connect,
   slideRecords,
   mcpPlanActivity,
+  mcpSongActivity,
   mcpPlanPreviews,
   libraryTags,
   resources,
@@ -25,6 +26,7 @@ import { buildApp } from "../src/app.js";
 import {
   scope,
   writeScope,
+  songScope,
   parseDocument,
   redirect,
 } from "../src/mcp/clients.js";
@@ -32,7 +34,7 @@ const clientId = "https://chatgpt.com/oauth/client.json",
   callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 
 test(
-  "MCP OAuth, visibility, previews and atomic service edits over Streamable HTTP",
+  "MCP OAuth, visibility, previews and atomic service and song edits over Streamable HTTP",
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
     const origin = "https://church.example",
@@ -131,6 +133,7 @@ test(
       callback = "https://chatgpt.com/connector_platform_oauth_redirect",
       selected = ["plans", "songs", "charts", "history"],
       requestedScope = scope,
+      exchangeScope?: string,
     ) {
       const verifier = "v".repeat(56);
       const query = new URLSearchParams({
@@ -196,6 +199,7 @@ test(
         grant_type: "authorization_code",
         code: location.searchParams.get("code")!,
         code_verifier: verifier,
+        ...(exchangeScope ? { scope: exchangeScope } : {}),
         redirect_uri: callback,
       };
       assert.equal(
@@ -243,6 +247,7 @@ test(
       "get_song",
       "get_song_history",
       "list_services",
+      "list_song_folders",
       "search_songs",
     ]);
     assert.ok(tools.every((t) => t.annotations?.readOnlyHint));
@@ -497,7 +502,7 @@ test(
     const personal = await client(token);
     assert.deepEqual(
       (await personal.listTools()).tools.map((t) => t.name),
-      ["search_songs", "get_song"],
+      ["list_song_folders", "search_songs", "get_song"],
     );
     assert.equal((await manage("GET", "/api/people", token)).statusCode, 401);
     const writable = {
@@ -518,7 +523,30 @@ test(
       (await manage("POST", account, next, editorPat)).statusCode,
       403,
     );
-    assert.equal((await c.listTools()).tools.length, 6);
+    assert.equal((await c.listTools()).tools.length, 10);
+    const limitedAgain = await client((await authorize(next)).access_token);
+    assert.equal((await limitedAgain.listTools()).tools.length, 2);
+    const wire = await app.inject({
+      method: "POST",
+      url: "/mcp",
+      headers: {
+        accept: "application/json, text/event-stream",
+        authorization: "Bearer " + renewed.access_token,
+      },
+      payload: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+    });
+    const descriptor = wire
+      .json()
+      .result.tools.find(
+        (t: { name: string }) => t.name === "preview_service_changes",
+      );
+    assert.deepEqual(descriptor.securitySchemes, [
+      { type: "oauth2", scopes: [scope, writeScope] },
+    ]);
+    assert.deepEqual(
+      descriptor._meta.securitySchemes,
+      descriptor.securitySchemes,
+    );
     const readOnly = await authorize(
       admin,
       clientId,
@@ -560,6 +588,19 @@ test(
     ) => {
       const response = await who.callTool({ name, arguments: args });
       assert.equal(response.isError, true, JSON.stringify(response.content));
+      return response;
+    };
+    const challenge = async (
+      who: Client,
+      name: string,
+      args: Record<string, unknown>,
+      expected: string,
+    ) => {
+      const denied = await deniedTool(who, name, args);
+      const headers = denied._meta?.["mcp/www_authenticate"];
+      assert.ok(Array.isArray(headers));
+      assert.match(headers[0], /error="insufficient_scope"/);
+      assert.ok(headers[0].includes('scope="' + expected + '"'));
     };
     const confirm = (previewId: string) => ({ previewId, confirmed: true });
     const fresh = {
@@ -581,7 +622,7 @@ test(
         },
       ],
     };
-    await deniedTool(c, preview, fresh);
+    await challenge(c, preview, fresh, scope + " " + writeScope);
     const proposed = await run(writer, preview, fresh);
     assert.equal(proposed.after.items[1].songTitle, "Alaba");
     const find = async () =>
@@ -589,6 +630,7 @@ test(
         .items;
     assert.equal((await find()).length, 0);
     const accepted = confirm(proposed.previewId);
+    await challenge(c, apply, accepted, scope + " " + writeScope);
     await deniedTool(another, apply, accepted);
     await deniedTool(writer, apply, { previewId: proposed.previewId });
     await deniedTool(writer, apply, {
@@ -739,6 +781,234 @@ test(
     await manage("PUT", security, admin, update);
     await deniedTool(writer, apply, confirm(blocked.previewId));
     assert.equal((await find()).length, 2);
+    const libraryScope = scope + " " + songScope;
+    const songRights = ["songs", "songsWrite", "charts", "chartsWrite"];
+    const libraryConfig = {
+      ...writable,
+      permissions: [...writable.permissions, "songsWrite", "chartsWrite"],
+    };
+    const songPreview = "preview_song_changes",
+      songApply = "apply_song_changes";
+    const songPat = { ...pat, permissions: songRights };
+    assert.equal(
+      (await manage("POST", account, admin, songPat)).statusCode,
+      403,
+    );
+    assert.equal(
+      (await manage("PUT", security, admin, libraryConfig)).statusCode,
+      200,
+    );
+    assert.equal(
+      (await manage("POST", account, next, songPat)).statusCode,
+      403,
+    );
+    assert.equal(
+      (
+        await manage("POST", account, admin, {
+          ...pat,
+          permissions: ["songs", "chartsWrite"],
+        })
+      ).statusCode,
+      403,
+    );
+    const both = await authorize(
+      admin,
+      clientId,
+      callback,
+      [...songRights, ...editorPermissions],
+      songScope + " " + scope + " " + writeScope,
+      scope,
+    );
+    assert.equal(both.scope, scope + " " + writeScope + " " + songScope);
+    const fullyAuthorized = await client(both.access_token);
+    const fullTools = (await fullyAuthorized.listTools()).tools.map(
+      (t) => t.name,
+    );
+    assert.ok(fullTools.includes(apply) && fullTools.includes(songApply));
+    const narrowed = await exchange({
+      grant_type: "refresh_token",
+      refresh_token: both.refresh_token,
+      scope: libraryScope,
+    });
+    assert.equal(narrowed.json().scope, libraryScope);
+    const narrowedClient = await client(narrowed.json().access_token);
+    const grantedTools = (await narrowedClient.listTools()).tools;
+    assert.ok(grantedTools.some((t) => t.name === songApply));
+    assert.ok(grantedTools.some((t) => t.name === apply));
+    await challenge(narrowedClient, preview, fresh, both.scope);
+    const restored = await exchange({
+      grant_type: "refresh_token",
+      refresh_token: narrowed.json().refresh_token,
+    });
+    assert.equal(restored.json().scope, both.scope);
+    const declinedWrites = await authorize(
+      admin,
+      clientId,
+      callback,
+      ["plans", "songs"],
+      both.scope,
+      both.scope,
+    );
+    assert.equal(declinedWrites.scope, scope);
+    const grantSongs = await authorize(
+      admin,
+      clientId,
+      callback,
+      songRights,
+      libraryScope,
+    );
+    assert.equal(grantSongs.scope, libraryScope);
+    const librarian = await client(grantSongs.access_token);
+    const metadata = await client(
+      (
+        await post(
+          "auth/mcp",
+          { ...pat, permissions: ["songs", "songsWrite"] },
+          admin,
+        )
+      ).token,
+    );
+    const findSongs = async (args: Record<string, unknown>) =>
+      (await run(c, "search_songs", args)).items;
+    assert.equal(
+      (
+        await findSongs({
+          key: "C",
+          hasPdf: true,
+          hasTrack: false,
+          hasStems: false,
+          hasChart: true,
+          scheduledSince: "2025-02-01",
+        })
+      ).length,
+      1,
+    );
+    assert.equal((await findSongs({ key: "G", hasPdf: true })).length, 0);
+    assert.equal(
+      (await findSongs({ notScheduledSince: "2025-02-01" })).length,
+      0,
+    );
+    await deniedTool(metadata, "search_songs", {
+      scheduledSince: "2025-02-01",
+    });
+    assert.equal(
+      (await findSongs({ key: "C", hasDuration: false, hasTempo: false }))
+        .length,
+      1,
+    );
+    assert.equal(
+      (await findSongs({ key: "G", hasPdf: true, hasChart: false })).length,
+      0,
+    );
+    const newSong = {
+      target: { action: "create_song" },
+      details: {
+        title: "Morning Song",
+        author: "Test",
+        newFolderName: "Classics",
+        addTags: ["Joy"],
+      },
+      arrangements: [
+        {
+          name: "Piano",
+          musicalKey: "D",
+          bpm: 105,
+          chart: "[D]Morning",
+          addTags: ["Acoustic"],
+          keyTags: [{ musicalKey: "D", addTags: ["Low"] }],
+        },
+      ],
+    };
+    assert.equal((await c.listTools()).tools.length, 12);
+    await challenge(c, songPreview, newSong, libraryScope);
+    await deniedTool(metadata, songPreview, newSong);
+    await challenge(writer, songPreview, newSong, both.scope);
+    const draft = await run(librarian, songPreview, newSong);
+    assert.equal(draft.after.chartChanges[0].after, "[D]Morning");
+    assert.equal((await findSongs({ query: "Morning Song" })).length, 0);
+    assert.equal((await run(c, "list_song_folders", {})).items.length, 0);
+    await deniedTool(metadata, songApply, confirm(draft.previewId));
+    const addedSong = await run(librarian, songApply, confirm(draft.previewId));
+    await deniedTool(librarian, songApply, confirm(draft.previewId));
+    assert.equal(addedSong.folderName, "Classics");
+    assert.equal(
+      (
+        await findSongs({
+          folderId: addedSong.folderId,
+          tag: "Low",
+          key: "D",
+          minBpm: 104,
+          maxBpm: 110,
+        })
+      )[0].id,
+      addedSong.id,
+    );
+    assert.equal((await findSongs({ minBpm: 106 })).length, 0);
+    const arrangementId = addedSong.arrangements[0].id;
+    const targetSong = {
+      action: "update_song",
+      songId: addedSong.id,
+      version: addedSong.version,
+    };
+    const patchSong = {
+      target: targetSong,
+      details: { folderId: null, removeTags: ["joy"], author: "Changed" },
+      arrangements: [
+        { arrangementId, durationSeconds: 245 },
+        { name: "Band", musicalKey: "E" },
+      ],
+    };
+    await deniedTool(librarian, songPreview, {
+      ...patchSong,
+      arrangements: [{ arrangementId: a.id, name: "Wrong song" }],
+    });
+    const updateDraft = await run(metadata, songPreview, patchSong);
+    assert.ok(!JSON.stringify(updateDraft).includes("[D]Morning"));
+    const editChart = {
+      target: targetSong,
+      details: {},
+      arrangements: [{ arrangementId, chart: "[D]Changed" }],
+    };
+    const pendingChart = await run(librarian, songPreview, editChart);
+    const updated = await run(
+      metadata,
+      songApply,
+      confirm(updateDraft.previewId),
+    );
+    assert.equal(updated.folderId, null);
+    assert.deepEqual(updated.tags, []);
+    assert.equal(updated.arrangements.length, 2);
+    assert.equal(
+      (await run(librarian, "get_chord_chart", { arrangementId })).chart,
+      "[D]Morning",
+    );
+    await deniedTool(librarian, songApply, confirm(pendingChart.previewId));
+    await deniedTool(librarian, songPreview, editChart);
+    editChart.target.version = updated.version;
+    const chartDraft = await run(librarian, songPreview, editChart);
+    assert.equal(chartDraft.after.chartChanges[0].before, "[D]Morning");
+    await manage("PUT", security, admin, {
+      ...libraryConfig,
+      permissions: libraryConfig.permissions.filter(
+        (p: string) => p !== "chartsWrite",
+      ),
+    });
+    await deniedTool(librarian, songApply, confirm(chartDraft.previewId));
+    await manage("PUT", security, admin, libraryConfig);
+    await run(librarian, songApply, confirm(chartDraft.previewId));
+    assert.equal(
+      (await run(librarian, "get_chord_chart", { arrangementId })).chart,
+      "[D]Changed",
+    );
+    assert.equal((await db.select().from(mcpSongActivity)).length, 3);
+    const basics = await run(metadata, songPreview, {
+      target: { action: "create_song" },
+      details: { title: "Basic" },
+      arrangements: [],
+    });
+    assert.equal(basics.after.arrangements[0].name, "Default");
+    await manage("PUT", security, admin, update);
+    await deniedTool(metadata, songApply, confirm(basics.previewId));
     const reg = (uri: string) =>
       app.inject({
         method: "POST",
@@ -760,10 +1030,8 @@ test(
     assert.equal(manual.approved, true);
     const restricted = await authorize(admin, manual.id, uri, ["plans"]);
     const desktop = await client(restricted.access_token);
-    assert.deepEqual(
-      (await desktop.listTools()).tools.map((t) => t.name),
-      ["list_services", "get_service"],
-    );
+    assert.equal((await desktop.listTools()).tools.length, 7);
+    await challenge(desktop, "get_song", { songId: song.id }, scope);
     await manage("DELETE", security + "/clients", admin, { id: manual.id });
     assert.equal((await probe(restricted.access_token)).statusCode, 401);
     const registered = await reg(uri);
@@ -790,7 +1058,7 @@ test(
       400,
     );
     const dynamicClient = await client(dynamic.access_token);
-    assert.equal((await dynamicClient.listTools()).tools.length, 6);
+    assert.equal((await dynamicClient.listTools()).tools.length, 7);
     await approve(false);
     assert.equal((await probe(dynamic.access_token)).statusCode, 401);
     await manage("PUT", security, admin, { ...update, permissions: ["plans"] });

@@ -2,9 +2,13 @@
 
 εpsilon can serve Plans and Songs through Streamable HTTP at `/mcp`. The integration is off by default. It runs in the API process and requires no OpenAI API key. A user approves access to their own account in a browser. The connected client receives the data returned by the tools it calls. That can include service notes and copyrighted chart text. Review your church’s privacy and licensing requirements before enabling it.
 
+## Tool discovery and consent
+
+OAuth clients can discover every tool enabled for the account by its app access and the server’s MCP settings. A read-only connection can therefore list editing tools. Each call still requires the corresponding grant. If permission is missing, εpsilon returns an `insufficient_scope` challenge before running the tool. Clients can use this to request consent. If the client caches its tool list, refresh it after changing the server settings. Personal tokens only list tools they already have permission to run.
+
 ## Enable on a test instance
 
-1. Apply migrations through `0058_mcp_plan_changes` before starting the new API. The Compose migration service runs before the app starts. For development, follow [local development](development.md) and run `pnpm db:migrate`.
+1. Apply migrations through `0060_mcp_access_permissions` before starting the new API. The Compose migration service runs before the app starts. For development, follow [local development](development.md) and run `pnpm db:migrate`.
 2. As an administrator, open **System settings → Security → MCP integration**. Enable MCP, enter the HTTPS origin shared by the UI and API (for example `https://epsilon.example.org`), choose the maximum permissions and save. Copy the MCP endpoint. The settings take effect across replicas without restarting them.
    Before the first settings save, `MCP_PUBLIC_ORIGIN` (Helm `mcpPublicOrigin`) bootstraps an enabled integration if set. Saved database settings take precedence afterward, including when disabled.
 3. Route `/mcp`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, and `/oauth/*` to the same backend. Forward authorization headers and preserve redirects. With Vite, route these paths to the API directly. Do not cache OAuth or MCP responses. Use HTTPS for sign-in and enable secure session cookies on HTTPS deployments.
@@ -23,7 +27,7 @@ Expect the configured resource and issuer, then a 401 response with a Bearer cha
 
 On [ChatGPT web with custom MCP support](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt), add a custom MCP server using `https://epsilon.example.org/mcp`. Choose OAuth with Client ID Metadata Documents (CIMD) and public client authentication (`none`) if prompted. No shared secret is required. εpsilon comes with the [ChatGPT client identity](https://chatgpt.com/oauth/client.json) and its stable callback `https://chatgpt.com/connector_platform_oauth_redirect`. An administrator can disable this client.
 
-When prompted, sign in to εpsilon in the same browser. If the authorization page opens without your session, sign in in the separate tab and click **Continue** on the authorization page. Check the displayed username, client and callback. Select the permissions to share and choose **Allow read access**.
+When prompted, sign in to εpsilon in the same browser. If the authorization page opens without your session, sign in in the separate tab and click **Continue** on the authorization page. Check the displayed username, client and callback. Select the permissions to share and choose **Allow access**.
 
 Try asking ChatGPT to do the following.
 
@@ -51,18 +55,19 @@ Disabling MCP pauses access. Disabling a client or removing it revokes its conne
 
 ## Tools and permissions
 
-| Tool               | What it returns                                                                                                                                                                                                   |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_services`    | Visible services by date, name and type. Defaults to today and later in the server time zone. Set `from` and `to` for inclusive date ranges, `templates` for templates or `includeArchived` for archived entries. |
-| `get_service`      | One visible plan or template with ordered items, notes, keys, durations and overall staffing status.                                                                                                              |
-| `search_songs`     | Active songs by title, author or CCLI number. Optional tag and literal ChordPro text filters.                                                                                                                     |
-| `get_song`         | Arrangements, keys, tempo, durations, tags and resource metadata. No downloads or storage paths.                                                                                                                  |
-| `get_chord_chart`  | ChordPro source by arrangement ID, 12,000 characters per page.                                                                                                                                                    |
-| `get_song_history` | Visible scheduling history through today, including archived services, ten uses per page.                                                                                                                         |
+| Tool                | What it returns                                                                                                                                                                                                   |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_services`     | Visible services by date, name and type. Defaults to today and later in the server time zone. Set `from` and `to` for inclusive date ranges, `templates` for templates or `includeArchived` for archived entries. |
+| `get_service`       | One visible plan or template with ordered items, notes, keys, durations and overall staffing status.                                                                                                              |
+| `list_song_folders` | Library folder names and IDs, optionally filtered by name.                                                                                                                                                        |
+| `search_songs`      | Active songs by title, author or CCLI number. Filter by tags, folder, key, tempo, available or missing resources, scheduling history and literal ChordPro text.                                                   |
+| `get_song`          | Version, folder, arrangements, keys, tempo, durations, tags and resource metadata. No downloads or storage paths.                                                                                                 |
+| `get_chord_chart`   | ChordPro source by arrangement ID, 12,000 characters per page.                                                                                                                                                    |
+| `get_song_history`  | Visible scheduling history through today, including archived services, ten uses per page.                                                                                                                         |
 
 List and search tools return up to 25 records per page. Page numbering starts at 1. Plans follows scheduled-service visibility. Plans editors and administrators can see all services and templates. The library tools follow the API’s song read access (Songs, Plans, Charts, Slides or Admin). Scheduling history additionally requires Songs or Admin and respects Plans visibility.
 
-Each request is limited by the connection's grant, current server policy and current account access. The authorization code expires in one minute. Access tokens default to 15 minutes (1–1,440 minutes). Refresh tokens rotate on use. The connection lifetime defaults to 30 days (1–365 days) and is set at authorization. The database stores hashes of credential secrets.
+Each request is limited by the connection's grant, current server policy and current account access. The authorization code expires in one minute. Access tokens default to 15 minutes (1–1,440 minutes). Refresh tokens rotate on use. The initial token uses the permissions selected at authorization. An explicit narrower scope on refresh limits only the resulting access token. A later refresh without a scope uses the original grant. The connection lifetime defaults to 30 days (1–365 days) and is set at authorization. The database stores hashes of credential secrets.
 
 ## Optional service editing
 
@@ -108,6 +113,47 @@ Show the user the returned before and after plans. Wait for explicit approval, t
 Previews expire after ten minutes and are bound to one connection. Up to 50 pending previews per connection are allowed. Expired previews are cleaned up on subsequent previews. Changes to the source plan or copied content can invalidate a preview. Check the current plan and request fresh approval after a conflict. If a response is lost, check the service before submitting a new proposal.
 
 PostgreSQL stores the preview across replicas. Applying consumes the preview, saves all edits and records the user ID, application, service ID, revision, time and operation names in `mcp_plan_activity` in one transaction. This permission does not authorize editing the song library, managing people or controlling live slides.
+
+## Song library
+
+With **Songs and resource details**, use `list_song_folders`, `search_songs` and `get_song`. For example, ask “Find songs in D with stems but no PDF, between 90 and 120 BPM, that we haven't scheduled since January 1.”
+
+- Use `folderId: null` for the library root. Omit the filter to search all folders.
+- Combine `key`, `minBpm`, `maxBpm`, `hasTempo`, `hasDuration`, `hasChart`, `hasTrack` (practice track), `hasStems` and `hasPdf` on one arrangement. Set a flag to false to find missing resources. The key matches a chart key or a resource key. With a key selected, file flags check only that key.
+- `scheduledSince` and `notScheduledSince` take inclusive ISO dates and require **Song scheduling history**. They check all visible scheduled services on or after the date, including future and archived services. `chartText` requires **ChordPro charts**.
+
+### Optional song editing
+
+Only administrators and users with Songs app access can edit the library. Existing grants stay unchanged.
+
+1. In **System settings → Security → MCP integration**, enable **Songs and resource details** and **Create and edit songs and arrangements**. To allow chart replacements, also enable **ChordPro charts** and **Edit ChordPro charts**.
+2. Reconnect with `epsilon.read epsilon.songs.write` and select the intended permissions. Include `epsilon.plans.write` to keep service editing on the same connection. Alternatively, create a personal token with the selected permissions.
+3. Call `preview_song_changes` for one song. Review the before and after data with the user, including any `chartChanges`. After explicit approval call `apply_song_changes` with the returned `previewId` and `confirmed: true`. The same ten-minute expiration, connection binding and single-use rules apply as for Plans.
+
+```json
+{
+  "target": { "action": "create_song" },
+  "details": {
+    "title": "Morning Song",
+    "newFolderName": "Morning worship",
+    "addTags": ["Opening"]
+  },
+  "arrangements": [
+    {
+      "name": "Acoustic",
+      "musicalKey": "D",
+      "bpm": 105,
+      "keyTags": [{ "musicalKey": "E", "addTags": ["Preferred"] }]
+    }
+  ]
+}
+```
+
+Use `details.folderId` to move into an existing folder or set it to null to return to the root. Use `addTags` and `removeTags` on the song, arrangement or key. Creation with an empty arrangements array adds Default in G.
+
+To edit, use `target.action` of `update_song` and provide `songId` and the current `version` from `get_song` in the target. Include `arrangementId` for each existing arrangement you want to change. Omit the ID to add an arrangement with a name and key. Omitted fields are preserved. Read every page of `get_chord_chart` before sending the complete replacement in `chart`. An empty string clears it. If the song changes, read it again and request fresh approval.
+
+Successful edits record the user, application, song, operation names and timestamp in `mcp_song_activity`. The tools do not delete songs, delete arrangements, upload files or rename shared tags across the library.
 
 ## Local verification
 

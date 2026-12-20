@@ -350,6 +350,8 @@ export const mcpGrants = pgTable(
     name: text().notNull(),
     redirectUri: text("redirect_uri"),
     permissions: text().array().notNull(),
+    // A narrower refresh applies to this access token only.
+    accessPermissions: text("access_permissions").array(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -389,6 +391,18 @@ export const mcpPlanActivity = pgTable("mcp_plan_activity", {
   application: text().notNull(),
   serviceId: uuid("service_id").notNull(),
   revision: integer().notNull(),
+  operations: text().array().notNull(),
+  appliedAt: timestamp("applied_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+export const mcpSongActivity = pgTable("mcp_song_activity", {
+  previewId: uuid("preview_id").primaryKey(),
+  userId: uuid("user_id").notNull(),
+  clientId: text("client_id"),
+  application: text().notNull(),
+  songId: uuid("song_id").notNull(),
+
   operations: text().array().notNull(),
   appliedAt: timestamp("applied_at", { withTimezone: true })
     .notNull()

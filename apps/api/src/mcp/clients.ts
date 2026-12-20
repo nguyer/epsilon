@@ -9,11 +9,25 @@ import { randomUUID } from "node:crypto";
 
 export const scope = "epsilon.read";
 export const writeScope = "epsilon.plans.write";
-export const scopeInput = z.enum([
-  scope,
-  scope + " " + writeScope,
-  writeScope + " " + scope,
-]);
+export const songScope = "epsilon.songs.write";
+export const scopeInput = z
+  .string()
+  .max(128)
+  .refine((value) => {
+    const parts = value.split(" ");
+    return (
+      parts.includes(scope) &&
+      new Set(parts).size === parts.length &&
+      parts.every((p) => [scope, writeScope, songScope].includes(p))
+    );
+  });
+export function grantedScopes(permissions: string[]) {
+  return [
+    scope,
+    ...(permissions.includes("plansWrite") ? [writeScope] : []),
+    ...(permissions.includes("songsWrite") ? [songScope] : []),
+  ];
+}
 export const clientName = z
   .string()
   .trim()

@@ -1,4 +1,4 @@
-import type { McpPermission } from "@church/planning-model";
+import { mcpLabels, type McpPermission } from "@church/planning-model";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
@@ -10,13 +10,14 @@ import {
   isNull,
   or,
   sql,
-  inArray,
   type SQLWrapper,
 } from "drizzle-orm";
 import {
   songs,
   arrangements,
   resources,
+  songFolders,
+  serviceItems,
   libraryTags,
   services,
   serviceTypes,
@@ -30,9 +31,12 @@ import {
   effectiveTimeZone,
   getServerLocation,
 } from "../modules/server-location.js";
-import { applyInput, applyPlan, previewPlan, proposal } from "./plans.js";
+import { musicalKeyInput } from "@church/music-model";
+import { applyInput } from "./previews.js";
+import { songDetail, previewSong, applySong, songProposal } from "./songs.js";
+import { applyPlan, previewPlan, proposal } from "./plans.js";
 import { RequestError } from "../modules/planning.js";
-import { scope, writeScope } from "./clients.js";
+import { grantedScopes } from "./clients.js";
 import type { mcpViewer } from "./oauth.js";
 
 type Viewer = NonNullable<Awaited<ReturnType<typeof mcpViewer>>>;
@@ -48,8 +52,7 @@ function pageOf<T>(rows: T[], page: number) {
   };
 }
 const active = and(isNull(songs.deletedAt), isNull(arrangements.deletedAt));
-const authInfo = { securitySchemes: [{ type: "oauth2", scopes: [scope] }] };
-export function tools(db: Database, viewer: Viewer) {
+export function tools(db: Database, viewer: Viewer, origin: string) {
   const server = new McpServer(
     { name: "epsilon", version: "1.0.0" },
     {
@@ -63,10 +66,12 @@ export function tools(db: Database, viewer: Viewer) {
     description: string,
     shape: S,
     run: (args: z.output<z.ZodObject<S>>) => Promise<object | undefined>,
+    additional?: (args: z.output<z.ZodObject<S>>) => McpPermission[],
   ) {
-    if (!viewer.permissions.includes(permission)) return;
-    const writes = permission === "plansWrite";
-    const applies = name === "apply_service_changes";
+    if (!viewer.discoverable.includes(permission)) return;
+    const writes = permission === "plansWrite" || permission === "songsWrite";
+    const applies =
+      name === "apply_service_changes" || name === "apply_song_changes";
     const inputSchema = z.object(shape).strict();
     server.registerTool<z.ZodRawShape, typeof inputSchema>(
       name,
@@ -79,17 +84,41 @@ export function tools(db: Database, viewer: Viewer) {
           idempotentHint: !writes,
           openWorldHint: false,
         },
-        _meta: writes
-          ? {
-              securitySchemes: [
-                { type: "oauth2", scopes: [scope, writeScope] },
-              ],
-            }
-          : authInfo,
+        _meta: {
+          securitySchemes: [
+            { type: "oauth2", scopes: grantedScopes([permission]) },
+          ],
+        },
       },
       async (args) => {
         try {
-          const data = await run(args as z.output<typeof inputSchema>);
+          const input = args as z.output<typeof inputSchema>;
+          const required = [permission, ...(additional?.(input) ?? [])];
+          const missing = required.find((p) => !viewer.permissions.includes(p));
+          if (missing) {
+            const scopes = grantedScopes([
+              ...viewer.permissions,
+              ...required,
+            ]).join(" ");
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text" as const,
+                  text:
+                    "Reconnect εpsilon and allow “" +
+                    mcpLabels[missing] +
+                    "” before retrying.",
+                },
+              ],
+              _meta: {
+                "mcp/www_authenticate": [
+                  `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${scopes}", error="insufficient_scope", error_description="Additional permission required for this tool"`,
+                ],
+              },
+            };
+          }
+          const data = await run(input);
           if (data) {
             const text = JSON.stringify(data);
             return {
@@ -108,8 +137,8 @@ export function tools(db: Database, viewer: Viewer) {
                       .map((i) => i.path.join(".") + " " + i.message)
                       .join(", ")
                   : [cause.code, cause.cause?.code].includes("40001")
-                    ? "The service changed concurrently. Reload and preview again."
-                    : "Unable to complete planning changes. Check the current plan and preview again.";
+                    ? "The record changed concurrently. Reload and preview again."
+                    : "Unable to complete changes. Check the current record and preview again.";
             return {
               isError: true,
               content: [{ type: "text" as const, text }],
@@ -206,15 +235,95 @@ export function tools(db: Database, viewer: Viewer) {
 
   tool(
     "songs",
+    "list_song_folders",
+    "List song folders by name. Use folder IDs for search or moving songs.",
+    { ...paging, query: search },
+    async ({ page, query }) =>
+      pageOf(
+        await db
+          .select()
+          .from(songFolders)
+          .where(query ? contains(songFolders.name, query) : undefined)
+          .orderBy(songFolders.name, songFolders.id)
+          .limit(pageSize + 1)
+          .offset((page - 1) * pageSize),
+        page,
+      ),
+  );
+  const history = viewer.permissions.includes("history");
+  const tempo = z.number().int().min(20).max(300).optional();
+  tool(
+    "songs",
     "search_songs",
-    "Search active songs by title, author or CCLI number. Optionally match tags at any level and search ChordPro source text. Filters combine.",
+    "Search active songs by title, author or CCLI number. Tag matches at any level. Key, tempo, chart and file filters must match one arrangement. Key matches the chart key or keyed resources. File flags apply to that key. Use false to find missing resources. Scheduling filters use visible non-template services, including archived services.",
     {
       ...paging,
       query: search,
       tag: search,
-      ...(viewer.permissions.includes("charts") ? { chartText: search } : {}),
+      folderId: z.uuid().nullable().optional().describe("null means root"),
+      key: musicalKeyInput.optional(),
+      minBpm: tempo,
+      maxBpm: tempo,
+      hasTempo: z.boolean().optional(),
+      hasDuration: z.boolean().optional(),
+      hasPdf: z.boolean().optional(),
+      hasTrack: z.boolean().optional().describe("Uploaded practice track"),
+      hasStems: z.boolean().optional(),
+      hasChart: z.boolean().optional(),
+      ...(viewer.discoverable.includes("history")
+        ? {
+            scheduledSince: z.iso.date().optional(),
+            notScheduledSince: z.iso.date().optional(),
+          }
+        : {}),
+      ...(viewer.discoverable.includes("charts") ? { chartText: search } : {}),
     },
-    async ({ query, tag, chartText, page }) => {
+    async ({
+      query,
+      tag,
+      chartText,
+      page,
+      folderId,
+      key,
+      minBpm,
+      maxBpm,
+      hasTempo,
+      hasDuration,
+      hasPdf,
+      hasTrack,
+      hasStems,
+      hasChart,
+      scheduledSince,
+      notScheduledSince,
+    }) => {
+      const file = (kind?: string) =>
+        sql`exists(select 1 from ${resources} where ${and(eq(resources.arrangementId, arrangements.id), isNull(resources.deletedAt), kind ? eq(resources.kind, kind) : undefined, key ? eq(resources.musicalKey, key) : undefined)})`;
+      const flag = (
+        value: boolean | undefined,
+        condition: ReturnType<typeof sql>,
+      ) =>
+        value === undefined
+          ? undefined
+          : value
+            ? condition
+            : sql`not (${condition})`;
+      const match = and(
+        key ? or(eq(arrangements.musicalKey, key), file()) : undefined,
+        minBpm ? gte(arrangements.bpm, minBpm) : undefined,
+        maxBpm ? lte(arrangements.bpm, maxBpm) : undefined,
+        flag(hasTempo, sql`${arrangements.bpm} is not null`),
+        flag(hasDuration, sql`coalesce(${arrangements.durationSeconds},0)>0`),
+        flag(hasPdf, file("pdf")),
+        flag(hasTrack, file("practice")),
+        flag(hasStems, file("stem")),
+        flag(hasChart, sql`btrim(${arrangements.chart}) <> ''`),
+        viewer.permissions.includes("charts") && typeof chartText === "string"
+          ? contains(arrangements.chart, chartText)
+          : undefined,
+      );
+      const scheduled = (date: string) =>
+        sql`exists(select 1 from ${arrangements} join ${serviceItems} on ${serviceItems.arrangementId}=${arrangements.id} join ${services} on ${services.id}=${serviceItems.serviceId} where ${and(eq(arrangements.songId, songs.id), eq(services.isTemplate, false), gte(services.serviceDate, date), visible)})`;
+
       const rows = await db
         .select({
           id: songs.id,
@@ -236,9 +345,19 @@ export function tools(db: Database, viewer: Viewer) {
             tag
               ? sql`exists (select 1 from ${libraryTags} left join ${arrangements} on ${arrangements.id}=${libraryTags.arrangementId} where ${libraryTags.songId}=${songs.id} and ${arrangements.deletedAt} is null and ${contains(libraryTags.name, tag)})`
               : undefined,
-            viewer.permissions.includes("charts") &&
-              typeof chartText === "string"
-              ? sql`exists (select 1 from ${arrangements} where ${arrangements.songId}=${songs.id} and ${arrangements.deletedAt} is null and ${contains(arrangements.chart, chartText)})`
+            folderId === null
+              ? isNull(songs.folderId)
+              : folderId
+                ? eq(songs.folderId, folderId)
+                : undefined,
+            match
+              ? sql`exists (select 1 from ${arrangements} where ${arrangements.songId}=${songs.id} and ${arrangements.deletedAt} is null and ${match})`
+              : undefined,
+            history && typeof scheduledSince === "string"
+              ? scheduled(scheduledSince)
+              : undefined,
+            history && typeof notScheduledSince === "string"
+              ? sql`not ${scheduled(notScheduledSince)}`
               : undefined,
           ),
         )
@@ -247,75 +366,24 @@ export function tools(db: Database, viewer: Viewer) {
         .offset((page - 1) * pageSize);
       return pageOf(rows, page);
     },
+    ({ chartText, scheduledSince, notScheduledSince }) => {
+      const extra: McpPermission[] = [];
+      if (chartText !== undefined) extra.push("charts");
+      if (scheduledSince !== undefined || notScheduledSince !== undefined)
+        extra.push("history");
+      return extra;
+    },
   );
   tool(
     "songs",
     "get_song",
-    "Read a song's active arrangements, keys, tags, tempo, durations and available resources by key. Returns metadata only.",
+    "Read song version, folder, active arrangements, keys, tags, tempo, durations and resources by key. Pass version unchanged to preview_song_changes. Returns metadata only.",
     { songId: z.uuid() },
-    async ({ songId }) => {
-      const [song] = await db
-        .select({
-          id: songs.id,
-          title: songs.title,
-          author: songs.author,
-          ccli: songs.ccli,
-        })
-        .from(songs)
-        .where(and(eq(songs.id, songId), isNull(songs.deletedAt)));
-      if (!song) return;
-      const versions = await db
-        .select({
-          id: arrangements.id,
-          name: arrangements.name,
-          key: arrangements.musicalKey,
-          bpm: arrangements.bpm,
-          timeSignature: arrangements.timeSignature,
-          durationSeconds: arrangements.durationSeconds,
-          hasChart: sql<boolean>`${arrangements.chart} <> ''`,
-        })
-        .from(arrangements)
-        .where(
-          and(eq(arrangements.songId, songId), isNull(arrangements.deletedAt)),
-        )
-        .orderBy(asc(arrangements.name), asc(arrangements.id));
-      const files = await db
-        .select({
-          arrangementId: resources.arrangementId,
-          name: resources.name,
-          kind: resources.kind,
-          key: resources.musicalKey,
-          part: resources.part,
-        })
-        .from(resources)
-        .where(
-          and(
-            inArray(
-              resources.arrangementId,
-              versions.map((a) => a.id),
-            ),
-            isNull(resources.deletedAt),
-          ),
-        )
-        .orderBy(asc(resources.name));
-      const tags = await db
-        .select({
-          arrangementId: libraryTags.arrangementId,
-          name: libraryTags.name,
-          key: libraryTags.musicalKey,
-        })
-        .from(libraryTags)
-        .where(eq(libraryTags.songId, songId));
-      return {
-        ...song,
-        tags: tags.filter((t) => !t.arrangementId).map((t) => t.name),
-        arrangements: versions.map((a) => ({
-          ...a,
-          tags: tags.filter((t) => t.arrangementId === a.id),
-          resources: files.filter((f) => f.arrangementId === a.id),
-        })),
-      };
-    },
+    async ({ songId }) =>
+      db.transaction((tx) => songDetail(tx, songId), {
+        isolationLevel: "repeatable read",
+        accessMode: "read only",
+      }),
   );
   tool(
     "charts",
@@ -375,6 +443,31 @@ export function tools(db: Database, viewer: Viewer) {
     "Apply a specific preview once, ONLY after the user explicitly confirms that exact preview. May remove service items. On conflict, reload and request a new approval.",
     applyInput.shape,
     async (input) => applyPlan(db, viewer.grantId, input.previewId),
+  );
+  const chartsEligible = viewer.discoverable.includes("chartsWrite");
+  const chartsAllowed = viewer.permissions.includes("chartsWrite");
+  tool(
+    "songsWrite",
+    "preview_song_changes",
+    "Preview a new or changed song. Use get_song for version and arrangement IDs. Supply only changed fields. For creation provide details.title and optionally arrangements (first defaults to Default in G). New arrangements require name and musicalKey. Tags can be added or removed at song, arrangement, or key level. " +
+      (chartsEligible
+        ? "Read the complete ChordPro chart before replacing it."
+        : "Chart editing is disabled.") +
+      " Show changes and ask for explicit approval before applying.",
+    songProposal.shape,
+    async (input) => previewSong(db, viewer.grantId, input, chartsAllowed),
+    ({ arrangements }) =>
+      chartsEligible && arrangements.some((a) => a.chart !== undefined)
+        ? ["chartsWrite"]
+        : [],
+  );
+  tool(
+    "songsWrite",
+    "apply_song_changes",
+    "Apply an exact song preview once, only after explicit user confirmation. Can replace existing charts. Reload and preview again on conflict.",
+    applyInput.shape,
+    async (input) =>
+      applySong(db, viewer.grantId, input.previewId, chartsAllowed),
   );
   return server;
 }

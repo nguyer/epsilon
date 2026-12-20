@@ -83,69 +83,12 @@ export function libraryTagRoutes(app: FastifyInstance, db: Database) {
           target: { arrangementId, musicalKey },
           name,
         } = input.parse(req.body);
-        const normalizedName = name.toLowerCase();
-        const scope = and(
-          eq(libraryTags.songId, songId),
-          arrangementId
-            ? eq(libraryTags.arrangementId, arrangementId)
-            : isNull(libraryTags.arrangementId),
-          musicalKey
-            ? eq(libraryTags.musicalKey, musicalKey)
-            : isNull(libraryTags.musicalKey),
+        const names = await db.transaction((tx) =>
+          changeLibraryTag(tx, songId, method, {
+            name,
+            target: { arrangementId, musicalKey },
+          }),
         );
-        const names = await db.transaction(async (tx) => {
-          const [song] = await tx
-            .select({ id: songs.id })
-            .from(songs)
-            .where(and(eq(songs.id, songId), isNull(songs.deletedAt)))
-            .for("share");
-          if (!song) return null;
-          if (arrangementId) {
-            const [arrangement] = await tx
-              .select({ id: arrangements.id })
-              .from(arrangements)
-              .where(
-                and(
-                  eq(arrangements.id, arrangementId),
-                  eq(arrangements.songId, songId),
-                  isNull(arrangements.deletedAt),
-                ),
-              )
-              .for("share");
-            if (!arrangement) return null;
-          }
-          await lockTagNames(tx, normalizedName);
-          if (method === "DELETE") {
-            await tx
-              .delete(libraryTags)
-              .where(
-                and(scope, eq(libraryTags.normalizedName, normalizedName)),
-              );
-          } else {
-            const [existing] = await tx
-              .select(libraryTagFields)
-              .from(libraryTags)
-              .where(eq(libraryTags.normalizedName, normalizedName))
-              .orderBy(asc(libraryTags.name))
-              .limit(1);
-            await tx
-              .insert(libraryTags)
-              .values({
-                songId,
-                arrangementId,
-                musicalKey,
-                normalizedName,
-                name: existing?.name ?? name,
-                color: existing?.color ?? null,
-              })
-              .onConflictDoNothing();
-          }
-          return tx
-            .select(libraryTagFields)
-            .from(libraryTags)
-            .where(scope)
-            .orderBy(asc(libraryTags.normalizedName));
-        });
         return (
           names ??
           reply.code(404).send({
@@ -155,4 +98,72 @@ export function libraryTagRoutes(app: FastifyInstance, db: Database) {
       },
     });
   }
+}
+
+export async function changeLibraryTag(
+  tx: Tx,
+  songId: string,
+  method: "POST" | "DELETE",
+  { name, target: { arrangementId, musicalKey } }: z.infer<typeof input>,
+) {
+  const normalizedName = name.toLowerCase();
+  const scope = and(
+    eq(libraryTags.songId, songId),
+    arrangementId
+      ? eq(libraryTags.arrangementId, arrangementId)
+      : isNull(libraryTags.arrangementId),
+    musicalKey
+      ? eq(libraryTags.musicalKey, musicalKey)
+      : isNull(libraryTags.musicalKey),
+  );
+
+  const [song] = await tx
+    .select({ id: songs.id })
+    .from(songs)
+    .where(and(eq(songs.id, songId), isNull(songs.deletedAt)))
+    .for("share");
+  if (!song) return null;
+  if (arrangementId) {
+    const [arrangement] = await tx
+      .select({ id: arrangements.id })
+      .from(arrangements)
+      .where(
+        and(
+          eq(arrangements.id, arrangementId),
+          eq(arrangements.songId, songId),
+          isNull(arrangements.deletedAt),
+        ),
+      )
+      .for("share");
+    if (!arrangement) return null;
+  }
+  await lockTagNames(tx, normalizedName);
+  if (method === "DELETE") {
+    await tx
+      .delete(libraryTags)
+      .where(and(scope, eq(libraryTags.normalizedName, normalizedName)));
+  } else {
+    const [existing] = await tx
+      .select(libraryTagFields)
+      .from(libraryTags)
+      .where(eq(libraryTags.normalizedName, normalizedName))
+      .orderBy(asc(libraryTags.name))
+      .limit(1);
+    await tx
+      .insert(libraryTags)
+      .values({
+        songId,
+        arrangementId,
+        musicalKey,
+        normalizedName,
+        name: existing?.name ?? name,
+        color: existing?.color ?? null,
+      })
+      .onConflictDoNothing();
+  }
+  return tx
+    .select(libraryTagFields)
+    .from(libraryTags)
+    .where(scope)
+    .orderBy(asc(libraryTags.normalizedName));
 }

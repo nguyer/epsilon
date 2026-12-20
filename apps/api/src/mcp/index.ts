@@ -44,7 +44,7 @@ export function registerMcp(
     app.get("/mcp", async (_, reply) =>
       reply.header("Allow", "POST").code(405).send(),
     );
-    app.post("/mcp", { bodyLimit: 65536 }, async (req, reply) => {
+    app.post("/mcp", { bodyLimit: 1024 * 1024 }, async (req, reply) => {
       const current = config(req),
         origin = current.origin,
         resource = origin + "/mcp";
@@ -55,9 +55,9 @@ export function registerMcp(
           .header("WWW-Authenticate", challenge)
           .code(401)
           .send({ error: "invalid_token" });
-      if (!viewer.permissions.length)
+      if (!viewer.discoverable.length)
         return reply.code(403).send({ error: "insufficient_scope" });
-      const server = tools(db, viewer);
+      const server = tools(db, viewer, origin);
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -75,6 +75,20 @@ export function registerMcp(
         );
         const contentType = response.headers.get("content-type");
         if (contentType) reply.type(contentType);
+        // The SDK serializes extension fields only inside _meta. ChatGPT
+        // also reads securitySchemes directly on each tool descriptor.
+        if (
+          response.ok &&
+          (req.body as { method?: string } | null)?.method === "tools/list" &&
+          contentType?.includes("application/json")
+        ) {
+          const message = await response.json();
+          for (const tool of message.result?.tools ?? []) {
+            if (tool._meta?.securitySchemes)
+              tool.securitySchemes = tool._meta.securitySchemes;
+          }
+          return reply.code(response.status).send(message);
+        }
         return reply.code(response.status).send(await response.text());
       } finally {
         await server.close();
