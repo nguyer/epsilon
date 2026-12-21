@@ -18,11 +18,13 @@
     "test:helm": "node scripts/test-helm.mjs",
     "build:runtime": "node scripts/build-runtime.mjs",
     "build:web": "pnpm --filter @church/admin exec vite build",
+    "docs:build": "node scripts/docs.mjs",
     "test:packaging": "node --test scripts/packaging.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "esbuild": "^0.25.12",
+    "marked": "15.0.12",
     "prettier": "^3.6.0",
     "tsx": "^4.20.0",
     "turbo": "^2.5.0",

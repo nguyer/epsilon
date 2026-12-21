@@ -235,7 +235,7 @@ export function oauth(
     return reply
       .type("text/html; charset=utf-8")
       .headers({
-        "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${destination}; frame-ancestors 'none'; base-uri 'none'`,
+        "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self' ${destination}; frame-ancestors 'none'; base-uri 'none'`,
         "Referrer-Policy": "same-origin",
       })
       .send(

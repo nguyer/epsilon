@@ -60,6 +60,7 @@ Open [localhost:3001](http://localhost:3001) and create the first Admin account.
 
 ## Documentation
 
+- [User guide and tutorials](https://nguyer.github.io/epsilon/) · [Guía en español](https://nguyer.github.io/epsilon/es-419/) · [Build the guide locally](docs/documentation.md)
 - [Docker images and Compose deployment](docs/docker-images.md)
 - [Kubernetes deployment with Helm](charts/epsilon/README.md)
 - [Storage, backups, and hosted operation](docs/storage-operations.md)

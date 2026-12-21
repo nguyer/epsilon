@@ -1,0 +1,21 @@
+{
+  "Overview": ["index"],
+  "Getting started": [
+    "first-song",
+    "first-service",
+    "volunteers",
+    "first-slides"
+  ],
+  "App guides": [
+    "plans",
+    "slides",
+    "slides-actions",
+    "slides-outputs",
+    "media",
+    "songs",
+    "charts",
+    "charts-audio",
+    "people"
+  ],
+  "Settings": ["account"]
+}
