@@ -656,8 +656,11 @@ export function RehearsalPlayer({
               </div>
             </div>
           ) : (
-            chartMixer && (
-              <p className="pad-track-empty">{tr("No track ready to play.")}</p>
+            chartMixer &&
+            (loading || !error) && (
+              <p className="pad-track-empty" role="status">
+                {tr("Track loading...")}
+              </p>
             )
           )}
         </div>

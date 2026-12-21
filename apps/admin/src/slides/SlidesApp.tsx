@@ -1490,8 +1490,7 @@ export function SlidesApp({
           <AppBrand app="slides" beforeLeave={leaveDraft} />
 
           <span className="toolbar-service-title">
-            {services.find((s) => s.id === serviceId)?.title ??
-              tr("Choose a service")}
+            {services.find((s) => s.id === serviceId)?.title}
           </span>
           <AccountToolbar
             beforeLeave={leaveDraft}
@@ -1760,343 +1759,360 @@ export function SlidesApp({
               }
             />
           </Sidebar>
-          <div className="slides-center">
-            <section className="slides-work">
-              {editing && editingItem ? (
-                <SlideEditor
-                  key={editingItem.id}
-                  ref={editor}
-                  item={
-                    room?.items.find((i) => i.id === editingItem.id) ??
-                    editingItem
-                  }
-                  removed={!room?.items.some((i) => i.id === editingItem.id)}
-                  connected={connected}
-                  themeCatalog={themeCatalog ?? undefined}
-                  outputs={outputs}
-                  saveOutputThemes={(overrides, revision) =>
-                    request<RecordState>(
-                      `/services/${serviceId}/items/${editingItem.id}/output-themes`,
-                      session,
-                      "PUT",
-                      { revision, overrides },
-                    )
-                  }
-                  mediaToken={token ?? ""}
-                  sidebar={formatSidebar}
-                  presence={setEditorPresence}
-                  done={() => {
-                    void leaveDraft();
-                  }}
-                  removeDisabled={
-                    !canPlan || busy || !connected || !!room?.service.archivedAt
-                  }
-                  removeItem={() => editingItem && openDelete(editingItem.id)}
-
-                  discard={() => {
-                    setEditing(false);
-                    setEditingItem(null);
-                    setEditorPresence("");
-                  }}
-                  previewAudioRemoval={setAudioRemovalItemId}
-                  saveAudioActions={async (data, revision) => {
-                    const id = editingItem.id;
-                    const saved = await request<RecordState>(
-                      `/services/${serviceId}/items/${id}/audio-actions`,
-                      session,
-                      "PUT",
-                      { revision, data },
-                    );
-                    setRoom((current) =>
-                      current?.service.id === serviceId
-                        ? {
-                            ...current,
-                            items: current.items.map((entry) =>
-                              entry.id === id &&
-                              (entry.audioRevision ?? 0) < saved.revision
-                                ? {
-                                    ...entry,
-                                    audioActions: data,
-                                    audioRevision: saved.revision,
-                                  }
-                                : entry,
-                            ),
-                          }
-                        : current,
-                    );
-                    return saved;
-                  }}
-                  save={async (data, revision, sourceHash) => {
-                    if (!connected)
-                      throw new Error(
-                        tr(
-                          "Connection lost. Your edits will retry when the connection returns.",
-                        ),
-                      );
-                    return request<RecordState>(
-                      `/services/${serviceId}/items/${editingItem.id}`,
-                      session,
-                      "PUT",
-                      { revision, sourceHash, data },
-                    );
-                  }}
-                />
-              ) : (
-                <>
-                  <div className="editor-toolbar">
-                    <h2>{item?.title ?? tr("Slides")}</h2>
-                    <button
-                      disabled={
-                        !item ||
-                        !connected ||
+          {serviceId && (
+            <>
+              <div className="slides-center">
+                <section className="slides-work">
+                  {editing && editingItem ? (
+                    <SlideEditor
+                      key={editingItem.id}
+                      ref={editor}
+                      item={
+                        room?.items.find((i) => i.id === editingItem.id) ??
+                        editingItem
+                      }
+                      removed={
+                        !room?.items.some((i) => i.id === editingItem.id)
+                      }
+                      connected={connected}
+                      themeCatalog={themeCatalog ?? undefined}
+                      outputs={outputs}
+                      saveOutputThemes={(overrides, revision) =>
+                        request<RecordState>(
+                          `/services/${serviceId}/items/${editingItem.id}/output-themes`,
+                          session,
+                          "PUT",
+                          { revision, overrides },
+                        )
+                      }
+                      mediaToken={token ?? ""}
+                      sidebar={formatSidebar}
+                      presence={setEditorPresence}
+                      done={() => {
+                        void leaveDraft();
+                      }}
+                      removeDisabled={
+                        !canPlan ||
                         busy ||
+                        !connected ||
                         !!room?.service.archivedAt
                       }
-                      className="secondary slide-edit-button"
-                      onClick={edit}
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        aria-hidden="true"
-                        focusable="false"
-                      >
-                        <path d="m16 3 5 5L8 21H3v-5ZM14 5l5 5" />
-                      </svg>
-                      {tr("Edit")}
-                    </button>
-                  </div>
-                  {item?.warnings.map((w) => (
-                    <p className="slide-warning" key={w}>
-                      <span>{localizeMessage(w)}</span>
-                      {w === chartChangedWarning && (
+                      removeItem={() =>
+                        editingItem && openDelete(editingItem.id)
+                      }
+
+                      discard={() => {
+                        setEditing(false);
+                        setEditingItem(null);
+                        setEditorPresence("");
+                      }}
+                      previewAudioRemoval={setAudioRemovalItemId}
+                      saveAudioActions={async (data, revision) => {
+                        const id = editingItem.id;
+                        const saved = await request<RecordState>(
+                          `/services/${serviceId}/items/${id}/audio-actions`,
+                          session,
+                          "PUT",
+                          { revision, data },
+                        );
+                        setRoom((current) =>
+                          current?.service.id === serviceId
+                            ? {
+                                ...current,
+                                items: current.items.map((entry) =>
+                                  entry.id === id &&
+                                  (entry.audioRevision ?? 0) < saved.revision
+                                    ? {
+                                        ...entry,
+                                        audioActions: data,
+                                        audioRevision: saved.revision,
+                                      }
+                                    : entry,
+                                ),
+                              }
+                            : current,
+                        );
+                        return saved;
+                      }}
+                      save={async (data, revision, sourceHash) => {
+                        if (!connected)
+                          throw new Error(
+                            tr(
+                              "Connection lost. Your edits will retry when the connection returns.",
+                            ),
+                          );
+                        return request<RecordState>(
+                          `/services/${serviceId}/items/${editingItem.id}`,
+                          session,
+                          "PUT",
+                          { revision, sourceHash, data },
+                        );
+                      }}
+                    />
+                  ) : (
+                    <>
+                      <div className="editor-toolbar">
+                        <h2>{item?.title ?? tr("Slides")}</h2>
                         <button
-                          type="button"
-                          className="secondary warning-dismiss"
-                          aria-label={tr("Acknowledge chart changes")}
-                          title={tr("Acknowledge and dismiss")}
                           disabled={
-                            busy ||
-                            acknowledgingWarning ||
+                            !item ||
                             !connected ||
+                            busy ||
                             !!room?.service.archivedAt
                           }
-                          onClick={() => void acknowledgeChartChange()}
+                          className="secondary slide-edit-button"
+                          onClick={edit}
                         >
-                          <SlidesIcon name="close" />
+                          <svg
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                            focusable="false"
+                          >
+                            <path d="m16 3 5 5L8 21H3v-5ZM14 5l5 5" />
+                          </svg>
+                          {tr("Edit")}
                         </button>
-                      )}
-                    </p>
-                  ))}
-                  {roomLoading || !preparation.centerReady ? (
-                    <SlidePlaceholders grid />
-                  ) : (
-                    <div className="slide-grid">
-                      <SlideLoopTiles
-                        range={itemLoop}
-                        tiles={slides.map((slide, n) => {
-                          const timing = item
-                            ? itemTiming(item)?.slides[slide.id]
-                            : undefined;
-                          const countdown = timing?.countdown;
-                          return (
+                      </div>
+                      {item?.warnings.map((w) => (
+                        <p className="slide-warning" key={w}>
+                          <span>{localizeMessage(w)}</span>
+                          {w === chartChangedWarning && (
                             <button
-                              className={
-                                "slide-tile" +
-                                (live.itemId === item?.id &&
-                                live.slideId === slide.id &&
-                                !live.blank
-                                  ? " is-live"
-                                  : "")
+                              type="button"
+                              className="secondary warning-dismiss"
+                              aria-label={tr("Acknowledge chart changes")}
+                              title={tr("Acknowledge and dismiss")}
+                              disabled={
+                                busy ||
+                                acknowledgingWarning ||
+                                !connected ||
+                                !!room?.service.archivedAt
                               }
-                              key={slide.id}
-                              ref={preview === n ? selectedTile : undefined}
-                              aria-pressed={preview === n}
-                              onClick={() => {
-                                armed.current = null;
-                                setDirections([]);
-                                setPreview(n);
-                              }}
-                              onDoubleClick={() => {
-                                if (editing || busy || !canPresent || !item)
-                                  return;
-                                armed.current = null;
-                                setDirections([]);
-                                setPreview(n);
-                                void take(undefined, {
-                                  item,
-                                  slideId: slide.id,
-                                });
-                              }}
+                              onClick={() => void acknowledgeChartChange()}
                             >
-                              <PresentationAssets.Provider
-                                value={preparation.assets}
-                              >
-                                <SlideCanvas
-                                  media={slide.media}
-                                  bounds={slide.bounds}
-                                  reference={slide.reference}
-                                  countdown={countdown}
-                                  text={
-                                    countdown
-                                      ? countdownText(
-                                          countdown.mode === "duration"
-                                            ? countdown.seconds * 1000
-                                            : null,
-                                          0,
-                                        )
-                                      : slide.text
-                                  }
-                                  style={selectedStyle}
-                                  label={tr("Slide {v0}{v1}", {
-                                    v0: n + 1,
-                                    v1: slide.section
-                                      ? `: ${slide.section}`
-                                      : "",
-                                  })}
-                                />
-                              </PresentationAssets.Provider>
-                              {item && (
-                                <SlideActionBadges
-                                  slide={slide}
-                                  timing={timing}
-                                  audio={audioActionOnSlide(item, slide.id)}
-                                  looped={
-                                    !!itemLoop &&
-                                    n >= itemLoop.first &&
-                                    n <= itemLoop.last
-                                  }
-                                />
-                              )}
-                              <span>
-                                {n + 1}
-                                {slide.section ? ` · ${slide.section}` : ""}
-                                {live.itemId === item?.id &&
-                                live.slideId === slide.id &&
-                                !live.blank ? (
-                                  <span className="slide-live-label">
-                                    {" "}
-                                    {tr("· LIVE")}
-                                  </span>
-                                ) : (
-                                  ""
-                                )}
-                              </span>
+                              <SlidesIcon name="close" />
                             </button>
-                          );
-                        })}
-                      />
-                    </div>
+                          )}
+                        </p>
+                      ))}
+                      {roomLoading || !preparation.centerReady ? (
+                        <SlidePlaceholders grid />
+                      ) : (
+                        <div className="slide-grid">
+                          <SlideLoopTiles
+                            range={itemLoop}
+                            tiles={slides.map((slide, n) => {
+                              const timing = item
+                                ? itemTiming(item)?.slides[slide.id]
+                                : undefined;
+                              const countdown = timing?.countdown;
+                              return (
+                                <button
+                                  className={
+                                    "slide-tile" +
+                                    (live.itemId === item?.id &&
+                                    live.slideId === slide.id &&
+                                    !live.blank
+                                      ? " is-live"
+                                      : "")
+                                  }
+                                  key={slide.id}
+                                  ref={preview === n ? selectedTile : undefined}
+                                  aria-pressed={preview === n}
+                                  onClick={() => {
+                                    armed.current = null;
+                                    setDirections([]);
+                                    setPreview(n);
+                                  }}
+                                  onDoubleClick={() => {
+                                    if (editing || busy || !canPresent || !item)
+                                      return;
+                                    armed.current = null;
+                                    setDirections([]);
+                                    setPreview(n);
+                                    void take(undefined, {
+                                      item,
+                                      slideId: slide.id,
+                                    });
+                                  }}
+                                >
+                                  <PresentationAssets.Provider
+                                    value={preparation.assets}
+                                  >
+                                    <SlideCanvas
+                                      media={slide.media}
+                                      bounds={slide.bounds}
+                                      reference={slide.reference}
+                                      countdown={countdown}
+                                      text={
+                                        countdown
+                                          ? countdownText(
+                                              countdown.mode === "duration"
+                                                ? countdown.seconds * 1000
+                                                : null,
+                                              0,
+                                            )
+                                          : slide.text
+                                      }
+                                      style={selectedStyle}
+                                      label={tr("Slide {v0}{v1}", {
+                                        v0: n + 1,
+                                        v1: slide.section
+                                          ? `: ${slide.section}`
+                                          : "",
+                                      })}
+                                    />
+                                  </PresentationAssets.Provider>
+                                  {item && (
+                                    <SlideActionBadges
+                                      slide={slide}
+                                      timing={timing}
+                                      audio={audioActionOnSlide(item, slide.id)}
+                                      looped={
+                                        !!itemLoop &&
+                                        n >= itemLoop.first &&
+                                        n <= itemLoop.last
+                                      }
+                                    />
+                                  )}
+                                  <span>
+                                    {n + 1}
+                                    {slide.section ? ` · ${slide.section}` : ""}
+                                    {live.itemId === item?.id &&
+                                    live.slideId === slide.id &&
+                                    !live.blank ? (
+                                      <span className="slide-live-label">
+                                        {" "}
+                                        {tr("· LIVE")}
+                                      </span>
+                                    ) : (
+                                      ""
+                                    )}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          />
+                        </div>
+                      )}
+                      {item && !slides.length && !editing && (
+                        <p>
+                          {tr("No slides here yet.")}{" "}
+                          {item.kind === "song"
+                            ? tr(
+                                "Add lyrics to this arrangement's ChordPro chart in the library.",
+                              )
+                            : tr(
+                                "Keep this as a divider, or add a text slide.",
+                              )}
+                        </p>
+                      )}
+                    </>
                   )}
-                  {item && !slides.length && !editing && (
-                    <p>
-                      {tr("No slides here yet.")}{" "}
-                      {item.kind === "song"
-                        ? tr(
-                            "Add lyrics to this arrangement's ChordPro chart in the library.",
-                          )
-                        : tr("Keep this as a divider, or add a text slide.")}
-                    </p>
-                  )}
-                </>
-              )}
-            </section>
-            {audioRoom && (
-              <SlideAudioDock
-                key={serviceId}
-                items={audioRoom.items}
-                audioRemovalItemId={audioRemovalItemId}
-                selected={item}
-                live={live}
-                connected={connected}
-                device={
-                  audioDevice?.serviceId === serviceId ? audioDevice : null
-                }
-                clientId={clientId.current}
-                toolbarSlot={audioToolbarSlot}
-                claim={(active) => channel.current?.audioDevice(active)}
-              />
-            )}
-          </div>
-          <aside
-            className="slides-live"
-            aria-label={
-              editing ? tr("Formatting controls") : tr("Live output controls")
-            }
-          >
-            {editing ? (
-              <div ref={setFormatSidebar} />
-            ) : (
-              <>
-                <OutputPreviews
-                  outputs={outputs}
-                  themes={outputThemes}
-                  output={displayed}
-                  assets={preparation.assets}
-                  serviceId={serviceId}
-                  controlKey={controlKey}
-                  ready={showOutputs}
-                  videoEnded={previewVideoEnded}
-                />
-                <button
-                  disabled={busy || !canPresent || (live.blank && !live.itemId)}
-                  className="secondary"
-                  onClick={() => void take(!live.blank)}
-                >
-                  {live.blank
-                    ? tr("Restore previous slide")
-                    : tr("Black screen")}
-                </button>
-                <div
-                  className="slide-navigation"
-                  aria-label={tr("Slide navigation")}
-                >
-                  <button
-                    aria-label={tr("Previous slide")}
-                    title={tr("Previous slide")}
-                    disabled={!item || busy || !canPresent}
-                    onClick={() => navigate(-1)}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                      focusable="false"
-                    >
-                      <path d="M19 12H5m7-7-7 7 7 7" />
-                    </svg>
-                  </button>
-                  <button
-                    aria-label={tr("Next slide")}
-                    title={tr("Next slide")}
-                    disabled={!item || busy || !canPresent}
-                    onClick={() => navigate(1)}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                      focusable="false"
-                    >
-                      <path d="M5 12h14m-7-7 7 7-7 7" />
-                    </svg>
-                  </button>
-                </div>
-                {live.automation && (
-                  <LiveTiming
-                    frame={live}
-                    exit={() => void runAutomation("exit-loop")}
+                </section>
+                {audioRoom && (
+                  <SlideAudioDock
+                    key={serviceId}
+                    items={audioRoom.items}
+                    audioRemovalItemId={audioRemovalItemId}
+                    selected={item}
+                    live={live}
+                    connected={connected}
+                    device={
+                      audioDevice?.serviceId === serviceId ? audioDevice : null
+                    }
+                    clientId={clientId.current}
+                    toolbarSlot={audioToolbarSlot}
+                    claim={(active) => channel.current?.audioDevice(active)}
                   />
                 )}
-                <WallClock />
-              </>
-            )}
-            {showProgress && (
-              <progress
-                className="presentation-progress"
-                max={preparation.total}
-                value={preparation.done + preparation.partial}
-                aria-label={tr("Presentation download progress")}
-              />
-            )}
-          </aside>
+              </div>
+              <aside
+                className="slides-live"
+                aria-label={
+                  editing
+                    ? tr("Formatting controls")
+                    : tr("Live output controls")
+                }
+              >
+                {editing ? (
+                  <div ref={setFormatSidebar} />
+                ) : (
+                  <>
+                    <OutputPreviews
+                      outputs={outputs}
+                      themes={outputThemes}
+                      output={displayed}
+                      assets={preparation.assets}
+                      serviceId={serviceId}
+                      controlKey={controlKey}
+                      ready={showOutputs}
+                      videoEnded={previewVideoEnded}
+                    />
+                    <button
+                      disabled={
+                        busy || !canPresent || (live.blank && !live.itemId)
+                      }
+                      className="secondary"
+                      onClick={() => void take(!live.blank)}
+                    >
+                      {live.blank
+                        ? tr("Restore previous slide")
+                        : tr("Black screen")}
+                    </button>
+                    <div
+                      className="slide-navigation"
+                      aria-label={tr("Slide navigation")}
+                    >
+                      <button
+                        aria-label={tr("Previous slide")}
+                        title={tr("Previous slide")}
+                        disabled={!item || busy || !canPresent}
+                        onClick={() => navigate(-1)}
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <path d="M19 12H5m7-7-7 7 7 7" />
+                        </svg>
+                      </button>
+                      <button
+                        aria-label={tr("Next slide")}
+                        title={tr("Next slide")}
+                        disabled={!item || busy || !canPresent}
+                        onClick={() => navigate(1)}
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <path d="M5 12h14m-7-7 7 7-7 7" />
+                        </svg>
+                      </button>
+                    </div>
+                    {live.automation && (
+                      <LiveTiming
+                        frame={live}
+                        exit={() => void runAutomation("exit-loop")}
+                      />
+                    )}
+                    <WallClock />
+                  </>
+                )}
+                {showProgress && (
+                  <progress
+                    className="presentation-progress"
+                    max={preparation.total}
+                    value={preparation.done + preparation.partial}
+                    aria-label={tr("Presentation download progress")}
+                  />
+                )}
+              </aside>
+            </>
+          )}
         </div>
       </div>
       <SlideThemes

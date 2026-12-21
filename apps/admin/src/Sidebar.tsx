@@ -19,12 +19,17 @@ function useStateModel(app: string) {
   const [small, setSmall] = useState(
     () => window.matchMedia("(max-width: 767px)").matches,
   );
-  const [open, updateOpen] = useState(
-    () =>
-      app !== "" &&
-      app !== "charts" &&
-      !window.matchMedia("(max-width: 767px)").matches,
-  );
+  const [open, updateOpen] = useState(() => {
+    if (app === "slides" && /^\/slides\/?$/.test(location.pathname))
+      return true;
+    if (app === "charts") {
+      return (
+        /^\/charts\/?$/.test(location.pathname) &&
+        !new URLSearchParams(location.search).get("service")
+      );
+    }
+    return app !== "" && !small;
+  });
   const [animate, setAnimate] = useState(true);
   const setOpen = (next: boolean, animate = true) => {
     setAnimate(animate);

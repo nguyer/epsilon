@@ -1013,8 +1013,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       <header className="musician-top" inert={settings} aria-hidden={settings}>
         <AppBrand app="charts" />
         <div>
-          <small>{plan?.title ?? tr("Charts")}</small>
-          <h2>{item?.title || item?.songTitle || tr("Choose music")}</h2>
+          {plan && <small>{plan.title}</small>}
+          {item && <h2>{item.title || item.songTitle}</h2>}
         </div>
         <AccountToolbar
           status={<PedalCompatibilityStatus />}
@@ -1286,19 +1286,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 annotationActions={annotationActions}
               />
             )}
-            {!plan && !practice && !loading && !loadingPractice && (
-              <div className="musician-welcome">
-                <h2>{tr("Music first. Everything else close at hand.")}</h2>
-                <p>{tr("Choose a service or song from the sidebar.")}</p>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => sidebar?.setOpen(true)}
-                >
-                  {tr("Choose music")}
-                </button>
-              </div>
-            )}
           </div>
           {playbackEnabled && (item || pads.active) && (
             <footer className="musician-audio">
@@ -1389,8 +1376,12 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                       {mixerTab === "pad" ? (
                         pads.panel
                       ) : (
-                        <p className="pad-track-empty">
-                          {tr("No track ready to play.")}
+                        <p className="pad-track-empty" role="status">
+                          {track || (item && !arrangement && !error)
+                            ? tr("Track loading...")
+                            : tr(
+                                "No track available for this arrangement and key.",
+                              )}
                         </p>
                       )}
                     </div>

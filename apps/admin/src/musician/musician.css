@@ -200,11 +200,6 @@
 .musician-list [aria-current="step"] {
   outline: 2px solid var(--cue, #245c4d);
 }
-.musician-welcome {
-  margin: auto;
-  max-width: 500px;
-  padding: 24px;
-}
 .musician-audio {
   flex-shrink: 0;
   background: var(--panel);
