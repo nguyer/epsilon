@@ -1,3 +1,4 @@
+import type { slides } from "../modules/slides.js";
 import type { FastifyInstance } from "fastify";
 import type { Database } from "@church/database";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -13,6 +14,8 @@ export function registerMcp(
   app: FastifyInstance,
   db: Database,
   auth: ReturnType<typeof peopleAuth>,
+  mediaDir: string,
+  slideServices: () => Awaited<ReturnType<typeof slides>>,
 ) {
   management(app, db, auth);
   return app.register(async (app) => {
@@ -57,7 +60,7 @@ export function registerMcp(
           .send({ error: "invalid_token" });
       if (!viewer.discoverable.length)
         return reply.code(403).send({ error: "insufficient_scope" });
-      const server = tools(db, viewer, origin);
+      const server = tools(db, viewer, origin, mediaDir, slideServices());
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

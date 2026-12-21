@@ -408,6 +408,19 @@ export const mcpSongActivity = pgTable("mcp_song_activity", {
     .notNull()
     .defaultNow(),
 });
+export const mcpSlideActivity = pgTable("mcp_slide_activity", {
+  previewId: uuid("preview_id").primaryKey(),
+  userId: uuid("user_id").notNull(),
+  clientId: text("client_id"),
+  application: text().notNull(),
+  target: text().notNull(),
+  revision: integer().notNull(),
+
+  operations: text().array().notNull(),
+  appliedAt: timestamp("applied_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 export const slideRecords = pgTable("slide_records", {
   key: text().primaryKey(),
   revision: integer().notNull().default(1),

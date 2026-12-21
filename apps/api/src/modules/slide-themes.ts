@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   slideThemes,
@@ -22,7 +23,9 @@ const convert = (theme: typeof slideThemes.$inferSelect): SlideTheme => ({
   style: themeAppearanceInput.parse(theme.style),
   updatedAt: theme.updatedAt.toISOString(),
 });
-export async function themeCatalog(db: Database): Promise<ThemeCatalog> {
+export async function themeCatalog(
+  db: Pick<Database, "transaction">,
+): Promise<ThemeCatalog> {
   return db.transaction(
     async (tx) => {
       const [state] = await tx.select().from(slideThemeCatalog);
@@ -44,6 +47,47 @@ export async function themeCatalog(db: Database): Promise<ThemeCatalog> {
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
+}
+export async function saveSlideTheme(
+  tx: Pick<Database, "insert" | "update">,
+  id: string,
+  revision: number,
+  data: Pick<SlideTheme, "name" | "style">,
+  updatedBy: string,
+) {
+  if (id === churchDefaultThemeId && data.name !== "Default")
+    throw fail(
+      400,
+      "The Default theme keeps its name. Its style can be edited.",
+    );
+  await tx
+    .update(slideThemeCatalog)
+    .set({ revision: sql`${slideThemeCatalog.revision}+1` });
+  const [theme] =
+    revision === 0
+      ? await tx
+          .insert(slideThemes)
+          .values({ id, ...data, updatedBy })
+          .returning()
+      : await tx
+          .update(slideThemes)
+          .set({
+            name: data.name,
+            style: data.style,
+            revision: revision + 1,
+            updatedBy,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(eq(slideThemes.id, id), eq(slideThemes.revision, revision)),
+          )
+          .returning();
+  if (!theme)
+    throw fail(
+      409,
+      "This theme changed. Your draft is kept; reload before saving again.",
+    );
+  return convert(theme);
 }
 export async function registerThemes(
   app: FastifyInstance,
@@ -68,17 +112,10 @@ export async function registerThemes(
       data.style.watermark?.image,
     ]);
     try {
-      const theme = await db.transaction(async (tx) => {
-        await tx
-          .update(slideThemeCatalog)
-          .set({ revision: sql`${slideThemeCatalog.revision}+1` });
-        const [theme] = await tx
-          .insert(slideThemes)
-          .values({ ...data, updatedBy: user.name })
-          .returning();
-        return theme;
-      });
-      return reply.code(201).send(convert(theme));
+      const theme = await db.transaction((tx) =>
+        saveSlideTheme(tx, randomUUID(), 0, data, user.name),
+      );
+      return reply.code(201).send(theme);
     } catch (e) {
       if ((e as any).cause?.code === "23505" || (e as any).code === "23505")
         throw fail(409, "A theme with that name already exists.");
@@ -91,44 +128,14 @@ export async function registerThemes(
       data = input
         .extend({ revision: z.number().int().min(1) })
         .parse(req.body);
-    if (id === churchDefaultThemeId && data.name !== "Default")
-      throw fail(
-        400,
-        "The Default theme keeps its name. Its style can be edited.",
-      );
     await validateMedia(db, [
       data.style.backgroundMedia,
       data.style.watermark?.image,
     ]);
     try {
-      const theme = await db.transaction(async (tx) => {
-        await tx
-          .update(slideThemeCatalog)
-          .set({ revision: sql`${slideThemeCatalog.revision}+1` });
-        const [theme] = await tx
-          .update(slideThemes)
-          .set({
-            name: data.name,
-            style: data.style,
-            revision: data.revision + 1,
-            updatedBy: user.name,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(slideThemes.id, id),
-              eq(slideThemes.revision, data.revision),
-            ),
-          )
-          .returning();
-        if (!theme)
-          throw fail(
-            409,
-            "This theme changed. Your draft is kept; reload before saving again.",
-          );
-        return theme;
-      });
-      return convert(theme);
+      return await db.transaction((tx) =>
+        saveSlideTheme(tx, id, data.revision, data, user.name),
+      );
     } catch (e) {
       if ((e as any).cause?.code === "23505" || (e as any).code === "23505")
         throw fail(409, "A theme with that name already exists.");

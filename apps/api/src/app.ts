@@ -115,7 +115,11 @@ export async function buildApp(db: Database, mediaDir: string) {
   });
   app.get("/api/runtime", async () => ({ readOnly: false }));
   const auth = peopleAuth(db);
-  await app.register(async (plugin) => registerMcp(plugin, db, auth));
+  // MCP is registered before the browser session hooks. Notify the Slides
+  // hub only after a tool has committed an approved change.
+  await app.register(async (plugin) =>
+    registerMcp(plugin, db, auth, mediaDir, () => slideServices),
+  );
   app.get("/api/operations", async (request, reply) => {
     const user = await auth.operator(request);
     if (user.userType !== "Admin")
@@ -136,7 +140,7 @@ export async function buildApp(db: Database, mediaDir: string) {
   await planning(app, db, auth);
   await scheduling(app, db, auth);
   await serviceTypeRoutes(app, db, auth);
-  await slides(app, db, mediaDir, auth);
+  const slideServices = await slides(app, db, mediaDir, auth);
   registerScripture(app, db, mediaDir, auth);
   slideFonts(app);
   await mediaManagement(app, db, mediaDir, auth);

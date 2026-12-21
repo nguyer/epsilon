@@ -1,17 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import {
   connect,
   slideRecords,
+  mediaAssets,
+  mediaFolders,
+  slideOperators,
   mcpPlanActivity,
   mcpSongActivity,
+  mcpSlideActivity,
   mcpPlanPreviews,
   libraryTags,
   resources,
@@ -27,6 +32,8 @@ import {
   scope,
   writeScope,
   songScope,
+  slideScope,
+  mediaScope,
   parseDocument,
   redirect,
 } from "../src/mcp/clients.js";
@@ -1061,6 +1068,445 @@ test(
     assert.equal((await dynamicClient.listTools()).tools.length, 7);
     await approve(false);
     assert.equal((await probe(dynamic.access_token)).statusCode, 401);
+    const expanded = {
+      ...update,
+      permissions: [...update.permissions, "slides", "media"],
+    };
+    assert.equal(
+      (await manage("PUT", security, admin, expanded)).statusCode,
+      200,
+    );
+    const serviceId = plan.id;
+    await challenge(c, "get_presentation", { serviceId }, scope);
+    await challenge(c, "search_media", {}, scope);
+    const presenter = await client(
+      (await authorize(admin, clientId, callback, ["slides", "media"]))
+        .access_token,
+    );
+    const deck = await run(presenter, "get_presentation", { serviceId });
+    assert.equal(deck.totalSlides, 1);
+    assert.equal(deck.items[0].title, "Alaba");
+    assert.ok(!("live" in deck) && !("peers" in deck));
+    const itemId = deck.items[0].itemId;
+    const lyrics = await run(presenter, "get_item_slides", {
+      serviceId,
+      itemId,
+    });
+    assert.equal(lyrics.items[0].text, "Example");
+    assert.ok(!JSON.stringify(lyrics).includes("[C]Example"));
+    await deniedTool(presenter, "get_item_slides", {
+      serviceId: other.id,
+      itemId,
+    });
+    const themes = await run(presenter, "list_slide_themes", {
+      themeId: deck.items[0].themeId,
+    });
+    assert.equal(themes.items[0].id, deck.items[0].themeId);
+    const [folder] = await db
+      .insert(mediaFolders)
+      .values({ name: "Scenery" })
+      .returning();
+    const asset = {
+      folderId: folder.id,
+      name: "Sky.png",
+      kind: "image",
+      mime: "image/png",
+      bytes: 100,
+    };
+    await db
+      .insert(mediaAssets)
+      .values([asset, { ...asset, name: "Sky2.png", deletedAt: new Date() }]);
+    assert.equal(
+      (
+        await run(presenter, "list_media_folders", {
+          query: "scene",
+          parentId: null,
+        })
+      ).items[0].id,
+      folder.id,
+    );
+    assert.deepEqual(
+      (
+        await run(presenter, "search_media", {
+          folderId: folder.id,
+          kind: "image",
+          query: "sky",
+        })
+      ).items.map((i: { name: string }) => i.name),
+      ["Sky.png"],
+    );
+    assert.equal(
+      (await run(presenter, "search_media", { folderId: null, query: "sky" }))
+        .items.length,
+      0,
+    );
+    assert.equal((await limitedAgain.listTools()).tools.length, 2);
+    await db
+      .update(slideOperators)
+      .set({ appAccess: ["slides"] })
+      .where(eq(slideOperators.id, user.id));
+    const volunteer = await client(
+      (await authorize(next, clientId, callback, ["slides"])).access_token,
+    );
+    assert.equal(
+      (await run(volunteer, "get_presentation", { serviceId })).totalSlides,
+      1,
+    );
+    await deniedTool(volunteer, "get_presentation", { serviceId: other.id });
+    await challenge(volunteer, "search_media", {}, scope);
+    const writableSlides = {
+      ...expanded,
+      permissions: [
+        ...expanded.permissions,
+        "slidesWrite",
+        "themesWrite",
+        "mediaPreviews",
+      ],
+    };
+    assert.equal(
+      (await manage("PUT", security, admin, writableSlides)).statusCode,
+      200,
+    );
+    const editScope = scope + " " + slideScope;
+    const slideGrant = await authorize(
+      admin,
+      clientId,
+      callback,
+      ["slides", "media", "slidesWrite", "themesWrite", "mediaPreviews"],
+      editScope,
+    );
+    assert.equal(slideGrant.scope, editScope);
+    const designer = await client(slideGrant.access_token);
+    const onlySlides = await client(
+      (
+        await authorize(
+          next,
+          clientId,
+          callback,
+          ["slides", "slidesWrite"],
+          editScope,
+        )
+      ).access_token,
+    );
+    const previewSlides = "preview_slide_changes",
+      saveSlides = "apply_slide_changes",
+      previewTheme = "preview_theme_changes",
+      saveTheme = "apply_theme_changes";
+    const backgroundMedia = {
+      id: (await run(designer, "search_media", { query: "sky" })).items[0].id,
+      kind: "image",
+    };
+    const newTheme = {
+      target: { action: "create_theme", name: "Night sky" },
+      style: { backgroundMedia, fontSize: 70, verticalAlign: "bottom" },
+    };
+    await challenge(presenter, previewTheme, newTheme, editScope);
+    await challenge(
+      onlySlides,
+      previewTheme,
+      { target: newTheme.target },
+      editScope,
+    );
+    const render = "render_slide_design";
+    const renderTool = (await designer.listTools()).tools.find(
+      (t) => t.name === render,
+    );
+    assert.equal(renderTool?.annotations?.readOnlyHint, true);
+    const designUri = String(renderTool?._meta?.["openai/outputTemplate"]);
+    const widget = (await designer.readResource({ uri: designUri }))
+      .contents[0];
+    assert.equal(widget.mimeType, "text/html;profile=mcp-app");
+    assert.ok("text" in widget);
+    assert.match(String(widget.text), /ui\/notifications\/tool-result/);
+    const concept = {
+      kind: "concept",
+      text: "Praise",
+      style: { background: "#001155", fontSize: 90 },
+    };
+    const imageResult = async (
+      who: Client,
+      source: Record<string, unknown>,
+    ) => {
+      const reply = await who.callTool({ name: render, arguments: { source } });
+      assert.ok(!reply.isError, JSON.stringify(reply.content).slice(0, 200));
+      assert.ok(Array.isArray(reply.content));
+      const [image] = reply.content;
+      assert.equal(image.mimeType, "image/jpeg");
+      assert.equal(reply._meta?.slideImage, image.data);
+      const bitmap = await loadImage(Buffer.from(image.data, "base64"));
+      assert.equal(bitmap.width, 1280);
+      assert.equal(bitmap.height, 720);
+      return { info: reply.structuredContent, image: image.data };
+    };
+    const pure = await imageResult(presenter, concept);
+    await challenge(c, render, { source: concept }, scope);
+    await deniedTool(onlySlides, render, {
+      source: { kind: "item", serviceId: other.id, itemId },
+    });
+    const raster = createCanvas(16, 9);
+    const context = raster.getContext("2d");
+    context.fillStyle = "#ff1100";
+    context.fillRect(0, 0, 16, 9);
+    await mkdir(join(dir, "projection"), { recursive: true });
+    await writeFile(
+      join(dir, "projection", backgroundMedia.id),
+      raster.toBuffer("image/png"),
+    );
+    const photo = { ...concept, style: { ...concept.style, backgroundMedia } };
+    const hidden = await imageResult(presenter, photo);
+    assert.equal(hidden.image, pure.image);
+    assert.match(JSON.stringify(hidden.info), /Media omitted/);
+    const shown = await imageResult(designer, photo);
+    assert.notEqual(shown.image, pure.image);
+    assert.ok(
+      shown.info && typeof shown.info === "object" && "warnings" in shown.info,
+    );
+    assert.deepEqual(shown.info.warnings, []);
+    const upload = "upload_background";
+    assert.ok(
+      !(await designer.listTools()).tools.some((t) => t.name === upload),
+    );
+    const withUploads = {
+      ...writableSlides,
+      permissions: [...writableSlides.permissions, "mediaWrite"],
+    };
+    assert.equal(
+      (await manage("PUT", security, admin, withUploads)).statusCode,
+      200,
+    );
+    const descriptorUpload = (await designer.listTools()).tools.find(
+      (t) => t.name === upload,
+    );
+    assert.deepEqual(descriptorUpload?._meta?.["openai/fileParams"], ["file"]);
+    assert.equal(descriptorUpload?.annotations?.readOnlyHint, false);
+    assert.equal(descriptorUpload?.annotations?.destructiveHint, false);
+    assert.equal(descriptorUpload?.annotations?.idempotentHint, false);
+    const schema = descriptorUpload?.inputSchema.properties?.file as {
+      properties: object;
+      required: string[];
+    };
+    assert.deepEqual(Object.keys(schema.properties).sort(), [
+      "download_url",
+      "file_id",
+      "file_name",
+      "mime_type",
+    ]);
+    assert.deepEqual(schema.required.sort(), ["download_url", "file_id"]);
+    const assetFile = {
+      file_id: "file_test",
+      download_url:
+        "data:image/png;base64," +
+        raster.toBuffer("image/png").toString("base64"),
+      file_name: "Sunset.png",
+    };
+    const uploadArgs = {
+      file: assetFile,
+      folderId: folder.id,
+      confirmed: true,
+    };
+    await challenge(designer, upload, uploadArgs, editScope + " " + mediaScope);
+    const uploadGrant = await authorize(
+      admin,
+      clientId,
+      callback,
+      ["media", "mediaWrite"],
+      scope + " " + mediaScope,
+    );
+    assert.equal(uploadGrant.scope, scope + " " + mediaScope);
+    const uploader = await client(uploadGrant.access_token);
+    await deniedTool(uploader, upload, { file: assetFile });
+    await deniedTool(uploader, upload, {
+      ...uploadArgs,
+      folderId: randomUUID(),
+    });
+    for (const download_url of [
+      "data:image/png;base64," + Buffer.from("%PDF-1.7").toString("base64"),
+      "http://example.org/test.png",
+      "https://127.0.0.1/private",
+      "file:///tmp/test.png",
+    ]) {
+      const result = await deniedTool(uploader, upload, {
+        ...uploadArgs,
+        file: { ...assetFile, download_url },
+      });
+      assert.ok(!JSON.stringify(result).includes(download_url));
+    }
+    assert.equal(
+      (await run(uploader, "search_media", { query: "Sunset" })).items.length,
+      0,
+    );
+    const uploaded = await run(uploader, upload, uploadArgs);
+    assert.equal(uploaded.name, "Sunset.png");
+    assert.equal(uploaded.folderId, folder.id);
+    assert.equal(uploaded.backgroundMedia.kind, "image");
+    assert.equal(uploaded.mime, "image/png");
+    assert.ok(!JSON.stringify(uploaded).includes("file_test"));
+    const attached = {
+      ...newTheme,
+      style: { ...newTheme.style, backgroundMedia: uploaded.backgroundMedia },
+    };
+    await challenge(
+      uploader,
+      previewTheme,
+      attached,
+      editScope + " " + mediaScope,
+    );
+    const narrowedUpload = await exchange({
+      grant_type: "refresh_token",
+      refresh_token: uploadGrant.refresh_token,
+      scope,
+    });
+    const readMedia = await client(narrowedUpload.json().access_token);
+    await challenge(readMedia, upload, uploadArgs, scope + " " + mediaScope);
+    const trial = await run(designer, previewTheme, attached);
+    assert.deepEqual(
+      trial.after.style.backgroundMedia,
+      uploaded.backgroundMedia,
+    );
+
+    assert.equal(
+      (await run(designer, "list_slide_themes", { query: "night sky" })).items
+        .length,
+      0,
+    );
+    const pendingTheme = {
+      kind: "preview",
+      previewId: trial.previewId,
+      sampleText: "Sunday Worship",
+    };
+    assert.doesNotMatch(
+      JSON.stringify((await imageResult(designer, pendingTheme)).info),
+      /omitted/,
+    );
+    await deniedTool(onlySlides, render, { source: pendingTheme });
+    await deniedTool(designer, saveSlides, confirm(trial.previewId));
+    await deniedTool(designer, saveTheme, { previewId: trial.previewId });
+    const night = await run(designer, saveTheme, confirm(trial.previewId));
+    assert.deepEqual(night, trial.after);
+    await deniedTool(designer, render, { source: pendingTheme });
+    await deniedTool(designer, saveTheme, confirm(trial.previewId));
+    const songStyle = {
+      target: {
+        action: "edit_item",
+        serviceId,
+        itemId,
+        revision: lyrics.revision,
+      },
+      themeId: night.id,
+      style: { foreground: "#ffdd00" },
+    };
+    await deniedTool(designer, previewSlides, {
+      ...songStyle,
+      changes: [{ action: "add_text", text: "Wrong" }],
+    });
+    await deniedTool(onlySlides, previewSlides, {
+      ...songStyle,
+      target: { ...songStyle.target, serviceId: other.id },
+    });
+    await deniedTool(onlySlides, previewSlides, {
+      ...songStyle,
+      style: { backgroundMedia },
+    });
+    const first = await run(designer, previewSlides, songStyle);
+    const beforeImage = await imageResult(designer, {
+      kind: "item",
+      serviceId,
+      itemId,
+    });
+    const pendingSlide = { kind: "preview", previewId: first.previewId };
+    const draftImage = await imageResult(designer, pendingSlide);
+    assert.notEqual(draftImage.image, beforeImage.image);
+    assert.equal(
+      (await imageResult(designer, { kind: "item", serviceId, itemId })).image,
+      beforeImage.image,
+    );
+    assert.equal(first.after.style.fontSize, 70);
+    assert.equal(first.after.slides[0].text, "Example");
+    assert.equal(
+      (await run(designer, "get_item_slides", { serviceId, itemId })).revision,
+      lyrics.revision,
+    );
+    const themeEdit = await run(designer, previewTheme, {
+      target: {
+        action: "edit_theme",
+        themeId: night.id,
+        revision: night.revision,
+        name: "Dusk",
+      },
+      style: { fontSize: 75 },
+    });
+    const dusk = await run(designer, saveTheme, confirm(themeEdit.previewId));
+    assert.equal(dusk.style.backgroundMedia.id, uploaded.backgroundMedia.id);
+    await deniedTool(designer, render, { source: pendingSlide });
+    await deniedTool(designer, saveSlides, confirm(first.previewId));
+    const second = await run(designer, previewSlides, songStyle);
+    assert.equal(second.after.style.fontSize, 75);
+    await deniedTool(onlySlides, saveSlides, confirm(second.previewId));
+    assert.deepEqual(
+      await run(designer, saveSlides, confirm(second.previewId)),
+      second.after,
+    );
+    await post(
+      "services/" + other.id + "/items",
+      {
+        revision: other.revision,
+        item: { kind: "announcement", title: "Hello" },
+      },
+      admin,
+    );
+    const welcomeItem = (
+      await run(designer, "get_presentation", { serviceId: other.id })
+    ).items[0];
+    const target = {
+      action: "edit_item",
+      serviceId: other.id,
+      itemId: welcomeItem.itemId,
+      revision: 0,
+    };
+    const add = await run(designer, previewSlides, {
+      target,
+      changes: [
+        { action: "add_text", text: "Welcome" },
+        { action: "add_media", media: backgroundMedia },
+      ],
+    });
+    const added = await run(designer, saveSlides, confirm(add.previewId));
+    assert.deepEqual(added, add.after);
+    await deniedTool(designer, saveSlides, confirm(add.previewId));
+    const modify = await run(designer, previewSlides, {
+      target: { ...target, revision: added.revision },
+      style: { background: "#223344", backgroundMedia: null },
+      changes: [
+        { action: "move", slideId: added.slides[1].id, position: 1 },
+        {
+          action: "edit_text",
+          slideId: added.slides[0].id,
+          text: "Good morning",
+        },
+        { action: "remove", slideId: added.slides[1].id },
+      ],
+    });
+    const modified = await run(designer, saveSlides, confirm(modify.previewId));
+    assert.equal(modified.slides.length, 1);
+    assert.equal(modified.slides[0].text, "Good morning");
+    assert.equal((await db.select().from(mcpSlideActivity)).length, 5);
+    const restrictedSlides = await exchange({
+      grant_type: "refresh_token",
+      refresh_token: slideGrant.refresh_token,
+      scope,
+    });
+    const reduced = await client(restrictedSlides.json().access_token);
+    await challenge(reduced, previewSlides, songStyle, editScope);
+    await challenge(reduced, previewTheme, newTheme, editScope);
+    await db
+      .update(slideOperators)
+      .set({ appAccess: [] })
+      .where(eq(slideOperators.id, user.id));
+    assert.ok(
+      !(await volunteer.listTools()).tools.some(
+        (t) => t.name === "get_presentation",
+      ),
+    );
     await manage("PUT", security, admin, { ...update, permissions: ["plans"] });
     assert.equal((await c.listTools()).tools.length, 2);
     assert.equal((await probe(token)).statusCode, 403);

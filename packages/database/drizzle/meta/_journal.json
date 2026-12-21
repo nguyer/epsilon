@@ -428,6 +428,13 @@
       "when": 1797786473962,
       "tag": "0060_mcp_access_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797793233967,
+      "tag": "0061_mcp_slide_activity",
+      "breakpoints": true
     }
   ]
 }

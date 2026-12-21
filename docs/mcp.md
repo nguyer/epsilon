@@ -1,6 +1,6 @@
 # MCP integration
 
-εpsilon can serve Plans and Songs through Streamable HTTP at `/mcp`. The integration is off by default. It runs in the API process and requires no OpenAI API key. A user approves access to their own account in a browser. The connected client receives the data returned by the tools it calls. That can include service notes and copyrighted chart text. Review your church’s privacy and licensing requirements before enabling it.
+εpsilon can serve Plans, Songs, Slides and Media through Streamable HTTP at `/mcp`. The integration is off by default. It runs in the API process and requires no OpenAI API key. A user approves access to their own account in a browser. The connected client receives the data returned by the tools it calls. That can include service notes and copyrighted chart text. Review your church’s privacy and licensing requirements before enabling it.
 
 ## Tool discovery and consent
 
@@ -8,7 +8,7 @@ OAuth clients can discover every tool enabled for the account by its app access 
 
 ## Enable on a test instance
 
-1. Apply migrations through `0060_mcp_access_permissions` before starting the new API. The Compose migration service runs before the app starts. For development, follow [local development](development.md) and run `pnpm db:migrate`.
+1. Apply migrations through `0061_mcp_slide_activity` before starting the new API. The Compose migration service runs before the app starts. For development, follow [local development](development.md) and run `pnpm db:migrate`.
 2. As an administrator, open **System settings → Security → MCP integration**. Enable MCP, enter the HTTPS origin shared by the UI and API (for example `https://epsilon.example.org`), choose the maximum permissions and save. Copy the MCP endpoint. The settings take effect across replicas without restarting them.
    Before the first settings save, `MCP_PUBLIC_ORIGIN` (Helm `mcpPublicOrigin`) bootstraps an enabled integration if set. Saved database settings take precedence afterward, including when disabled.
 3. Route `/mcp`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, and `/oauth/*` to the same backend. Forward authorization headers and preserve redirects. With Vite, route these paths to the API directly. Do not cache OAuth or MCP responses. Use HTTPS for sign-in and enable secure session cookies on HTTPS deployments.
@@ -55,15 +55,20 @@ Disabling MCP pauses access. Disabling a client or removing it revokes its conne
 
 ## Tools and permissions
 
-| Tool                | What it returns                                                                                                                                                                                                   |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_services`     | Visible services by date, name and type. Defaults to today and later in the server time zone. Set `from` and `to` for inclusive date ranges, `templates` for templates or `includeArchived` for archived entries. |
-| `get_service`       | One visible plan or template with ordered items, notes, keys, durations and overall staffing status.                                                                                                              |
-| `list_song_folders` | Library folder names and IDs, optionally filtered by name.                                                                                                                                                        |
-| `search_songs`      | Active songs by title, author or CCLI number. Filter by tags, folder, key, tempo, available or missing resources, scheduling history and literal ChordPro text.                                                   |
-| `get_song`          | Version, folder, arrangements, keys, tempo, durations, tags and resource metadata. No downloads or storage paths.                                                                                                 |
-| `get_chord_chart`   | ChordPro source by arrangement ID, 12,000 characters per page.                                                                                                                                                    |
-| `get_song_history`  | Visible scheduling history through today, including archived services, ten uses per page.                                                                                                                         |
+| Tool                 | What it returns                                                                                                                                                                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_services`      | Visible services by date, name and type. Defaults to today and later in the server time zone. Set `from` and `to` for inclusive date ranges, `templates` for templates or `includeArchived` for archived entries. |
+| `get_service`        | One visible plan or template with ordered items, notes, keys, durations and overall staffing status.                                                                                                              |
+| `list_song_folders`  | Library folder names and IDs, optionally filtered by name.                                                                                                                                                        |
+| `search_songs`       | Active songs by title, author or CCLI number. Filter by tags, folder, key, tempo, available or missing resources, scheduling history and literal ChordPro text.                                                   |
+| `get_song`           | Version, folder, arrangements, keys, tempo, durations, tags and resource metadata. No downloads or storage paths.                                                                                                 |
+| `get_chord_chart`    | ChordPro source by arrangement ID, 12,000 characters per page.                                                                                                                                                    |
+| `get_song_history`   | Visible scheduling history through today, including archived services, ten uses per page.                                                                                                                         |
+| `get_presentation`   | Ordered items for a visible service or template, slide counts, themes, backgrounds, output configuration and warnings.                                                                                            |
+| `get_item_slides`    | Slide text, references, media IDs, resolved styling, audio cues and timing for one presentation item.                                                                                                             |
+| `list_slide_themes`  | Theme styles and revisions, searchable by name or theme ID.                                                                                                                                                       |
+| `list_media_folders` | Active folders by name or parent.                                                                                                                                                                                 |
+| `search_media`       | Active file metadata by name, kind, folder or asset ID. No file contents or download links.                                                                                                                       |
 
 List and search tools return up to 25 records per page. Page numbering starts at 1. Plans follows scheduled-service visibility. Plans editors and administrators can see all services and templates. The library tools follow the API’s song read access (Songs, Plans, Charts, Slides or Admin). Scheduling history additionally requires Songs or Admin and respects Plans visibility.
 
@@ -163,3 +168,63 @@ Run against a dedicated PostgreSQL test server whose test user can create databa
 TEST_DATABASE_URL=postgres://user:password@localhost:5432/postgres NODE_ENV=test \
   pnpm --filter @church/api exec tsx --test test/mcp.test.ts
 ```
+
+## Reviewing presentations
+
+Enable **Slide text, actions and themes** and/or **Media folders and file details** in the MCP settings. Both are opt-in read permissions under `epsilon.read`. Refresh the client's tool list and reconnect to approve the new permissions. For a personal token, issue a new token. Include **Services and templates** to look up service IDs by date or name.
+
+Slides requires Slides access and respects the controller’s service visibility. It includes projected lyrics, without granting access to source ChordPro charts, collaborators’ drafts or live controls. Media requires Media or Slides access. Administrators qualify for both but still need to grant each permission. For folder searches omit the parent or folder ID to search everywhere, or supply `null` for the root.
+
+Try asking “Review Sunday’s presentation for empty items and slide warnings, then find video backgrounds named ocean in Media.” These read permissions alone cannot change a presentation.
+
+## Visual design previews in chat
+
+Enable **Slide text, actions and themes** and refresh the connected client's tool list. Ask “Propose two designs for the first lyric slide on Sunday. Show both in chat before making any changes.” The client can call `render_slide_design` for each option. It returns a 1280 × 720 JPEG image and an inline MCP Apps view. Clients decide how to display images. No public file or URL is created. The image, including any lyrics and artwork, is shared with the connected AI client.
+
+To include images and video thumbnails, enable **Media folders and file details** and **Include Media images and video stills in slide previews**, then reconnect to approve them. Without both grants, previews omit the media and include a warning.
+
+- `source.kind` of `concept` accepts sample text, an optional theme ID and style overrides. Use `title` for the caption outside the image.
+- `item` takes a visible service ID and item ID. Choose a one-based `slideNumber` and optionally try a different style on that slide. This keeps the current text breaks.
+- `preview` takes an unexpired slide or theme change preview ID from the same connection. For a theme, set `sampleText` to try specific wording. Rendering neither consumes nor applies the preview.
+
+These static previews approximate the browser layout. They use bundled CMG fonts and substitute unavailable fonts. Video uses an existing thumbnail. PDF pages, SVG artwork, live watermarks and animations are not rendered. Raster images are limited to 16 MiB and 20 megapixels. Review the warnings and check the final presentation in Slides.
+
+## Uploading a new background
+
+In **System settings → Security → MCP integration**, enable **Media folders and file details** and **Upload background images and videos**. The latter is off by default and requires Media or Slides access or an administrator account. Refresh discovery and reconnect with `epsilon.read epsilon.media.write`. For editing a theme, also request `epsilon.slides.write` and select the theme editing and Slides read permissions. Enable media previews to see the new background in chat.
+
+Try attaching a file and asking “Upload this photo to the Sunday backgrounds folder, show it on the Welcome theme, and ask me before changing the theme.”
+
+1. After the user approves the upload, call `upload_background` with `file`, `confirmed: true`, and optionally a display `name` and an existing Media `folderId`. Omit the folder for the library root. The upload immediately creates a shared Media asset. Repeating the upload creates another asset.
+2. Use the returned `backgroundMedia` object as `style.backgroundMedia` in `preview_theme_changes` or `preview_slide_changes`. Show the proposal with `render_slide_design` before asking for approval.
+3. Apply only the approved preview. Declining a change leaves the uploaded asset in Media for reuse.
+
+The tool uses [ChatGPT file inputs](https://developers.openai.com/plugins/reference). ChatGPT must expose the attached or generated image or video as a file. Other clients can send a file object with `file_id`, `download_url`, and optional `file_name` and `mime_type`. Use a temporary public HTTPS download link that works without cookies or extra headers. The server checks each redirect, accepts up to three redirects, and times out the transfer after 60 seconds. The file ID and temporary URL are not stored with the asset. Small files can also use a base64 image or video data URL within the 1 MiB MCP request limit.
+
+Uploads use the Media library’s file checks, SVG sanitization, upload size limit, storage quota and video thumbnails. Supported formats are PNG, JPEG, GIF, WebP, SVG, MP4 and WebM.
+
+## Editing Slides
+
+Enable **Slide text, actions and themes** in System settings, then choose **Edit slides and backgrounds**, **Create and edit shared slide themes**, or both. Enable **Media folders and file details** to select existing images and videos. These permissions require Slides access or Admin. Refresh client discovery and reconnect requesting `epsilon.read epsilon.slides.write` alongside any other scopes you need. Approve each desired write permission individually.
+
+- Use `get_presentation` and `get_item_slides` for IDs and the item revision. Use `preview_slide_changes` for one item. You can add text or media slides, edit ordinary text, move or remove slides, select a theme and override its style. Positions start at 1 and are evaluated in order. Omit the position to append. Selecting a theme resets previous appearance overrides. Set `themeId` to null to follow the service default. Song formatting is shared by arrangement and service type. Lyrics and their order still come from ChordPro.
+- Use `list_slide_themes` and `preview_theme_changes` to create a theme from the default or another theme, rename one, or change its appearance. Review the impact on other services and outputs before approving a shared edit.
+- Search for assets with `search_media`. Pass an image or video as `style.backgroundMedia`. For a solid color, set it to null and set `style.background` to a hex color. Omitted style properties are preserved.
+- Show the before and after values and ask for explicit approval. Call the matching `apply_slide_changes` or `apply_theme_changes` with `previewId` and `confirmed: true`. Each preview lasts ten minutes and can be used once by the same connection. If the underlying data changes, request a new preview and approval. Applied changes are logged in `mcp_slide_activity`.
+
+Example input for `preview_slide_changes` on an announcement item
+
+```json
+{
+  "target": {
+    "action": "edit_item",
+    "serviceId": "11111111-1111-4111-8111-111111111111",
+    "itemId": "22222222-2222-4222-8222-222222222222",
+    "revision": 0
+  },
+  "style": { "background": "#102438", "backgroundMedia": null, "fontSize": 72 },
+  "changes": [{ "action": "add_text", "text": "Welcome to Sunday worship" }]
+}
+```
+
+The tools leave live control, action editing, Scripture generation, media uploads and theme deletion in εpsilon. Clear any attached actions in Slides before removing their slide.

@@ -16,7 +16,15 @@ import {
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { consentStyle } from "./consent-style.js";
-import { scopeInput, writeScope, songScope, grantedScopes } from "./clients.js";
+import {
+  scopeInput,
+  writeScope,
+  songScope,
+  slideScope,
+  mediaScope,
+  writeScopes,
+  grantedScopes,
+} from "./clients.js";
 import { available, digest, random, type Auth } from "./management.js";
 
 const escapeHtml = (s: string) =>
@@ -49,6 +57,7 @@ export async function mcpViewer(
     .select({
       id: users.id,
       userType: users.userType,
+      name: users.name,
       appAccess: users.appAccess,
       grantId: grants.id,
       clientId: grants.clientId,
@@ -167,9 +176,7 @@ export function oauth(
       ? available(user, config).filter(
           (p) =>
             !writeRequirements[p] ||
-            q.scope
-              ?.split(" ")
-              .includes(p === "plansWrite" ? writeScope : songScope),
+            q.scope?.split(" ").includes(writeScopes[p]!),
         )
       : [];
     const binding =
@@ -332,6 +339,10 @@ export function oauth(
       retained = sql`array_remove(${retained}, 'plansWrite')`;
     if (requested && !requested.includes(songScope))
       retained = sql`array_remove(array_remove(${retained}, 'songsWrite'), 'chartsWrite')`;
+    if (requested && !requested.includes(slideScope))
+      retained = sql`array_remove(array_remove(${retained}, 'slidesWrite'), 'themesWrite')`;
+    if (requested && !requested.includes(mediaScope))
+      retained = sql`array_remove(${retained}, 'mediaWrite')`;
     const [grant] = await db
       .update(grants)
       .set({

@@ -19,9 +19,23 @@ function reject(message: string): never {
   throw new RequestError(400, message);
 }
 type Outcome = { fingerprint: string; before: unknown; after: unknown };
-class PreviewComplete extends Error {
-  constructor(readonly outcome: Outcome) {
-    super();
+// Use a private rollback signal so both preview creation and later visual
+// renders exercise the real mutations without committing them.
+export async function simulate<T>(
+  tx: Tx,
+  execute: (nested: Tx) => Promise<T>,
+): Promise<T> {
+  const rollback = new Error("Rollback preview");
+  let result!: T;
+  try {
+    await tx.transaction(async (nested) => {
+      result = await execute(nested);
+      throw rollback;
+    });
+    throw new Error("Preview did not roll back");
+  } catch (error) {
+    if (error !== rollback) throw error;
+    return result;
   }
 }
 export async function previewChanges<T extends { target: { action: string } }>(
@@ -32,17 +46,7 @@ export async function previewChanges<T extends { target: { action: string } }>(
 ) {
   return db.transaction(
     async (tx) => {
-      // Run the real mutations inside a savepoint, then roll back only that savepoint.
-      let outcome: Outcome;
-      try {
-        await tx.transaction(async (nested) => {
-          throw new PreviewComplete(await execute(nested, input));
-        });
-        throw new Error("Preview did not roll back");
-      } catch (error) {
-        if (!(error instanceof PreviewComplete)) throw error;
-        outcome = error.outcome;
-      }
+      const outcome = await simulate(tx, (nested) => execute(nested, input));
       const expiresAt = new Date(Date.now() + 10 * 60_000);
       await tx.delete(previews).where(lt(previews.expiresAt, new Date()));
       if ((await tx.$count(previews, eq(previews.grantId, grantId))) >= 50)
@@ -73,14 +77,17 @@ export async function consumePreview(
   tx: Tx,
   grantId: string,
   previewId: string,
-  permission: "plansWrite" | "songsWrite",
+  permission: "plansWrite" | "songsWrite" | "slidesWrite" | "themesWrite",
 ) {
   const [grant] = await tx
     .select()
     .from(mcpGrants)
     .where(and(eq(mcpGrants.id, grantId), gt(mcpGrants.expiresAt, new Date())))
     .for("share");
-  if (!grant?.permissions.includes(permission))
+  if (
+    !grant?.permissions.includes(permission) ||
+    (grant.accessPermissions && !grant.accessPermissions.includes(permission))
+  )
     reject("Reconnect with permission to make these changes.");
   const [preview] = await tx
     .delete(previews)

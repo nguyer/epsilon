@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { McpPermission } from "@church/planning-model";
 import { isIP } from "node:net";
 import { get } from "node:https";
 import { lookup } from "node:dns/promises";
@@ -10,6 +11,16 @@ import { randomUUID } from "node:crypto";
 export const scope = "epsilon.read";
 export const writeScope = "epsilon.plans.write";
 export const songScope = "epsilon.songs.write";
+export const slideScope = "epsilon.slides.write";
+export const mediaScope = "epsilon.media.write";
+export const writeScopes: Partial<Record<McpPermission, string>> = {
+  plansWrite: writeScope,
+  songsWrite: songScope,
+  chartsWrite: songScope,
+  slidesWrite: slideScope,
+  themesWrite: slideScope,
+  mediaWrite: mediaScope,
+};
 export const scopeInput = z
   .string()
   .max(128)
@@ -18,14 +29,19 @@ export const scopeInput = z
     return (
       parts.includes(scope) &&
       new Set(parts).size === parts.length &&
-      parts.every((p) => [scope, writeScope, songScope].includes(p))
+      parts.every((p) =>
+        [scope, writeScope, songScope, slideScope, mediaScope].includes(p),
+      )
     );
   });
 export function grantedScopes(permissions: string[]) {
   return [
-    scope,
-    ...(permissions.includes("plansWrite") ? [writeScope] : []),
-    ...(permissions.includes("songsWrite") ? [songScope] : []),
+    ...new Set([
+      scope,
+      ...Object.entries(writeScopes)
+        .filter(([key]) => permissions.includes(key))
+        .map(([, value]) => value),
+    ]),
   ];
 }
 export const clientName = z
@@ -66,8 +82,7 @@ export const registration = z.object({
 
 // Only administrators import metadata. Pin a public DNS answer for the TLS
 // connection, keep hostname verification, and never follow redirects.
-export async function importMetadata(id: string) {
-  const url = new URL(id);
+export async function publicHttpsTarget(url: URL) {
   if (
     url.protocol !== "https:" ||
     url.username ||
@@ -85,7 +100,11 @@ export async function importMetadata(id: string) {
     records.some((r) => ipaddr.parse(r.address).range() !== "unicast")
   )
     throw new Error();
-  const target = records.find((r) => r.family === 4) ?? records[0];
+  return records.find((r) => r.family === 4) ?? records[0];
+}
+export async function importMetadata(id: string) {
+  const url = new URL(id);
+  const target = await publicHttpsTarget(url);
   const body = await new Promise<string>((resolve, reject) => {
     const request = get(
       url,

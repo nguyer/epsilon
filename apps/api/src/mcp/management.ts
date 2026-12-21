@@ -2,7 +2,6 @@ import { randomBytes, randomUUID, createHash } from "node:crypto";
 import {
   mcpSettingsInput,
   validPermissions,
-  writeRequirements,
   mcpPermission,
   type McpSettings,
 } from "@church/planning-model";
@@ -32,7 +31,7 @@ export async function settings(db: Database): Promise<McpSettings> {
     row?.config ?? {
       enabled: !!origin,
       origin,
-      permissions: mcpPermission.options.filter((p) => !writeRequirements[p]),
+      permissions: ["plans", "songs", "charts", "history"],
       accessMinutes: 15,
       refreshDays: 30,
       dynamicRegistration: false,
@@ -46,15 +45,29 @@ export function available(
 ) {
   const admin = user.userType === "Admin";
   const songs = admin || songReadApps.some((a) => user.appAccess.includes(a));
-  return config.permissions.filter((p) =>
-    p === "plansWrite"
-      ? admin || user.appAccess.includes("plans")
-      : p === "songsWrite" || p === "chartsWrite"
-        ? admin || user.appAccess.includes("songs")
-        : p === "plans" ||
-          (songs &&
-            (p !== "history" || admin || user.appAccess.includes("songs"))),
-  );
+  return config.permissions.filter((p) => {
+    if (admin || p === "plans") return true;
+    switch (p) {
+      case "themesWrite":
+      case "mediaPreviews":
+      case "slidesWrite":
+      case "slides":
+        return user.appAccess.includes("slides");
+      case "mediaWrite":
+      case "media":
+        return (
+          user.appAccess.includes("media") || user.appAccess.includes("slides")
+        );
+      case "plansWrite":
+        return user.appAccess.includes("plans");
+      case "history":
+      case "songsWrite":
+      case "chartsWrite":
+        return user.appAccess.includes("songs");
+      default:
+        return songs;
+    }
+  });
 }
 function fail(statusCode: number, message: string): never {
   throw Object.assign(new Error(message), { statusCode });

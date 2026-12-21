@@ -96,6 +96,262 @@ const record = (key: string, row?: Stored): RecordState =>
   row
     ? { ...row, updatedAt: row.updatedAt.toISOString() }
     : { key, revision: 0, data: null, updatedBy: "", updatedAt: "" };
+// Share the controller's actual theme resolution, slide breaks and custom
+// slides with read-only consumers without connecting them to the live room.
+export async function loadPresentation(
+  db: Pick<Database, "select" | "transaction">,
+  serviceId: string,
+  visibility: ReturnType<typeof visibleServices>,
+  includeLive = false,
+) {
+  const [service] = await db
+    .select()
+    .from(services)
+    .where(and(eq(services.id, serviceId), visibility));
+  if (!service) throw new ErrorResponse(404, "Service not found.");
+  const [serviceType] = service.serviceTypeId
+    ? await db
+        .select()
+        .from(serviceTypes)
+        .where(eq(serviceTypes.id, service.serviceTypeId))
+    : [];
+  let serviceThemeId = serviceType?.defaultThemeId ?? churchDefaultThemeId;
+  const rows = await db
+    .select({
+      item: serviceItems,
+      chart: arrangements.chart,
+      sourceKey: arrangements.musicalKey,
+      songTitle: songs.title,
+      albumArtVersion: arrangementArtwork.version,
+      songId: songs.id,
+    })
+    .from(serviceItems)
+    .leftJoin(arrangements, eq(serviceItems.arrangementId, arrangements.id))
+    .leftJoin(songs, eq(arrangements.songId, songs.id))
+    .leftJoin(
+      arrangementArtwork,
+      eq(arrangementArtwork.arrangementId, arrangements.id),
+    )
+    .where(eq(serviceItems.serviceId, serviceId))
+    .orderBy(asc(serviceItems.position));
+  const keys = [
+    ...(includeLive ? [`live:${serviceId}`] : []),
+    ...rows.flatMap(({ item }) => [
+      item.arrangementId
+        ? songRecordKey(item.arrangementId, service.serviceTypeId)
+        : `item:${item.id}`,
+      `audio:${item.id}`,
+      outputThemeRecordKey(item.id),
+    ]),
+  ];
+  const records = await db
+    .select()
+    .from(slideRecords)
+    .where(inArray(slideRecords.key, keys));
+  const catalog = await themeCatalog(db);
+  if (!catalog.themes.some((theme) => theme.id === serviceThemeId))
+    serviceThemeId = churchDefaultThemeId;
+  const outputs =
+    outputsInput.safeParse(serviceType?.slideOutputs).data ?? defaultOutputs;
+  const liveOutputIds = new Set(
+    outputs.filter(({ kind }) => kind === "audience").map(({ id }) => id),
+  );
+  const availableThemes = new Set(catalog.themes.map(({ id }) => id));
+  const items: Room["items"] = rows.map((row) => {
+    const { item, chart, sourceKey, songTitle, songId, albumArtVersion } = row;
+    const key = item.arrangementId
+        ? songRecordKey(item.arrangementId, service.serviceTypeId)
+        : `item:${item.id}`,
+      saved = record(
+        key,
+        records.find((r) => r.key === key),
+      );
+    const parsed = lyricLines(
+      chart ??
+        (service.isTemplate && item.placeholder
+          ? "Song lyrics\nYour song will appear here"
+          : ""),
+    );
+    const targetKey = item.scheduledKey;
+    const lines =
+      sourceKey && targetKey && targetKey !== sourceKey
+        ? parsed.lines.map((line) => ({
+            ...line,
+            chords: line.chords?.map(({ chord, column }) => ({
+              column,
+              chord: transposeFromKey(chord, sourceKey, targetKey),
+            })),
+          }))
+        : parsed.lines;
+    const sourceHash = hash(
+      (parsed.lines.some(
+        (line) =>
+          !line.text ||
+          /^(?:verso|estrofa|coro|pre[- ]?coro|puente|interludio|refrain|refrán|estribillo|instrumental|final)(?:\s|$)/iu.test(
+            line.section,
+          ),
+      )
+        ? "projection-v2\n"
+        : "") + (chart ?? ""),
+    );
+    const config = saved.data as {
+      theme?: ThemeBinding;
+      sourceHash?: string;
+      style?: SlideStyle;
+    } | null;
+    const custom = customInput.safeParse(
+      saved.data ?? { slides: [], style: defaultStyle },
+    );
+    const storedAudio = records.find((r) => r.key === `audio:${item.id}`);
+    const audioActions =
+      storedAudio && slideAudioActionsInput.parse(storedAudio.data);
+    const storedBinding =
+      config?.theme ??
+      (!saved.data
+        ? {
+            themeId: serviceThemeId,
+            overrides: {},
+            ...(service.serviceTypeId ? { useServiceTypeDefault: true } : {}),
+          }
+        : undefined);
+    let binding = storedBinding?.useServiceTypeDefault
+      ? { ...storedBinding, themeId: serviceThemeId }
+      : storedBinding;
+    if (
+      binding &&
+      !catalog.themes.some((theme) => theme.id === binding!.themeId)
+    )
+      binding = {
+        ...binding,
+        themeId: serviceThemeId,
+        useServiceTypeDefault: true,
+      };
+    if (binding && item.kind === "song")
+      binding = preserveLegacyLineLimit(binding, config?.style);
+    const theme = binding
+      ? catalog.themes.find(
+          (theme) => theme.id === (binding.themeId ?? churchDefaultThemeId),
+        )
+      : undefined;
+    if (binding && !theme)
+      throw new ErrorResponse(409, "The linked slide theme is unavailable.");
+    let style =
+      binding && theme
+        ? resolveThemeStyle(
+            styleInput.parse(config?.style ?? {}),
+            binding,
+            theme.style,
+          )
+        : styleInput.parse(config?.style ?? {});
+    const changed =
+      item.kind === "song" &&
+      !!config?.sourceHash &&
+      config.sourceHash !== sourceHash;
+    if (changed) style = { ...style, breaks: [], lyricBoxes: undefined };
+    const outputRecord = records.find(
+      ({ key }) => key === outputThemeRecordKey(item.id),
+    );
+    const overrides = outputThemeOverridesInput.safeParse(
+      outputRecord?.data,
+    ).data;
+    const outputThemeOverrides =
+      overrides &&
+      Object.fromEntries(
+        Object.entries(overrides).filter(
+          ([id, themeId]) =>
+            liveOutputIds.has(id) && availableThemes.has(themeId),
+        ),
+      );
+    return {
+      id: item.id,
+      ...(outputRecord
+        ? { outputThemeOverrides, outputThemeRevision: outputRecord.revision }
+        : {}),
+      title:
+        item.title ||
+        songTitle ||
+        (item.kind === "song" ? "Song placeholder" : "Service item"),
+      serviceDefaultThemeId: service.serviceTypeId ? serviceThemeId : undefined,
+      kind: item.kind,
+      arrangementId: item.arrangementId,
+      albumArtVersion,
+      songId,
+      scheduledKey: item.scheduledKey,
+      ...(audioActions
+        ? { audioActions, audioRevision: storedAudio!.revision }
+        : {}),
+      ...(item.kind !== "song" && custom.success && custom.data.audio
+        ? { audio: custom.data.audio }
+        : {}),
+      sourceHash,
+      theme: binding,
+      themeBase: theme?.style,
+      themeStamp: theme
+        ? hash(JSON.stringify([theme.id, theme.revision, 0]))
+        : undefined,
+      record: saved,
+      style,
+      lines: item.kind === "song" ? lines : [],
+      warnings:
+        item.kind === "song"
+          ? [...parsed.warnings, ...(changed ? [chartChangedWarning] : [])]
+          : [],
+      slides:
+        item.kind === "song"
+          ? lyricSlides(lines, style)
+          : custom.success
+            ? custom.data.slides.map((s) => ({
+                ...s,
+                section: "",
+              }))
+            : [],
+    };
+  });
+  return {
+    service,
+    items,
+    outputs,
+    catalog,
+    live: record(
+      `live:${serviceId}`,
+      records.find((r) => r.key === `live:${serviceId}`),
+    ),
+  };
+}
+export async function saveSlideRecord(
+  tx: Pick<Database, "insert" | "update">,
+  key: string,
+  revision: number,
+  data: unknown,
+  name: string,
+) {
+  if (revision === 0) {
+    const rows = await tx
+      .insert(slideRecords)
+      .values({ key, data, updatedBy: name })
+      .onConflictDoNothing()
+      .returning();
+    if (rows.length) return record(key, rows[0]);
+  } else {
+    const rows = await tx
+      .update(slideRecords)
+      .set({
+        data,
+        revision: revision + 1,
+        updatedBy: name,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(eq(slideRecords.key, key), eq(slideRecords.revision, revision)),
+      )
+      .returning();
+    if (rows.length) return record(key, rows[0]);
+  }
+  throw new ErrorResponse(
+    409,
+    "Someone else saved changes here. Your draft is kept. Reload this editor before saving again.",
+  );
+}
 export async function slides(
   app: FastifyInstance,
   db: Database,
@@ -129,7 +385,7 @@ export async function slides(
       .returning(display);
     return preferences;
   });
-  await mediaLibrary(app, db, mediaDir, operator);
+  const uploadBackground = await mediaLibrary(app, db, mediaDir, operator);
   await registerThemes(app, db, operator);
   app.addHook("onResponse", async (req, reply) => {
     if (reply.statusCode < 400 && req.method !== "GET") {
@@ -140,215 +396,11 @@ export async function slides(
     }
   });
   async function room(serviceId: string): Promise<Room> {
-    const [service] = await db
-      .select()
-      .from(services)
-      .where(eq(services.id, serviceId));
-    if (!service) throw new ErrorResponse(404, "Service not found.");
-    const [serviceType] = service.serviceTypeId
-      ? await db
-          .select()
-          .from(serviceTypes)
-          .where(eq(serviceTypes.id, service.serviceTypeId))
-      : [];
-    let serviceThemeId = serviceType?.defaultThemeId ?? churchDefaultThemeId;
-    const rows = await db
-      .select({
-        item: serviceItems,
-        chart: arrangements.chart,
-        sourceKey: arrangements.musicalKey,
-        songTitle: songs.title,
-        albumArtVersion: arrangementArtwork.version,
-        songId: songs.id,
-      })
-      .from(serviceItems)
-      .leftJoin(arrangements, eq(serviceItems.arrangementId, arrangements.id))
-      .leftJoin(songs, eq(arrangements.songId, songs.id))
-      .leftJoin(
-        arrangementArtwork,
-        eq(arrangementArtwork.arrangementId, arrangements.id),
-      )
-      .where(eq(serviceItems.serviceId, serviceId))
-      .orderBy(asc(serviceItems.position));
-    const keys = [
-      `live:${serviceId}`,
-      ...rows.flatMap(({ item }) => [
-        item.arrangementId
-          ? songRecordKey(item.arrangementId, service.serviceTypeId)
-          : `item:${item.id}`,
-        `audio:${item.id}`,
-        outputThemeRecordKey(item.id),
-      ]),
-    ];
-    const records = await db
-      .select()
-      .from(slideRecords)
-      .where(inArray(slideRecords.key, keys));
-    const catalog = await themeCatalog(db);
-    if (!catalog.themes.some((theme) => theme.id === serviceThemeId))
-      serviceThemeId = churchDefaultThemeId;
-    const outputs =
-      outputsInput.safeParse(serviceType?.slideOutputs).data ?? defaultOutputs;
-    const liveOutputIds = new Set(
-      outputs.filter(({ kind }) => kind === "audience").map(({ id }) => id),
-    );
-    const availableThemes = new Set(catalog.themes.map(({ id }) => id));
-    const items = rows.map((row) => {
-      const { item, chart, sourceKey, songTitle, songId, albumArtVersion } =
-        row;
-      const key = item.arrangementId
-          ? songRecordKey(item.arrangementId, service.serviceTypeId)
-          : `item:${item.id}`,
-        saved = record(
-          key,
-          records.find((r) => r.key === key),
-        );
-      const parsed = lyricLines(
-        chart ??
-          (service.isTemplate && item.placeholder
-            ? "Song lyrics\nYour song will appear here"
-            : ""),
-      );
-      const targetKey = item.scheduledKey;
-      const lines =
-        sourceKey && targetKey && targetKey !== sourceKey
-          ? parsed.lines.map((line) => ({
-              ...line,
-              chords: line.chords?.map(({ chord, column }) => ({
-                column,
-                chord: transposeFromKey(chord, sourceKey, targetKey),
-              })),
-            }))
-          : parsed.lines;
-      const sourceHash = hash(
-        (parsed.lines.some(
-          (line) =>
-            !line.text ||
-            /^(?:verso|estrofa|coro|pre[- ]?coro|puente|interludio|refrain|refrán|estribillo|instrumental|final)(?:\s|$)/iu.test(
-              line.section,
-            ),
-        )
-          ? "projection-v2\n"
-          : "") + (chart ?? ""),
-      );
-      const config = saved.data as {
-        theme?: ThemeBinding;
-        sourceHash?: string;
-        style?: SlideStyle;
-      } | null;
-      const custom = customInput.safeParse(
-        saved.data ?? { slides: [], style: defaultStyle },
-      );
-      const storedAudio = records.find((r) => r.key === `audio:${item.id}`);
-      const audioActions =
-        storedAudio && slideAudioActionsInput.parse(storedAudio.data);
-      const storedBinding =
-        config?.theme ??
-        (!saved.data
-          ? {
-              themeId: serviceThemeId,
-              overrides: {},
-              ...(service.serviceTypeId ? { useServiceTypeDefault: true } : {}),
-            }
-          : undefined);
-      let binding = storedBinding?.useServiceTypeDefault
-        ? { ...storedBinding, themeId: serviceThemeId }
-        : storedBinding;
-      if (
-        binding &&
-        !catalog.themes.some((theme) => theme.id === binding!.themeId)
-      )
-        binding = {
-          ...binding,
-          themeId: serviceThemeId,
-          useServiceTypeDefault: true,
-        };
-      if (binding && item.kind === "song")
-        binding = preserveLegacyLineLimit(binding, config?.style);
-      const theme = binding
-        ? catalog.themes.find(
-            (theme) => theme.id === (binding.themeId ?? churchDefaultThemeId),
-          )
-        : undefined;
-      if (binding && !theme)
-        throw new ErrorResponse(409, "The linked slide theme is unavailable.");
-      let style =
-        binding && theme
-          ? resolveThemeStyle(
-              styleInput.parse(config?.style ?? {}),
-              binding,
-              theme.style,
-            )
-          : styleInput.parse(config?.style ?? {});
-      const changed =
-        item.kind === "song" &&
-        !!config?.sourceHash &&
-        config.sourceHash !== sourceHash;
-      if (changed) style = { ...style, breaks: [], lyricBoxes: undefined };
-      const outputRecord = records.find(
-        ({ key }) => key === outputThemeRecordKey(item.id),
-      );
-      const overrides = outputThemeOverridesInput.safeParse(
-        outputRecord?.data,
-      ).data;
-      const outputThemeOverrides =
-        overrides &&
-        Object.fromEntries(
-          Object.entries(overrides).filter(
-            ([id, themeId]) =>
-              liveOutputIds.has(id) && availableThemes.has(themeId),
-          ),
-        );
-      return {
-        id: item.id,
-        ...(outputRecord
-          ? { outputThemeOverrides, outputThemeRevision: outputRecord.revision }
-          : {}),
-        title:
-          item.title ||
-          songTitle ||
-          (item.kind === "song" ? "Song placeholder" : "Service item"),
-        serviceDefaultThemeId: service.serviceTypeId
-          ? serviceThemeId
-          : undefined,
-        kind: item.kind,
-        arrangementId: item.arrangementId,
-        albumArtVersion,
-        songId,
-        scheduledKey: item.scheduledKey,
-        ...(audioActions
-          ? { audioActions, audioRevision: storedAudio!.revision }
-          : {}),
-        ...(item.kind !== "song" && custom.success && custom.data.audio
-          ? { audio: custom.data.audio }
-          : {}),
-        sourceHash,
-        theme: binding,
-        themeBase: theme?.style,
-        themeStamp: theme
-          ? hash(JSON.stringify([theme.id, theme.revision, 0]))
-          : undefined,
-        record: saved,
-        style,
-        lines: item.kind === "song" ? lines : [],
-        warnings:
-          item.kind === "song"
-            ? [...parsed.warnings, ...(changed ? [chartChangedWarning] : [])]
-            : [],
-        slides:
-          item.kind === "song"
-            ? lyricSlides(lines, style)
-            : custom.success
-              ? custom.data.slides.map((s) => ({
-                  ...s,
-                  section: "",
-                }))
-              : [],
-      };
-    });
-    const live = record(
-      `live:${serviceId}`,
-      records.find((r) => r.key === `live:${serviceId}`),
+    const { service, items, outputs, catalog, live } = await loadPresentation(
+      db,
+      serviceId,
+      undefined,
+      true,
     );
     const old = live.data as OutputState | null;
     if (old?.confidence && !old.automation?.loop)
@@ -460,6 +512,7 @@ export async function slides(
       !["GET", "HEAD"].includes(req.method) &&
       !path.startsWith("/api/slides/auth/") &&
       path !== displayPath &&
+      path !== "/mcp" &&
       !/^\/api\/slides\/services\/[^/]+\/live$/.test(path)
     )
       hub.changed();
@@ -471,32 +524,7 @@ export async function slides(
     name: string,
   ) {
     return db.transaction(async (tx) => {
-      if (revision === 0) {
-        const rows = await tx
-          .insert(slideRecords)
-          .values({ key, data, updatedBy: name })
-          .onConflictDoNothing()
-          .returning();
-        if (rows.length) return record(key, rows[0]);
-      } else {
-        const rows = await tx
-          .update(slideRecords)
-          .set({
-            data,
-            revision: revision + 1,
-            updatedBy: name,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(eq(slideRecords.key, key), eq(slideRecords.revision, revision)),
-          )
-          .returning();
-        if (rows.length) return record(key, rows[0]);
-      }
-      throw new ErrorResponse(
-        409,
-        "Someone else saved changes here. Your draft is kept. Reload this editor before saving again.",
-      );
+      return saveSlideRecord(tx, key, revision, data, name);
     });
   }
   async function validateAudio(audio: SlideAudio) {
@@ -906,4 +934,5 @@ export async function slides(
     const current = await output(uuid.parse(req.params.id));
     return { ...current, output: audienceOutput(current.output) };
   });
+  return { refresh: () => hub.changed(), uploadBackground };
 }

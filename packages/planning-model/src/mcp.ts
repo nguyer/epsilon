@@ -7,12 +7,24 @@ export const mcpLabels = {
   songs: "Songs and resource details",
   charts: "ChordPro charts",
   history: "Song scheduling history",
+  slidesWrite: "Edit slides and backgrounds",
+  themesWrite: "Create and edit shared slide themes",
+  slides: "Slide text, actions and themes",
+  mediaPreviews: "Include Media images and video stills in slide previews",
+  mediaWrite: "Upload background images and videos",
+  media: "Media folders and file details",
 } as const;
 export const mcpPermission = z.enum([
   "plans",
   "songs",
   "charts",
   "history",
+  "slides",
+  "slidesWrite",
+  "themesWrite",
+  "media",
+  "mediaWrite",
+  "mediaPreviews",
   "plansWrite",
   "songsWrite",
   "chartsWrite",
@@ -21,7 +33,10 @@ export type McpPermission = z.infer<typeof mcpPermission>;
 export const writeRequirements: Partial<
   Record<McpPermission, McpPermission[]>
 > = {
+  mediaWrite: ["media"],
   plansWrite: ["plans"],
+  slidesWrite: ["slides"],
+  themesWrite: ["slides"],
   songsWrite: ["songs"],
   chartsWrite: ["songs", "songsWrite", "charts"],
 };

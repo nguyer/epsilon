@@ -16,7 +16,7 @@ import { mkdir, stat, readFile, writeFile, rename } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { Transform } from "node:stream";
+import { Transform, type Readable } from "node:stream";
 import type { MediaAssetReference } from "@church/slides-model";
 const uuid = z.string().uuid();
 const folderQuery = z
@@ -289,6 +289,18 @@ export async function mediaLibrary(
     });
     if (!file)
       throw fail(400, "Choose an image, video, PDF or audio file to upload.");
+    return reply.code(201).send(await saveUpload(file, folderId, limit, false));
+  });
+  async function saveUpload(
+    file: {
+      file: Readable & { truncated?: boolean };
+      filename: string;
+      mimetype: string;
+    },
+    folderId: string | undefined,
+    limit: number,
+    visualOnly: boolean,
+  ) {
     const id = randomUUID();
     const temporary = await temporaryMediaFile();
     const path = temporary.path;
@@ -301,6 +313,8 @@ export async function mediaLibrary(
         new Transform({
           transform(chunk: Buffer, _encoding, callback) {
             bytes += chunk.length;
+            if (bytes > limit && visualOnly)
+              return callback(fail(413, "File exceeds the upload size limit."));
             if (prefix.length < 4096)
               prefix = Buffer.concat([
                 prefix,
@@ -324,6 +338,8 @@ export async function mediaLibrary(
         const cleaned = prepareSvg(await readFile(path));
         await writeFile(path, cleaned);
         bytes = cleaned.length;
+        if (bytes > limit)
+          throw fail(413, "File exceeds the upload size limit.");
         type = { kind: "image", mime: "image/svg+xml" };
       }
       if (!type || !bytes)
@@ -331,6 +347,8 @@ export async function mediaLibrary(
           415,
           "Choose a PNG, JPEG, GIF, WebP, SVG, MP4, WebM, PDF, MP3, WAV, M4A, FLAC or Ogg audio file.",
         );
+      if (visualOnly && type.kind !== "image" && type.kind !== "video")
+        throw fail(415, "Choose a background image or video.");
       const name =
         file.filename
           .split(/[\\/]/)
@@ -366,20 +384,40 @@ export async function mediaLibrary(
         try {
           await thumbnails.get(asset);
         } catch {
-          req.log.warn(
+          app.log.warn(
             { mediaId: asset.id },
             "Video thumbnail generation failed",
           );
         }
       }
-      return reply.code(201).send(asset);
+      return asset;
     } catch (e) {
       await storage.delete(`projection/${id}`).catch(() => {});
       throw e;
     } finally {
       await temporary.release();
     }
-  });
+  }
+  async function uploadBackground(
+    filename: string,
+    folderId: string | undefined,
+    open: (limit: number) => Promise<Readable>,
+  ) {
+    await folder(folderId);
+    const { mediaUploadLimitMb } = await getMediaUploadSettings(db);
+    const limit = mediaUploadLimitMb * 1024 * 1024;
+    const stream = await open(limit);
+    try {
+      return await saveUpload(
+        { file: stream, filename, mimetype: "" },
+        folderId,
+        limit,
+        true,
+      );
+    } finally {
+      stream.destroy();
+    }
+  }
   app.get<{ Params: { id: string } }>(
     "/api/media/assets/:id/audio",
     async (req) => {
@@ -469,4 +507,6 @@ export async function mediaLibrary(
       return reply.send(await storage.read(key));
     },
   );
+  return uploadBackground;
 }
+export type UploadBackground = Awaited<ReturnType<typeof mediaLibrary>>;
