@@ -1,4 +1,4 @@
-import { t as tr } from "./i18n";
+import { t as tr, useLanguage } from "./i18n";
 import { AppIcon } from "./AppIcon";
 import { useCurrentUser, useOfflineSession, canAccess } from "./auth";
 import { useId, useState, type MouseEvent } from "react";
@@ -15,6 +15,7 @@ export function AppLauncher({
   beforeLeave?: () => Promise<boolean>;
 }) {
   const user = useCurrentUser();
+  const language = useLanguage();
   const offline = useOfflineSession();
   const systemSettings = appLinkProps("/settings", offline);
   const { open, close, hostProps, triggerProps } = useToolbarPopout();
@@ -94,9 +95,23 @@ export function AppLauncher({
               );
             })}
         </div>
+        <a
+          className="launcher-footer-link"
+          href={
+            language === "es"
+              ? "https://nguyer.github.io/epsilon/es-419"
+              : "https://nguyer.github.io/epsilon/"
+          }
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={close}
+        >
+          <AppIcon name="help" />
+          <span>{tr("Help")}</span>
+        </a>
         {user?.userType === "Admin" && (
           <a
-            className="system-settings-link"
+            className="launcher-footer-link"
             {...systemSettings}
             aria-current={
               location.pathname === "/settings" ? "page" : undefined

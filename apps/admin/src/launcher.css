@@ -79,19 +79,30 @@
   border-color: transparent;
 }
 
-.app-launcher .app-launcher-links a.system-settings-link {
+.app-launcher .app-launcher-links a.launcher-footer-link {
   flex-direction: row;
   justify-content: flex-start;
   gap: 8px;
-  min-height: 0;
-  margin-top: 12px;
-  padding: 12px 4px 0;
+  min-height: 36px;
+  margin-top: 8px;
+  padding: 8px;
   border: 0;
-  border-top: 1px solid var(--line, #ddd);
-  border-radius: 0;
   font-size: 12px;
 }
-.app-launcher .system-settings-link svg {
+.app-launcher
+  .app-launcher-links
+  .launcher-footer-link
+  + .launcher-footer-link {
+  position: relative;
+}
+.launcher-footer-link + .launcher-footer-link::before {
+  content: "";
+  position: absolute;
+  inset: -5px 0 auto;
+  height: 1px;
+  background: var(--line, #ddd);
+}
+.app-launcher .launcher-footer-link svg {
   width: 16px;
   height: 16px;
 }
@@ -195,36 +206,9 @@ header button.toolbar-icon-button {
 .musician-top > .account-toolbar {
   flex: 0 0 auto;
 }
-.app-launcher .system-settings-link svg {
+.app-launcher .launcher-footer-link svg {
   flex: 0 0 16px;
   aspect-ratio: 1;
-}
-
-.app-launcher
-  .app-launcher-links
-  a.system-settings-link:is(
-    :is(:hover, [data-pointer-hover]):not(
-      :where([data-input-modality="touch"] *)
-    ),
-    :active,
-    [aria-current="page"]
-  ) {
-  background: transparent;
-  outline: none;
-  border-top-color: var(--line, #ddd);
-  box-shadow: none;
-  color: inherit;
-}
-.app-launcher
-  .app-launcher-links
-  a.system-settings-link:focus-visible:not(
-    :where([data-input-modality="touch"] *)
-  ) {
-  background: transparent;
-  outline: none;
-  box-shadow: none;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .account-menu {
