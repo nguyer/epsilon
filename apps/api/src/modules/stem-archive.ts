@@ -5,7 +5,11 @@ import { openPromise, type Entry, type ZipFile } from "yauzl";
 import { temporaryMediaFile } from "../storage.js";
 import { RequestError } from "./planning.js";
 
-export const archiveLimit = 2047 * 1024 * 1024;
+import type { Database } from "@church/database";
+import { getMediaUploadSettings } from "./media-upload-settings.js";
+export async function stemZipLimit(db: Database) {
+  return (await getMediaUploadSettings(db)).stemZipUploadLimitMb * 1024 * 1024;
+}
 export const audioLimit = 1024 ** 3;
 export const audioFormats = new Map(
   Object.entries({
@@ -64,12 +68,15 @@ async function inspect(zip: ZipFile) {
 }
 
 // Stage the compressed input once for random access. Entry names are metadata only.
-export async function* stemFiles(input: {
-  stream: Readable;
-  truncated?: boolean;
-  progress?: Progress;
-  onEntries?: (names: string[]) => Promise<void>;
-}) {
+export async function* stemFiles(
+  archiveLimit: number,
+  input: {
+    stream: Readable;
+    truncated?: boolean;
+    progress?: Progress;
+    onEntries?: (names: string[]) => Promise<void>;
+  },
+) {
   const temp = await temporaryMediaFile();
   let zip: ZipFile | undefined;
   try {

@@ -269,7 +269,7 @@ export async function people(
       .insert(systemSettings)
       .values({ id: "church", ...data })
       .onConflictDoUpdate({ target: systemSettings.id, set: data });
-    return data;
+    return getMediaUploadSettings(db);
   });
   const attempts = new Map<string, { count: number; until: number }>();
   for (const action of ["login", "register"]) {

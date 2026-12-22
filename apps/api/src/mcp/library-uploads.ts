@@ -1,4 +1,4 @@
-import { archiveLimit, audioFormats, isZip } from "../modules/stem-archive.js";
+import { stemZipLimit, audioFormats, isZip } from "../modules/stem-archive.js";
 import type { Readable } from "node:stream";
 import { and, eq, lt, gt } from "drizzle-orm";
 import { z } from "zod";
@@ -231,7 +231,9 @@ export function libraryUploads(db: Database, storage: MediaStorage) {
         const mime = formats.get(entry.name.split(".").pop()!.toLowerCase())!;
         let checkpoint = Date.now();
         const archive = isZip(entry.name);
+        const zipLimit = archive ? await stemZipLimit(db) : 0;
         await saveResources(db, storage, {
+          zipLimit,
           ownerId: (padId ?? arrangementId)!,
           pad: !!padId,
           kind,
@@ -244,7 +246,7 @@ export function libraryUploads(db: Database, storage: MediaStorage) {
               ? file.stream
               : await openFile(
                   file.download_url,
-                  archive ? archiveLimit : resourceLimit(kind),
+                  archive ? zipLimit : resourceLimit(kind),
                   true,
                 ),
           progress(bytes) {

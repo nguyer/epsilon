@@ -1218,6 +1218,7 @@
   "Slides is disconnected.": "Slides is disconnected.",
   "The slide change was not acknowledged.": "The slide change was not acknowledged.",
   "Choose a service before sending a slide live.": "Choose a service before sending a slide live.",
+  "Stem ZIP upload limit per archive (MB)": "Stem ZIP upload limit per archive (MB)",
   "Media upload limit per file (MB)": "Media upload limit per file (MB)",
   "{v0} exceeds the upload limit of {v1} MB.": "{v0} exceeds the upload limit of {v1} MB.",
   "PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB": "PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB",

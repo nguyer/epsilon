@@ -1351,6 +1351,22 @@ test(
           Buffer.from("\r\n--epsilon-zip--\r\n"),
         ]),
       });
+    const zipSetting = async (stemZipUploadLimitMb: number) =>
+      assert.equal(
+        (
+          await manage("PUT", "/api/settings/media", admin, {
+            stemZipUploadLimitMb,
+          })
+        ).statusCode,
+        200,
+      );
+    await zipSetting(1);
+    const oversizedZip = Buffer.alloc(1024 * 1024 + 1);
+    assert.equal((await sendZip(oversizedZip)).statusCode, 413);
+    await zipSetting(2);
+    // The same bytes now pass size validation but fail ZIP validation.
+    assert.equal((await sendZip(oversizedZip)).statusCode, 400);
+    await zipSetting(2047);
     const direct = await sendZip(zipped);
     assert.equal(direct.statusCode, 201, direct.body);
     assert.equal(direct.json().length, 2);

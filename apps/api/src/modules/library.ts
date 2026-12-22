@@ -1,6 +1,6 @@
 import { crc32 } from "node:zlib";
 import {
-  archiveLimit,
+  stemZipLimit,
   audioLimit,
   invalidZip,
   isZip,
@@ -905,9 +905,15 @@ export async function library(
       return reply
         .code(404)
         .send({ message: pad ? "Pad not found" : "Arrangement not found" });
+    // Multipart reports the filename after limits are chosen. Preserve the
+    // single-stem allowance even with a smaller ZIP limit.
+    const zipLimit = kind === "stem" ? await stemZipLimit(db) : 0;
     const file = await req.file({
       limits: {
-        fileSize: kind === "stem" ? archiveLimit : resourceLimit(kind),
+        fileSize:
+          kind === "stem"
+            ? Math.max(audioLimit, zipLimit) + 1
+            : resourceLimit(kind),
         files: 1,
         fields: 0,
       },
@@ -918,6 +924,7 @@ export async function library(
     if (!archive && !resourceMimes(kind).includes(mime))
       return reply.code(400).send({ message: "Unsupported file type" });
     const rows = await saveResources(db, storage, {
+      zipLimit,
       pad,
       ownerId,
       kind,
@@ -1163,6 +1170,7 @@ export async function saveResources(
     key?: z.infer<typeof musicalKeyInput>;
     mime: string;
     filename: string;
+    zipLimit: number;
     stream: import("node:stream").Readable;
     truncated?: boolean;
     verifyAudio?: boolean;
@@ -1182,7 +1190,7 @@ export async function saveResources(
   const staged: Array<Awaited<ReturnType<typeof stageResource>>> = [];
   try {
     if (archive) {
-      for await (const entry of stemFiles(file)) {
+      for await (const entry of stemFiles(file.zipLimit, file)) {
         const index = staged.length;
         staged.push(
           await stageResource(storage, {

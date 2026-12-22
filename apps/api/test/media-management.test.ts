@@ -102,11 +102,23 @@ test(
         });
       assert.deepEqual(await ok("GET", "/api/settings/media"), {
         mediaUploadLimitMb: 100,
+        stemZipUploadLimitMb: 2047,
       });
       assert.equal(
         (await call("PUT", "/api/settings/media", { mediaUploadLimitMb: 2048 }))
           .statusCode,
         400,
+      );
+      for (const stemZipUploadLimitMb of [0, 1.5, 4097]) {
+        assert.equal(
+          (await call("PUT", "/api/settings/media", { stemZipUploadLimitMb }))
+            .statusCode,
+          400,
+        );
+      }
+      assert.deepEqual(
+        await ok("PUT", "/api/settings/media", { stemZipUploadLimitMb: 4096 }),
+        { mediaUploadLimitMb: 100, stemZipUploadLimitMb: 4096 },
       );
       await ok("PUT", "/api/settings/media", { mediaUploadLimitMb: 1 });
       const max = 1024 * 1024;
@@ -304,6 +316,7 @@ test(
         await ok("GET", "/api/media/upload-limit", undefined, limited),
         {
           mediaUploadLimitMb: 1,
+          stemZipUploadLimitMb: 4096,
         },
       );
       assert.equal(

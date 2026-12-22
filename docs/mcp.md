@@ -204,7 +204,7 @@ Use narrowly scoped links that grant read access to just the intended files. The
 
 Select the audio files themselves when creating the ZIP. For example, `Click.wav`, `Guide.wav` and `Bass.wav` should appear immediately when you open the archive. Use a standard unencrypted ZIP with stored or Deflate-compressed audio. Avoid folders, nested archives, duplicate filenames and non-audio files. The server ignores `.DS_Store`.
 
-Send the ZIP as the only file in `upload_library_resources` with `kind` set to `stem`. You can also drop it into **Multitrack stems** or **Pad parts** in Songs. The server accepts up to 64 files, 2,047 MiB compressed, 1 GiB per extracted file and 4 GiB combined. Client upload limits still apply. Storage quota counts the extracted files.
+Send the ZIP as the only file in `upload_library_resources` with `kind` set to `stem`. You can also drop it into **Multitrack stems** or **Pad parts** in Songs. The server accepts up to 64 files, a configurable compressed size (2,047 MiB by default under **System settings → Data Management → Media**), 1 GiB per extracted file and 4 GiB combined. Client upload limits still apply. Storage quota counts the extracted files.
 
 Progress initially shows one ZIP download. Once the directory is read, `get_upload_status` lists the individual stems and reports extracted bytes. The server checks audio and checksums, then saves all stems together in the selected key. If a file fails, correct the ZIP and submit it again with a new request ID. No partial set is added.
 

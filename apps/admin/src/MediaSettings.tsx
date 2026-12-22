@@ -5,6 +5,7 @@ import type { MediaUploadSettings } from "./media-upload";
 
 export function MediaSettings() {
   const [limit, setLimit] = useState("");
+  const [zipLimit, setZipLimit] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -17,9 +18,10 @@ export function MediaSettings() {
       undefined,
       request.signal,
     )
-      .then(({ mediaUploadLimitMb }) => {
+      .then(({ mediaUploadLimitMb, stemZipUploadLimitMb }) => {
         if (request.signal.aborted) return;
         setLimit(String(mediaUploadLimitMb));
+        setZipLimit(String(stemZipUploadLimitMb));
         setLoaded(true);
       })
       .catch((e) => {
@@ -36,12 +38,13 @@ export function MediaSettings() {
         setSaved(false);
         setError("");
         try {
-          const { mediaUploadLimitMb } = await api<MediaUploadSettings>(
-            "/settings/media",
-            "PUT",
-            { mediaUploadLimitMb: Number(limit) },
-          );
+          const { mediaUploadLimitMb, stemZipUploadLimitMb } =
+            await api<MediaUploadSettings>("/settings/media", "PUT", {
+              mediaUploadLimitMb: Number(limit),
+              stemZipUploadLimitMb: Number(zipLimit),
+            });
           setLimit(String(mediaUploadLimitMb));
+          setZipLimit(String(stemZipUploadLimitMb));
           setSaved(true);
         } catch (e) {
           setError((e as Error).message);
@@ -63,6 +66,22 @@ export function MediaSettings() {
           disabled={!loaded || busy}
           onChange={(e) => {
             setLimit(e.target.value);
+            setSaved(false);
+          }}
+        />
+      </label>
+      <label>
+        {t("Stem ZIP upload limit per archive (MB)")}
+        <input
+          type="number"
+          required
+          min={1}
+          max={4096}
+          step={1}
+          value={zipLimit}
+          disabled={!loaded || busy}
+          onChange={(e) => {
+            setZipLimit(e.target.value);
             setSaved(false);
           }}
         />
