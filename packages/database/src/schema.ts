@@ -332,6 +332,21 @@ export const mcpClients = pgTable("mcp_clients", {
     .notNull()
     .defaultNow(),
 });
+// Consent form defaults only. Access always requires a live grant.
+export const mcpConsentPreferences = pgTable(
+  "mcp_consent_preferences",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => slideOperators.id, { onDelete: "cascade" }),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => mcpClients.id, { onDelete: "cascade" }),
+    resource: text().notNull(),
+    choices: jsonb().notNull().$type<Record<string, boolean>>(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.clientId, t.resource] })],
+);
 export const mcpGrants = pgTable(
   "mcp_grants",
   {
@@ -396,6 +411,44 @@ export const mcpPlanActivity = pgTable("mcp_plan_activity", {
     .notNull()
     .defaultNow(),
 });
+export const mcpUploads = pgTable(
+  "mcp_uploads",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => mcpGrants.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id").notNull(),
+    fingerprint: text().notNull(),
+    target: jsonb().notNull(),
+    files: jsonb().notNull().$type<
+      Array<{
+        name: string;
+        state:
+          | "queued"
+          | "downloading"
+          | "extracting"
+          | "staged"
+          | "saved"
+          | "failed";
+        bytes: number;
+        resourceId?: string;
+        part?: string | null;
+        error?: string;
+      }>
+    >(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("mcp_uploads_grant_id_request_id_key").on(
+      t.grantId,
+      t.requestId,
+    ),
+  ],
+);
+
 export const mcpSongActivity = pgTable("mcp_song_activity", {
   previewId: uuid("preview_id").primaryKey(),
   userId: uuid("user_id").notNull(),

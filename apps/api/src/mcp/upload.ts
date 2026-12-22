@@ -40,20 +40,32 @@ function tooLarge() {
 
 // Pin each HTTPS hop to a validated public address. Never attach credentials
 // from the MCP request or retain the client's temporary download URL.
-async function openFile(value: string, limit: number): Promise<Readable> {
+export async function openFile(
+  value: string,
+  limit: number,
+  library = false,
+): Promise<Readable> {
   if (value.startsWith("data:")) {
-    const match =
-      /^data:(?:image|video)\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/]+={0,2})$/i.exec(
-        value,
-      );
+    const match = library
+      ? /^data:(?:application\/(?:pdf|zip|x-zip-compressed)|audio\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(
+          value,
+        )
+      : /^data:(?:image|video)\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/]+={0,2})$/i.exec(
+          value,
+        );
     if (!match)
-      throw new RequestError(400, "Use a base64 image or video data URL.");
+      throw new RequestError(
+        400,
+        library
+          ? "Use a PDF, audio or ZIP attachment."
+          : "Use a base64 image or video data URL.",
+      );
     const data = Buffer.from(match[1], "base64");
     if (data.length > limit) throw tooLarge();
     return Readable.from([data]);
   }
   if (value.length > 16384) throw new RequestError(400, "File link too long.");
-  const signal = AbortSignal.timeout(60000);
+  const signal = AbortSignal.timeout(library ? 300000 : 60000);
   let url = new URL(value);
   for (let hop = 0; hop <= 3; hop++) {
     const target = await publicHttpsTarget(url);
@@ -68,7 +80,9 @@ async function openFile(value: string, limit: number): Promise<Readable> {
             lookup: (_host, _options, callback) =>
               callback(null, target.address, target.family),
             headers: {
-              Accept: "image/*, video/*, application/octet-stream",
+              Accept: library
+                ? "audio/*, application/pdf, application/zip, application/octet-stream"
+                : "image/*, video/*, application/octet-stream",
               "Accept-Encoding": "identity",
             },
           },

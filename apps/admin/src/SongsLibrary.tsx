@@ -359,6 +359,12 @@ export const SongsLibrary = forwardRef<
     setAdding(preferred === "new");
     writeRoute(songLibraryHref(`/songs/${s.id}`, url.searchParams), {
       arrangement: preferred === "new" ? "new" : next,
+      ...(next && preferred === next && requestedArrangement === next
+        ? {
+            uploadKey: url.searchParams.get("uploadKey"),
+            uploadKind: url.searchParams.get("uploadKind"),
+          }
+        : {}),
     });
   }
   const changeTag: ChangeLibraryTag = async (target, mutation) => {

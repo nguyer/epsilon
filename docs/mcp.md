@@ -8,7 +8,7 @@ OAuth clients can discover every tool enabled for the account by its app access 
 
 ## Enable on a test instance
 
-1. Apply migrations through `0061_mcp_slide_activity` before starting the new API. The Compose migration service runs before the app starts. For development, follow [local development](development.md) and run `pnpm db:migrate`.
+1. Apply migrations through `0063_mcp_consent_preferences` before starting the new API. The Compose migration service runs before the app starts. For development, follow [local development](development.md) and run `pnpm db:migrate`.
 2. As an administrator, open **System settings → Security → MCP integration**. Enable MCP, enter the HTTPS origin shared by the UI and API (for example `https://epsilon.example.org`), choose the maximum permissions and save. Copy the MCP endpoint. The settings take effect across replicas without restarting them.
    Before the first settings save, `MCP_PUBLIC_ORIGIN` (Helm `mcpPublicOrigin`) bootstraps an enabled integration if set. Saved database settings take precedence afterward, including when disabled.
 3. Route `/mcp`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, and `/oauth/*` to the same backend. Forward authorization headers and preserve redirects. With Vite, route these paths to the API directly. Do not cache OAuth or MCP responses. Use HTTPS for sign-in and enable secure session cookies on HTTPS deployments.
@@ -28,6 +28,8 @@ Expect the configured resource and issuer, then a 401 response with a Bearer cha
 On [ChatGPT web with custom MCP support](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt), add a custom MCP server using `https://epsilon.example.org/mcp`. Choose OAuth with Client ID Metadata Documents (CIMD) and public client authentication (`none`) if prompted. No shared secret is required. εpsilon comes with the [ChatGPT client identity](https://chatgpt.com/oauth/client.json) and its stable callback `https://chatgpt.com/connector_platform_oauth_redirect`. An administrator can disable this client.
 
 When prompted, sign in to εpsilon in the same browser. If the authorization page opens without your session, sign in in the separate tab and click **Continue** on the authorization page. Check the displayed username, client and callback. Select the permissions to share and choose **Allow access**.
+
+On first use, read permissions start checked and write permissions start unchecked. After approval, εpsilon remembers the choices separately for each user, client and MCP endpoint. Only permissions shown on an approved form update these defaults. New write permissions stay unchecked. Canceling or refreshing a token leaves the choices unchanged. Disconnecting revokes access, but the checkboxes are remembered for reconnection. You must still approve each new connection.
 
 Try asking ChatGPT to do the following.
 
@@ -59,6 +61,7 @@ Disabling MCP pauses access. Disabling a client or removing it revokes its conne
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `list_services`      | Visible services by date, name and type. Defaults to today and later in the server time zone. Set `from` and `to` for inclusive date ranges, `templates` for templates or `includeArchived` for archived entries. |
 | `get_service`        | One visible plan or template with ordered items, notes, keys, durations and overall staffing status.                                                                                                              |
+| `list_pads`          | Pad IDs, names, available keys and active part counts. Filter by name with `query`.                                                                                                                               |
 | `list_song_folders`  | Library folder names and IDs, optionally filtered by name.                                                                                                                                                        |
 | `search_songs`       | Active songs by title, author or CCLI number. Filter by tags, folder, key, tempo, available or missing resources, scheduling history and literal ChordPro text.                                                   |
 | `get_song`           | Version, folder, arrangements, keys, tempo, durations, tags and resource metadata. No downloads or storage paths.                                                                                                 |
@@ -79,7 +82,7 @@ Each request is limited by the connection's grant, current server policy and cur
 Write access is off by default. Enabling it leaves existing connections read-only. A user must have Plans edit access or be an administrator.
 
 1. Under **System settings → Security → MCP integration**, enable **Services and templates** and **Create and edit services**. Save.
-2. For OAuth, refresh client discovery and reconnect requesting both `epsilon.read` and `epsilon.plans.write`. Check **Create and edit services** on the consent screen. It starts unchecked. Clients requesting only `epsilon.read` keep read-only access. For personal access tokens, create a new token with both permissions.
+2. For OAuth, refresh client discovery and reconnect requesting both `epsilon.read` and `epsilon.plans.write`. Check **Create and edit services** on the consent screen. It starts unchecked on first use. Clients requesting only `epsilon.read` keep read-only access. For personal access tokens, create a new token with both permissions.
 3. Refresh the client's tool list. Use `list_service_types`, `list_services` and `get_service` to find IDs and revisions. Use `get_song` with library access to find arrangement IDs.
 
 Try asking “Preview a service for next Sunday using the morning template. Fill its first song slot with Alaba in D and show the complete order before saving.”
@@ -158,7 +161,56 @@ Use `details.folderId` to move into an existing folder or set it to null to retu
 
 To edit, use `target.action` of `update_song` and provide `songId` and the current `version` from `get_song` in the target. Include `arrangementId` for each existing arrangement you want to change. Omit the ID to add an arrangement with a name and key. Omitted fields are preserved. Read every page of `get_chord_chart` before sending the complete replacement in `chart`. An empty string clears it. If the song changes, read it again and request fresh approval.
 
-Successful edits record the user, application, song, operation names and timestamp in `mcp_song_activity`. The tools do not delete songs, delete arrangements, upload files or rename shared tags across the library.
+Successful edits record the user, application, song, operation names and timestamp in `mcp_song_activity`. The song preview and apply tools cannot delete songs or arrangements or rename shared tags across the library.
+
+## Uploading library files and creating pads
+
+In **System settings → Security → MCP integration**, enable **Songs and resource details** and **Upload song resources and create pads**. Refresh tool discovery and reconnect with `epsilon.read epsilon.songs.write`, then approve both permissions. Only administrators and users with Songs access can grant uploads. A connection with existing song editing permission needs separate approval for uploads. To change tags, also grant **Create and edit songs and arrangements**.
+
+Try asking “Add the attached stems to the Band arrangement in D, check which instruments were recognized, and tell me if any files failed.”
+
+1. Find the arrangement with `get_song`, or use `list_pads` to find a pad. To create an empty pad, call `create_pad` with `name` and `confirmed: true` after approval. This immediately adds a pad, so check for an existing one first.
+2. Confirm the files, destination, key and resource kind with the user. Call `upload_library_resources` with a fresh UUID in `requestId`, `confirmed: true`, `musicalKey`, `kind`, `files` and exactly one of `arrangementId` or `padId`. Use one batch per destination, kind and key. For arrangements, choose `pdf`, `practice` (full tracks) or `stem`. For pads use `stem`. Only arrangement stems receive instrument classifications.
+3. Pass 1–64 attachments in `files`. Each needs a real `file_id`, temporary `download_url` and original `file_name` including extension. Use HTTPS links for large audio. The MCP JSON request is limited to 1 MiB. The library accepts PDF up to 100 MiB and WAV, MP3, FLAC, OGG and M4A/MP4 audio up to 1 GiB per file, subject to storage quota and client limits.
+4. Poll `get_upload_status` with `batchId` every few seconds until `done`. Check `failed` even when done. Each file reports its state, bytes received and, when saved, resource ID and detected part. A null part means unclassified or inapplicable. Refresh `get_song` before previewing further changes.
+
+### Album art
+
+Each arrangement has one cover shared across keys. With **Songs and resource details**, use `get_song` to find the arrangement ID and its `albumArtVersion` (null if absent). Call `get_album_art` with `arrangementId` to see the image or check `hasAlbumArt`.
+
+For an image already attached to the conversation, use `set_album_art` directly. For example, “Use this attached image as the cover for the Band arrangement of Tu Fidelidad.” The device picker is a fallback if the client cannot provide the image as a file.
+
+With **Upload song resources and create pads**, confirm the destination and any replacement before calling `set_album_art` with `arrangementId`, an attached or generated image in `file`, and `confirmed: true`. The server accepts PNG, JPEG and WebP up to 5 MiB and crops the center to a 512 × 512 JPEG, just like Songs. You can also include one cover alongside a ZIP in the file picker. Refresh `get_song` before previewing other edits.
+
+### Pick files inside ChatGPT
+
+Refresh the plugin tools after upgrading. Ask “Open the εpsilon file import widget for the Band arrangement of Tu Fidelidad in E.” The agent looks up the arrangement and calls `open_device_import`. It can also target an existing pad. Opening the picker does not create resources.
+
+1. Check the title, arrangement and key. Select **Choose from device** for a large ZIP. If the client supports it, **ChatGPT files** also lets you select files already attached to ChatGPT.
+2. Review the list. A ZIP contains stems, a PDF becomes a PDF resource, and loose audio can be assigned as a stem or practice track. The widget attaches PDFs as supplied. It does not convert them to ChordPro.
+3. Select **Import** and keep the widget open until it reports the saved files. Device files stream directly from your browser to the configured εpsilon MCP origin. The widget requests a single-use upload ticket per file with the private `prepare_widget_upload` tool. Each ticket expires after five minutes if unused and is bound to the file name, destination, type, key and grant.
+
+Only **ChatGPT files** requires the host’s [file APIs](https://developers.openai.com/plugins/reference). This path uses temporary links with `import_widget_files`. If your browser cannot reach the εpsilon origin or a proxy limits the upload size, check Songs before retrying.
+
+### Import stems from temporary download links
+
+If a file provider can generate temporary HTTPS links, an agent can call `import_stems_from_urls` with the same upload permission. Ask the provider for a direct download link for each stem or for a single flat ZIP. Confirm the filenames, arrangement and key before importing. The source provider controls expiration. Allow enough time for every download in the queue.
+
+Send `requestId` (a new UUID), `arrangementId` from `get_song`, `musicalKey`, `confirmed: true` and a `sources` array. Each entry has `filename` (including extension) and `url`. Use the original filename even when the link contains only an opaque identifier. The server downloads the audio directly. No ChatGPT attachment or file ID is needed. Poll `get_upload_status` with the returned `batchId`. For expired links, generate fresh links and a new request ID for the failed files.
+
+Use narrowly scoped links that grant read access to just the intended files. The provider must be reachable over public HTTPS without additional headers, cookies or a login page. Signed links pass through the MCP client and should be treated as sensitive. εpsilon keeps them in memory during transfer and excludes them from database receipts and status responses.
+
+### Import a multitrack from one ZIP
+
+Select the audio files themselves when creating the ZIP. For example, `Click.wav`, `Guide.wav` and `Bass.wav` should appear immediately when you open the archive. Use a standard unencrypted ZIP with stored or Deflate-compressed audio. Avoid folders, nested archives, duplicate filenames and non-audio files. The server ignores `.DS_Store`.
+
+Send the ZIP as the only file in `upload_library_resources` with `kind` set to `stem`. You can also drop it into **Multitrack stems** or **Pad parts** in Songs. The server accepts up to 64 files, 2,047 MiB compressed, 1 GiB per extracted file and 4 GiB combined. Client upload limits still apply. Storage quota counts the extracted files.
+
+Progress initially shows one ZIP download. Once the directory is read, `get_upload_status` lists the individual stems and reports extracted bytes. The server checks audio and checksums, then saves all stems together in the selected key. If a file fails, correct the ZIP and submit it again with a new request ID. No partial set is added.
+
+### Transfer and retry behavior
+
+The API streams files sequentially within each batch, with a five-minute HTTPS timeout per file. For individually attached files, successful files stay saved if another fails. Reuse the request UUID for an identical retry after a lost response. For failed files, reattach just those files and start a new batch. New batches clean up receipts older than 24 hours. Only the original connection can poll its receipts, including through a different API replica. Download URLs stay in memory. If the worker stops unexpectedly, unfinished files report interruption after ten minutes without progress.
 
 ## Local verification
 

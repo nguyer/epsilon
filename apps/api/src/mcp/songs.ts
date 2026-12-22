@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   arrangements,
+  arrangementArtwork,
   songs,
   songFolders,
   libraryTags,
@@ -44,10 +45,15 @@ export async function songDetail(db: Pick<Database, "select">, songId: string) {
       bpm: arrangements.bpm,
       timeSignature: arrangements.timeSignature,
       durationSeconds: arrangements.durationSeconds,
+      albumArtVersion: arrangementArtwork.version,
       chartHash: sql<string>`encode(sha256(convert_to(${arrangements.chart}, 'UTF8')), 'hex')`,
       hasChart: sql<boolean>`${arrangements.chart} <> ''`,
     })
     .from(arrangements)
+    .leftJoin(
+      arrangementArtwork,
+      eq(arrangementArtwork.arrangementId, arrangements.id),
+    )
     .where(and(eq(arrangements.songId, songId), isNull(arrangements.deletedAt)))
     .orderBy(asc(arrangements.name), asc(arrangements.id));
   const files = await db

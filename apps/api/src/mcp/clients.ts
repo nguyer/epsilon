@@ -17,6 +17,7 @@ export const writeScopes: Partial<Record<McpPermission, string>> = {
   plansWrite: writeScope,
   songsWrite: songScope,
   chartsWrite: songScope,
+  resourcesWrite: songScope,
   slidesWrite: slideScope,
   themesWrite: slideScope,
   mediaWrite: mediaScope,

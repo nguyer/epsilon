@@ -1,5 +1,6 @@
 import { z } from "zod";
 export const mcpLabels = {
+  resourcesWrite: "Upload song resources and create pads",
   songsWrite: "Create and edit songs and arrangements",
   chartsWrite: "Edit ChordPro charts",
   plansWrite: "Create and edit services",
@@ -26,6 +27,7 @@ export const mcpPermission = z.enum([
   "mediaWrite",
   "mediaPreviews",
   "plansWrite",
+  "resourcesWrite",
   "songsWrite",
   "chartsWrite",
 ]);
@@ -37,6 +39,7 @@ export const writeRequirements: Partial<
   plansWrite: ["plans"],
   slidesWrite: ["slides"],
   themesWrite: ["slides"],
+  resourcesWrite: ["songs"],
   songsWrite: ["songs"],
   chartsWrite: ["songs", "songsWrite", "charts"],
 };

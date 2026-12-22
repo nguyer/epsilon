@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   keys,
   musicalKeyLabel,
@@ -51,9 +51,29 @@ export function ArrangementResources({
   changeTag?: ChangeLibraryTag;
   renderStemSettings?: (key: MusicalKey) => ReactNode;
 }) {
-  const [selected, setSelected] = useState<MusicalKey>();
-  const [newKey, setNewKey] = useState<MusicalKey>();
-  const [kind, setKind] = useState<Resource["kind"]>(pad ? "stem" : "pdf");
+  const [initial] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    if (!upload || params.get(pad ? "pad" : "arrangement") !== arrangement.id)
+      return;
+    const key = musicalKeyInput.safeParse(params.get("uploadKey"));
+    const kind = types.find((type) => type.id === params.get("uploadKind"))?.id;
+    if (key.success && kind && (!pad || kind === "stem"))
+      return { key: key.data, kind };
+  });
+  const [selected, setSelected] = useState<MusicalKey | undefined>(
+    initial?.key,
+  );
+  const [newKey, setNewKey] = useState<MusicalKey | undefined>(initial?.key);
+  const [kind, setKind] = useState<Resource["kind"]>(
+    initial?.kind ?? (pad ? "stem" : "pdf"),
+  );
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (initial)
+      section.current
+        ?.querySelector(".resource-drop")
+        ?.scrollIntoView?.({ block: "center" });
+  }, [initial]);
   const used = new Set(
     arrangement.resources.map(
       (file) => file.musicalKey ?? arrangement.musicalKey,
@@ -79,7 +99,7 @@ export function ArrangementResources({
       (file.musicalKey ?? arrangement.musicalKey) === musicalKey,
   );
   return (
-    <section className="arrangement-resources">
+    <section ref={section} className="arrangement-resources">
       <h4 className="resource-section-heading">{tr("Keys (tonalities)")}</h4>
       <div className="keyed-resources">
         <div className="arrangement-tabs resource-key-tabs">
@@ -267,7 +287,11 @@ function ResourceUpload({
         </span>
       ) : (
         <>
-          <span>{tr("Drop files here")}</span>
+          <span>
+            {kind === "stem"
+              ? tr("Drop audio files or a ZIP of stems here")
+              : tr("Drop files here")}
+          </span>
           <button
             type="button"
             className="secondary"
@@ -295,7 +319,14 @@ function ResourceUpload({
         hidden
         multiple
         disabled={busy || !!progress}
-        accept={kind === "pdf" ? ".pdf" : ".wav,.mp3,.flac,.m4a,.ogg,.oga"}
+        accept={
+          // Mixed extension filters can exclude ZIPs from Android file providers.
+          kind === "stem"
+            ? undefined
+            : kind === "pdf"
+              ? ".pdf"
+              : ".wav,.mp3,.flac,.m4a,.ogg,.oga"
+        }
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";

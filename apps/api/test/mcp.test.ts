@@ -1,3 +1,9 @@
+import JSZip from "jszip";
+import dns from "node:dns/promises";
+import https from "node:https";
+import { syncBuiltinESMExports } from "node:module";
+import { Readable } from "node:stream";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -16,6 +22,7 @@ import {
   slideOperators,
   mcpPlanActivity,
   mcpSongActivity,
+  mcpUploads,
   mcpSlideActivity,
   mcpPlanPreviews,
   libraryTags,
@@ -141,6 +148,7 @@ test(
       selected = ["plans", "songs", "charts", "history"],
       requestedScope = scope,
       exchangeScope?: string,
+      expectedChecks?: Record<string, boolean>,
     ) {
       const verifier = "v".repeat(56);
       const query = new URLSearchParams({
@@ -172,8 +180,17 @@ test(
       const binding = /name="binding" value="([^"]+)"/.exec(page.body)?.[1];
       assert.ok(binding, page.body);
       if (requestedScope.includes(writeScope))
-        assert.match(page.body, /name="plansWrite" value="yes">/);
+        assert.match(page.body, /name="plansWrite" value="yes"(?: checked)?>/);
       else assert.ok(!page.body.includes('name="plansWrite"'));
+      const checkboxes = (html: string) =>
+        Object.fromEntries(
+          Array.from(
+            html.matchAll(/name="([^"]+)" value="yes"( checked)?>/g),
+            (m) => [m[1], !!m[2]],
+          ),
+        );
+      for (const [key, checked] of Object.entries(expectedChecks ?? {}))
+        assert.equal(checkboxes(page.body)[key], checked, key);
       const consent = (choice: string, from = origin) =>
         app.inject({
           url,
@@ -197,6 +214,11 @@ test(
         String((await consent("deny")).headers.location),
         /access_denied/,
       );
+      if (expectedChecks)
+        assert.deepEqual(
+          checkboxes((await app.inject({ url, headers: { cookie } })).body),
+          checkboxes(page.body),
+        );
       const redirect = await consent("allow");
       assert.equal(redirect.statusCode, 303, redirect.body);
       const location = new URL(String(redirect.headers.location));
@@ -249,10 +271,12 @@ test(
     const c = await client(renewed.access_token);
     const { tools } = await c.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
+      "get_album_art",
       "get_chord_chart",
       "get_service",
       "get_song",
       "get_song_history",
+      "list_pads",
       "list_services",
       "list_song_folders",
       "search_songs",
@@ -509,7 +533,13 @@ test(
     const personal = await client(token);
     assert.deepEqual(
       (await personal.listTools()).tools.map((t) => t.name),
-      ["list_song_folders", "search_songs", "get_song"],
+      [
+        "list_song_folders",
+        "search_songs",
+        "get_song",
+        "get_album_art",
+        "list_pads",
+      ],
     );
     assert.equal((await manage("GET", "/api/people", token)).statusCode, 401);
     const writable = {
@@ -530,7 +560,7 @@ test(
       (await manage("POST", account, next, editorPat)).statusCode,
       403,
     );
-    assert.equal((await c.listTools()).tools.length, 10);
+    assert.equal((await c.listTools()).tools.length, 12);
     const limitedAgain = await client((await authorize(next)).access_token);
     assert.equal((await limitedAgain.listTools()).tools.length, 2);
     const wire = await app.inject({
@@ -567,7 +597,14 @@ test(
       callback,
       editorPermissions,
       scope + " " + writeScope,
+      undefined,
+      { plans: true, songs: false, plansWrite: false },
     );
+    // Approving read access alone must not remove an unoffered write preference.
+    await authorize(admin, clientId, callback, ["plans"], scope, undefined, {
+      plans: true,
+      songs: false,
+    });
     assert.equal(writeGrant.scope, scope + " " + writeScope);
     const writer = await client(writeGrant.access_token);
     const another = await client(
@@ -825,6 +862,7 @@ test(
       [...songRights, ...editorPermissions],
       songScope + " " + scope + " " + writeScope,
       scope,
+      { plansWrite: true, songsWrite: false, chartsWrite: false, songs: false },
     );
     assert.equal(both.scope, scope + " " + writeScope + " " + songScope);
     const fullyAuthorized = await client(both.access_token);
@@ -855,6 +893,7 @@ test(
       ["plans", "songs"],
       both.scope,
       both.scope,
+      { plansWrite: true, songsWrite: true, chartsWrite: true },
     );
     assert.equal(declinedWrites.scope, scope);
     const grantSongs = await authorize(
@@ -863,6 +902,8 @@ test(
       callback,
       songRights,
       libraryScope,
+      undefined,
+      { plans: true, songs: true, songsWrite: false, chartsWrite: false },
     );
     assert.equal(grantSongs.scope, libraryScope);
     const librarian = await client(grantSongs.access_token);
@@ -926,7 +967,7 @@ test(
         },
       ],
     };
-    assert.equal((await c.listTools()).tools.length, 12);
+    assert.equal((await c.listTools()).tools.length, 14);
     await challenge(c, songPreview, newSong, libraryScope);
     await deniedTool(metadata, songPreview, newSong);
     await challenge(writer, songPreview, newSong, both.scope);
@@ -1008,6 +1049,540 @@ test(
       "[D]Changed",
     );
     assert.equal((await db.select().from(mcpSongActivity)).length, 3);
+    // File uploads require a separate opt-in even with full song editing rights.
+    const imports = {
+      ...libraryConfig,
+      permissions: [...libraryConfig.permissions, "resourcesWrite"],
+    };
+    assert.equal(
+      (await manage("PUT", security, admin, imports)).statusCode,
+      200,
+    );
+    const padArgs = { name: "Warm", confirmed: true };
+    await deniedTool(librarian, "create_pad", padArgs);
+    const importClient = async () =>
+      client(
+        (
+          await authorize(
+            admin,
+            clientId,
+            callback,
+            ["songs", "resourcesWrite"],
+            libraryScope,
+          )
+        ).access_token,
+      );
+    const importer = await importClient();
+    const uploadName = "upload_library_resources",
+      progressName = "get_upload_status";
+    const descriptors = (await importer.listTools()).tools;
+    const batchDescriptor = descriptors.find((t) => t.name === uploadName)!;
+    assert.deepEqual(batchDescriptor._meta?.["openai/fileParams"], ["files"]);
+    assert.equal(batchDescriptor.annotations?.readOnlyHint, false);
+    assert.equal(
+      descriptors.find((t) => t.name === progressName)?.annotations
+        ?.readOnlyHint,
+      true,
+    );
+    await deniedTool(importer, "create_pad", { name: "Warm" });
+    const pad = await run(importer, "create_pad", padArgs);
+    const picker = "open_device_import",
+      submit = "import_widget_files";
+    const viewTool = descriptors.find((tool) => tool.name === picker)!;
+    assert.equal(viewTool.annotations?.readOnlyHint, true);
+    const submitDescriptor = descriptors.find((tool) => tool.name === submit)!;
+    assert.deepEqual(submitDescriptor._meta?.ui, { visibility: ["app"] });
+    assert.equal(submitDescriptor._meta?.["openai/fileParams"], undefined);
+    assert.equal(submitDescriptor.annotations?.readOnlyHint, false);
+    assert.equal(submitDescriptor.annotations?.openWorldHint, true);
+    const importPage = (
+      await importer.readResource({
+        uri: String(viewTool._meta?.["openai/outputTemplate"]),
+      })
+    ).contents[0];
+    assert.equal(importPage.mimeType, "text/html;profile=mcp-app");
+    assert.ok("text" in importPage);
+    assert.match(String(importPage.text), /getFileDownloadUrl/);
+    assert.match(String(importPage.text), /selectFiles/);
+    assert.match(String(importPage.text), /Direct file import/);
+    assert.match(
+      String(importPage.text),
+      /<input id="local" type="file" disabled multiple \/>/,
+    );
+    assert.doesNotMatch(
+      String(importPage.text),
+      /\$\("local"\)\.(accept|click)/,
+    );
+    assert.ok(
+      !descriptors.some((tool) => tool.name === "open_resource_import"),
+    );
+    assert.match(String(importPage.text), /prepare_widget_upload/);
+    await deniedTool(librarian, picker, { arrangementId });
+    await deniedTool(importer, picker, { arrangementId, padId: pad.id });
+    await deniedTool(importer, picker, { arrangementId: randomUUID() });
+    const importTarget = await run(importer, picker, {
+      arrangementId,
+      musicalKey: "G",
+    });
+    assert.equal(importTarget.title, addedSong.title);
+    assert.equal(importTarget.songId, addedSong.id);
+    assert.equal(importTarget.arrangementId, arrangementId);
+    assert.equal(importTarget.musicalKey, "G");
+    assert.equal(
+      (await run(importer, picker, { padId: pad.id })).title,
+      pad.name,
+    );
+    assert.equal((await db.select().from(mcpUploads)).length, 0);
+    const wav = Buffer.alloc(44 + 16000);
+    wav.write("RIFF");
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write("WAVEfmt ", 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24);
+    wav.writeUInt32LE(16000, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write("data", 36);
+    wav.writeUInt32LE(16000, 40);
+    const attachment = (name: string, bytes: Buffer = wav) => ({
+      file_name: name,
+      file_id: randomUUID(),
+      download_url:
+        "data:" +
+        (name.endsWith(".pdf")
+          ? "application/pdf"
+          : name.endsWith(".zip")
+            ? "application/zip"
+            : "audio/wav") +
+        ";base64," +
+        bytes.toString("base64"),
+    });
+    const batch = {
+      requestId: randomUUID(),
+      confirmed: true,
+      arrangementId,
+      musicalKey: "Bb",
+      kind: "stem",
+      files: [
+        attachment("01 BGVS.wav"),
+        attachment("bad.wav", Buffer.from("not audio")),
+        attachment("02 Arps.wav"),
+      ],
+    };
+    await deniedTool(importer, uploadName, { ...batch, confirmed: false });
+    await deniedTool(importer, uploadName, { ...batch, padId: pad.id });
+    await deniedTool(importer, uploadName, { ...batch, kind: "pdf" });
+    await deniedTool(importer, uploadName, {
+      ...batch,
+      arrangementId: randomUUID(),
+    });
+    const finish = async (args: Record<string, unknown>, tool = uploadName) => {
+      const initial = await run(importer, tool, args);
+      assert.equal(initial.done, false);
+      assert.ok(!JSON.stringify(initial).includes("base64"));
+      for (let i = 0; i < 100; i++) {
+        const status = await run(importer, progressName, {
+          batchId: initial.batchId,
+        });
+        if (status.done) return status;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      throw Error("Upload did not complete");
+    };
+    const getArt = "get_album_art",
+      setArt = "set_album_art";
+    assert.equal(
+      (await run(importer, getArt, { arrangementId })).hasAlbumArt,
+      false,
+    );
+    assert.deepEqual(
+      descriptors.find((t) => t.name === setArt)?._meta?.["openai/fileParams"],
+      ["file"],
+    );
+    const cover = createCanvas(24, 16);
+    const coverFile = () => ({
+      file_name: "Cover.png",
+      file_id: "cover",
+      download_url:
+        "data:image/png;base64," +
+        cover.toBuffer("image/png").toString("base64"),
+    });
+    const setCover = { arrangementId, confirmed: true, file: coverFile() };
+    await deniedTool(librarian, setArt, setCover);
+    await deniedTool(importer, setArt, { ...setCover, confirmed: false });
+    await deniedTool(importer, setArt, {
+      ...setCover,
+      arrangementId: randomUUID(),
+    });
+    const savedArt = await run(importer, setArt, setCover);
+    await deniedTool(importer, setArt, {
+      ...setCover,
+      file: { ...setCover.file, download_url: "data:image/png;base64,YWJj" },
+    });
+    const readCover = await importer.callTool({
+      name: getArt,
+      arguments: { arrangementId },
+    });
+    assert.equal(
+      (readCover.structuredContent as { version: string }).version,
+      savedArt.version,
+    );
+    const [image] = readCover.content as {
+      type: string;
+      data: string;
+      mimeType: string;
+    }[];
+    assert.equal(image.type, "image");
+    assert.equal(image.mimeType, "image/jpeg");
+    assert.equal(
+      (await loadImage(Buffer.from(image.data, "base64"))).width,
+      512,
+    );
+    cover.getContext("2d").fillStyle = "blue";
+    cover.getContext("2d").fillRect(0, 0, 24, 16);
+    const coverBatch = {
+      ...batch,
+      kind: "albumArt",
+      files: [coverFile()],
+      requestId: randomUUID(),
+    };
+    const widgetArt = await finish(coverBatch, submit);
+    assert.equal(widgetArt.saved, 1, JSON.stringify(widgetArt));
+    const currentArt = await run(importer, getArt, { arrangementId });
+    assert.notEqual(currentArt.version, savedArt.version);
+    assert.equal(
+      (
+        await run(importer, "get_song", { songId: addedSong.id })
+      ).arrangements.find((a: { id: string }) => a.id === arrangementId)
+        .albumArtVersion,
+      currentArt.version,
+    );
+    const imported = await finish(batch);
+    await deniedTool(importer, uploadName, { ...batch, musicalKey: "C" });
+    assert.equal(imported.saved, 2, JSON.stringify(imported));
+    assert.equal(imported.failed, 1);
+    assert.equal(imported.files[0].part, "background-vocals");
+    assert.equal(imported.files[2].part, "keys");
+    assert.equal(
+      (await run(importer, uploadName, batch)).batchId,
+      imported.batchId,
+    );
+    await deniedTool(await importClient(), progressName, {
+      batchId: imported.batchId,
+    });
+    const pdfBatch = await finish({
+      ...batch,
+      requestId: randomUUID(),
+      kind: "pdf",
+      files: [
+        attachment("chart.pdf", Buffer.from("%PDF-1.4")),
+        attachment("bad.pdf", wav),
+      ],
+    });
+    assert.equal(pdfBatch.saved, 1);
+    assert.equal(
+      (
+        await finish({
+          ...batch,
+          requestId: randomUUID(),
+          kind: "practice",
+          files: [attachment("mix.wav")],
+        })
+      ).saved,
+      1,
+    );
+    const part = await finish({
+      requestId: randomUUID(),
+      padId: pad.id,
+      kind: "stem",
+      musicalKey: "G",
+      confirmed: true,
+      files: [attachment("G Piano.wav")],
+    });
+    assert.equal(part.saved, 1);
+    assert.equal(part.files[0].part, null);
+    assert.deepEqual(
+      (await run(importer, "list_pads", { query: "warm" })).items,
+      [{ ...pad, keys: ["G"], parts: 1 }],
+    );
+    const compress = (zip: JSZip) =>
+      zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+    const zipped = await compress(
+      new JSZip().file("01 Click.wav", wav).file("02 BGVS.wav", wav),
+    );
+    const archive = {
+      ...batch,
+      requestId: randomUUID(),
+      musicalKey: "E",
+      files: [attachment("Band.zip", zipped)],
+    };
+    await deniedTool(importer, uploadName, { ...archive, kind: "practice" });
+    await deniedTool(importer, uploadName, {
+      ...archive,
+      files: [...archive.files, attachment("Guide.wav")],
+    });
+    const extracted = await finish(archive);
+    assert.equal(extracted.saved, 2, JSON.stringify(extracted));
+    assert.deepEqual(
+      extracted.files.map((f: { part: string }) => f.part),
+      ["click", "background-vocals"],
+    );
+    assert.equal(extracted.bytes, 2 * wav.length);
+    assert.equal(
+      (await run(importer, uploadName, archive)).batchId,
+      extracted.batchId,
+    );
+    const sendZip = (bytes: Buffer) =>
+      app.inject({
+        method: "POST",
+        url:
+          "/api/arrangements/" + arrangementId + "/resources?kind=stem&key=C",
+        headers: {
+          authorization: "Bearer " + admin,
+          "content-type": "multipart/form-data; boundary=epsilon-zip",
+        },
+        payload: Buffer.concat([
+          Buffer.from(
+            '--epsilon-zip\r\nContent-Disposition: form-data; name="file"; filename="band.ZIP"\r\nContent-Type: application/zip\r\n\r\n',
+          ),
+          bytes,
+          Buffer.from("\r\n--epsilon-zip--\r\n"),
+        ]),
+      });
+    const direct = await sendZip(zipped);
+    assert.equal(direct.statusCode, 201, direct.body);
+    assert.equal(direct.json().length, 2);
+    const corrupt = Buffer.from(zipped);
+    const central = corrupt.lastIndexOf(Buffer.from([80, 75, 1, 2]));
+    corrupt[central + 16] ^= 1;
+    for (const invalid of [
+      corrupt,
+      Buffer.from("not zip"),
+      await compress(new JSZip().file("folder/a.wav", wav)),
+      await compress(
+        new JSZip().file("a.wav", wav).file("B.wav", Buffer.from("not audio")),
+      ),
+      await compress(new JSZip().file("A.wav", wav).file("a.wav", wav)),
+      await compress(new JSZip().file("mix.zip", zipped)),
+    ]) {
+      const response = await sendZip(invalid);
+      assert.equal(response.statusCode, 400, response.body);
+    }
+    const rejected = await finish({
+      ...archive,
+      requestId: randomUUID(),
+      files: [attachment("broken.zip", corrupt)],
+    });
+    assert.equal(rejected.failed, 1);
+    assert.equal(rejected.saved, 0);
+    const linkTool = "import_stems_from_urls";
+    const linkDescriptor = descriptors.find((tool) => tool.name === linkTool)!;
+    assert.equal(linkDescriptor._meta?.["openai/fileParams"], undefined);
+    assert.equal(linkDescriptor.annotations?.readOnlyHint, false);
+    assert.equal(linkDescriptor.annotations?.openWorldHint, true);
+    const temporary =
+      "https://files.example.org/objects/abc?signature=temporary%2Bsecret";
+    const links = {
+      requestId: randomUUID(),
+      arrangementId,
+      musicalKey: "F",
+      confirmed: true,
+      sources: [{ filename: "Live.zip", url: temporary }],
+    };
+    await deniedTool(librarian, linkTool, links);
+    await deniedTool(importer, linkTool, { ...links, confirmed: false });
+    await deniedTool(importer, linkTool, {
+      ...links,
+      sources: [{ filename: "mix.wav", url: "http://files.example.org/file" }],
+    });
+    // Simulate the file provider only. Exercise the real MCP, URL, streaming and storage paths.
+    const requests: string[] = [];
+    const lookup = t.mock.method(dns, "lookup", async (host: string) => [
+      {
+        address: host === "files.example.org" ? "93.184.216.34" : "127.0.0.1",
+        family: 4,
+      },
+    ]);
+    const download = t.mock.method(
+      https,
+      "get",
+      (
+        url: URL,
+        options: https.RequestOptions,
+        respond: (res: Readable) => void,
+      ) => {
+        requests.push(url.href);
+        assert.equal(
+          (options.headers as Record<string, string>).authorization,
+          undefined,
+        );
+        const expired = url.pathname === "/expired";
+        const body =
+          url.pathname === "/cover"
+            ? cover.toBuffer("image/png")
+            : url.pathname === "/stem"
+              ? wav
+              : zipped;
+        const response = Object.assign(Readable.from([body]), {
+          headers: { "content-length": String(body.length) },
+          statusCode: expired ? 403 : 200,
+        });
+        queueMicrotask(() => respond(response));
+        return new EventEmitter();
+      },
+    );
+    syncBuiltinESMExports();
+    try {
+      // ChatGPT may provide only the two required attachment fields.
+      const imageUrl = "https://files.example.org/cover?signature=temporary";
+      const attachedCover = await run(importer, setArt, {
+        arrangementId,
+        confirmed: true,
+        file: { file_id: "file_cover", download_url: imageUrl },
+      });
+      assert.deepEqual(requests.splice(0), [imageUrl]);
+      assert.equal(attachedCover.version, currentArt.version);
+      assert.ok(!JSON.stringify(attachedCover).includes(imageUrl));
+      const widgetBatch = {
+        ...archive,
+        requestId: randomUUID(),
+        musicalKey: importTarget.musicalKey,
+        files: [
+          {
+            file_name: "Stems.zip",
+            file_id: "widget-file",
+            download_url: temporary,
+          },
+        ],
+      };
+      await deniedTool(librarian, submit, widgetBatch);
+      await deniedTool(importer, submit, { ...widgetBatch, confirmed: false });
+      const widgetReceipt = await finish(widgetBatch, submit);
+      assert.equal(widgetReceipt.saved, 2);
+      assert.equal(widgetReceipt.target.musicalKey, "G");
+      assert.deepEqual(requests.splice(0), [temporary]);
+      const device = {
+        arrangementId,
+        kind: "stem",
+        musicalKey: "D",
+        filename: "Band.zip",
+        requestId: randomUUID(),
+        confirmed: true,
+      };
+      const name = "prepare_widget_upload";
+      await deniedTool(librarian, name, device);
+      const permit = await importer.callTool({ name, arguments: device });
+      const token = permit._meta?.uploadTicket;
+      assert.equal(
+        (
+          await run(importer, "get_upload_status", {
+            batchId: (permit.structuredContent as { batchId: string }).batchId,
+          })
+        ).awaitingDevice,
+        true,
+      );
+      assert.equal(typeof token, "string");
+      assert.ok(!JSON.stringify(permit.content).includes(String(token)));
+      const url = "/mcp/widget-upload",
+        origin = "https://widget.example";
+      const preflight = await app.inject({
+        method: "OPTIONS",
+        url,
+        headers: { origin },
+      });
+      assert.equal(preflight.statusCode, 204);
+      const probe = await app.inject({
+        method: "GET",
+        url,
+        headers: {
+          origin,
+          authorization: "Bearer probe",
+          "content-type": "application/octet-stream",
+        },
+      });
+      assert.equal(probe.statusCode, 204);
+      assert.equal(probe.headers["access-control-allow-origin"], "*");
+      assert.equal(preflight.headers["access-control-allow-origin"], "*");
+      const upload = (ticket: unknown) =>
+        app.inject({
+          method: "POST",
+          url,
+          headers: {
+            origin,
+            authorization:
+              "Bearer " +
+              (permit.structuredContent as { batchId: string }).batchId +
+              "." +
+              ticket,
+            "content-type": "application/octet-stream",
+          },
+          payload: zipped,
+        });
+      assert.equal((await upload("a".repeat(43))).statusCode, 403);
+      const direct = await upload(token);
+      assert.equal(direct.statusCode, 200, direct.body);
+      assert.equal(direct.json().saved, 2, direct.body);
+      assert.equal((await upload(token)).statusCode, 403);
+      const fromLink = await finish(links, linkTool);
+      assert.equal(fromLink.saved, 2, JSON.stringify(fromLink));
+      assert.equal(
+        (await run(importer, linkTool, links)).batchId,
+        fromLink.batchId,
+      );
+      const mixed = await finish(
+        {
+          ...links,
+          requestId: randomUUID(),
+          musicalKey: "A",
+          sources: [
+            { filename: "Arps.wav", url: "https://files.example.org/stem" },
+            { filename: "Bass.wav", url: "https://files.example.org/expired" },
+            { filename: "Piano.wav", url: "https://internal.example.org/song" },
+          ],
+        },
+        linkTool,
+      );
+      assert.equal(mixed.saved, 1);
+      assert.equal(mixed.failed, 2);
+      assert.equal(mixed.files[0].part, "keys");
+      assert.deepEqual(requests, [
+        temporary,
+        "https://files.example.org/stem",
+        "https://files.example.org/expired",
+      ]);
+      assert.ok(
+        !JSON.stringify([
+          fromLink,
+          mixed,
+          await db.select().from(mcpUploads),
+        ]).includes("temporary%2Bsecret"),
+      );
+    } finally {
+      lookup.mock.restore();
+      download.mock.restore();
+      syncBuiltinESMExports();
+    }
+    const updatedSong = await run(importer, "get_song", {
+      songId: addedSong.id,
+    });
+    assert.equal(
+      updatedSong.arrangements
+        .find((a: { id: string }) => a.id === arrangementId)
+        .resources.filter((r: { key: string }) => r.key === "Bb").length,
+      4,
+    );
+    await manage("PUT", security, admin, libraryConfig);
+    const importedFiles = updatedSong.arrangements.find(
+      (a: { id: string }) => a.id === arrangementId,
+    ).resources;
+    for (const key of ["C", "E", "F", "G"])
+      assert.equal(
+        importedFiles.filter((f: { key: string }) => f.key === key).length,
+        2,
+      );
+    await deniedTool(importer, "create_pad", padArgs);
     const basics = await run(metadata, songPreview, {
       target: { action: "create_song" },
       details: { title: "Basic" },
@@ -1035,9 +1610,17 @@ test(
       })
     ).json();
     assert.equal(manual.approved, true);
-    const restricted = await authorize(admin, manual.id, uri, ["plans"]);
+    const restricted = await authorize(
+      admin,
+      manual.id,
+      uri,
+      ["plans"],
+      scope,
+      undefined,
+      { plans: true, songs: true, charts: true, history: true },
+    );
     const desktop = await client(restricted.access_token);
-    assert.equal((await desktop.listTools()).tools.length, 7);
+    assert.equal((await desktop.listTools()).tools.length, 9);
     await challenge(desktop, "get_song", { songId: song.id }, scope);
     await manage("DELETE", security + "/clients", admin, { id: manual.id });
     assert.equal((await probe(restricted.access_token)).statusCode, 401);
@@ -1065,7 +1648,7 @@ test(
       400,
     );
     const dynamicClient = await client(dynamic.access_token);
-    assert.equal((await dynamicClient.listTools()).tools.length, 7);
+    assert.equal((await dynamicClient.listTools()).tools.length, 9);
     await approve(false);
     assert.equal((await probe(dynamic.access_token)).statusCode, 401);
     const expanded = {

@@ -1,3 +1,11 @@
+import { crc32 } from "node:zlib";
+import {
+  archiveLimit,
+  audioLimit,
+  invalidZip,
+  isZip,
+  stemFiles,
+} from "./stem-archive.js";
 import { libraryTagFields, libraryTagRoutes } from "./library-tags.js";
 import { visibleServices } from "./service-visibility.js";
 import { parseFile } from "music-metadata";
@@ -47,10 +55,53 @@ import { enforceStorageQuota } from "../storage-quota.js";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
+import { RequestError } from "./planning.js";
 import { profilePhoto, squarePhotoLimit } from "./profile-photo.js";
 const id = z.string().uuid();
 const songActive = sql`exists(select 1 from ${songs} where ${songs.id}=${arrangements.songId} and ${songs.deletedAt} is null)`;
 const parentActive = sql`(${resources.padId} is not null or exists(select 1 from ${arrangements} inner join ${songs} on ${songs.id}=${arrangements.songId} where ${arrangements.id}=${resources.arrangementId} and ${arrangements.deletedAt} is null and ${songs.deletedAt} is null))`;
+export async function saveAlbumArt(
+  db: Database,
+  arrangementId: string,
+  bytes: Buffer,
+  options?: {
+    authorize: () => Promise<void>;
+    saved?: (
+      tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
+    ) => Promise<void>;
+  },
+) {
+  const image = await profilePhoto(bytes, true);
+  const version = createHash("sha256").update(image).digest("hex");
+  await options?.authorize();
+  const saved = await db.transaction(async (tx) => {
+    const [owner] = await tx
+      .select({ id: arrangements.id })
+      .from(arrangements)
+      .innerJoin(songs, eq(songs.id, arrangements.songId))
+      .where(
+        and(
+          eq(arrangements.id, arrangementId),
+          isNull(arrangements.deletedAt),
+          isNull(songs.deletedAt),
+        ),
+      )
+      .for("update");
+    if (!owner) return false;
+    await tx
+      .insert(arrangementArtwork)
+      .values({ arrangementId, version, image })
+      .onConflictDoUpdate({
+        target: arrangementArtwork.arrangementId,
+        set: { version, image },
+      });
+    await options?.saved?.(tx);
+    return true;
+  });
+  if (!saved) throw new RequestError(404, "Arrangement not found");
+  return { version };
+}
+
 export async function library(
   app: FastifyInstance,
   db: Database,
@@ -768,34 +819,7 @@ export async function library(
       return reply
         .code(413)
         .send({ message: "Album art must be 5 MB or smaller." });
-    const image = await profilePhoto(bytes, true);
-    const version = createHash("sha256").update(image).digest("hex");
-    const saved = await db.transaction(async (tx) => {
-      const [owner] = await tx
-        .select({ id: arrangements.id })
-        .from(arrangements)
-        .innerJoin(songs, eq(songs.id, arrangements.songId))
-        .where(
-          and(
-            eq(arrangements.id, arrangementId),
-            isNull(arrangements.deletedAt),
-            isNull(songs.deletedAt),
-          ),
-        )
-        .for("update");
-      if (!owner) return false;
-      await tx
-        .insert(arrangementArtwork)
-        .values({ arrangementId, version, image })
-        .onConflictDoUpdate({
-          target: arrangementArtwork.arrangementId,
-          set: { version, image },
-        });
-      return true;
-    });
-    return saved
-      ? { version }
-      : reply.code(404).send({ message: "Arrangement not found" });
+    return saveAlbumArt(db, arrangementId, bytes);
   });
   app.delete<{ Params: { id: string } }>(artworkPath, async (req) => {
     await db
@@ -876,145 +900,36 @@ export async function library(
     const key = pad
       ? musicalKeyInput.parse(req.query.key)
       : musicalKeyInput.optional().parse(req.query.key);
-    const [arr] = pad
-      ? await db.select({ id: pads.id }).from(pads).where(eq(pads.id, ownerId))
-      : await db
-          .select({ id: arrangements.id })
-          .from(arrangements)
-          .where(
-            and(
-              eq(arrangements.id, ownerId),
-              isNull(arrangements.deletedAt),
-              songActive,
-            ),
-          );
+    const arr = await resourceOwner(db, pad, ownerId);
     if (!arr)
       return reply
         .code(404)
         .send({ message: pad ? "Pad not found" : "Arrangement not found" });
     const file = await req.file({
       limits: {
-        fileSize: (kind === "pdf" ? 100 : 1024) * 1024 * 1024,
+        fileSize: kind === "stem" ? archiveLimit : resourceLimit(kind),
         files: 1,
         fields: 0,
       },
     });
     if (!file) return reply.code(400).send({ message: "Choose a file" });
     const mime = file.mimetype;
-    const allowed =
-      kind === "pdf"
-        ? ["application/pdf"]
-        : [
-            "audio/wav",
-            "audio/x-wav",
-            "audio/mpeg",
-            "audio/flac",
-            "audio/x-flac",
-            "audio/mp4",
-            "audio/ogg",
-          ];
-    if (!allowed.includes(mime))
+    const archive = kind === "stem" && isZip(file.filename);
+    if (!archive && !resourceMimes(kind).includes(mime))
       return reply.code(400).send({ message: "Unsupported file type" });
-    const storageKey = randomUUID();
-    const temporary = await temporaryMediaFile();
-    const path = temporary.path;
-    let bytes = 0,
-      prefix = Buffer.alloc(0);
-    try {
-      await pipeline(
-        file.file,
-        new Transform({
-          transform(chunk, encoding, callback) {
-            bytes += chunk.length;
-            if (prefix.length < 5)
-              prefix = Buffer.concat([
-                prefix,
-                chunk.subarray(0, 5 - prefix.length),
-              ]);
-            callback(null, chunk);
-          },
-        }),
-        createWriteStream(path, { flags: "wx" }),
-      );
-      if (file.file.truncated)
-        throw Object.assign(new Error("File exceeds the upload size limit."), {
-          statusCode: 413,
-        });
-      if (kind === "pdf" && prefix.toString() !== "%PDF-")
-        throw Object.assign(new Error("Invalid PDF"), { statusCode: 400 });
-      const metadata =
-        kind === "pdf" || pad
-          ? null
-          : await parseFile(path, { duration: true, skipCovers: true }).catch(
-              () => null,
-            );
-      const seconds = metadata?.format.duration;
-      const durationSeconds =
-        seconds && Number.isFinite(seconds) && seconds <= 14400
-          ? Math.ceil(seconds)
-          : null;
-      await storage.putFile(storageKey, path, mime);
-      const row = await db.transaction(async (tx) => {
-        await enforceStorageQuota(tx, bytes);
-        const [arrangement] = pad
-          ? []
-          : await tx
-              .select({
-                id: arrangements.id,
-                musicalKey: arrangements.musicalKey,
-              })
-              .from(arrangements)
-              .where(
-                and(
-                  eq(arrangements.id, ownerId),
-                  isNull(arrangements.deletedAt),
-                  songActive,
-                ),
-              )
-              .for("update");
-        if (!pad && !arrangement)
-          throw Object.assign(
-            new Error("Restore the arrangement before uploading resources."),
-            { statusCode: 409 },
-          );
-        if (arrangement && durationSeconds != null)
-          await tx
-            .update(arrangements)
-            .set({ durationSeconds })
-            .where(
-              and(
-                eq(arrangements.id, arrangement.id),
-                isNull(arrangements.durationSeconds),
-              ),
-            );
-        const [row] = await tx
-          .insert(resources)
-          .values({
-            arrangementId: arrangement?.id,
-            padId: pad ? ownerId : null,
-            kind,
-            musicalKey: key ?? arrangement!.musicalKey,
-            name: file.filename.slice(0, 255),
-            part: !pad && kind === "stem" ? inferStemPart(file.filename) : null,
-            storageKey,
-            mime,
-            bytes,
-          })
-          .returning({
-            id: resources.id,
-            name: resources.name,
-            kind: resources.kind,
-            musicalKey: resources.musicalKey,
-          });
-        return row;
-      });
-      return reply.code(201).send(row);
-    } catch (e) {
-      await storage.delete(storageKey).catch(() => {});
-      throw e;
-    } finally {
-      await temporary.release();
-    }
+    const rows = await saveResources(db, storage, {
+      pad,
+      ownerId,
+      kind,
+      key,
+      mime,
+      filename: file.filename,
+      stream: file.file,
+      get truncated() {
+        return file.file.truncated;
+      },
+    });
+    return reply.code(201).send(archive ? rows : rows[0]);
   }
   app.patch<{ Params: { id: string } }>(
     "/api/resources/:id",
@@ -1200,4 +1115,259 @@ export async function songHistory(
     entries: rows.slice(0, pageSize),
     hasMore: rows.length > pageSize,
   };
+}
+
+type Kind = z.infer<typeof resourceKind>;
+export function resourceLimit(kind: Kind) {
+  return kind === "pdf" ? 100 * 1024 * 1024 : audioLimit;
+}
+function resourceMimes(kind: Kind) {
+  return kind === "pdf"
+    ? ["application/pdf"]
+    : [
+        "audio/wav",
+        "audio/x-wav",
+        "audio/mpeg",
+        "audio/flac",
+        "audio/x-flac",
+        "audio/mp4",
+        "audio/ogg",
+      ];
+}
+export async function resourceOwner(
+  db: Database,
+  pad: boolean,
+  ownerId: string,
+) {
+  const [arr] = pad
+    ? await db.select({ id: pads.id }).from(pads).where(eq(pads.id, ownerId))
+    : await db
+        .select({ id: arrangements.id })
+        .from(arrangements)
+        .where(
+          and(
+            eq(arrangements.id, ownerId),
+            isNull(arrangements.deletedAt),
+            songActive,
+          ),
+        );
+  return arr;
+}
+export async function saveResources(
+  db: Database,
+  storage: ReturnType<typeof createMediaStorage>,
+  file: {
+    pad: boolean;
+    ownerId: string;
+    kind: Kind;
+    key?: z.infer<typeof musicalKeyInput>;
+    mime: string;
+    filename: string;
+    stream: import("node:stream").Readable;
+    truncated?: boolean;
+    verifyAudio?: boolean;
+    progress?: (bytes: number) => Promise<void> | undefined;
+    onEntries?: (names: string[]) => Promise<void>;
+    extracting?: (index: number, bytes: number) => Promise<void> | undefined;
+    beforeCommit?: () => Promise<void>;
+    saved?: (
+      tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
+      rows: { id: string; part: string | null; name: string; bytes: number }[],
+    ) => Promise<void>;
+  },
+) {
+  const { pad, ownerId, kind, key } = file;
+
+  const archive = kind === "stem" && isZip(file.filename);
+  const staged: Array<Awaited<ReturnType<typeof stageResource>>> = [];
+  try {
+    if (archive) {
+      for await (const entry of stemFiles(file)) {
+        const index = staged.length;
+        staged.push(
+          await stageResource(storage, {
+            ...entry,
+            kind,
+            pad,
+            verifyAudio: true,
+            progress: (bytes) => file.extracting?.(index, bytes),
+          }),
+        );
+      }
+    } else staged.push(await stageResource(storage, file));
+    await file.beforeCommit?.();
+    const rows = await db.transaction(async (tx) => {
+      await enforceStorageQuota(
+        tx,
+        staged.reduce((sum, r) => sum + r.bytes, 0),
+      );
+      const durationSeconds = staged.find(
+        (r) => r.durationSeconds,
+      )?.durationSeconds;
+      const [arrangement] = pad
+        ? []
+        : await tx
+            .select({
+              id: arrangements.id,
+              musicalKey: arrangements.musicalKey,
+            })
+            .from(arrangements)
+            .where(
+              and(
+                eq(arrangements.id, ownerId),
+                isNull(arrangements.deletedAt),
+                songActive,
+              ),
+            )
+            .for("update");
+      if (!pad && !arrangement)
+        throw Object.assign(
+          new Error("Restore the arrangement before uploading resources."),
+          { statusCode: 409 },
+        );
+      if (arrangement && durationSeconds != null)
+        await tx
+          .update(arrangements)
+          .set({ durationSeconds })
+          .where(
+            and(
+              eq(arrangements.id, arrangement.id),
+              isNull(arrangements.durationSeconds),
+            ),
+          );
+
+      const rows = await tx
+        .insert(resources)
+        .values(
+          staged.map(({ filename, mime, bytes, storageKey }) => ({
+            arrangementId: arrangement?.id,
+            padId: pad ? ownerId : null,
+            kind,
+            musicalKey: key ?? arrangement!.musicalKey,
+            name: filename.slice(0, 255),
+            part: !pad && kind === "stem" ? inferStemPart(filename) : null,
+            storageKey,
+            mime,
+            bytes,
+          })),
+        )
+        .returning({
+          id: resources.id,
+          part: resources.part,
+          name: resources.name,
+          kind: resources.kind,
+          musicalKey: resources.musicalKey,
+          bytes: resources.bytes,
+        });
+      await file.saved?.(tx, rows);
+      return rows;
+    });
+    return rows;
+  } catch (error) {
+    for (const resource of staged)
+      await storage.delete(resource.storageKey).catch(() => {});
+    throw error;
+  }
+}
+
+async function stageResource(
+  storage: ReturnType<typeof createMediaStorage>,
+  file: {
+    kind: Kind;
+    pad: boolean;
+    mime: string;
+    filename: string;
+    stream: import("node:stream").Readable;
+    truncated?: boolean;
+    verifyAudio?: boolean;
+    expected?: { crc32: number; uncompressedSize: number };
+    progress?: (bytes: number) => Promise<void> | undefined;
+  },
+) {
+  const { kind, pad, mime } = file;
+  const storageKey = randomUUID();
+  const temporary = await temporaryMediaFile();
+  const path = temporary.path;
+  let checksum = 0,
+    bytes = 0,
+    prefix = Buffer.alloc(0);
+  try {
+    await pipeline(
+      file.stream,
+      new Transform({
+        transform(chunk, encoding, callback) {
+          bytes += chunk.length;
+          if (bytes > resourceLimit(kind))
+            return callback(
+              Object.assign(new Error("File exceeds the upload size limit."), {
+                statusCode: 413,
+              }),
+            );
+          if (file.expected) checksum = crc32(chunk, checksum);
+          if (prefix.length < 5)
+            prefix = Buffer.concat([
+              prefix,
+              chunk.subarray(0, 5 - prefix.length),
+            ]);
+          const pending = file.progress?.(bytes);
+          if (pending) pending.then(() => callback(null, chunk), callback);
+          else callback(null, chunk);
+        },
+      }),
+      createWriteStream(path, { flags: "wx" }),
+    ).catch((error) => {
+      if (
+        file.expected &&
+        !error.statusCode &&
+        (!error.code || error.code.startsWith("Z_"))
+      )
+        throw invalidZip();
+      throw error;
+    });
+    if (
+      file.expected &&
+      (file.expected.crc32 !== checksum ||
+        file.expected.uncompressedSize !== bytes)
+    )
+      throw invalidZip();
+    if (file.truncated)
+      throw Object.assign(new Error("File exceeds the upload size limit."), {
+        statusCode: 413,
+      });
+    if (kind === "pdf" && prefix.toString() !== "%PDF-")
+      throw Object.assign(new Error("Invalid PDF"), { statusCode: 400 });
+    const metadata =
+      kind === "pdf" || (pad && !file.verifyAudio)
+        ? null
+        : await parseFile(path, { duration: true, skipCovers: true }).catch(
+            () => null,
+          );
+    if (
+      file.verifyAudio &&
+      kind !== "pdf" &&
+      !metadata?.format.numberOfChannels
+    )
+      throw Object.assign(new Error("Invalid audio file."), {
+        statusCode: 400,
+      });
+    const seconds = metadata?.format.duration;
+    const durationSeconds =
+      seconds && Number.isFinite(seconds) && seconds <= 14400
+        ? Math.ceil(seconds)
+        : null;
+    await storage.putFile(storageKey, path, mime);
+
+    return {
+      storageKey,
+      bytes,
+      mime,
+      filename: file.filename,
+      durationSeconds,
+    };
+  } catch (error) {
+    await storage.delete(storageKey).catch(() => {});
+    throw error;
+  } finally {
+    await temporary.release();
+  }
 }

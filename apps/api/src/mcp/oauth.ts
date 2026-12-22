@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import {
   mcpGrants as grants,
+  mcpConsentPreferences as preferences,
   mcpClients as clients,
   slideOperators as users,
   type Database,
@@ -9,6 +10,7 @@ import { sql, and, eq, gt, isNull, or, lt, exists } from "drizzle-orm";
 import { translate } from "@church/i18n";
 import {
   validPermissions,
+  canGrant,
   writeRequirements,
   mcpLabels,
   type McpSettings,
@@ -25,7 +27,13 @@ import {
   writeScopes,
   grantedScopes,
 } from "./clients.js";
-import { available, digest, random, type Auth } from "./management.js";
+import {
+  available,
+  digest,
+  random,
+  settings,
+  type Auth,
+} from "./management.js";
 
 const escapeHtml = (s: string) =>
   s
@@ -52,6 +60,21 @@ export async function mcpViewer(
     req.headers.authorization ?? "",
   )?.[1];
   if (!raw) return;
+  return lookupViewer(db, config, eq(grants.accessHash, digest(raw)));
+}
+
+export async function uploadAuthorized(db: Database, grantId: string) {
+  const config = await settings(db);
+  if (!config.enabled) return false;
+  const viewer = await lookupViewer(db, config, eq(grants.id, grantId));
+  return viewer?.permissions.includes("resourcesWrite") ?? false;
+}
+
+async function lookupViewer(
+  db: Database,
+  config: McpSettings,
+  match: ReturnType<typeof eq>,
+) {
   const now = new Date();
   const [viewer] = await db
     .select({
@@ -70,7 +93,7 @@ export async function mcpViewer(
     .where(
       and(
         eq(grants.resource, config.origin + "/mcp"),
-        eq(grants.accessHash, digest(raw)),
+        match,
         gt(grants.accessExpires, now),
         gt(grants.expiresAt, now),
         eq(users.enabled, true),
@@ -205,12 +228,26 @@ export function oauth(
     const [appearance] = user
       ? await db
           .select({
+            choices: preferences.choices,
             theme: users.appearanceTheme,
             accentColor: users.appearanceAccentColor,
           })
           .from(users)
+          .leftJoin(
+            preferences,
+            and(
+              eq(preferences.userId, users.id),
+              eq(preferences.clientId, client.id),
+              eq(preferences.resource, q.resource),
+            ),
+          )
           .where(eq(users.id, user.id))
       : [];
+    const saved = appearance?.choices;
+    const selected = permissions.filter((p) =>
+      saved ? saved[p] === true : !writeRequirements[p],
+    );
+    const checked = selected.filter((p) => canGrant(p, selected));
     const destination = new URL(q.redirect_uri).origin;
     const content =
       user && binding
@@ -221,7 +258,7 @@ export function oauth(
  ${
    permissions.length
      ? `<p>${t("Choose permissions for this application")}</p>
- <div class="permissions">${permissions.map((p) => '<label><input type="checkbox" data-square-checkbox name="' + p + '" value="yes"' + (writeRequirements[p] ? "" : " checked") + "> " + t(mcpLabels[p]) + "</label>").join("")}</div>
+ <div class="permissions">${permissions.map((p) => '<label><input type="checkbox" data-square-checkbox name="' + p + '" value="yes"' + (checked.includes(p) ? " checked" : "") + "> " + t(mcpLabels[p]) + "</label>").join("")}</div>
  <p>${escapeHtml(translate(language, "Access lasts up to {days} days, even after sign-out. Revoke it in My Account → Connected applications.", { days: config.refreshDays }))}</p>`
      : `<p>${t("No permissions available.")}</p>`
  }
@@ -277,17 +314,40 @@ export function oauth(
             and(isNull(grants.accessHash), lt(grants.codeExpires, new Date())),
           ),
         );
-      await db.insert(grants).values({
-        resource: q.resource,
-        clientId: client.id,
-        name: client.name,
-        userId: user.id,
-        permissions,
-        redirectUri: q.redirect_uri,
-        expiresAt: new Date(Date.now() + config.refreshDays * 86400000),
-        codeHash: digest(code),
-        challenge: q.code_challenge,
-        codeExpires: new Date(Date.now() + 60000),
+      await db.transaction(async (tx) => {
+        await tx.insert(grants).values({
+          resource: q.resource,
+          clientId: client.id,
+          name: client.name,
+          userId: user.id,
+          permissions,
+          redirectUri: q.redirect_uri,
+          expiresAt: new Date(Date.now() + config.refreshDays * 86400000),
+          codeHash: digest(code),
+          challenge: q.code_challenge,
+          codeExpires: new Date(Date.now() + 60000),
+        });
+        // Only change boxes offered in this request. A read-only reconnect
+        // must not forget earlier write selections.
+        const choices = Object.fromEntries(
+          context.permissions.map((p) => [p, permissions.includes(p)]),
+        );
+        await tx
+          .insert(preferences)
+          .values({
+            userId: user.id,
+            clientId: client.id,
+            resource: q.resource,
+            choices,
+          })
+          .onConflictDoUpdate({
+            target: [
+              preferences.userId,
+              preferences.clientId,
+              preferences.resource,
+            ],
+            set: { choices: sql`${preferences.choices} || excluded.choices` },
+          });
       });
       url.searchParams.set("code", code);
     }
@@ -338,7 +398,7 @@ export function oauth(
     if (requested && !requested.includes(writeScope))
       retained = sql`array_remove(${retained}, 'plansWrite')`;
     if (requested && !requested.includes(songScope))
-      retained = sql`array_remove(array_remove(${retained}, 'songsWrite'), 'chartsWrite')`;
+      retained = sql`array_remove(array_remove(array_remove(${retained}, 'songsWrite'), 'chartsWrite'), 'resourcesWrite')`;
     if (requested && !requested.includes(slideScope))
       retained = sql`array_remove(array_remove(${retained}, 'slidesWrite'), 'themesWrite')`;
     if (requested && !requested.includes(mediaScope))

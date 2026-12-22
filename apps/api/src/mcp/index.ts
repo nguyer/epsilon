@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { slides } from "../modules/slides.js";
 import type { FastifyInstance } from "fastify";
 import type { Database } from "@church/database";
@@ -8,6 +9,8 @@ import { registerPending, registration } from "./clients.js";
 import type { McpSettings } from "@church/planning-model";
 import type { FastifyRequest } from "fastify";
 import { mcpViewer, oauth, supportedScopes } from "./oauth.js";
+import { libraryUploads } from "./library-uploads.js";
+import { createMediaStorage } from "../storage.js";
 import { tools } from "./tools.js";
 
 export function registerMcp(
@@ -19,12 +22,53 @@ export function registerMcp(
 ) {
   management(app, db, auth);
   return app.register(async (app) => {
+    const uploads = libraryUploads(db, createMediaStorage(mediaDir));
+    app.addHook("onClose", async () => uploads.drain());
+    // The sandbox has its own origin. Only this cookie-free, ticket-protected
+    // route accepts cross-origin uploads. saveResources enforces streaming limits.
+    app.register(async (direct) => {
+      const path = "/mcp/widget-upload";
+      direct.addContentTypeParser(
+        "application/octet-stream",
+        (_req, stream, done) => done(null, stream),
+      );
+      direct.addHook("onRequest", async (_req, reply) => {
+        reply
+          .header("Access-Control-Allow-Origin", "*")
+          .header("Cache-Control", "no-store");
+      });
+      // Exercise the same browser preflight as a device upload without
+      // issuing or consuming a ticket or reading any file.
+      direct.get(path, async (_req, reply) => reply.code(204).send());
+      direct.options(path, async (_req, reply) =>
+        reply
+          .header("Access-Control-Allow-Methods", "GET, POST")
+          .header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+          .code(204)
+          .send(),
+      );
+      direct.post(path, async (req, reply) => {
+        const match = /^Bearer ([a-f0-9-]{36})\.([\w-]{43})$/.exec(
+          req.headers.authorization ?? "",
+        );
+        if (!match || !z.uuid().safeParse(match[1]).success)
+          return reply.code(403).send();
+        if (req.headers["content-type"] !== "application/octet-stream")
+          return reply.code(415).send();
+        return uploads.receive(
+          match[1],
+          match[2],
+          req.body as import("node:stream").Readable,
+        );
+      });
+    });
     const requests = new WeakMap<FastifyRequest, McpSettings>();
     const config = (req: FastifyRequest) => requests.get(req)!;
     app.addHook("onRequest", async (req, reply) => {
       const current = await settings(db);
       if (!current.enabled) return reply.code(404).send({ error: "not_found" });
       if (
+        req.routeOptions.url !== "/mcp/widget-upload" &&
         req.headers.origin &&
         req.headers.origin !== current.origin &&
         req.headers.origin !== "https://chatgpt.com"
@@ -60,7 +104,14 @@ export function registerMcp(
           .send({ error: "invalid_token" });
       if (!viewer.discoverable.length)
         return reply.code(403).send({ error: "insufficient_scope" });
-      const server = tools(db, viewer, origin, mediaDir, slideServices());
+      const server = tools(
+        db,
+        viewer,
+        origin,
+        mediaDir,
+        slideServices(),
+        uploads,
+      );
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

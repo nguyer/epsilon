@@ -61,6 +61,7 @@ export function available(
       case "plansWrite":
         return user.appAccess.includes("plans");
       case "history":
+      case "resourcesWrite":
       case "songsWrite":
       case "chartsWrite":
         return user.appAccess.includes("songs");
