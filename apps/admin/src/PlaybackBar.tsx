@@ -1,4 +1,9 @@
-import type { CSSProperties, ReactNode } from "react";
+import {
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type PointerEvent,
+} from "react";
 import { t as tr } from "./i18n";
 import { AppIcon } from "./AppIcon";
 import type { SaveState } from "./audio/preferences";
@@ -92,28 +97,13 @@ export function PlaybackBar({
       </button>
       {padButton}
       {previousTrack && <StopPreviousTrack {...previousTrack} />}
-      <label className="player-seek">
-        {!dock && <span>{tr("Playback position")}</span>}
-        <input
-          aria-label={tr("Playback position")}
-          type="range"
-          min={0}
-          max={duration}
-          step={0.1}
-          value={position}
-          style={
-            dock
-              ? ({
-                  "--playback-progress": duration
-                    ? `${(position / duration) * 100}%`
-                    : "0%",
-                } as CSSProperties)
-              : undefined
-          }
-          disabled={!ready || loading || working}
-          onChange={(e) => seek?.(Number(e.target.value))}
-        />
-      </label>
+      <PlaybackSeek
+        dock={dock}
+        disabled={!ready || loading || working}
+        position={position}
+        duration={duration}
+        seek={seek}
+      />
       <output aria-label={tr("Playback time")} aria-live="off">
         {clock(position)} / {clock(duration)}
         {preferenceStatus && (
@@ -162,6 +152,106 @@ export function PlaybackBar({
           <AppIcon name={expanded ? "chevronDown" : "chevronUp"} />
         </button>
       )}
+    </div>
+  );
+}
+
+function PlaybackSeek({
+  dock,
+  disabled,
+  position: current,
+  duration,
+  seek,
+}: {
+  dock: boolean;
+  disabled: boolean;
+  position: number;
+  duration: number;
+  seek?: (seconds: number) => void;
+}) {
+  const [drag, setDrag] = useState<{
+    pointerId: number;
+    position: number;
+  } | null>(null);
+  const position = drag?.position ?? current;
+  function readPosition(event: PointerEvent<HTMLDivElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    if (
+      disabled ||
+      !duration ||
+      !box.width ||
+      event.clientX < box.left ||
+      event.clientX > box.right ||
+      event.clientY < box.top ||
+      event.clientY > box.bottom
+    )
+      return null;
+    // The thumb's center stops half a thumb width short of either edge.
+    const inset = Math.min(8, box.width / 4);
+    const fraction = Math.min(
+      1,
+      Math.max(0, (event.clientX - box.left - inset) / (box.width - 2 * inset)),
+    );
+    return Math.min(duration, Math.round(fraction * duration * 10) / 10);
+  }
+  function cancel(event: PointerEvent<HTMLDivElement>) {
+    if (drag?.pointerId === event.pointerId) setDrag(null);
+  }
+  return (
+    <div className="player-seek">
+      {!dock && <span>{tr("Playback position")}</span>}
+      {/* Keep the native slider for keyboard and accessibility. Only a pointer
+          gesture captured here can seek, never a forwarded label click. */}
+      <div
+        className="playback-scrubber"
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return;
+          const value = readPosition(event);
+          if (value === null) return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setDrag({ pointerId: event.pointerId, position: value });
+        }}
+        onPointerMove={(event) => {
+          if (
+            drag?.pointerId !== event.pointerId ||
+            !event.currentTarget.hasPointerCapture(event.pointerId)
+          )
+            return;
+          const value = readPosition(event);
+          if (value !== null)
+            setDrag({ pointerId: event.pointerId, position: value });
+        }}
+        onPointerUp={(event) => {
+          if (drag?.pointerId !== event.pointerId) return;
+          setDrag(null);
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          const value = readPosition(event);
+          if (value !== null) seek?.(value);
+        }}
+        onPointerCancel={cancel}
+        onLostPointerCapture={cancel}
+      >
+        <input
+          aria-label={tr("Playback position")}
+          type="range"
+          min={0}
+          max={duration}
+          step={0.1}
+          value={position}
+          style={
+            dock
+              ? ({
+                  "--playback-progress": duration
+                    ? `${(position / duration) * 100}%`
+                    : "0%",
+                } as CSSProperties)
+              : undefined
+          }
+          disabled={disabled}
+          onChange={(e) => seek?.(Number(e.target.value))}
+        />
+      </div>
     </div>
   );
 }

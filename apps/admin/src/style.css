@@ -75,6 +75,16 @@
   gap: 12px;
   flex-wrap: wrap;
 }
+.playback-scrubber {
+  display: flex;
+  align-items: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.playback-scrubber > input[type="range"] {
+  pointer-events: none;
+}
 .transport output {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
