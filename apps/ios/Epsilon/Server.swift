@@ -1,6 +1,7 @@
 import Foundation
 
 struct Server: Equatable {
+    static let boundHost = (Bundle.main.object(forInfoDictionaryKey: "WKAppBoundDomains") as? [String])?.first
     let url: URL
 
     init?(_ address: String) {
@@ -8,6 +9,7 @@ struct Server: Equatable {
         guard var parts = URLComponents(string: text.contains("://") ? text : "https://" + text),
               parts.scheme?.lowercased() == "https",
               let host = parts.host, !host.isEmpty,
+              Self.boundHost == nil || Self.boundHost == host.lowercased(),
               parts.user == nil, parts.password == nil,
               parts.path.isEmpty || parts.path == "/",
               parts.query == nil, parts.fragment == nil,

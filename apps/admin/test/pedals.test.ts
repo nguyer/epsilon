@@ -1,3 +1,7 @@
+import {
+  listenNativeMidi,
+  nativeMidiBridge,
+} from "../src/musician/native-midi";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -179,4 +183,63 @@ test("only the dedicated compatibility field accepts pedal actions while focused
     resolvePedalBinding(defaultPedalBindings, key("ArrowDown"), ordinary),
     undefined,
   );
+});
+
+test("iPad MIDI sessions track hot-plugged pedals and discard stale messages", async () => {
+  assert.equal(nativeMidiBridge(), undefined);
+  const actions: string[] = [];
+  const events = new EventTarget();
+  const decoder = new MidiPedalDecoder();
+  const presses: PedalTrigger[] = [];
+  const listener = listenNativeMidi(
+    {
+      async postMessage({ action, session }) {
+        assert.equal(session, "current");
+        actions.push(action);
+      },
+    },
+    events,
+    "current",
+    () => decoder.clear(),
+    (id, name, bytes) => {
+      const trigger = decoder.receive(id, name, bytes);
+      if (trigger) presses.push(trigger);
+    },
+  );
+  const emit = (data: object) =>
+    events.dispatchEvent(
+      new CustomEvent("epsilon-midi-v1", {
+        detail: { session: "current", ...data },
+      }),
+    );
+  const port = { id: "coremidi:42", name: "Chocolate Plus" };
+  const down = { id: port.id, bytes: [0xb1, 20, 127] };
+  await listener.start();
+  await listener.pair();
+  emit(down);
+  emit({ ports: [port] });
+  emit({ ...down, session: "previous" });
+  emit({ ...down, bytes: [0xb1, 20, 256] });
+  assert.equal(presses.length, 0);
+  emit(down);
+  emit(down);
+  emit({ ports: [] });
+  emit(down);
+  assert.equal(presses.length, 1);
+  emit({ ports: [port] });
+  emit(down);
+  listener.stop();
+  emit({ ...down, bytes: [0x90, 40, 100] });
+  assert.deepEqual(
+    presses,
+    [0, 1].map(() => ({
+      type: "midi",
+      input: port.id,
+      inputName: port.name,
+      kind: "cc",
+      channel: 2,
+      number: 20,
+    })),
+  );
+  assert.deepEqual(actions, ["start", "pair", "stop"]);
 });

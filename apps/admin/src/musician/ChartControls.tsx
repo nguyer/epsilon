@@ -233,7 +233,11 @@ function useController() {
   }, [bus]);
   const native = useRef<ReturnType<typeof listenNativeMidi> | null>(null);
   function midiMessage(id: string, name: string, bytes: ArrayLike<number>) {
-    if (document.visibilityState !== "visible" || !document.hasFocus()) return;
+    if (
+      document.visibilityState !== "visible" ||
+      (!native.current && !document.hasFocus())
+    )
+      return;
     if (
       latest.current.selectedPort !== "all" &&
       latest.current.selectedPort !== id

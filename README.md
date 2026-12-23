@@ -65,6 +65,7 @@ Open [localhost:3001](http://localhost:3001) and create the first Admin account.
 - [Kubernetes deployment with Helm](charts/epsilon/README.md)
 - [Storage, backups, and hosted operation](docs/storage-operations.md)
 - [Local development and testing](docs/development.md)
+- [Native iPad builds and MIDI pedals](apps/ios/README.md)
 - [MCP integration for ChatGPT and other clients](docs/mcp.md)
 - [Architecture and application behavior](docs/architecture.md)
 

@@ -22,18 +22,24 @@ struct RootView: View {
             VStack(alignment: .leading, spacing: 20) {
                 Label("εpsilon", systemImage: "book.closed").font(.largeTitle.bold())
                 Text("Connect to your church’s εpsilon server.")
-                TextField("Server address", text: $draft)
-                    .keyboardType(.URL).textInputAutocapitalization(.never)
-                    .autocorrectionDisabled().textFieldStyle(.roundedBorder)
-                    .onSubmit(connect)
+                if let host = Server.boundHost {
+                    Text(verbatim: host).font(.headline)
+                } else {
+                    TextField("Server address", text: $draft)
+                        .keyboardType(.URL).textInputAutocapitalization(.never)
+                        .autocorrectionDisabled().textFieldStyle(.roundedBorder)
+                        .onSubmit(connect)
+                }
                 if invalid {
                     Text("Enter an HTTPS address without a path, such as https://example.org.")
                         .foregroundStyle(.red)
                 }
                 Button("Connect", action: connect).buttonStyle(.borderedProminent)
-                Text("To switch servers later, open Settings → Apps → εpsilon on your iPad.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }.frame(maxWidth: 430).padding(28).onAppear { draft = address }
+                if Server.boundHost == nil {
+                    Text("To switch servers later, open Settings → Apps → εpsilon on your iPad.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth: 430).padding(28).onAppear { draft = Server.boundHost ?? address }
         }
     }
 

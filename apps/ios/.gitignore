@@ -7,3 +7,8 @@ Info.plist
 *.mobileprovision
 *.ipa
 *.xcarchive/
+*.key
+*.cer
+*.pem
+*.csr
+*.zip
