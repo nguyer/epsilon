@@ -1,0 +1,65 @@
+name: iPad
+on:
+  push:
+    paths: &ipad-paths
+      - "apps/ios/**"
+      - "apps/admin/src/musician/ChartControls.tsx"
+      - "apps/admin/src/musician/native-midi.ts"
+      - "apps/admin/src/musician/pedals.ts"
+      - ".github/workflows/ipad.yml"
+  pull_request:
+    paths: *ipad-paths
+  workflow_dispatch:
+    inputs:
+      testflight:
+        type: boolean
+        description: Sign and upload to TestFlight
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: apps/ios
+
+jobs:
+  build:
+    name: Compile iPad and test MIDI
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      IOS_BOUND_HOST: ${{ vars.IOS_BOUND_HOST }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check MIDI decoding and server isolation
+        run: |
+          xcodebuild -version
+          clang -Wall -Werror Tests/messages.c -o "$RUNNER_TEMP/messages"
+          "$RUNNER_TEMP/messages"
+          swiftc Epsilon/Server.swift Tests/main.swift -o "$RUNNER_TEMP/server"
+          "$RUNNER_TEMP/server"
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          python3 configure.py
+          xcodegen generate
+      - name: Build simulator app
+        run: |
+          xcodebuild -project Epsilon.xcodeproj -scheme Epsilon -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build
+          ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/Epsilon.app Epsilon-Simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Epsilon-Simulator
+          path: apps/ios/Epsilon-Simulator.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Compile for physical iPads
+        run: |
+          xcodebuild -project Epsilon.xcodeproj -scheme Epsilon -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build

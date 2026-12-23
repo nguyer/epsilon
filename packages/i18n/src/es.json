@@ -540,6 +540,8 @@
   "None yet": "Ninguna aún",
   "Disconnect MIDI": "Desconectar MIDI",
   "Connecting…": "Conectando…",
+  "Connect Bluetooth MIDI device": "Conectar dispositivo MIDI Bluetooth",
+  "Could not open Bluetooth MIDI settings.": "No se pudo abrir la configuración de MIDI Bluetooth.",
   "Enable MIDI": "Habilitar MIDI",
   "MIDI needs HTTPS and a browser with Web MIDI support. Keyboard pedals work on this connection.": "MIDI necesita HTTPS y un navegador con Web MIDI. Los pedales de teclado funcionan en esta conexión.",
   "MIDI is not available in this browser. On iPad, use your pedal’s keyboard mode.": "MIDI no está disponible en este navegador. En iPad, usa el modo teclado de tu pedal.",
