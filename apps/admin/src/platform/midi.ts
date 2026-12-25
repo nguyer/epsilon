@@ -1,21 +1,7 @@
-// The versioned handler is present only in the iPad host. Never impersonate Web MIDI.
+import type { MidiBridge } from "./index";
 type Port = { id: string; name: string };
-type Bridge = {
-  postMessage(message: {
-    action: "start" | "stop" | "pair";
-    session: string;
-  }): Promise<unknown>;
-};
-export function nativeMidiBridge() {
-  if (typeof window === "undefined" || window.top !== window) return;
-  const host = window as Window & {
-    webkit?: { messageHandlers?: { epsilonMidiV1?: Bridge } };
-  };
-  return host.webkit?.messageHandlers?.epsilonMidiV1;
-}
-
 export function listenNativeMidi(
-  bridge: Bridge,
+  bridge: MidiBridge,
   events: EventTarget,
   session: string,
   update: (ports: Port[]) => void,

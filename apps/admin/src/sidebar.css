@@ -580,13 +580,6 @@
     min-width: 0;
     flex-shrink: 1;
   }
-  .responsive-shell .platform-app header .app-brand h1 {
-    font-size: 16px;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .responsive-shell
     .platform-app
     header

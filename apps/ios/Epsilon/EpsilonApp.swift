@@ -8,54 +8,74 @@ struct EpsilonApp: App {
 }
 
 struct RootView: View {
-    @AppStorage("server") private var address = ""
+    @StateObject private var accounts = Accounts()
     @AppStorage("changeServer") private var changeServer = false
-    @State private var draft = ""
-    @State private var invalid = false
 
-    var body: some View {
-        if !changeServer, let server = Server(address) {
-            Browser(server: server) { changeServer = true }
-                .id(address)
-                .ignoresSafeArea(.container)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var position: CGFloat = 1
+    @State private var loginAddress: String?
+    @State private var closing = false
+
+    private var motion: Animation? {
+        reduceMotion ? nil : .timingCurve(0.16, 1, 0.3, 1, duration: 0.26)
+    }
+
+    private func show() {
+        guard !changeServer else { return }
+        let fromLogin = accounts.entries.first(where: { $0.id == accounts.current?.id })?.name == ""
+        position = fromLogin ? -1 : 1
+        if fromLogin {
+            loginAddress = accounts.submittedAddress ?? accounts.current?.address
+            accounts.cancelLogin()
         } else {
-            VStack(alignment: .leading, spacing: 20) {
-                Label("εpsilon", systemImage: "book.closed").font(.largeTitle.bold())
-                Text("Connect to your church’s εpsilon server.")
-                if let host = Server.boundHost {
-                    Text(verbatim: host).font(.headline)
-                } else {
-                    TextField("Server address", text: $draft)
-                        .keyboardType(.URL).textInputAutocapitalization(.never)
-                        .autocorrectionDisabled().textFieldStyle(.roundedBorder)
-                        .onSubmit(connect)
-                }
-                if invalid {
-                    Text("Enter an HTTPS address without a path, such as https://example.org.")
-                        .foregroundStyle(.red)
-                }
-                Button("Connect", action: connect).buttonStyle(.borderedProminent)
-                if Server.boundHost == nil {
-                    Text("To switch servers later, open Settings → Apps → εpsilon on your iPad.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }.frame(maxWidth: 430).padding(28).onAppear { draft = Server.boundHost ?? address }
+            loginAddress = nil
+        }
+        changeServer = true
+    }
+
+    private func close(forward: Bool) {
+        guard !closing else { return }
+        closing = true
+        withAnimation(motion) {
+            position = forward ? -1 : 1
+        } completion: {
+            changeServer = false
+            closing = false
         }
     }
 
-    private func connect() {
-        guard let server = Server(draft) else { invalid = true; return }
-        address = server.url.absoluteString
-        invalid = false
-        changeServer = false
+    var body: some View {
+        GeometryReader { frame in
+            ZStack {
+                if let account = accounts.current, let server = Server(account.address) {
+                    Browser(server: server, account: account, identity: { data in
+                        accounts.update(data, for: account.id)
+                    }, change: show)
+                        .id(account.id + accounts.sessionID.uuidString)
+                        .ignoresSafeArea(.container)
+                        .allowsHitTesting(!changeServer)
+                        .accessibilityHidden(changeServer)
+                }
+                if changeServer || accounts.current == nil {
+                    AccountPicker(accounts: accounts, loginAddress: loginAddress, ready: {
+                        withAnimation(motion) { position = 0 }
+                    }, close: close)
+                        .offset(x: position * frame.size.width)
+                        .allowsHitTesting(!closing)
+                        .onAppear { changeServer = true }
+                }
+            }
+        }
     }
 }
 
 struct Browser: UIViewControllerRepresentable {
     let server: Server
+    let account: SavedAccount
+    let identity: ([String: Any]) -> Void
     let change: () -> Void
     func makeUIViewController(context: Context) -> BrowserController {
-        BrowserController(server: server, change: change)
+        BrowserController(server: server, store: account.store, identity: identity, change: change)
     }
     func updateUIViewController(_ controller: BrowserController, context: Context) {}
     static func dismantleUIViewController(_ controller: BrowserController, coordinator: ()) {

@@ -1,3 +1,5 @@
+import { AudioDiagnostics } from "./AudioDiagnostics";
+import { platform } from "../platform";
 import {
   accentStyle,
   defaultAccent,
@@ -1498,6 +1500,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 </label>
                 {nextStatus && <p className="muted">{nextStatus}</p>}
               </div>
+              {settings &&
+                settingsNav.page === "audio" &&
+                (!sidebar?.small || settingsNav.detail) &&
+                platform.audio && <AudioDiagnostics bridge={platform.audio} />}
               {tracksEnabled && !offline && !snapshot && <AudioPartRouting />}
             </>
           ),

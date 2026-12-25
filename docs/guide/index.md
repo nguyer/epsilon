@@ -1,6 +1,6 @@
 # Plan your first service
 
-Follow one Sunday service from a chord chart to the projector, or jump straight to the part you’re responsible for. You’ll need an account on your church’s εpsilon server.
+Follow one Sunday service from a chord chart to the projector, or jump straight to the part you’re responsible for. You’ll need an account on your church’s Epsilon server.
 
 ## Getting started
 
@@ -13,7 +13,7 @@ Follow one Sunday service from a chord chart to the projector, or jump straight 
 
 ## Find your workspace
 
-Open the app name in the top bar to switch apps. Choose **εpsilon** to return home. The button with three lines shows or hides navigation. On a phone, close the sidebar by tapping outside it.
+Open the app name in the top bar to switch apps. Choose **Epsilon** to return home. The button with three lines shows or hides navigation. On a phone, close the sidebar by tapping outside it.
 
 - **[Plans](plans.md)** — organize services, repeat a schedule, print lyrics and track responses.
 - **[Slides](slides.md)** — prepare content and themes, [automate slides](slides-actions.md) and [run outputs](slides-outputs.md).

@@ -1,0 +1,272 @@
+package stream.opendev.epsilon
+
+import android.Manifest.permission.*
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.graphics.Bitmap
+import android.graphics.Insets
+import android.media.midi.MidiManager
+import android.net.Uri
+import android.os.Bundle
+import android.view.WindowInsets
+import android.webkit.*
+import android.widget.*
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import java.util.UUID
+
+class MainActivity : Activity() {
+    private val preferences by lazy { getPreferences(MODE_PRIVATE) }
+    private val accounts by lazy { Accounts(this, preferences) }
+    private var web: WebView? = null
+    private var session: String? = null
+    private var inputs: MidiInputs? = null
+    private var picker: BluetoothPicker? = null
+    private var permissionSession: String? = null
+    private var files: ValueCallback<Array<Uri>>? = null
+    private val permissions = arrayOf(BLUETOOTH_SCAN, BLUETOOTH_CONNECT)
+    private var active = false
+    private val diagnostics by lazy { AudioDiagnostics(getSystemService(android.media.AudioManager::class.java)!!) }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        window.setDecorFitsSystemWindows(false)
+        findViewById<FrameLayout>(android.R.id.content).setOnApplyWindowInsetsListener { view, insets ->
+            val edges: Insets = insets.getInsets(WindowInsets.Type.systemBars() or
+                WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+            view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+            WindowInsets.CONSUMED
+        }
+        val saved = accounts.current
+        if (saved == null) switchAccounts() else open(saved)
+    }
+
+    private fun switchAccounts() {
+        if (accounts.showing) return
+        web?.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        val fromLogin = web != null && accounts.isLogin()
+        if (fromLogin) dispose()
+        accounts.show(::open, ::dispose, fromLogin)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun open(account: Account, forward: Boolean = false) {
+        if (!forward && web != null && accounts.current?.key == account.key) {
+            web?.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            accounts.hide()
+            return
+        }
+        dispose()
+        val origin = account.origin
+        val page = WebView(this)
+        if (!accounts.attach(page, account, ::switchAccounts)) {
+            page.destroy()
+            accounts.dismiss()
+            toast(R.string.profile_unavailable)
+            switchAccounts()
+            return
+        }
+        if (forward) accounts.beginLogin(account) else accounts.select(account)
+        web = page
+        page.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+        page.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                files?.onReceiveValue(null)
+                files = callback
+                val intent = params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+                runCatching { startActivityForResult(intent, 2) }.onFailure {
+                    files = null
+                    callback.onReceiveValue(null)
+                }
+                return true
+            }
+        }
+        page.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val uri = request.url
+                if (!request.isForMainFrame || serverOrigin("${uri.scheme}://${uri.encodedAuthority}") == origin) return false
+                if (request.hasGesture() && uri.scheme == "https")
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                return true
+            }
+
+            override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+                diagnostics.stop()
+                stopMidi()
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (!request.isForMainFrame || web !== view || isFinishing) return
+                AlertDialog.Builder(this@MainActivity).setTitle(R.string.error)
+                    .setMessage(error.description)
+                    .setPositiveButton(R.string.retry) { _, _ -> view.loadUrl("$origin/") }
+                    .setNegativeButton(R.string.change) { _, _ -> switchAccounts() }.show()
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(page, "epsilonAudioV1", setOf(origin)) { view, message, source, main, reply ->
+                if (!main || view !== web || serverOrigin(source.toString()) != origin) return@addWebMessageListener
+                val body = runCatching { JSONObject(message.data!!) }.getOrNull() ?: return@addWebMessageListener
+                val result = JSONObject().put("reply", body.optString("id"))
+                fun respond(ok: Boolean) {
+                    if (!ok) result.put("error", "Output unavailable")
+                    if (view === web) reply.postMessage(result.toString())
+                }
+                runCatching {
+                    when (body.getString("action")) {
+                        "list" -> result.put("value", diagnostics.list())
+                        "stop" -> diagnostics.stop()
+                        "test" -> {
+                            check(active && hasWindowFocus())
+                            diagnostics.play(body.getString("device"), body.getInt("channel"), ::respond)
+                            return@addWebMessageListener
+                        }
+                        else -> error("Unsupported command")
+                    }
+                }.also { respond(it.isSuccess) }
+            }
+        }
+        val manager = getSystemService(MidiManager::class.java)
+        if (manager != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(page, "epsilonMidiV1", setOf(origin)) { view, message, source, main, reply ->
+                if (!main || view !== web || serverOrigin(source.toString()) != origin) return@addWebMessageListener
+                val body = runCatching { JSONObject(message.data!!) }.getOrNull() ?: return@addWebMessageListener
+                val result = JSONObject().put("reply", body.optString("id"))
+                runCatching {
+                    val token = UUID.fromString(body.getString("session")).toString()
+                    when (body.getString("action")) {
+                        "start" -> {
+                            stopMidi()
+                            session = token
+                            inputs = MidiInputs(manager, { event ->
+                                if (session == token && active && picker == null)
+                                    reply.postMessage(event.put("session", token).toString())
+                            }, { toast(R.string.failed) })
+                            try { inputs!!.start() } catch (error: Exception) {
+                                stopMidi()
+                                throw error
+                            }
+                        }
+                        "stop" -> if (session == token) stopMidi()
+                        "pair" -> {
+                            require(active && session == token && permissionSession == null)
+                            if (permissions.all { checkSelfPermission(it) == PERMISSION_GRANTED }) pair()
+                            else {
+                                permissionSession = token
+                                requestPermissions(permissions, 1)
+                            }
+                        }
+                        else -> error("Unsupported command")
+                    }
+                }.onFailure { result.put("error", "MIDI unavailable") }
+                reply.postMessage(result.toString())
+            }
+        } else if (manager != null) toast(R.string.outdated)
+        findViewById<FrameLayout>(android.R.id.content).addView(page, 0)
+        if (accounts.showing) accounts.hide(forward)
+        page.loadUrl("$origin/")
+    }
+
+    private fun toast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    private fun pair() {
+        picker?.close()
+        picker = BluetoothPicker(this, { inputs?.pair(it) }, {
+            picker = null
+            inputs?.refresh()
+        }).also { it.show() }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, names: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, names, results)
+        val token = permissionSession
+        permissionSession = null
+        if (requestCode != 1 || token == null || token != session) return
+        if (permissions.all { checkSelfPermission(it) == PERMISSION_GRANTED }) pair()
+        else toast(R.string.bluetooth)
+    }
+
+    @Deprecated("Platform file picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 2) return
+        val uris = if (resultCode == RESULT_OK) data?.clipData?.let { clip ->
+            (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+        } ?: listOfNotNull(data?.data) else emptyList()
+        files?.onReceiveValue(uris.filter { it.scheme == "content" }.toTypedArray().takeIf { it.isNotEmpty() })
+        files = null
+    }
+
+    @Deprecated("WebView history")
+    override fun onBackPressed() {
+        val page = web
+        when {
+            accounts.busy -> return
+            accounts.showing || page == null -> accounts.back()
+            accounts.isLogin() -> switchAccounts()
+            // WebView history doesn't include the app switcher's modal dialog.
+            else -> page.evaluateJavascript(
+                """(() => {
+                    const menu = document.querySelector('dialog.launcher-screen[open]');
+                    if (!menu) return false;
+                    menu.close();
+                    return true;
+                })()"""
+            ) { handled ->
+                if (handled != "true" && web === page && !accounts.showing) {
+                    if (page.canGoBack()) page.goBack() else moveTaskToBack(true)
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        active = true
+        inputs?.refresh()
+    }
+
+    override fun onPause() {
+        diagnostics.stop()
+        active = false
+        super.onPause()
+    }
+
+    private fun stopMidi() {
+        session = null
+        picker?.close()
+        picker = null
+        inputs?.close()
+        inputs = null
+    }
+
+    private fun dispose() {
+        diagnostics.stop()
+        stopMidi()
+        files?.onReceiveValue(null)
+        files = null
+        web?.let {
+            (it.parent as? android.view.ViewGroup)?.removeView(it)
+            it.destroy()
+        }
+        web = null
+    }
+
+    override fun onDestroy() {
+        dispose()
+        accounts.dismiss()
+        accounts.close()
+        super.onDestroy()
+    }
+}

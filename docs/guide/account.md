@@ -6,7 +6,7 @@ Open your profile icon and choose **My Account**. On a phone use the back arrow 
 
 Under **Profile**, upload a photo and edit your name. Save the profile. Under **Password**, confirm your current password before setting a new one. If prompted to change a temporary password after sign-in, complete that step before opening an app.
 
-![Appearance sets the main theme and accent. Slides and Charts can follow εpsilon or keep independent settings.](images/appearance.jpg)
+![Appearance sets the main theme and accent. Slides and Charts can follow Epsilon or keep independent settings.](images/appearance.jpg)
 
 ## Preferences and assignments
 
@@ -14,7 +14,7 @@ Choose a language or use the server default. If your administrator allows wider 
 
 ![The notification controls depend on your server and browser. This example server has notifications unavailable.](images/preferences.jpg)
 
-Enable notifications on each device where you want reminders. Use a secure connection. On iPad, add εpsilon to the Home Screen and open it there. Choose **Enable** when prompted or use Preferences later. Allow notifications in the device settings if you previously blocked them.
+Enable notifications on each device where you want reminders. Use a secure connection. On iPad, add Epsilon to the Home Screen and open it there. Choose **Enable** when prompted or use Preferences later. Allow notifications in the device settings if you previously blocked them.
 
 Return home to check **My assignments**. Select the service name for the plan or choose **Confirm** or **Decline** on the card. Answered cards remain until the service passes. Contact the planner if an expected role is missing.
 

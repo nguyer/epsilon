@@ -189,3 +189,20 @@
 .global-settings-workspace {
   display: contents;
 }
+
+.usb-diagnostics h2 {
+  margin-top: 0;
+}
+.usb-diagnostics p {
+  margin: 8px 0;
+  min-height: 1.4em;
+}
+.usb-test-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 8px;
+}
+.usb-test-grid button.secondary {
+  min-height: 44px;
+  padding-inline: 4px;
+}

@@ -1,0 +1,119 @@
+export type AccountCommand =
+  | { action: "open" }
+  | {
+      action: "identity";
+      name: string | null;
+      photo?: string | null;
+      language?: string;
+      appearance?: string;
+    };
+type AccountsBridge = {
+  postMessage(command: AccountCommand): Promise<unknown>;
+};
+export type MidiCommand = {
+  action: "start" | "stop" | "pair";
+  session: string;
+};
+export type MidiBridge = {
+  postMessage(message: MidiCommand): Promise<unknown>;
+};
+export type AudioCommand =
+  | { action: "list" | "stop" }
+  | { action: "test"; device: string; channel: number };
+export type AudioBridge = {
+  postMessage(message: AudioCommand): Promise<unknown>;
+};
+type AndroidEndpoint = EventTarget & { postMessage(message: string): void };
+type Host = Window & {
+  webkit?: {
+    messageHandlers?: {
+      epsilonAccountsV1?: AccountsBridge;
+      epsilonMidiV1?: MidiBridge;
+      epsilonAudioV1?: AudioBridge;
+    };
+  };
+  epsilonAccountsV1?: AndroidEndpoint;
+  epsilonMidiV1?: AndroidEndpoint;
+  epsilonAudioV1?: AndroidEndpoint;
+};
+
+// Both hosts implement the same request and event contract. WebKit replies
+// directly, while Android multiplexes replies and MIDI events on one port.
+function androidBridge<T>(port: AndroidEndpoint, target?: EventTarget) {
+  const pending = new Map<string, (error?: string, value?: unknown) => void>();
+  port.addEventListener("message", (event) => {
+    let data;
+    try {
+      data = JSON.parse((event as MessageEvent).data);
+    } catch {
+      return;
+    }
+    if (!data || typeof data !== "object") return;
+    if (typeof data.reply === "string")
+      pending.get(data.reply)?.(data.error, data.value);
+    else
+      target?.dispatchEvent(
+        new CustomEvent("epsilon-midi-v1", { detail: data }),
+      );
+  });
+  return {
+    postMessage(command: T) {
+      return new Promise<unknown>((resolve, reject) => {
+        const id = crypto.randomUUID();
+        const done = (error?: string, value?: unknown) => {
+          clearTimeout(timer);
+          pending.delete(id);
+          if (error) reject(new Error(error));
+          else resolve(value);
+        };
+        const timer = setTimeout(() => done("Native request timed out"), 5000);
+        pending.set(id, done);
+        try {
+          port.postMessage(JSON.stringify({ ...command, id }));
+        } catch {
+          done("Bridge unavailable");
+        }
+      });
+    },
+  };
+}
+
+export function detectPlatform(host?: Host) {
+  const main = host && host.top === host ? host : undefined;
+  const ios = main?.webkit?.messageHandlers?.epsilonMidiV1;
+  const android = main?.epsilonMidiV1;
+  const midi =
+    ios ??
+    (android && main ? androidBridge<MidiCommand>(android, main) : undefined);
+  const iosAudio = main?.webkit?.messageHandlers?.epsilonAudioV1;
+  const audio: AudioBridge | undefined =
+    iosAudio ??
+    (main?.epsilonAudioV1
+      ? androidBridge<AudioCommand>(main.epsilonAudioV1)
+      : undefined);
+  const iosAccounts = main?.webkit?.messageHandlers?.epsilonAccountsV1;
+  const accounts: AccountsBridge | undefined =
+    iosAccounts ??
+    (main?.epsilonAccountsV1
+      ? androidBridge<AccountCommand>(main.epsilonAccountsV1)
+      : undefined);
+  return {
+    accounts,
+    audio,
+    host:
+      ios || iosAudio || iosAccounts
+        ? "ios"
+        : android || audio || accounts
+          ? "android"
+          : "web",
+    capabilities: {
+      nativeMidi: !!midi,
+      audioDiagnostics: !!audio,
+      webMidi: !!main?.navigator.requestMIDIAccess,
+    },
+    midi,
+  } as const;
+}
+export const platform = detectPlatform(
+  typeof window === "undefined" ? undefined : window,
+);

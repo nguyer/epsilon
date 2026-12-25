@@ -34,7 +34,7 @@ Espera a que se sincronicen los cambios antes de cambiar de dispositivo. Si trab
 
 ## Configura la pantalla
 
-Abre **Configuración → Pantalla**. Elige el modo claro, el oscuro, la apariencia del sistema o la de εpsilon. Selecciona un color de acento y decide si se aplica a los acordes. Desactiva **Mostrar acordes** para leer solo la letra. **Mostrar portada del álbum** controla la imagen junto al título de la primera página.
+Abre **Configuración → Pantalla**. Elige el modo claro, el oscuro, la apariencia del sistema o la de Epsilon. Selecciona un color de acento y decide si se aplica a los acordes. Desactiva **Mostrar acordes** para leer solo la letra. **Mostrar portada del álbum** controla la imagen junto al título de la primera página.
 
 ![La opción de mantener la pantalla encendida depende del dispositivo y del navegador. Comprueba su estado antes de un servicio largo.](images/display.jpg)
 

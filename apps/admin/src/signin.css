@@ -24,3 +24,29 @@
   object-fit: contain;
   margin: 0 auto 18px;
 }
+
+.signin-page:has(> .native-account-toolbar) {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+.signin-page > .native-account-toolbar + .people-signin {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .signin-page:has(> .native-account-toolbar) {
+    animation: native-signin-enter 260ms
+      var(--panel-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+}
+@keyframes native-signin-enter {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}

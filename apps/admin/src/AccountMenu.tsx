@@ -1,3 +1,4 @@
+import { platform } from "./platform";
 import { t as tr } from "./i18n";
 import { useId, useState } from "react";
 import { useToolbarPopout } from "./useToolbarPopout";
@@ -71,6 +72,22 @@ export function AccountMenu({
           <AppIcon name="user" />
           <span>{tr("My Account")}</span>
         </a>
+        {platform.accounts && (
+          <button
+            type="button"
+            className="menu-item"
+            disabled={busy}
+            onClick={() =>
+              void leave(async () => {
+                await platform.accounts?.postMessage({ action: "open" });
+                close();
+              })
+            }
+          >
+            <AppIcon name="switchAccounts" />
+            <span>{tr("Switch accounts")}</span>
+          </button>
+        )}
         <button
           type="button"
           className="menu-item"

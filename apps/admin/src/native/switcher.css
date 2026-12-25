@@ -1,0 +1,190 @@
+@import "../platform.css" layer(base);
+@import "../account.css" layer(base);
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  margin: 0;
+  font-family: "Epsilon UI", system-ui, sans-serif;
+  font-synthesis: none;
+  --button-min-height: 40px;
+}
+.picker {
+  display: flex;
+  height: 100dvh;
+  overflow: clip;
+}
+.picker-screen {
+  flex: 0 0 100%;
+  min-width: 0;
+  overflow-y: auto;
+  transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.picker[data-adding="true"] .picker-screen {
+  transform: translateX(-100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .picker-screen {
+    transition: none;
+  }
+}
+.picker section {
+  width: calc(100% - 40px);
+  padding-block: 24px;
+}
+.picker section,
+.picker form,
+.picker label {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+.picker section {
+  max-width: 430px;
+  margin: auto;
+}
+.picker button,
+.picker input {
+  font: inherit;
+  border-radius: var(--ui-radius);
+  min-width: 0;
+  padding: 10px 14px;
+}
+.picker button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.picker .app-icon {
+  height: 22px;
+  width: 22px;
+  flex: none;
+}
+.picker .profile-row,
+.picker section .profile-add {
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--ui-radius);
+}
+.picker .profile-row {
+  display: flex;
+  align-items: center;
+  padding-right: 14px;
+  gap: 4px;
+}
+.picker section .profile-select {
+  color: var(--ink);
+  background: none;
+  border: none;
+  justify-content: start;
+  text-align: left;
+  gap: 13px;
+  flex: 1;
+  padding: 14px 6px 14px 14px;
+  border-radius: var(--ui-radius);
+}
+.picker .identity {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.picker .identity > * {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.picker .identity strong {
+  font-weight: 700;
+  font-size: 17px;
+}
+.picker .identity span {
+  font-size: 13px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  color: var(--muted);
+}
+.picker .user-avatar {
+  width: clamp(44px, 13vw, 60px);
+  height: auto;
+  aspect-ratio: 1;
+  flex: none;
+}
+.picker .user-avatar .app-icon {
+  width: 58%;
+  height: 58%;
+}
+.picker section .profile-exit {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  width: 42px;
+  height: 42px;
+  flex: none;
+  padding: 0;
+}
+.picker section .profile-add {
+  color: var(--ink);
+  min-height: 52px;
+}
+.picker section button.secondary:active {
+  background: var(--cue-fill);
+}
+.picker form h1,
+.picker h2 {
+  font-size: 22px;
+  margin: 4px 0 8px;
+}
+.picker label {
+  font-weight: 600;
+  font-size: 14px;
+  gap: 6px;
+}
+.picker input {
+  width: 100%;
+  font-size: 16px;
+  font-weight: 400;
+  border: 1px solid;
+}
+.picker section .connect {
+  color: var(--primary-ink);
+  background: var(--primary-bg);
+  border-color: var(--cue);
+}
+.picker dialog {
+  background: var(--panel);
+  color: var(--ink);
+  padding: 20px;
+  max-width: min(92vw, 390px);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  overflow-wrap: anywhere;
+}
+.picker dialog::backdrop {
+  background: #0008;
+}
+.picker dialog div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.picker dialog p {
+  margin-top: 4px;
+  color: var(--muted);
+}
+.picker [role="alert"] {
+  color: var(--live);
+  margin: 0;
+}
+
+@media (hover: hover) {
+  .picker section button.secondary:hover {
+    background: var(--cue-fill);
+  }
+}

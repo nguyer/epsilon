@@ -220,7 +220,7 @@ export function SettingsAppearance({
         <option value="dark">{tr("Dark")}</option>
         <option value="system">{tr("Follow system")}</option>
         {followEpsilon && (
-          <option value="epsilon">{tr("Follow εpsilon")}</option>
+          <option value="epsilon">{tr("Follow Epsilon")}</option>
         )}
       </select>
     </label>

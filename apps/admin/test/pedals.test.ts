@@ -1,7 +1,5 @@
-import {
-  listenNativeMidi,
-  nativeMidiBridge,
-} from "../src/musician/native-midi";
+import { platform, detectPlatform } from "../src/platform";
+import { listenNativeMidi } from "../src/platform/midi";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -185,8 +183,8 @@ test("only the dedicated compatibility field accepts pedal actions while focused
   );
 });
 
-test("iPad MIDI sessions track hot-plugged pedals and discard stale messages", async () => {
-  assert.equal(nativeMidiBridge(), undefined);
+test("Native MIDI sessions track hot-plugged pedals and discard stale messages", async () => {
+  assert.equal(platform.midi, undefined);
   const actions: string[] = [];
   const events = new EventTarget();
   const decoder = new MidiPedalDecoder();
@@ -242,4 +240,52 @@ test("iPad MIDI sessions track hot-plugged pedals and discard stale messages", a
     })),
   );
   assert.deepEqual(actions, ["start", "pair", "stop"]);
+});
+
+test("Android and iPad negotiate the same MIDI contract in the main frame", async () => {
+  const port = Object.assign(new EventTarget(), {
+    postMessage(message: string) {
+      const { id, action } = JSON.parse(message);
+      port.dispatchEvent(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            reply: id,
+            error: action === "pair" ? "Denied" : undefined,
+          }),
+        }),
+      );
+    },
+  });
+  const page = Object.assign(new EventTarget(), {
+    epsilonMidiV1: port,
+    navigator: {},
+  });
+  const host = page as unknown as Window;
+  assert.equal(detectPlatform(host).midi, undefined);
+  Object.assign(page, { top: page });
+  const android = detectPlatform(host);
+  assert.equal(android.host, "android");
+  let ports: string[] = [];
+  const session = listenNativeMidi(
+    android.midi!,
+    page,
+    "a",
+    (list) => (ports = list.map((p) => p.name)),
+    () => {},
+  );
+  await session.start();
+  port.dispatchEvent(
+    new MessageEvent("message", {
+      data: JSON.stringify({
+        session: "a",
+        ports: [{ id: "abc", name: "Pedal" }],
+      }),
+    }),
+  );
+  assert.deepEqual(ports, ["Pedal"]);
+  await assert.rejects(session.pair(), /Denied/);
+  session.stop();
+  const ios = { postMessage: async () => true };
+  Object.assign(page, { webkit: { messageHandlers: { epsilonMidiV1: ios } } });
+  assert.equal(detectPlatform(host).midi, ios);
 });

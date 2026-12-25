@@ -14,7 +14,7 @@ final class PedalInput {
         stop()
         let epoch = generation
         session = token
-        let status = MIDIClientCreateWithBlock("εpsilon" as CFString, &client) { [weak self] _ in
+        let status = MIDIClientCreateWithBlock("Epsilon" as CFString, &client) { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }
         guard status == noErr, EPSCreateInput(client, &port, { [weak self] source, word in

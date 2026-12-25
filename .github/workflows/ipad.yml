@@ -4,7 +4,13 @@ on:
     paths: &ipad-paths
       - "apps/ios/**"
       - "apps/admin/src/musician/ChartControls.tsx"
-      - "apps/admin/src/musician/native-midi.ts"
+      - "apps/admin/src/platform/**"
+      - "apps/admin/src/native/**"
+      - "apps/admin/build-switcher.mjs"
+      - "apps/admin/src/AppIcon.tsx"
+      - "apps/admin/src/platform.css"
+      - "apps/admin/src/account.css"
+      - "packages/i18n/src/**"
       - "apps/admin/src/musician/pedals.ts"
       - ".github/workflows/ipad.yml"
   pull_request:
@@ -34,6 +40,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Bundle the native account switcher
+        working-directory: .
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:switcher
       - name: Check MIDI decoding and server isolation
         run: |
           xcodebuild -version
@@ -75,6 +91,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Bundle the native account switcher
+        working-directory: .
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:switcher
       - name: Generate Xcode project
         env:
           IOS_BOUND_HOST: ${{ vars.IOS_BOUND_HOST }}

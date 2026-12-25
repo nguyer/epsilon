@@ -229,3 +229,63 @@ header button.toolbar-icon-button {
   margin: 8px;
   font-size: 13px;
 }
+
+.app-launcher .launcher-screen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  overflow: hidden;
+}
+.app-launcher .launcher-screen[open] {
+  display: flex;
+  flex-direction: column;
+}
+.launcher-screen-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  height: 64px;
+  padding: 0 8px 0 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+}
+.app-launcher .launcher-screen-toolbar button.secondary {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  background: var(--control);
+  color: var(--ink);
+}
+.app-launcher .launcher-screen .app-launcher-links {
+  position: static;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-height: none;
+  overscroll-behavior: contain;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+@media (orientation: landscape) {
+  .launcher-screen .app-launcher-links > div {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}

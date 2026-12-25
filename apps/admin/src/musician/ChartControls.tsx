@@ -1,4 +1,5 @@
-import { nativeMidiBridge, listenNativeMidi } from "./native-midi";
+import { platform } from "../platform";
+import { listenNativeMidi } from "../platform/midi";
 import { globalSettingsApp } from "../routes";
 import { t as tr } from "../i18n";
 import {
@@ -259,7 +260,7 @@ function useController() {
     );
   }
   async function enableMidi() {
-    const bridge = nativeMidiBridge();
+    const bridge = platform.midi;
     if ((!bridge && !navigator.requestMIDIAccess) || connecting) return;
     setConnecting(true);
     setMidiStatus(tr("Connecting MIDI…"));
@@ -455,8 +456,8 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
     if (!visible) c.setLearning(null);
     return () => c.setLearning(null);
   }, [visible]);
-  const native = !!nativeMidiBridge();
-  const midiAvailable = native || !!navigator.requestMIDIAccess;
+  const native = !!platform.midi;
+  const midiAvailable = native || platform.capabilities.webMidi;
   return (
     <div className="pedal-settings">
       <p className="pedal-help">

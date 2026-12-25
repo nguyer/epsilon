@@ -1,0 +1,28 @@
+package stream.opendev.epsilon
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class BridgeTest {
+    @Test fun restrictServerToOneHttpsOrigin() {
+        assertEquals("https://example.org", serverOrigin(" Example.org:443/ "))
+        assertEquals("https://example.org:3002", serverOrigin("https://example.org:3002"))
+        listOf("", "http://example.org", "https://example.org/path", "a@b", "a:70000",
+            "https://*.example.org", "a?x", "a#x", "file:///tmp").forEach {
+            assertNull(it, serverOrigin(it))
+        }
+    }
+
+    @Test fun splitPacketsRunningStatusAndRealtime() {
+        val messages = mutableListOf<List<Int>>()
+        val stream = MidiStream { status, a, b -> messages.add(listOf(status,a,b)) }
+        fun packet(vararg data: Int) {
+            stream.read(byteArrayOf(1) + data.map { it.toByte() }.toByteArray() + byteArrayOf(2), 1, data.size)
+        }
+        packet(0xb1, 20)
+        packet(0xf8, 127, 20, 0, 0xc0, 5, 6, 0xf0, 65, 2, 0xf7, 60)
+        packet(0x90, 42, 100, 0x80, 42, 0)
+        assertEquals(listOf(listOf(177,20,127), listOf(177,20,0), listOf(192,5,0),
+            listOf(192,6,0), listOf(144,42,100), listOf(128,42,0)), messages)
+    }
+}

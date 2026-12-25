@@ -4,7 +4,7 @@ import plistlib
 import re
 
 info = {
-    "CFBundleDisplayName": "εpsilon",
+    "CFBundleDisplayName": "Epsilon",
     "CFBundleName": "$(PRODUCT_NAME)",
     "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
     "CFBundleExecutable": "$(EXECUTABLE_NAME)",
@@ -21,7 +21,7 @@ info = {
         for orientation in ("Portrait", "PortraitUpsideDown", "LandscapeLeft", "LandscapeRight")
     ],
     "NSBluetoothAlwaysUsageDescription": "Connect MIDI foot pedals to control Charts.",
-    "NSLocalNetworkUsageDescription": "Reach your church’s εpsilon server on the local network.",
+    "NSLocalNetworkUsageDescription": "Reach your church’s Epsilon server on the local network.",
 }
 host = os.environ.get("IOS_BOUND_HOST", "").strip().lower()
 if host:

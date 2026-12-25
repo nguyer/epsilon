@@ -14,6 +14,9 @@ struct Server: Equatable {
               parts.path.isEmpty || parts.path == "/",
               parts.query == nil, parts.fragment == nil,
               (1...65535).contains(parts.port ?? 443) else { return nil }
+        parts.host = host.lowercased()
+        parts.scheme = "https"
+        if parts.port == 443 { parts.port = nil }
         parts.path = "/"
         guard let root = parts.url else { return nil }
         url = root

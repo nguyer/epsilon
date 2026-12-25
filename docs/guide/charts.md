@@ -34,7 +34,7 @@ Allow changes to sync before changing devices. After working offline, reconnect 
 
 ## Set up the display
 
-Open **Settings → Display**. Choose light, dark, the system setting or the main εpsilon appearance. Set an accent color and decide whether chords use it. Disable **Show chords** for a lyrics-only view. **Show album art** controls the image beside the first-page heading.
+Open **Settings → Display**. Choose light, dark, the system setting or the main Epsilon appearance. Set an accent color and decide whether chords use it. Disable **Show chords** for a lyrics-only view. **Show album art** controls the image beside the first-page heading.
 
 ![Keep screen awake depends on device and browser support. Check the status before a long set.](images/display.jpg)
 

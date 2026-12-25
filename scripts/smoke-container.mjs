@@ -32,7 +32,7 @@ const json = async (path, body) =>
     })
   ).json();
 const html = await (await request("/")).text();
-assert.match(html, /<title>εpsilon<\/title>/u);
+assert.match(html, /<title>Epsilon<\/title>/u);
 assert.deepEqual(await (await request("/api/health")).json(), { status: "ok" });
 let state;
 if (process.argv.includes("--verify")) {
@@ -131,7 +131,7 @@ assert.match(
   await (
     await request(`/charts/services/00000000-0000-4000-8000-000000000001`)
   ).text(),
-  /<title>εpsilon<\/title>/u,
+  /<title>Epsilon<\/title>/u,
 );
 console.log(
   process.argv.includes("--verify")

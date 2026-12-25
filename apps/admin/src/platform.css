@@ -1,6 +1,7 @@
 @import "./popouts.css";
 
 :root {
+  --ui-radius: 6px;
   --light-accent: #006464;
   --dark-accent: #00c8c8;
   --dark-panel: #161616;
@@ -68,6 +69,16 @@
 }
 .platform-app[data-appearance] header:not(:where(.slides-app *)) h1 {
   font-size: 20px;
+}
+@media (max-width: 767px) {
+  .responsive-shell .platform-app header .app-brand h1,
+  .platform-app[data-appearance] header.native-account-toolbar h1 {
+    font-size: 16px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 .platform-app[data-appearance] :where(button):not(:where(.slides-app *)) {
   background: var(--control);

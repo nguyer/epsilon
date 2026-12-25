@@ -4,12 +4,19 @@ import CoreAudioKit
 
 final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
     private let server: Server
+    private let accountsHandler = "epsilonAccountsV1"
+    private let store: WKWebsiteDataStore
+    private let identity: ([String: Any]) -> Void
     private let change: () -> Void
+    private let audio = AudioDiagnostics()
+    private let audioHandler = "epsilonAudioV1"
     private let midi = PedalInput()
     private let handler = "epsilonMidiV1"
     private var web: WKWebView!
 
-    init(server: Server, change: @escaping () -> Void) {
+    init(server: Server, store: WKWebsiteDataStore, identity: @escaping ([String: Any]) -> Void, change: @escaping () -> Void) {
+        self.store = store
+        self.identity = identity
         self.server = server
         self.change = change
         super.init(nibName: nil, bundle: nil)
@@ -18,13 +25,15 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     override func loadView() {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
+        config.websiteDataStore = store
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         if let hosts = Bundle.main.object(forInfoDictionaryKey: "WKAppBoundDomains") as? [String] {
             config.limitsNavigationsToAppBoundDomains = hosts.contains(server.url.host?.lowercased() ?? "")
         }
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: handler)
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: audioHandler)
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: accountsHandler)
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -41,14 +50,17 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
         NotificationCenter.default.addObserver(self, selector: #selector(active),
             name: UIApplication.didBecomeActiveNotification, object: nil)
-        web.load(URLRequest(url: server.url.appendingPathComponent("charts")))
+        web.load(URLRequest(url: server.url))
     }
 
     @objc private func active() { midi.refresh(force: true) }
     func detach() {
         NotificationCenter.default.removeObserver(self)
+        audio.stop()
         midi.stop()
         web?.configuration.userContentController.removeScriptMessageHandler(forName: handler, contentWorld: .page)
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: audioHandler, contentWorld: .page)
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: accountsHandler, contentWorld: .page)
         web?.stopLoading()
     }
 
@@ -58,9 +70,28 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         guard message.frameInfo.isMainFrame, server.contains(web.url),
               origin.protocol == "https", origin.host.lowercased() == server.url.host?.lowercased(),
               (origin.port == 0 ? 443 : origin.port) == (server.url.port ?? 443),
-              let body = message.body as? [String: String], let token = body["session"],
+              let body = message.body as? [String: Any] else { replyHandler(nil, "Invalid origin"); return }
+        if message.name == accountsHandler {
+            switch body["action"] as? String {
+            case "open":
+                replyHandler(true, nil)
+                change()
+            case "identity":
+                identity(body)
+                replyHandler(true, nil)
+            default: replyHandler(nil, "Unsupported command")
+            }
+            return
+        }
+        if message.name == audioHandler {
+            guard view.window?.windowScene?.activationState == .foregroundActive || body["action"] as? String != "test"
+                else { replyHandler(nil, "Inactive window"); return }
+            audio.command(body, reply: replyHandler)
+            return
+        }
+        guard let token = body["session"] as? String,
               UUID(uuidString: token) != nil else { replyHandler(nil, "Invalid origin or session"); return }
-        switch body["action"] {
+        switch body["action"] as? String {
         case "start":
             guard midi.start(token) else { replyHandler(nil, "MIDI unavailable"); return }
         case "stop":
@@ -98,6 +129,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        audio.stop()
         midi.stop()
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { active() }
@@ -108,6 +140,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         failed(error)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        audio.stop()
         midi.stop()
         webView.reload()
     }
@@ -117,7 +150,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let alert = UIAlertController(title: server.url.host, message: error.localizedDescription, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: String(localized: "Retry"), style: .default) { [weak self] _ in
             guard let self else { return }
-            self.web.load(URLRequest(url: self.server.url.appendingPathComponent("charts")))
+            self.web.load(URLRequest(url: self.server.url))
         })
         alert.addAction(UIAlertAction(title: String(localized: "Change server"), style: .cancel) { [weak self] _ in self?.change() })
         present(alert, animated: true)

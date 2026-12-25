@@ -75,7 +75,7 @@ export async function verifyOfflineShell() {
   if (!window.isSecureContext)
     throw new Error(
       tr(
-        "Offline launch requires HTTPS. Open εpsilon using its secure address.",
+        "Offline launch requires HTTPS. Open Epsilon using its secure address.",
       ),
     );
   if (!("serviceWorker" in navigator) || import.meta.env.DEV)
@@ -116,7 +116,7 @@ export async function verifyOfflineShell() {
       channel.port1.close();
       reject(
         new Error(
-          tr("Could not verify the offline app. Reconnect and reopen εpsilon."),
+          tr("Could not verify the offline app. Reconnect and reopen Epsilon."),
         ),
       );
     }, 10000);
@@ -132,7 +132,7 @@ export async function verifyOfflineShell() {
   if (!ready)
     throw new Error(
       tr(
-        "Some app files are missing. Reconnect and reopen εpsilon before downloading.",
+        "Some app files are missing. Reconnect and reopen Epsilon before downloading.",
       ),
     );
   return { updateReady: !!active.waiting };

@@ -135,7 +135,7 @@ function build(edition, base, isRelease, language) {
       folder + "/" + id + ".html",
       `<!doctype html>
 <html lang="${spanish ? "es-419" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escape(title)} · εpsilon ${t("Docs")}</title><link rel="preload" href="${assets}inter/InterVariable.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${assets}inter/inter.css"><link rel="stylesheet" href="${assets}guide.css"><script defer src="search.js"></script><script defer src="${assets}guide.js"></script></head>
+<title>${escape(title)} · Epsilon ${t("Docs")}</title><link rel="preload" href="${assets}inter/InterVariable.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${assets}inter/inter.css"><link rel="stylesheet" href="${assets}guide.css"><script defer src="search.js"></script><script defer src="${assets}guide.js"></script></head>
 <body><a href="#main" class="skip">${t("Skip to content")}</a>
 <header><div><button id="menu" aria-expanded="false" aria-controls="sidebar" aria-label="${t("Toggle navigation")}">☰</button>
 <a href="index.html" class="brand"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3h14v18H6C2 21 2 16 6 16h14M3 18.5V6c0-2 1-3 3-3v13M13 6.5v6M11 8.5h4"/></svg>εpsilon <span>${t("Docs")}</span></a>

@@ -67,7 +67,7 @@ export function OfflineServiceSettings({
           setShell(
             status.updateReady
               ? tr(
-                  "App is ready offline. An update is available; close all εpsilon tabs and windows, then reopen to install it.",
+                  "App is ready offline. An update is available; close all Epsilon tabs and windows, then reopen to install it.",
                 )
               : tr("App is ready to launch offline."),
           );

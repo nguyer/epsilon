@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name" translatable="false">Epsilon</string>
+    <string name="wordmark" translatable="false">εpsilon</string>
+    <string name="server">Connect to your church’s Epsilon server</string>
+    <string name="connect">Connect</string>
+    <string name="address">Enter an HTTPS hostname without a path</string>
+    <string name="change">Change server</string>
+    <string name="retry">Retry</string>
+    <string name="error">Unable to reach Epsilon</string>
+    <string name="scan">Bluetooth MIDI devices</string>
+    <string name="scanning">Searching for pedals…</string>
+    <string name="empty">No pedals found. Check MIDI mode and try again.</string>
+    <string name="bluetooth">Turn on Bluetooth and allow Nearby devices to connect a pedal.</string>
+    <string name="failed">Could not connect to the MIDI device.</string>
+    <string name="outdated">Update Android System WebView for native MIDI.</string>
+    <string name="accounts">Switch accounts</string>
+    <string name="add_server">Add server</string>
+    <string name="sign_out">Sign out</string>
+    <string name="signing_out">Signing out…</string>
+    <string name="confirm_sign_out">Sign out of %1$s?</string>
+    <string name="logout_failed">Could not sign out. Check your connection and try again.</string>
+    <string name="conflict">This hostname is already saved with a different port.</string>
+    <string name="login">Sign in</string>
+    <string name="add_account">Add account</string>
+    <string name="profile_unavailable">Update Android System WebView to open this account.</string>
+</resources>

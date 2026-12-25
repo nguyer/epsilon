@@ -12,3 +12,6 @@ Info.plist
 *.pem
 *.csr
 *.zip
+
+/Epsilon/switcher.html
+/Epsilon/Inter-LICENSE.txt
