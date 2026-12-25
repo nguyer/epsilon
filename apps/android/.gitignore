@@ -1,0 +1,10 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.keystore
+*.jks
+
+/src/main/assets/switcher.html
+/src/main/assets/Inter-LICENSE.txt

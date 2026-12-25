@@ -218,7 +218,7 @@ export function PushNotificationSettings() {
       {key && !supported() && (
         <p>
           {t(
-            "Use a supported browser over HTTPS. On iPhone or iPad, open εpsilon from your Home Screen.",
+            "Use a supported browser over HTTPS. On iPhone or iPad, open Epsilon from your Home Screen.",
           )}
         </p>
       )}

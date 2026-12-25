@@ -79,7 +79,7 @@ test("PWA manifest and install icons are publicly served with valid metadata and
       /application\/manifest\+json/,
     );
     const manifest = response.json();
-    assert.equal(manifest.name, "εpsilon");
+    assert.equal(manifest.name, "Epsilon");
     assert.equal(manifest.id, "/");
     assert.equal(manifest.scope, "/");
     assert.equal(manifest.start_url, "/");

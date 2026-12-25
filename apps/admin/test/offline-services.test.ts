@@ -75,7 +75,6 @@ function fixture(
       capo = JSON.parse(String(init?.body)).capo;
       return Response.json({ capo });
     }
-    if (url === "/api/service-types") return Response.json({ types: [] });
     if (url === "/api/songs/song-a")
       return Response.json({
         ...song,

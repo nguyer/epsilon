@@ -1,10 +1,10 @@
 # MCP integration
 
-εpsilon can serve Plans, Songs, Slides and Media through Streamable HTTP at `/mcp`. The integration is off by default. It runs in the API process and requires no OpenAI API key. A user approves access to their own account in a browser. The connected client receives the data returned by the tools it calls. That can include service notes and copyrighted chart text. Review your church’s privacy and licensing requirements before enabling it.
+Epsilon can serve Plans, Songs, Slides and Media through Streamable HTTP at `/mcp`. The integration is off by default. It runs in the API process and requires no OpenAI API key. A user approves access to their own account in a browser. The connected client receives the data returned by the tools it calls. That can include service notes and copyrighted chart text. Review your church’s privacy and licensing requirements before enabling it.
 
 ## Tool discovery and consent
 
-OAuth clients can discover every tool enabled for the account by its app access and the server’s MCP settings. A read-only connection can therefore list editing tools. Each call still requires the corresponding grant. If permission is missing, εpsilon returns an `insufficient_scope` challenge before running the tool. Clients can use this to request consent. If the client caches its tool list, refresh it after changing the server settings. Personal tokens only list tools they already have permission to run.
+OAuth clients can discover every tool enabled for the account by its app access and the server’s MCP settings. A read-only connection can therefore list editing tools. Each call still requires the corresponding grant. If permission is missing, Epsilon returns an `insufficient_scope` challenge before running the tool. Clients can use this to request consent. If the client caches its tool list, refresh it after changing the server settings. Personal tokens only list tools they already have permission to run.
 
 ## Enable on a test instance
 
@@ -25,11 +25,11 @@ Expect the configured resource and issuer, then a 401 response with a Bearer cha
 
 ## Connect from ChatGPT
 
-On [ChatGPT web with custom MCP support](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt), add a custom MCP server using `https://epsilon.example.org/mcp`. Choose OAuth with Client ID Metadata Documents (CIMD) and public client authentication (`none`) if prompted. No shared secret is required. εpsilon comes with the [ChatGPT client identity](https://chatgpt.com/oauth/client.json) and its stable callback `https://chatgpt.com/connector_platform_oauth_redirect`. An administrator can disable this client.
+On [ChatGPT web with custom MCP support](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt), add a custom MCP server using `https://epsilon.example.org/mcp`. Choose OAuth with Client ID Metadata Documents (CIMD) and public client authentication (`none`) if prompted. No shared secret is required. Epsilon comes with the [ChatGPT client identity](https://chatgpt.com/oauth/client.json) and its stable callback `https://chatgpt.com/connector_platform_oauth_redirect`. An administrator can disable this client.
 
-When prompted, sign in to εpsilon in the same browser. If the authorization page opens without your session, sign in in the separate tab and click **Continue** on the authorization page. Check the displayed username, client and callback. Select the permissions to share and choose **Allow access**.
+When prompted, sign in to Epsilon in the same browser. If the authorization page opens without your session, sign in in the separate tab and click **Continue** on the authorization page. Check the displayed username, client and callback. Select the permissions to share and choose **Allow access**.
 
-On first use, read permissions start checked and write permissions start unchecked. After approval, εpsilon remembers the choices separately for each user, client and MCP endpoint. Only permissions shown on an approved form update these defaults. New write permissions stay unchecked. Canceling or refreshing a token leaves the choices unchanged. Disconnecting revokes access, but the checkboxes are remembered for reconnection. You must still approve each new connection.
+On first use, read permissions start checked and write permissions start unchecked. After approval, Epsilon remembers the choices separately for each user, client and MCP endpoint. Only permissions shown on an approved form update these defaults. New write permissions stay unchecked. Canceling or refreshing a token leaves the choices unchanged. Disconnecting revokes access, but the checkboxes are remembered for reconnection. You must still approve each new connection.
 
 Try asking ChatGPT to do the following.
 
@@ -44,7 +44,7 @@ Use a public OAuth client with S256 PKCE and token endpoint authentication metho
 Under **System settings → Security**, choose one registration method.
 
 - **Manual** — enter the client name and redirect URI, then copy the assigned client ID into the client.
-- **Client metadata document (CIMD)** — import the public HTTPS document URL. Verify the identity and every callback before approving. εpsilon uses the approved snapshot. To update it, remove and reimport the client, then reconnect.
+- **Client metadata document (CIMD)** — import the public HTTPS document URL. Verify the identity and every callback before approving. Epsilon uses the approved snapshot. To update it, remove and reimport the client, then reconnect.
 - **Dynamic registration** — enable **Allow dynamic client registration** and save. Clients can then register at `/oauth/register`. Refresh the OAuth clients list, verify the pending entry and approve it. Retry authorization with the same client ID. Registration alone grants no access.
 
 For tools that accept a bearer token, enable **Allow personal access tokens** and save. In **My Account → Connected applications**, give the token a name, choose an expiration (1–365 days) and select permissions. Copy the secret immediately into the client's secret store. It is shown once. Send it in the `Authorization: Bearer <token>` header to the MCP endpoint. Keep it out of URLs, logs and source control. Both personal tokens and dynamic registration are off by default.
@@ -116,7 +116,7 @@ Call `preview_service_changes` for one service. A new service can start empty or
 - Supply only changed service fields in `details`. Use `{}` for item-only changes and `[]` for details-only updates.
 - Changes run in order. Use `update_service_item` with an original `itemId` and a partial `item` to fill a placeholder or change the arrangement, key, notes or duration. Use `remove_service_item` with an `itemId` to remove it. Use `reorder_service_items` with every remaining original ID exactly once in `itemIds` before adding new items. An added item can specify `beforeItemId` on the action.
 
-Show the user the returned before and after plans. Wait for explicit approval, then call `apply_service_changes` with only the returned `previewId` and `confirmed: true`. The client is responsible for collecting confirmation. The server verifies the connection and the exact stored proposal. There is no separate approval dialog in εpsilon.
+Show the user the returned before and after plans. Wait for explicit approval, then call `apply_service_changes` with only the returned `previewId` and `confirmed: true`. The client is responsible for collecting confirmation. The server verifies the connection and the exact stored proposal. There is no separate approval dialog in Epsilon.
 
 Previews expire after ten minutes and are bound to one connection. Up to 50 pending previews per connection are allowed. Expired previews are cleaned up on subsequent previews. Changes to the source plan or copied content can invalidate a preview. Check the current plan and request fresh approval after a conflict. If a response is lost, check the service before submitting a new proposal.
 
@@ -184,13 +184,13 @@ With **Upload song resources and create pads**, confirm the destination and any 
 
 ### Pick files inside ChatGPT
 
-Refresh the plugin tools after upgrading. Ask “Open the εpsilon file import widget for the Band arrangement of Tu Fidelidad in E.” The agent looks up the arrangement and calls `open_device_import`. It can also target an existing pad. Opening the picker does not create resources.
+Refresh the plugin tools after upgrading. Ask “Open the Epsilon file import widget for the Band arrangement of Tu Fidelidad in E.” The agent looks up the arrangement and calls `open_device_import`. It can also target an existing pad. Opening the picker does not create resources.
 
 1. Check the title, arrangement and key. Select **Choose from device** for a large ZIP. If the client supports it, **ChatGPT files** also lets you select files already attached to ChatGPT.
 2. Review the list. A ZIP contains stems, a PDF becomes a PDF resource, and loose audio can be assigned as a stem or practice track. The widget attaches PDFs as supplied. It does not convert them to ChordPro.
-3. Select **Import** and keep the widget open until it reports the saved files. Device files stream directly from your browser to the configured εpsilon MCP origin. The widget requests a single-use upload ticket per file with the private `prepare_widget_upload` tool. Each ticket expires after five minutes if unused and is bound to the file name, destination, type, key and grant.
+3. Select **Import** and keep the widget open until it reports the saved files. Device files stream directly from your browser to the configured Epsilon MCP origin. The widget requests a single-use upload ticket per file with the private `prepare_widget_upload` tool. Each ticket expires after five minutes if unused and is bound to the file name, destination, type, key and grant.
 
-Only **ChatGPT files** requires the host’s [file APIs](https://developers.openai.com/plugins/reference). This path uses temporary links with `import_widget_files`. If your browser cannot reach the εpsilon origin or a proxy limits the upload size, check Songs before retrying.
+Only **ChatGPT files** requires the host’s [file APIs](https://developers.openai.com/plugins/reference). This path uses temporary links with `import_widget_files`. If your browser cannot reach the Epsilon origin or a proxy limits the upload size, check Songs before retrying.
 
 ### Import stems from temporary download links
 
@@ -198,7 +198,7 @@ If a file provider can generate temporary HTTPS links, an agent can call `import
 
 Send `requestId` (a new UUID), `arrangementId` from `get_song`, `musicalKey`, `confirmed: true` and a `sources` array. Each entry has `filename` (including extension) and `url`. Use the original filename even when the link contains only an opaque identifier. The server downloads the audio directly. No ChatGPT attachment or file ID is needed. Poll `get_upload_status` with the returned `batchId`. For expired links, generate fresh links and a new request ID for the failed files.
 
-Use narrowly scoped links that grant read access to just the intended files. The provider must be reachable over public HTTPS without additional headers, cookies or a login page. Signed links pass through the MCP client and should be treated as sensitive. εpsilon keeps them in memory during transfer and excludes them from database receipts and status responses.
+Use narrowly scoped links that grant read access to just the intended files. The provider must be reachable over public HTTPS without additional headers, cookies or a login page. Signed links pass through the MCP client and should be treated as sensitive. Epsilon keeps them in memory during transfer and excludes them from database receipts and status responses.
 
 ### Import a multitrack from one ZIP
 
@@ -279,4 +279,4 @@ Example input for `preview_slide_changes` on an announcement item
 }
 ```
 
-The tools leave live control, action editing, Scripture generation, media uploads and theme deletion in εpsilon. Clear any attached actions in Slides before removing their slide.
+The tools leave live control, action editing, Scripture generation, media uploads and theme deletion in Epsilon. Clear any attached actions in Slides before removing their slide.

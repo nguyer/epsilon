@@ -1,6 +1,6 @@
 # Planifica tu primer servicio
 
-Sigue la preparación de un servicio dominical desde el primer acorde hasta la proyección, o ve directamente a la tarea que te corresponde. Necesitas una cuenta en el servidor de εpsilon de tu iglesia.
+Sigue la preparación de un servicio dominical desde el primer acorde hasta la proyección, o ve directamente a la tarea que te corresponde. Necesitas una cuenta en el servidor de Epsilon de tu iglesia.
 
 ## Primeros pasos
 
@@ -13,7 +13,7 @@ Sigue la preparación de un servicio dominical desde el primer acorde hasta la p
 
 ## Elige una aplicación
 
-Abre el menú del nombre de la aplicación en la barra superior. Selecciona **εpsilon** para volver al inicio. El botón de tres líneas muestra u oculta la barra lateral. En un teléfono, toca fuera de ella para cerrarla.
+Abre el menú del nombre de la aplicación en la barra superior. Selecciona **Epsilon** para volver al inicio. El botón de tres líneas muestra u oculta la barra lateral. En un teléfono, toca fuera de ella para cerrarla.
 
 - **[Planes](plans.md)** — organiza servicios, programa fechas recurrentes, imprime letras y consulta respuestas.
 - **[Diapositivas](slides.md)** — prepara contenido y temas, [automatiza la presentación](slides-actions.md) y [controla las salidas](slides-outputs.md).

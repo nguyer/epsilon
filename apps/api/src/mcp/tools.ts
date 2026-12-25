@@ -197,7 +197,7 @@ export function tools(
                 {
                   type: "text" as const,
                   text:
-                    "Reconnect εpsilon and allow “" +
+                    "Reconnect Epsilon and allow “" +
                     mcpLabels[missing] +
                     "” before retrying.",
                 },
@@ -941,7 +941,7 @@ export function tools(
   tool(
     "resourcesWrite",
     submitTool,
-    "Save the selected files after confirmation in the εpsilon import widget.",
+    "Save the selected files after confirmation in the Epsilon import widget.",
     widgetInput.shape,
     async (input) => uploads.start(viewer.grantId, input),
   );

@@ -89,7 +89,7 @@ function offlineShell(): Plugin {
         ),
       );
       const messageKey =
-        "Could not verify the offline app. Reconnect and reopen εpsilon.";
+        "Could not verify the offline app. Reconnect and reopen Epsilon.";
       const offlineText = Object.fromEntries(
         await Promise.all(
           ["en", "es"].map(async (locale) => {

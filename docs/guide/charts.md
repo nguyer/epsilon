@@ -4,7 +4,7 @@ Open a set list during a service or practice one arrangement independently. Use 
 
 ## Pick a chart
 
-Choose **Services**, optionally filter by service type and select a service. Select a song from the order. Check the arrangement and performance key under its title. Use the arrow above the list to return to services.
+Open **Services** and select a service. Select a song from the order. Check the arrangement and performance key under its title. Use the arrow above the list to return to services.
 
 ![The sidebar highlights the current song and shows which arrangement the team is using.](images/setlist.jpg)
 
@@ -34,7 +34,7 @@ Allow changes to sync before changing devices. After working offline, reconnect 
 
 ## Set up the display
 
-Open **Settings → Display**. Choose light, dark, the system setting or the main εpsilon appearance. Set an accent color and decide whether chords use it. Disable **Show chords** for a lyrics-only view. **Show album art** controls the image beside the first-page heading.
+Open **Settings → Display**. Choose light, dark, the system setting or the main Epsilon appearance. Set an accent color and decide whether chords use it. Disable **Show chords** for a lyrics-only view. **Show album art** controls the image beside the first-page heading.
 
 ![Keep screen awake depends on device and browser support. Check the status before a long set.](images/display.jpg)
 

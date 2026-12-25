@@ -1,23 +1,15 @@
-.service-type-filter {
-  display: contents;
-}
-.service-filter-heading {
+.workspace-filters {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
 }
-.service-filter-heading > h2 {
-  flex: 1;
-  min-width: 0;
-}
 .platform-app[data-appearance]
-  .service-filter-heading
-  > .service-type-filter-toggle,
-.slides-app[data-appearance]
-  .service-filter-heading
-  > .service-type-filter-toggle {
+  :is(
+    .workspace-filters > .workspace-filter-toggle,
+    .workspace-list-actions > .song-folder-icon
+  ) {
   position: relative;
   display: grid;
   place-items: center;
@@ -31,38 +23,10 @@
   border-radius: var(--ui-radius);
   color: var(--ink);
 }
-.service-filter-heading > .service-type-filter-toggle .app-icon {
+:is(.workspace-filter-toggle, .song-folder-icon) .app-icon {
   width: 20px;
   height: 20px;
   flex-basis: 20px;
-}
-.platform-app[data-appearance] .service-filter-heading > .filter-active,
-.slides-app[data-appearance] .service-filter-heading > .filter-active {
-  background: var(--cue-fill);
-  border-color: var(--cue);
-  color: var(--cue);
-}
-.filter-active-dot {
-  position: absolute;
-  right: 3px;
-  top: 3px;
-  width: 5px;
-  height: 5px;
-  background: currentColor;
-  border-radius: 50%;
-}
-.service-type-filter .service-type-filter-panel {
-  flex: 0 0 100%;
-  width: 100%;
-  max-height: 240px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  margin: 8px 0 0;
-  padding: 4px 10px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--ui-radius);
-  background: var(--control);
-  min-width: 0;
 }
 .service-type-filter-panel legend {
   padding: 0 5px;
@@ -80,54 +44,15 @@
   font-weight: 400;
   overflow-wrap: anywhere;
 }
-.service-type-filter-panel p {
-  font-size: 12px;
-}
-.workspace-sidebar-toolbar {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.workspace-sidebar-toolbar > button {
-  width: auto;
-  flex: 1;
-  min-width: 0;
-}
-.workspace-sidebar-toolbar .service-filter-heading {
-  flex: 0 0 36px;
-  margin-left: auto;
-}
-.slides-service-selector .service-filter-heading {
-  min-height: 52px;
-  padding-right: 8px;
-}
-.slides-service-selector .service-type-filter .service-type-filter-panel {
-  width: calc(100% - 16px);
-  margin: 0 8px 12px;
-}
-.slides-console .slides-service-selector .service-type-filter-panel label {
-  padding: 0;
-  color: var(--ink);
-}
-.musician-list .service-filter-heading h2 {
-  margin: 12px 0;
-}
-
-.service-type-filter .service-type-filter-panel[inert] {
-  display: none;
-}
-
 .platform-app[data-appearance]
-  .planner-filter-popover
-  > .service-type-filter-toggle[aria-pressed="true"] {
+  .workspace-filters
+  > .workspace-filter-toggle[aria-pressed="true"] {
   background: var(--cue-fill);
   border-color: var(--cue);
   color: var(--cue);
 }
 
-.planner-filter-popover
-  .service-type-filter-toggle[aria-pressed="true"]::after {
+.workspace-filters .workspace-filter-toggle[aria-pressed="true"]::after {
   position: absolute;
   top: 3px;
   right: 3px;
@@ -138,7 +63,7 @@
   content: "";
 }
 
-.planner-filter-popover > .sidebar-item-menu {
+.workspace-filters > .sidebar-item-menu {
   --filter-menu-width: min(260px, calc(100vw - 8px));
   right: min(
     var(--popover-end, 4px),

@@ -66,7 +66,6 @@ import type {
   ServiceDetail,
   ServiceItem,
   ServicePlan,
-  ServiceType,
 } from "@church/planning-model";
 import { openSlidesChannel, applyLive, applySnapshot } from "./channel";
 import "./slides.css";
@@ -109,7 +108,6 @@ import {
   type Direction,
   type PresentationKey,
 } from "./navigation";
-const offlineServiceTypes: ServiceType[] = [];
 type Session = { token: string; name: string };
 async function request<T>(
   path: string,
@@ -1419,7 +1417,7 @@ export function SlidesApp({
       const seek = element?.matches(".charts-playback-bar input[type=range]");
       const typing =
         !!element?.closest(
-          "dialog, textarea, select, [role=textbox], .app-launcher, .sidebar-item-menu",
+          "dialog, textarea, select, [role=textbox], .sidebar-item-menu",
         ) ||
         (!!element?.matches("input") && !seek) ||
         !!element?.isContentEditable;
@@ -1487,7 +1485,7 @@ export function SlidesApp({
         aria-hidden={settings || themes}
       >
         <header className="slides-header">
-          <AppBrand app="slides" beforeLeave={leaveDraft} />
+          <AppBrand app="slides" />
 
           <span className="toolbar-service-title">
             {services.find((s) => s.id === serviceId)?.title}
@@ -1681,7 +1679,7 @@ export function SlidesApp({
           inert={settings}
           aria-hidden={settings}
         >
-          <Sidebar>
+          <Sidebar beforeNavigate={leaveDraft}>
             <SidebarLevels
               showItems={sidebarItems}
               services={
@@ -1692,7 +1690,6 @@ export function SlidesApp({
                 ) : (
                   <ServiceSelector
                     services={services}
-                    serviceTypes={localMode ? offlineServiceTypes : undefined}
                     selected={serviceId}
                     choose={(id) => void chooseService(id)}
                     disabled={busy}
@@ -2124,7 +2121,6 @@ export function SlidesApp({
         connected={connected}
         returnTo={themeReturn}
         back={() => history.back()}
-        beforeLeave={leaveDraft}
       />
       <SlidesSettings
         navigation={settingsNav}
@@ -2136,7 +2132,6 @@ export function SlidesApp({
         }
         display={display}
         outputEditor={outputEditor}
-        beforeLeave={leaveDraft}
         canEditOutputs={canPlan && !localMode}
         offline={localMode}
         clearCachedServices={clearCachedServices}

@@ -1,3 +1,5 @@
+import { platform, detectPlatform } from "../src/platform";
+import { listenNativeMidi } from "../src/platform/midi";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -179,4 +181,111 @@ test("only the dedicated compatibility field accepts pedal actions while focused
     resolvePedalBinding(defaultPedalBindings, key("ArrowDown"), ordinary),
     undefined,
   );
+});
+
+test("Native MIDI sessions track hot-plugged pedals and discard stale messages", async () => {
+  assert.equal(platform.midi, undefined);
+  const actions: string[] = [];
+  const events = new EventTarget();
+  const decoder = new MidiPedalDecoder();
+  const presses: PedalTrigger[] = [];
+  const listener = listenNativeMidi(
+    {
+      async postMessage({ action, session }) {
+        assert.equal(session, "current");
+        actions.push(action);
+      },
+    },
+    events,
+    "current",
+    () => decoder.clear(),
+    (id, name, bytes) => {
+      const trigger = decoder.receive(id, name, bytes);
+      if (trigger) presses.push(trigger);
+    },
+  );
+  const emit = (data: object) =>
+    events.dispatchEvent(
+      new CustomEvent("epsilon-midi-v1", {
+        detail: { session: "current", ...data },
+      }),
+    );
+  const port = { id: "coremidi:42", name: "Chocolate Plus" };
+  const down = { id: port.id, bytes: [0xb1, 20, 127] };
+  await listener.start();
+  await listener.pair();
+  emit(down);
+  emit({ ports: [port] });
+  emit({ ...down, session: "previous" });
+  emit({ ...down, bytes: [0xb1, 20, 256] });
+  assert.equal(presses.length, 0);
+  emit(down);
+  emit(down);
+  emit({ ports: [] });
+  emit(down);
+  assert.equal(presses.length, 1);
+  emit({ ports: [port] });
+  emit(down);
+  listener.stop();
+  emit({ ...down, bytes: [0x90, 40, 100] });
+  assert.deepEqual(
+    presses,
+    [0, 1].map(() => ({
+      type: "midi",
+      input: port.id,
+      inputName: port.name,
+      kind: "cc",
+      channel: 2,
+      number: 20,
+    })),
+  );
+  assert.deepEqual(actions, ["start", "pair", "stop"]);
+});
+
+test("Android and iPad negotiate the same MIDI contract in the main frame", async () => {
+  const port = Object.assign(new EventTarget(), {
+    postMessage(message: string) {
+      const { id, action } = JSON.parse(message);
+      port.dispatchEvent(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            reply: id,
+            error: action === "pair" ? "Denied" : undefined,
+          }),
+        }),
+      );
+    },
+  });
+  const page = Object.assign(new EventTarget(), {
+    epsilonMidiV1: port,
+    navigator: {},
+  });
+  const host = page as unknown as Window;
+  assert.equal(detectPlatform(host).midi, undefined);
+  Object.assign(page, { top: page });
+  const android = detectPlatform(host);
+  assert.equal(android.host, "android");
+  let ports: string[] = [];
+  const session = listenNativeMidi(
+    android.midi!,
+    page,
+    "a",
+    (list) => (ports = list.map((p) => p.name)),
+    () => {},
+  );
+  await session.start();
+  port.dispatchEvent(
+    new MessageEvent("message", {
+      data: JSON.stringify({
+        session: "a",
+        ports: [{ id: "abc", name: "Pedal" }],
+      }),
+    }),
+  );
+  assert.deepEqual(ports, ["Pedal"]);
+  await assert.rejects(session.pair(), /Denied/);
+  session.stop();
+  const ios = { postMessage: async () => true };
+  Object.assign(page, { webkit: { messageHandlers: { epsilonMidiV1: ios } } });
+  assert.equal(detectPlatform(host).midi, ios);
 });

@@ -25,10 +25,10 @@ const hex = (value: string) => value.replace(/^#/, "");
 export function powerPointDeck(title: string) {
   const deck = new PptxGenJS();
   deck.layout = "LAYOUT_WIDE";
-  deck.author = "εpsilon";
+  deck.author = "Epsilon";
   deck.subject = title;
   deck.title = title;
-  deck.company = "εpsilon";
+  deck.company = "Epsilon";
   return {
     add(
       spec: PowerPointSlide,

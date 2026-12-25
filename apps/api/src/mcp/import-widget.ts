@@ -218,7 +218,7 @@ const html = String.raw`<!doctype html>
     <header>
       <div class="info">
         <small>
-          εpsilon ·
+          Epsilon ·
           <span id="heading"></span>
         </small>
         <h1 id="title"></h1>
@@ -272,7 +272,7 @@ const html = String.raw`<!doctype html>
           heading: t("Direct file import", "Importación directa de archivos"),
           keyLabel: t("Key", "Tonalidad"),
           library: t("ChatGPT files", "Archivos de ChatGPT"),
-          fallback: t("Open in εpsilon", "Abrir en εpsilon"),
+          fallback: t("Open in Epsilon", "Abrir en Epsilon"),
           device: t("Choose from device", "Elegir del dispositivo"),
           start: t("Import", "Importar"),
           resume: t("Check progress", "Ver progreso"),
@@ -513,7 +513,7 @@ const html = String.raw`<!doctype html>
             if(result.status===204) return;
           }catch{}
           if(busy||current||selection.length) return;
-          status(t("This chat couldn’t connect directly. Open εpsilon to upload in your browser.","Este chat no pudo conectarse directamente. Abre εpsilon para subir archivos en tu navegador."),true);
+          status(t("This chat couldn’t connect directly. Open Epsilon to upload in your browser.","Este chat no pudo conectarse directamente. Abre Epsilon para subir archivos en tu navegador."),true);
         }
         $("fallback").onclick=()=>{
           const page=new URL("/songs",endpoint);
@@ -563,7 +563,7 @@ const html = String.raw`<!doctype html>
               const key = $("key").value;
               if(first.local){
                 status(t("Preparing ","Preparando ")+first.name);
-                issue=t("Refresh the εpsilon tools in ChatGPT and open a new import widget. Check your upload permission.","Actualiza las herramientas de εpsilon en ChatGPT y abre un nuevo importador. Revisa los permisos.");
+                issue=t("Refresh the Epsilon tools in ChatGPT and open a new import widget. Check your upload permission.","Actualiza las herramientas de Epsilon en ChatGPT y abre un nuevo importador. Revisa los permisos.");
                 const permit=await call("prepare_widget_upload",{...dest,requestId:crypto.randomUUID(),musicalKey:key,kind:first.kind,filename:first.name,confirmed:true});
                 if(!permit.batchId || !permit.ticket) throw new Error();
                 issue=t("Direct upload interrupted. Check Songs before retrying.","Carga directa interrumpida. Revisa Canciones antes de volver a intentar.");
@@ -584,7 +584,7 @@ const html = String.raw`<!doctype html>
                   if(check.awaitingDevice){
                     const reason=blocked?t("Widget network policy blocked the upload.","La política de red bloqueó la carga."):
                       code?"HTTP "+code+".":t("The browser could not reach the upload endpoint.","El navegador no pudo acceder al servidor de carga.");
-                    issue=reason+" "+t("No file received. Open εpsilon and select the file again in key ","No se recibió el archivo. Abre εpsilon y selecciona el archivo de nuevo en la tonalidad ")+key+".";
+                    issue=reason+" "+t("No file received. Open Epsilon and select the file again in key ","No se recibió el archivo. Abre Epsilon y selecciona el archivo de nuevo en la tonalidad ")+key+".";
                     throw error;
                   }
                   if(!check.done){
@@ -621,8 +621,8 @@ const html = String.raw`<!doctype html>
               }
               status(t("Starting import…", "Iniciando importación…"));
               issue = t(
-                "Could not start the εpsilon import. Check upload permission and try again.",
-                "No se pudo iniciar la importación en εpsilon. Revisa los permisos e inténtalo de nuevo.",
+                "Could not start the Epsilon import. Check upload permission and try again.",
+                "No se pudo iniciar la importación en Epsilon. Revisa los permisos e inténtalo de nuevo.",
               );
               const job = await call("import_widget_files", {
                 ...dest,

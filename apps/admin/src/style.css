@@ -1,14 +1,9 @@
 :root {
   -webkit-tap-highlight-color: transparent;
-  --press-shade: rgb(0 0 0 / 16%);
   --button-min-height: 36px;
-  --ui-radius: 6px;
   --square-checkbox-size: 22px;
   --connected-green: #65d88b;
   --button-padding: 5px 12px;
-}
-[data-appearance="dark"] {
-  --press-shade: rgb(255 255 255 / 20%);
 }
 
 /* Keep pressed feedback independent of focus and the browser tap overlay. */
@@ -197,7 +192,7 @@ h2 {
 }
 button {
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-font-size);
   background: #245c4d;
   color: white;
   border: 0;
@@ -217,7 +212,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  font-size: 12px;
+  font-size: var(--ui-font-size);
   font-weight: 600;
   margin: 12px 0;
 }
@@ -225,7 +220,7 @@ input,
 textarea,
 select {
   font: inherit;
-  font-size: 14px;
+  font-size: var(--ui-font-size);
   background-color: white;
   border: 1px solid #cdd8d1;
   border-radius: 6px;

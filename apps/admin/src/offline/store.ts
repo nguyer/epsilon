@@ -1,5 +1,5 @@
 import { t as tr } from "../i18n";
-import type { ServiceDetail, ServiceType } from "@church/planning-model";
+import type { ServiceDetail } from "@church/planning-model";
 import type { Song, StoredChartMark } from "@church/music-model";
 export type CachedPdf = ArrayBuffer | Blob;
 export const cachedPdfSize = (pdf: CachedPdf | undefined) =>
@@ -23,7 +23,6 @@ export type SavedService = {
   service: ServiceDetail;
   songs: Record<string, Song>;
   preferences: Record<string, number>;
-  types: ServiceType[];
   pdfs: Record<string, CachedPdf>;
 };
 export const savedServiceKey = (user: string, service: string) =>

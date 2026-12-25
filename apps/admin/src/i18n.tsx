@@ -37,8 +37,8 @@ function setDocumentLanguage() {
   };
   const title = titleKeys[location.pathname.split("/")[1]];
   document.title = title
-    ? translate(language, title) + " · εpsilon"
-    : "εpsilon";
+    ? translate(language, title) + " · Epsilon"
+    : "Epsilon";
 }
 export function setLanguage(value: unknown, serverDefault: unknown = "en") {
   language = resolveLanguage(value, serverDefault);

@@ -1,0 +1,16 @@
+"Connect to your church’s Epsilon server." = "Connect to your church’s Epsilon server.";
+"Server address" = "Server address";
+"Enter an HTTPS address without a path, such as https://example.org." = "Enter an HTTPS address without a path, such as https://example.org.";
+"Connect" = "Connect";
+"Retry" = "Retry";
+"Change server" = "Change server";
+"To switch servers later, open Settings → Apps → Epsilon on your iPad." = "To switch servers later, open Settings → Apps → Epsilon on your iPad.";
+"Sign in" = "Sign in";
+"Sign out" = "Sign out";
+"Sign out?" = "Sign out?";
+"Add account" = "Add account";
+"Add server" = "Add server";
+"Switch accounts" = "Switch accounts";
+"Cancel" = "Cancel";
+"Could not sign out. Check your connection and try again." = "Could not sign out. Check your connection and try again.";
+"OK" = "OK";

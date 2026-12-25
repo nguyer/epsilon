@@ -1,3 +1,6 @@
+import { profileThumbnail } from "./platform/avatar";
+import { platform } from "./platform";
+import { NativeAccountToolbar } from "./native/NativeAccountToolbar";
 import { t as tr, localizeMessage } from "./i18n";
 import { getLanguage, setLanguage, useLanguage } from "./i18n";
 import { appHref, supportsOfflineRoute, followAppLink } from "./routes";
@@ -107,7 +110,7 @@ export function AuthGate({
   pathname?: string;
   workspacePathname?: string;
 }) {
-  useLanguage();
+  const language = useLanguage();
   const path = pathname.split("/")[1] || "";
   const workspaceApp = workspacePathname.split("/")[1] || "";
   const system = useSystemAppearance();
@@ -158,6 +161,43 @@ export function AuthGate({
       : preferences.accentColor;
   const publicOutput =
     /^\/slides\/services\/[^/]+\/(audience|confidence)\/?$/.test(pathname);
+  useEffect(() => {
+    const bridge = platform.accounts;
+    if (!loaded || publicOutput || !bridge || (!user && error)) return;
+    const controller = new AbortController();
+    const name = user
+      ? [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
+        user.name
+      : null;
+    const publish = (photo?: string | null) => {
+      if (!controller.signal.aborted)
+        void bridge
+          .postMessage({
+            action: "identity",
+            name,
+            photo,
+            language,
+            appearance: accountAppearance,
+          })
+          .catch(() => {});
+    };
+    publish(user?.photoVersion ? undefined : null);
+    if (user?.photoVersion)
+      void profileThumbnail(user.photoVersion, controller.signal)
+        .then(publish)
+        .catch(() => {});
+    return () => controller.abort();
+  }, [
+    loaded,
+    publicOutput,
+    user?.name,
+    user?.firstName,
+    user?.lastName,
+    user?.photoVersion,
+    language,
+    accountAppearance,
+    error,
+  ]);
   useLayoutEffect(() => {
     const { dataset } = document.documentElement;
     dataset.bootOutput = String(publicOutput);
@@ -323,85 +363,94 @@ export function AuthGate({
     };
   }, [publicOutput]);
   if (publicOutput) return children;
-  if (!loaded) return <LoadingShell />;
-  if (!user)
+  if (!loaded && (!platform.accounts || lastAccountId)) return <LoadingShell />;
+  if (!loaded || !user)
     return (
       <div
         className="signin-page platform-app"
         data-appearance={currentAppearance}
       >
-        <main className="people-signin">
-          {hasLogo && <SignInLogo />}
-          <h1>{setup ? tr("Create your Admin account") : tr("Sign in")}</h1>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setBusy(true);
-              setError("");
-              const f = new FormData(e.currentTarget);
-              try {
-                const res = await fetch(
-                  `/api/auth/${setup ? "register" : "login"}`,
-                  {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      name: f.get("name"),
-                      password: f.get("password"),
-                      rememberMe: f.get("rememberMe") === "on",
-                    }),
-                  },
-                );
-                const data = await res.json();
-                if (!res.ok) throw new Error(localizeMessage(data.message));
-                try {
-                  localStorage.removeItem(pendingLogoutKey);
-                } catch {}
-                sessionStorage.setItem(
-                  "church.slides.session",
-                  JSON.stringify(data),
-                );
-                location.reload();
-              } catch (e) {
-                setError((e as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <label>
-              {tr("Username")}
-              <input
-                name="name"
-                required
-                autoComplete="username"
-                pattern="[a-zA-Z0-9_-]{3,40}"
-                minLength={3}
-              />
-            </label>
-            <label>
-              {tr("Password")}
-              <input
-                name="password"
-                required
-                type="password"
-                autoComplete={setup ? "new-password" : "current-password"}
-              />
-            </label>
-            <label className="signin-remember">
-              <input type="checkbox" name="rememberMe" disabled={busy} />
-              {tr("Remember me")}
-            </label>
-            {error && (
-              <p role="alert" className="error">
-                {error}
-              </p>
+        <SignInToolbar
+          title={setup ? tr("Create your Admin account") : tr("Sign in")}
+          busy={busy}
+          setError={setError}
+        />
+        {loaded && (
+          <main className="people-signin">
+            {hasLogo && <SignInLogo />}
+            {!platform.accounts && (
+              <h1>{setup ? tr("Create your Admin account") : tr("Sign in")}</h1>
             )}
-            <button disabled={busy} aria-busy={busy}>
-              {setup ? tr("Create Admin account") : tr("Sign in")}
-            </button>
-          </form>
-        </main>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setBusy(true);
+                setError("");
+                const f = new FormData(e.currentTarget);
+                try {
+                  const res = await fetch(
+                    `/api/auth/${setup ? "register" : "login"}`,
+                    {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        name: f.get("name"),
+                        password: f.get("password"),
+                        rememberMe: f.get("rememberMe") === "on",
+                      }),
+                    },
+                  );
+                  const data = await res.json();
+                  if (!res.ok) throw new Error(localizeMessage(data.message));
+                  try {
+                    localStorage.removeItem(pendingLogoutKey);
+                  } catch {}
+                  sessionStorage.setItem(
+                    "church.slides.session",
+                    JSON.stringify(data),
+                  );
+                  location.reload();
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <label>
+                {tr("Username")}
+                <input
+                  name="name"
+                  required
+                  autoComplete="username"
+                  pattern="[a-zA-Z0-9_-]{3,40}"
+                  minLength={3}
+                />
+              </label>
+              <label>
+                {tr("Password")}
+                <input
+                  name="password"
+                  required
+                  type="password"
+                  autoComplete={setup ? "new-password" : "current-password"}
+                />
+              </label>
+              <label className="signin-remember">
+                <input type="checkbox" name="rememberMe" disabled={busy} />
+                {tr("Remember me")}
+              </label>
+              {error && (
+                <p role="alert" className="error">
+                  {error}
+                </p>
+              )}
+              <button disabled={busy} aria-busy={busy}>
+                {setup ? tr("Create Admin account") : tr("Sign in")}
+              </button>
+            </form>
+          </main>
+        )}
       </div>
     );
   if (user.mustChangePassword)
@@ -426,7 +475,7 @@ export function AuthGate({
             >
               {offline && !supportsOfflineRoute("/" + path) ? (
                 <main className="content">
-                  <h1>{tr("εpsilon is offline")}</h1>
+                  <h1>{tr("Epsilon is offline")}</h1>
                   <p>
                     {tr(
                       "You can open saved services in Charts or Slides while offline.",
@@ -482,6 +531,32 @@ function SignInLogo() {
   );
 }
 
+function SignInToolbar({
+  title,
+  busy,
+  setError,
+}: {
+  title: string;
+  busy: boolean;
+  setError: (message: string) => void;
+}) {
+  if (!platform.accounts) return null;
+  return (
+    <NativeAccountToolbar
+      title={title}
+      label={tr("Change server")}
+      busy={busy}
+      back={() =>
+        void platform.accounts
+          ?.postMessage({ action: "open" })
+          .catch(() =>
+            setError(tr("Could not leave this page. Please try again.")),
+          )
+      }
+    />
+  );
+}
+
 function RequiredPasswordChange({ appearance }: { appearance: Appearance }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -502,6 +577,7 @@ function RequiredPasswordChange({ appearance }: { appearance: Appearance }) {
   }, []);
   return (
     <div className="signin-page platform-app" data-appearance={appearance}>
+      <SignInToolbar title={tr("Sign in")} busy={busy} setError={setError} />
       <main className="people-signin">
         {hasLogo && <SignInLogo />}
         <h1>{tr("Change your password to continue.")}</h1>

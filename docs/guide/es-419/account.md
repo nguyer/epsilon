@@ -6,7 +6,7 @@ Abre el menú de tu perfil y elige **Mi cuenta**. En un teléfono, usa la flecha
 
 En **Perfil**, sube una foto, edita tu nombre y guarda. En **Contraseña**, confirma tu contraseña actual antes de elegir otra. Si el sistema te pide cambiar una contraseña temporal al iniciar sesión, completa ese paso antes de abrir una aplicación.
 
-![Apariencia controla el tema principal y el color de acento. Diapositivas y Cifrados pueden seguir el estilo de εpsilon o tener ajustes propios.](images/appearance.jpg)
+![Apariencia controla el tema principal y el color de acento. Diapositivas y Cifrados pueden seguir el estilo de Epsilon o tener ajustes propios.](images/appearance.jpg)
 
 ## Preferencias y asignaciones
 
@@ -14,7 +14,7 @@ Elige un idioma o usa el predeterminado del servidor. Si el administrador lo per
 
 ![Las opciones de notificación dependen del servidor y el navegador. En este servidor de ejemplo las notificaciones no están disponibles.](images/preferences.jpg)
 
-Activa las notificaciones en cada dispositivo donde quieras recibir recordatorios. Usa una conexión segura. En un iPad, añade εpsilon a la pantalla de inicio y ábrelo desde allí. Selecciona **Activar** cuando se te pregunte o usa **Preferencias** más tarde. Si bloqueaste las notificaciones, permítelas en la configuración del dispositivo.
+Activa las notificaciones en cada dispositivo donde quieras recibir recordatorios. Usa una conexión segura. En un iPad, añade Epsilon a la pantalla de inicio y ábrelo desde allí. Selecciona **Activar** cuando se te pregunte o usa **Preferencias** más tarde. Si bloqueaste las notificaciones, permítelas en la configuración del dispositivo.
 
 Vuelve al inicio y consulta **Mis asignaciones**. Selecciona el nombre del servicio para abrir el plan o elige **Confirmar** o **Rechazar** en la tarjeta. Las tarjetas con respuesta permanecen hasta que pase el servicio. Si falta un rol que esperabas, comunícate con el responsable del plan.
 
@@ -24,7 +24,7 @@ En **Aplicaciones conectadas**, revisa qué clientes tienen acceso por MCP. Al c
 
 ## Configuración del sistema
 
-Los administradores pueden abrir **Configuración del sistema** desde el menú de aplicaciones. En **Apariencia**, sube un logotipo para las pantallas de inicio de sesión y cambio de contraseña. Comprueba el resultado en otra ventana del navegador.
+Los administradores pueden abrir **Configuración del sistema** desde el menú de usuario. En **Apariencia**, sube un logotipo para las pantallas de inicio de sesión y cambio de contraseña. Comprueba el resultado en otra ventana del navegador.
 
 En **Administración de datos**, define el límite de carga de archivos multimedia y elige si los servicios se archivan automáticamente y después de cuánto tiempo. Revisa el período antes de seleccionar **Aplicar la regla de archivo ahora**. Puedes restaurar servicios individuales en [Planes](plans.md). La opción de visibilidad permite que cada usuario decida si quiere ver más servicios.
 

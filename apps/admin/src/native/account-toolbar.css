@@ -1,0 +1,11 @@
+.platform-app[data-appearance] .native-account-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.native-account-toolbar h1 {
+  margin: 0;
+}

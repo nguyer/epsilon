@@ -10,7 +10,7 @@ import {
 
 import { isTouchMouseEvent } from "./input-modality";
 
-export function useToolbarPopout() {
+export function useToolbarPopout({ openOnHover: hoverEnabled = true } = {}) {
   const [open, setOpen] = useState(false);
   const pinned = useRef(false);
   const hovering = useRef(false);
@@ -42,7 +42,11 @@ export function useToolbarPopout() {
   }, [open, close]);
 
   function openOnHover(element: HTMLDivElement) {
-    if (!hovering.current && element.hasAttribute("data-pointer-hover")) {
+    if (
+      hoverEnabled &&
+      !hovering.current &&
+      element.hasAttribute("data-pointer-hover")
+    ) {
       hovering.current = true;
       setOpen(true);
     }

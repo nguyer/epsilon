@@ -1,0 +1,80 @@
+# Epsilon on iPad
+
+This iPadOS 17+ app opens the Epsilon home page on your own HTTPS server. Deploy the **web frontend from this branch** to that server before testing. The Swift host supplies Bluetooth and USB MIDI via CoreMIDI. Charts handles learning, saved bindings and playback. Safari and the installed PWA continue to use their existing browser inputs.
+
+## Test on your iPad
+
+1. Install a signed build using one of the methods below. Enter your trusted server hostname, such as your Tailscale HTTPS hostname, without a path. Sign in again here. The app has its own persistent website storage, separate from Safari. To switch hosts later, turn on **Change server** in iPad Settings under Epsilon and reopen the app.
+2. Put the pedal in Bluetooth **MIDI** mode. In Charts open **Settings → Foot pedals → Enable MIDI → Connect Bluetooth MIDI device**. Allow Bluetooth and connect the pedal in [Apple’s picker](https://developer.apple.com/documentation/coreaudiokit/cabtmidicentralviewcontroller). For wired USB MIDI, connect the device and enable MIDI directly.
+3. Choose a MIDI input or leave all inputs enabled. Tap **Learn** for next page and press and release one switch. Repeat for previous page, song changes or playback. Try one press, a held switch and two quick presses. Note, control change and program change messages are supported.
+4. Close settings and check the actions in a multi-page chart. Test transport with a song that has audio. Disconnect and reconnect the pedal, then background and return to Charts. Inputs refresh while MIDI is enabled. If needed, reconnect Bluetooth through the picker. Enable MIDI again after reloading Charts.
+
+Only the selected server’s main frame can request MIDI. Input stops on navigation and commands are suppressed while the app is inactive or the pairing sheet is open. The bridge has no MIDI output or SysEx support.
+
+## TestFlight from GitHub Actions
+
+The **iPad** workflow checks MIDI and URL handling, builds a simulator archive and compiles for a physical iPad. The unsigned simulator ZIP cannot be installed on an iPad. Pushes and pull requests never sign or upload builds.
+
+To use [TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/) without a local Mac, use an Apple Developer Program team and the following one-time setup.
+
+1. Register a unique explicit iOS App ID in Apple Developer and create the matching app in App Store Connect. Create an Apple Distribution certificate and an App Store Connect distribution provisioning profile for that ID and certificate. Export the certificate **with its private key** as a password-protected P12.
+2. Create an App Store Connect team API key with permission to [upload builds](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/). Keep the downloaded P8 private.
+3. In GitHub **Settings → Environments**, create a protected environment named `testflight`, allow only the protected `main` branch, and configure a required reviewer. Review the workflow and signing script before approving a run. Store credentials only in environment secrets.
+
+| Environment variable | Value                            |
+| -------------------- | -------------------------------- |
+| IOS_BUNDLE_ID        | The registered bundle identifier |
+| IOS_TEAM_ID          | Apple Developer team ID          |
+
+| Environment secret | Value                                       |
+| ------------------ | ------------------------------------------- |
+| IOS_P12_BASE64     | Base64 of the distribution P12              |
+| IOS_P12_PASSWORD   | P12 export password                         |
+| IOS_PROFILE_BASE64 | Base64 of the matching mobileprovision file |
+| ASC_KEY_ID         | App Store Connect API key ID                |
+| ASC_ISSUER_ID      | App Store Connect issuer ID                 |
+| ASC_PRIVATE_KEY    | Full P8 text including header and footer    |
+
+PowerShell can copy a file’s Base64 value directly to the clipboard. Repeat for the profile, then clear the clipboard.
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path .\distribution.p12).Path)) | Set-Clipboard
+```
+
+Once the workflow is on `main`, choose **Actions → iPad → Run workflow**, select `main`, check **Sign and upload to TestFlight** and approve the protected job. After Apple processes the build, complete any compliance questions, add the build and your App Store Connect user to an internal testing group, and accept the invitation in TestFlight on the iPad. This does not publish an App Store release.
+
+## Local Xcode alternative
+
+On a Mac with Xcode, from the repository root run
+
+```sh
+brew install xcodegen
+pnpm install --frozen-lockfile
+pnpm build:switcher
+cd apps/ios
+python3 configure.py
+xcodegen generate
+open Epsilon.xcodeproj
+```
+
+Select your signing team and a unique bundle identifier in Signing & Capabilities. Connect and trust your iPad, enable Developer Mode, select it as the destination and run. A Personal Team can be used for short-lived local testing. Regenerating the project resets signing edits.
+
+## Offline testing
+
+For a single-server build, set the optional repository Actions variable `IOS_BOUND_HOST` (or export it before running configure.py) to one public hostname without scheme, port or path. It is embedded in the build and restricts setup to that host on HTTPS port 443. Leave it unset for a configurable server. Avoid exposing private hostnames in public artifacts.
+
+Use a bound build to test the existing service worker with [WebKit app-bound domains](https://webkit.org/blog/10882/app-bound-domains/). Open a service online in the app, download audio there, then disable Wi-Fi while keeping Bluetooth on and reopen Charts. Verify PDFs, page turns and playback on the device before relying on them live. Offline cold starts on arbitrary hosts are not guaranteed. No separate native cache is included.
+
+## Saved accounts
+
+Select **Change server** on the native sign-in screen or **Switch accounts** in the user menu. Select **Add account** and enter the HTTPS address, even for another user on the same server. Tap a saved row to switch back. Use the sign-out icon on the right while connected to end just that session. The switcher keeps names and small profile images on the device until sign-out.
+
+Saved sessions are accessible to anyone using the unlocked app. Signing in with **Remember me** extends the normal server session lifetime. Additional profiles have independent cookies, settings and offline downloads.
+
+On iPad, each additional account uses a [persistent WebKit data store](<https://developer.apple.com/documentation/webkit/wkwebsitedatastore/init(foridentifier:)>). Single-server builds allow additional accounts only on their configured server.
+
+## USB audio diagnostics
+
+Connect an interface and open **Charts → Settings → Audio → USB audio diagnostics** in the native app. Use the updated web frontend and native binary together. Android lists USB output devices. On iPad, select the USB interface as the active system output first.
+
+Lower the monitoring volume and mute any live feeds. Tap a numbered output to send a 440 Hz tone for 750 ms at approximately −26 dBFS with short fades. Check the physical output meters or headphones for signal on that channel alone. The buttons reflect channels reported by the operating system. A successful test request cannot rule out downmixing by the system or interface. These tests leave saved mixer assignments unchanged.

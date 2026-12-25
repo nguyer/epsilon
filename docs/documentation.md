@@ -1,4 +1,4 @@
-# Maintaining the εpsilon user guide
+# Maintaining the Epsilon user guide
 
 The [published guide](https://nguyer.github.io/epsilon/) is a static site. Its source is in [guide](guide/index.md). The API, database, authentication and application builds are independent of the documentation build.
 

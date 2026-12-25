@@ -265,10 +265,10 @@ export function oauth(
  <input type="hidden" name="binding" value="${binding}">
  <div class="actions"><button class="secondary" name="choice" value="deny">${t("Cancel")}</button>
  ${permissions.length ? `<button name="choice" value="allow">${t("Allow access")}</button>` : ""}</div></form>`
-        : `<p>${t("Sign in to εpsilon in another tab if needed, then continue here to review access.")}</p>
+        : `<p>${t("Sign in to Epsilon in another tab if needed, then continue here to review access.")}</p>
  <div class="actions"><a class="secondary" href="/" target="_blank" rel="noopener">${t("Sign in")}</a>
  <a href="${escapeHtml(req.url)}">${t("Continue")}</a></div>`;
-    const title = "εpsilon · " + escapeHtml(client.name);
+    const title = "Epsilon · " + escapeHtml(client.name);
     return reply
       .type("text/html; charset=utf-8")
       .headers({

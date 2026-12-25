@@ -22,7 +22,6 @@ export function SlidesSettings({
   inheritedAccent,
   display,
   outputEditor,
-  beforeLeave,
   canEditOutputs,
   offline,
   clearCachedServices,
@@ -34,7 +33,6 @@ export function SlidesSettings({
   inheritedAccent?: string | null;
   display: ReturnType<typeof useSlidesDisplayPreferences>;
   outputEditor: ReturnType<typeof useOutputAutosave>;
-  beforeLeave: () => Promise<boolean>;
   canEditOutputs: boolean;
   offline: boolean;
   clearCachedServices: () => Promise<void>;
@@ -48,7 +46,6 @@ export function SlidesSettings({
       detail={navigation.detail}
       choose={navigation.choose}
       back={navigation.back}
-      beforeLeave={beforeLeave}
       pages={{
         display: (
           <div className="app-settings-group">

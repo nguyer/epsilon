@@ -12,7 +12,13 @@ import { flushSync } from "react-dom";
 import { SidebarResizePolicy } from "./sidebar-resize";
 import { AppIcon } from "./AppIcon";
 import { useCurrentUser, useOfflineSession, canAccess } from "./auth";
-import { apps, appLinkProps, followAppLink } from "./routes";
+import {
+  apps,
+  appLinkProps,
+  followAppLink,
+  appLinkTarget,
+  openAppRoute,
+} from "./routes";
 import "./sidebar.css";
 const Context = createContext<ReturnType<typeof useStateModel> | null>(null);
 function useStateModel(app: string) {
@@ -118,7 +124,6 @@ export function SidebarToggle() {
   return (
     <button
       className="secondary toolbar-icon-button hamburger-toggle"
-      data-no-press-feedback
       type="button"
       aria-label={sidebar.open ? tr("Hide sidebar") : tr("Show sidebar")}
       title={sidebar.open ? tr("Hide sidebar") : tr("Show sidebar")}
@@ -131,7 +136,13 @@ export function SidebarToggle() {
     </button>
   );
 }
-export function Sidebar({ children }: { children: ReactNode }) {
+export function Sidebar({
+  children,
+  beforeNavigate,
+}: {
+  children: ReactNode;
+  beforeNavigate?: () => Promise<boolean>;
+}) {
   const sidebar = useSidebar();
   return (
     <>
@@ -154,7 +165,25 @@ export function Sidebar({ children }: { children: ReactNode }) {
         inert={sidebar ? !sidebar.open : false}
         aria-hidden={sidebar ? !sidebar.open : false}
       >
-        <div className="app-sidebar-panel">{children}</div>
+        <div className="app-sidebar-panel">
+          <a
+            className="sidebar-entry sidebar-home"
+            href="/"
+            aria-current={location.pathname === "/" ? "page" : undefined}
+            onClick={async (event) => {
+              const path = appLinkTarget(event, false);
+              if (!path) return;
+              event.preventDefault();
+              if (beforeNavigate && !(await beforeNavigate())) return;
+              sidebar?.closeSmall();
+              openAppRoute(path);
+            }}
+          >
+            <AppIcon name="bible" />
+            {tr("Home")}
+          </a>
+          {children}
+        </div>
       </div>
     </>
   );
@@ -197,7 +226,11 @@ export function SidebarBack({
   label?: string;
 }) {
   return (
-    <button type="button" className="secondary sidebar-back" onClick={onClick}>
+    <button
+      type="button"
+      className="sidebar-entry sidebar-back"
+      onClick={onClick}
+    >
       <AppIcon name="back" />
       <span>{label}</span>
     </button>
@@ -213,6 +246,7 @@ export function AppNavigation() {
         .map((app) => (
           <a
             key={app.path}
+            className="sidebar-entry"
             {...appLinkProps(app.path, offline)}
             onClick={(event) => followAppLink(event, offline)}
           >

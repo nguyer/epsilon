@@ -1,3 +1,5 @@
+import { ActionPopover } from "./SidebarItemMenu";
+import "./service-type-filter.css";
 import { useState, type ReactNode } from "react";
 import { AppIcon } from "./AppIcon";
 import { appLinkTarget, followAppLink, openAppRoute } from "./routes";
@@ -124,8 +126,8 @@ export function WorkspaceList({
         tools={
           nameFilter ? (
             <>
-              {tools}
               <WorkspaceNameSearch filter={nameFilter} />
+              {tools}
             </>
           ) : (
             tools
@@ -137,6 +139,30 @@ export function WorkspaceList({
         {children}
       </div>
     </section>
+  );
+}
+
+export function WorkspaceFilters({
+  active,
+  disabled,
+  children,
+}: {
+  active: boolean;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="workspace-filters">
+      <ActionPopover
+        icon="filter"
+        label={tr("Filters")}
+        className="workspace-filter-toggle"
+        active={active}
+        disabled={disabled}
+      >
+        {children}
+      </ActionPopover>
+    </div>
   );
 }
 

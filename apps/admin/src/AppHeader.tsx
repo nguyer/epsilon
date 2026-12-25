@@ -1,21 +1,20 @@
 import { t as tr } from "./i18n";
 import { SidebarToggle } from "./Sidebar";
 import type { ReactNode } from "react";
-import { AppLauncher } from "./AppLauncher";
+import { AppIcon } from "./AppIcon";
+import "./launcher.css";
 import { AccountMenu } from "./AccountMenu";
 import { apps } from "./routes";
 export function AppBrand({
   app,
   title,
   leading,
-  beforeLeave,
   showSidebar = true,
 }: {
   app: string;
   title?: string;
   leading?: ReactNode;
   showSidebar?: boolean;
-  beforeLeave?: () => Promise<boolean>;
 }) {
   const entry = apps.find((a) => a.path === "/" + app),
     name =
@@ -27,17 +26,18 @@ export function AppBrand({
   return (
     <div className="app-brand">
       {leading ?? (showSidebar && <SidebarToggle />)}
-      <AppLauncher
-        name={title ?? name}
-        beforeLeave={beforeLeave}
-        icon={
-          app === "home"
-            ? "bible"
-            : app === "account"
-              ? "user"
-              : (entry?.icon ?? "settings")
-        }
-      />
+      <h1>
+        <AppIcon
+          name={
+            app === "home"
+              ? "bible"
+              : app === "account"
+                ? "user"
+                : (entry?.icon ?? "settings")
+          }
+        />
+        <span>{title ?? name}</span>
+      </h1>
     </div>
   );
 }

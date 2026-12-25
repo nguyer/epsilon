@@ -34,4 +34,4 @@ Set **Next slide preview lines** on the confidence monitor. Current words appear
 
 Open the service online on the presentation device. Wait for the download bar to disappear, then test offline, including reopening the outputs on that device. Local presentation does not provide network control from another device. Cached assets can expire after two weeks of inactivity. **Settings → Offline cache** clears saved services. Reopen them online to prepare again.
 
-In **Settings → Display**, set appearance, accent color and keep-awake preference. The toolbar’s **Export service to PowerPoint** gives you a separate copy with editable text. Check fonts and pictures on the destination computer. Plan to run video backgrounds, automation and live controls in εpsilon.
+In **Settings → Display**, set appearance, accent color and keep-awake preference. The toolbar’s **Export service to PowerPoint** gives you a separate copy with editable text. Check fonts and pictures on the destination computer. Plan to run video backgrounds, automation and live controls in Epsilon.

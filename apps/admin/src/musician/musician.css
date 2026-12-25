@@ -319,7 +319,8 @@
       .chart-pad-toggle[aria-pressed="true"],
       .menu-item,
       .people-tabs *,
-      .app-settings-menu > button
+      .toolbar-icon-button,
+      .sidebar-entry
     )
   ) {
   background: var(--control);
@@ -336,7 +337,8 @@
       .chart-pad-toggle[aria-pressed="true"],
       .menu-item,
       .people-tabs *,
-      .app-settings-menu > button
+      .toolbar-icon-button,
+      .sidebar-entry
     )
   ):not(:disabled):is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
@@ -778,7 +780,6 @@
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
-  padding-bottom: 10px;
 }
 .player .mixer-track {
   display: flex;
@@ -1094,7 +1095,8 @@
       .chart-pad-toggle[aria-pressed="true"],
       .menu-item,
       .people-tabs *,
-      .app-settings-menu > button
+      .toolbar-icon-button,
+      .sidebar-entry
     )
   ):not(:disabled):is(
     :is(:hover, [data-pointer-hover]):not(

@@ -95,7 +95,7 @@ function App({ path, route, editor }: RouteProps) {
   return (
     <>
       <header>
-        <AppBrand app={plans ? "plans" : "songs"} beforeLeave={beforeLeave} />
+        <AppBrand app={plans ? "plans" : "songs"} />
         <AccountToolbar beforeLeave={beforeLeave} />
       </header>
       {plans ? (

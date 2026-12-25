@@ -1,0 +1,17 @@
+*.xcodeproj/
+build/
+DerivedData/
+Info.plist
+*.p8
+*.p12
+*.mobileprovision
+*.ipa
+*.xcarchive/
+*.key
+*.cer
+*.pem
+*.csr
+*.zip
+
+/Epsilon/switcher.html
+/Epsilon/Inter-LICENSE.txt

@@ -14,7 +14,7 @@ function worker(failInstall = false) {
   const notifications: { title: string; options: NotificationOptions }[] = [];
   const network = { onLine: true };
   const shellHtml =
-    '<meta name="application-name" content="εpsilon"><div id="root">network</div>';
+    '<meta name="application-name" content="Epsilon"><div id="root">network</div>';
   let networkResponse: (() => Promise<Response>) | undefined;
   let claims = 0,
     activations = 0;
@@ -70,8 +70,8 @@ function worker(failInstall = false) {
       .replace(
         "__EPSILON_OFFLINE_TEXT__",
         JSON.stringify({
-          en: "Reconnect and reopen εpsilon.",
-          es: "Vuelve a abrir εpsilon.",
+          en: "Reconnect and reopen Epsilon.",
+          es: "Vuelve a abrir Epsilon.",
         }),
       ),
     {
@@ -353,7 +353,7 @@ test("offline navigation recovers an earlier shell when available and otherwise 
   w.records.delete("epsilon-shell-old");
   const response = await w.fetchRequest("/", "navigate")!;
   assert.equal(response.status, 503);
-  assert.match(await response.text(), /Reconnect and reopen εpsilon/);
+  assert.match(await response.text(), /Reconnect and reopen Epsilon/);
   assert.equal(w.requests.length, 0);
 });
 

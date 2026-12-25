@@ -480,22 +480,14 @@ export function MediaLibrary() {
                   const button = (
                     <button
                       type="button"
-                      className={
-                        view === "trash"
-                          ? isTrash
-                            ? ""
-                            : "secondary"
-                          : item.id === (folder ?? "files")
-                            ? ""
-                            : "secondary"
-                      }
+                      className="sidebar-entry"
                       aria-current={
                         (
                           view === "trash"
                             ? isTrash
                             : item.id === (folder ?? "files")
                         )
-                          ? "true"
+                          ? "page"
                           : undefined
                       }
                       disabled={busy}

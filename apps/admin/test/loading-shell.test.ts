@@ -32,9 +32,9 @@ function boot(
 }
 test("app titles are set before loading JavaScript application modules", () => {
   for (const name of ["Plans", "Slides", "Media", "Songs", "Charts", "People"])
-    assert.equal(boot("/" + name.toLowerCase()).title, `${name} · εpsilon`);
-  assert.equal(boot("/settings").title, "System settings · εpsilon");
-  assert.equal(boot("/").title, "εpsilon");
+    assert.equal(boot("/" + name.toLowerCase()).title, `${name} · Epsilon`);
+  assert.equal(boot("/settings").title, "System settings · Epsilon");
+  assert.equal(boot("/").title, "Epsilon");
 });
 test("loading shell respects Slides appearance, public black outputs and blocked storage", () => {
   const account = {

@@ -1,6 +1,6 @@
 # Architecture
 
-An εpsilon instance serves a single church. The backend is a Fastify modular monolith backed by PostgreSQL. The React/Vite frontend shares domain types and validation with the API.
+An Epsilon instance serves a single church. The backend is a Fastify modular monolith backed by PostgreSQL. The React/Vite frontend shares domain types and validation with the API.
 
 | Path                                                                       | Responsibility                                                             |
 | -------------------------------------------------------------------------- | -------------------------------------------------------------------------- |

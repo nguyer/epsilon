@@ -98,24 +98,8 @@ html:has(.slides-console[data-appearance="light"]) {
 .slides-app[data-appearance] a {
   color: var(--ink);
 }
-.slides-app[data-appearance] .slides-order {
-  border-right: 1px solid var(--line);
-}
 .slides-app[data-appearance] .slides-live {
   border-left: 1px solid var(--line);
-}
-.slides-app[data-appearance] .slides-order > button {
-  margin: 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-left: 4px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  padding: 16px 12px;
-}
-.slides-app[data-appearance] .slides-order > button.selected {
-  background: var(--cue-fill);
-  border-left-color: var(--cue);
 }
 .slides-app[data-appearance] .slide-tile {
   background: var(--panel);
@@ -229,15 +213,6 @@ html:has(.slides-console[data-appearance="light"]) {
   padding: 0;
   scrollbar-gutter: auto;
 }
-.slides-console .slides-order h2 {
-  margin: 0;
-  padding: 16px 12px;
-}
-.slides-console[data-appearance] .slides-order > button {
-  width: 100%;
-  gap: 4px;
-  padding: 10px 12px;
-}
 .service-item-title {
   display: flex;
   align-items: center;
@@ -254,14 +229,6 @@ html:has(.slides-console[data-appearance="light"]) {
 .service-item-title .slides-icon {
   width: 18px;
   height: 18px;
-}
-.slides-console
-  .slides-order
-  > button
-  > span:last-child:not(.service-item-title) {
-  padding-left: 27px;
-  font-size: 11px;
-  color: var(--muted);
 }
 .live-preview {
   position: relative;
@@ -312,9 +279,6 @@ html:has(.slides-console[data-appearance="light"]) {
   }
   .slides-console .toolbar-user {
     width: 24px;
-  }
-  .slides-console[data-appearance] .slides-order > button {
-    padding: 10px 6px;
   }
 }
 
@@ -417,10 +381,7 @@ html:has(.slides-console[data-appearance="light"]) {
   scrollbar-gutter: stable;
 }
 
-.slides-console .slides-header > .app-launcher {
-  flex: 0 0 auto;
-}
-.slides-console .slides-header > div:not(.app-launcher) {
+.slides-console .slides-header > div {
   flex: 0 0 auto;
 }
 .toolbar-service-title {
@@ -442,39 +403,9 @@ html:has(.slides-console[data-appearance="light"]) {
   min-height: 0;
   overscroll-behavior: contain;
   padding: 0;
-  border-right: 1px solid var(--line);
 }
-.slides-service-selector h2 {
-  font-size: 15px;
-  padding: 16px 12px;
-  margin: 0;
-}
-.slides-service-selector summary {
-  padding: 14px 12px;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-  border-top: 1px solid var(--line);
-}
-.slides-service-selector summary span {
+.slides-service-selector .service-count {
   color: var(--muted);
-  margin-left: 6px;
-}
-.slides-app[data-appearance] .slides-service-selector button {
-  width: 100%;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  border: 0;
-  border-left: 3px solid transparent;
-  border-radius: 0;
-  padding: 12px;
-  background: transparent;
-}
-.slides-app[data-appearance] .slides-service-selector button.selected {
-  background: var(--cue-fill);
-  border-left-color: var(--cue);
 }
 .slides-service-selector .sidebar-row-detail,
 .slides-service-selector p {
@@ -531,8 +462,6 @@ html:has(.slides-console[data-appearance="light"]) {
 .slides-console .slides-live {
   padding-top: 0;
 }
-.slides-console .slides-service-selector h2,
-.slides-console .slides-order h2,
 .slides-console .editor-format h2,
 .slides-console .slides-live .live-label {
   height: 52px;
@@ -572,70 +501,10 @@ html:has(.slides-console[data-appearance="light"]) {
   font-size: 13px;
   line-height: 1.6;
 }
-.slides-console .slides-header > .app-launcher {
-  margin-left: 0;
-}
 .slides-console .slides-header > .service-sidebar-toggle {
   flex-shrink: 0;
 }
 
-/* Use the same row component and states in both sidebar lists. */
-.slides-console[data-appearance]
-  :is(.slides-order, .slides-service-selector, .theme-list)
-  .slides-sidebar-row {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  text-align: left;
-  gap: 4px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 0;
-  border-left: 4px solid transparent;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--ink);
-  appearance: none;
-  background-image: none;
-  box-shadow: none;
-  mask-image: none;
-}
-.slides-console[data-appearance]
-  :is(.slides-order, .slides-service-selector, .theme-list)
-  .slides-sidebar-row:not(:disabled):is(:hover, [data-pointer-hover]):not(
-    :where([data-input-modality="touch"] *)
-  ) {
-  background: var(--control);
-  border-left-color: var(--muted);
-  border-bottom-color: var(--line);
-}
-.slides-console[data-appearance]
-  :is(.slides-order, .slides-service-selector, .theme-list)
-  .slides-sidebar-row.selected,
-.slides-console[data-appearance]
-  :is(.slides-order, .slides-service-selector, .theme-list)
-  .slides-sidebar-row.selected:not(:disabled):is(
-    :hover,
-    [data-pointer-hover]
-  ):not(:where([data-input-modality="touch"] *)) {
-  background: var(--cue-fill);
-  border-left-color: var(--cue);
-  border-bottom-color: var(--line);
-}
-.slides-console[data-appearance]
-  :is(.slides-order, .slides-service-selector, .theme-list)
-  .sidebar-row-detail {
-  padding-left: 0;
-  font-size: 11px;
-  color: var(--muted);
-}
-.slides-console[data-appearance]
-  :is(.slides-order, .slides-service-selector, .theme-list)
-  .sidebar-row-detail.with-icon {
-  padding-left: 27px;
-}
 .slides-console .slides-work,
 .slides-console .editor-slide-list {
   scrollbar-gutter: auto;
@@ -858,32 +727,6 @@ html:has(.slides-console[data-appearance="light"]) {
   border-style: dashed;
 }
 
-.slides-console .order-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--line);
-}
-.slides-console .order-heading h2 {
-  padding: 0;
-  min-width: 0;
-  font-size: 14px;
-  line-height: 18px;
-}
-.slides-console[data-appearance] .order-heading > .service-sidebar-toggle {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-  padding: 5px;
-  display: grid;
-  place-items: center;
-  flex: 0 0 36px;
-  border: 1px solid var(--line);
-  border-radius: var(--ui-radius);
-  background: var(--control);
-}
 .slides-console .account-toolbar {
   margin-left: auto;
 }

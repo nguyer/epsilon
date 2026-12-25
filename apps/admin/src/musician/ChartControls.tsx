@@ -1,3 +1,5 @@
+import { platform } from "../platform";
+import { listenNativeMidi } from "../platform/midi";
 import { globalSettingsApp } from "../routes";
 import { t as tr } from "../i18n";
 import {
@@ -230,11 +232,61 @@ function useController() {
       midiCleanup.current?.();
     };
   }, [bus]);
+  const native = useRef<ReturnType<typeof listenNativeMidi> | null>(null);
+  function midiMessage(id: string, name: string, bytes: ArrayLike<number>) {
+    if (
+      document.visibilityState !== "visible" ||
+      (!native.current && !document.hasFocus())
+    )
+      return;
+    if (
+      latest.current.selectedPort !== "all" &&
+      latest.current.selectedPort !== id
+    )
+      return;
+    const trigger = decoder.current.receive(
+      id,
+      name || tr("MIDI pedal"),
+      bytes,
+    );
+    if (trigger) receive.current(trigger);
+  }
+  function showPorts(inputs: { id: string; name: string }[]) {
+    setPorts(inputs);
+    setMidiStatus(
+      inputs.length
+        ? tr("{v0} MIDI input{v1} connected", { v0: inputs.length, v1: "" })
+        : tr("Waiting for a MIDI input…"),
+    );
+  }
   async function enableMidi() {
-    if (!navigator.requestMIDIAccess || connecting) return;
+    const bridge = platform.midi;
+    if ((!bridge && !navigator.requestMIDIAccess) || connecting) return;
     setConnecting(true);
     setMidiStatus(tr("Connecting MIDI…"));
     try {
+      if (bridge) {
+        midiCleanup.current?.();
+        const connection = listenNativeMidi(
+          bridge,
+          window,
+          crypto.randomUUID(),
+          (ports) => {
+            decoder.current.clear();
+            showPorts(ports);
+          },
+          midiMessage,
+        );
+        native.current = connection;
+        midiCleanup.current = () => {
+          native.current = null;
+          connection.stop();
+          decoder.current.clear();
+        };
+        await connection.start();
+        if (alive.current && native.current === connection) setConnected(true);
+        return;
+      }
       const access = await navigator.requestMIDIAccess({ sysex: false });
       if (!alive.current) return;
       const attached = new Map<
@@ -253,37 +305,16 @@ function useController() {
           }
         for (const input of inputs)
           if (!attached.has(input.id)) {
-            const handler = (event: MIDIMessageEvent) => {
-              if (
-                document.visibilityState !== "visible" ||
-                !document.hasFocus()
-              )
-                return;
-              if (
-                latest.current.selectedPort !== "all" &&
-                latest.current.selectedPort !== input.id
-              )
-                return;
-              const trigger = decoder.current.receive(
-                input.id,
-                input.name || tr("MIDI pedal"),
-                event.data ?? [],
-              );
-              if (trigger) receive.current(trigger);
-            };
+            const handler = (event: MIDIMessageEvent) =>
+              midiMessage(input.id, input.name ?? "", event.data ?? []);
             input.addEventListener("midimessage", handler);
             attached.set(input.id, { input, handler });
           }
-        setPorts(
+        showPorts(
           inputs.map((input) => ({
             id: input.id,
             name: input.name || tr("MIDI input"),
           })),
-        );
-        setMidiStatus(
-          inputs.length
-            ? tr("{v0} MIDI input{v1} connected", { v0: inputs.length, v1: "" })
-            : tr("Waiting for a MIDI input…"),
         );
       };
       midiCleanup.current?.();
@@ -300,6 +331,7 @@ function useController() {
       sync();
       setConnected(true);
     } catch {
+      if (bridge) midiCleanup.current?.();
       if (alive.current)
         setMidiStatus(
           tr(
@@ -343,6 +375,14 @@ function useController() {
     connected,
     connecting,
     enableMidi,
+    pairMidi: async () => {
+      try {
+        await native.current?.pair();
+      } catch {
+        if (alive.current)
+          setMidiStatus(tr("Could not open Bluetooth MIDI settings."));
+      }
+    },
     disconnectMidi,
   };
 }
@@ -416,7 +456,8 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
     if (!visible) c.setLearning(null);
     return () => c.setLearning(null);
   }, [visible]);
-  const midiAvailable = !!navigator.requestMIDIAccess;
+  const native = !!platform.midi;
+  const midiAvailable = native || platform.capabilities.webMidi;
   return (
     <div className="pedal-settings">
       <p className="pedal-help">
@@ -468,6 +509,15 @@ export function PedalControls({ visible = true }: { visible?: boolean }) {
                   "MIDI is not available in this browser. On iPad, use your pedal’s keyboard mode.",
                 )}
           </p>
+        )}
+        {native && c.connected && (
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => void c.pairMidi()}
+          >
+            {tr("Connect Bluetooth MIDI device")}
+          </button>
         )}
         {midiAvailable && <small role="status">{c.midiStatus}</small>}
         {c.connected && (

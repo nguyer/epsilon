@@ -4,7 +4,7 @@ Use Slides to prepare the order, choose how content looks and control what each 
 
 ## Open a presentation
 
-Choose today's, upcoming or previous services, or open **Templates** to prepare reusable material. The filter narrows the list by service type. Select a service to show its order. The back arrow above the order returns to the list.
+Choose today's, upcoming or previous services, or open **Templates** to prepare reusable material. Select a service to show its order. The back arrow above the order returns to the list.
 
 ![The controller keeps the order, slide thumbnails and current outputs visible together.](images/controller.jpg)
 

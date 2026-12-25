@@ -57,7 +57,7 @@ function offlinePage() {
   return new Response(
     '<!doctype html><html lang="' +
       locale +
-      '"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>εpsilon</title><body><main><h1>εpsilon</h1><p>' +
+      '"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Epsilon</title><body><main><h1>Epsilon</h1><p>' +
       availabilityText[locale] +
       "</p></main></body></html>",
     {
@@ -183,7 +183,7 @@ async function freshHome(request) {
         // Keep the timeout in effect until the HTML itself has arrived.
         const html = await response.clone().text();
         return html.includes('id="root"') &&
-          html.includes('name="application-name" content="εpsilon"')
+          /name="application-name" content="[Eε]psilon"/.test(html)
           ? response
           : undefined;
       }),

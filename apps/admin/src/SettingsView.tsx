@@ -36,14 +36,12 @@ export function PanelToolbar({
   label,
   back,
   buttonRef,
-  beforeLeave,
 }: {
   app: SettingsApp;
   title: string;
   label: string;
   back: () => void;
   buttonRef: RefObject<HTMLButtonElement | null>;
-  beforeLeave?: () => Promise<boolean>;
 }) {
   return (
     <header
@@ -59,7 +57,6 @@ export function PanelToolbar({
       <AppBrand
         app={app}
         title={title}
-        beforeLeave={beforeLeave}
         leading={
           <button
             type="button"
@@ -85,7 +82,6 @@ export function SettingsView({
   pages,
   choose,
   back,
-  beforeLeave,
 }: {
   app: SettingsApp;
   open: boolean;
@@ -94,7 +90,6 @@ export function SettingsView({
   pages: Partial<Record<SettingsSection, ReactNode>>;
   choose: (page: SettingsSection) => void;
   back: () => void;
-  beforeLeave?: () => Promise<boolean>;
 }) {
   const accountAppearance = useAccountAppearance();
   const accountScope = app === "account" || app === "settings";
@@ -151,13 +146,13 @@ export function SettingsView({
               }
               back={back}
               buttonRef={menuBack}
-              beforeLeave={beforeLeave}
             />
             <nav className="app-settings-menu" aria-label={settingsTitle}>
               {settingsSections[app].map((id) => (
                 <button
                   type="button"
                   key={id}
+                  className="sidebar-entry"
                   aria-current={!small && page === id ? "page" : undefined}
                   onClick={() => choose(id)}
                 >
@@ -181,7 +176,6 @@ export function SettingsView({
                 label={tr("Back to settings")}
                 back={back}
                 buttonRef={detailBack}
-                beforeLeave={beforeLeave}
               />
             )}
             <div className="app-settings-scroll" key={page}>
@@ -220,7 +214,7 @@ export function SettingsAppearance({
         <option value="dark">{tr("Dark")}</option>
         <option value="system">{tr("Follow system")}</option>
         {followEpsilon && (
-          <option value="epsilon">{tr("Follow εpsilon")}</option>
+          <option value="epsilon">{tr("Follow Epsilon")}</option>
         )}
       </select>
     </label>
