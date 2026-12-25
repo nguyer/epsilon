@@ -7,7 +7,6 @@ import {
   pointerWithin,
   useDndMonitor,
   useDraggable,
-  useDroppable,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
@@ -25,7 +24,6 @@ import { getLanguage, t as tr } from "./i18n";
 import { followAppLink, openAppRoute } from "./routes";
 import { useSidebar } from "./Sidebar";
 
-const libraryRootDropId = "library-root";
 const recencyOptions = [7, 30, 60, 90, 180, 365];
 
 export function songLibraryHref(path: string, filters: URLSearchParams) {
@@ -149,22 +147,6 @@ export function SongLibraryDragContext({
     >
       {children}
     </DndContext>
-  );
-}
-
-function SongLibraryRoot({ href }: { href: string }) {
-  const { setNodeRef, isOver } = useDroppable({ id: libraryRootDropId });
-  return (
-    <a
-      ref={setNodeRef}
-      className="song-library-root"
-      href={href}
-      draggable={false}
-      data-song-drop-target={isOver || undefined}
-      onClick={(event) => followAppLink(event, false)}
-    >
-      {tr("Songs")}
-    </a>
   );
 }
 
@@ -465,7 +447,7 @@ export function SongLibraryTable({
       if (!editable || busy || !over) return;
       const song = songs.find(({ id }) => id === active.id);
       const destination =
-        over.id === libraryRootDropId || over.id === "songs"
+        over.id === "songs"
           ? null
           : folders.find(({ id }) => id === over.id)?.id;
       if (
@@ -504,17 +486,7 @@ export function SongLibraryTable({
       aria-label={tr("Songs")}
     >
       <WorkspaceListHeader
-        label={
-          folder && !trash ? (
-            <>
-              <SongLibraryRoot href={songFolderHref("", params)} />
-              {" \\ "}
-              <span aria-current="page">{folder.name}</span>
-            </>
-          ) : (
-            tr(trash ? "Trashed songs" : "Songs")
-          )
-        }
+        label={trash ? tr("Trashed songs") : (folder?.name ?? tr("Songs"))}
         add={add}
         busy={busy}
         beforeAdd={

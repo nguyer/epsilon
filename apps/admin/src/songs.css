@@ -298,20 +298,19 @@
 .workspace-filters .song-library-time-filter {
   inline-size: 100%;
 }
-.songs-workspace .workspace-list-title {
-  flex: 0 1 auto;
-}
-.songs-workspace .workspace-list-actions {
-  flex: 1 1 auto;
-}
 .songs-workspace .workspace-name-search {
-  flex: 1 1 auto;
   text-align: start;
 }
 @media (max-width: 767px) {
+  .songs-workspace .workspace-list-title {
+    flex: 0 1 auto;
+  }
   .songs-workspace .workspace-list-actions {
-    flex-basis: 100%;
+    flex: 1 1 100%;
     gap: 8px;
+  }
+  .songs-workspace .workspace-name-search {
+    flex: 1 1 auto;
   }
 }
 .song-library-table-scroll {
@@ -588,15 +587,6 @@
   margin-top: 12px;
 }
 
-.song-library-root {
-  color: inherit;
-  text-decoration: none;
-}
-.song-library-root:is(:hover, [data-pointer-hover]):not(
-    :where([data-input-modality="touch"] *)
-  ) {
-  text-decoration: underline;
-}
 .song-library-table [data-song-draggable] {
   cursor: grab;
 }
@@ -614,10 +604,6 @@
 .song-folder-result {
   margin-inline-start: 8px;
   color: var(--muted);
-}
-.song-library-root[data-song-drop-target] {
-  background: var(--cue-fill);
-  box-shadow: inset 0 0 0 1px var(--cue);
 }
 
 .workspace-detail-navigation .song-import-button {
