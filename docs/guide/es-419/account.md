@@ -24,7 +24,7 @@ En **Aplicaciones conectadas**, revisa qué clientes tienen acceso por MCP. Al c
 
 ## Configuración del sistema
 
-Los administradores pueden abrir **Configuración del sistema** desde el menú de aplicaciones. En **Apariencia**, sube un logotipo para las pantallas de inicio de sesión y cambio de contraseña. Comprueba el resultado en otra ventana del navegador.
+Los administradores pueden abrir **Configuración del sistema** desde el menú de usuario. En **Apariencia**, sube un logotipo para las pantallas de inicio de sesión y cambio de contraseña. Comprueba el resultado en otra ventana del navegador.
 
 En **Administración de datos**, define el límite de carga de archivos multimedia y elige si los servicios se archivan automáticamente y después de cuánto tiempo. Revisa el período antes de seleccionar **Aplicar la regla de archivo ahora**. Puedes restaurar servicios individuales en [Planes](plans.md). La opción de visibilidad permite que cada usuario decida si quiere ver más servicios.
 

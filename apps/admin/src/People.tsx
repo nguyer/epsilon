@@ -260,7 +260,7 @@ export function People({
   return (
     <div className="people-shell">
       <header>
-        <AppBrand app="people" beforeLeave={beforeLeave} />
+        <AppBrand app="people" />
         <AccountToolbar beforeLeave={beforeLeave} />
       </header>
       <main className="people-page">

@@ -96,7 +96,7 @@ import { chartIdentity } from "./annotations";
 import "./musician.css";
 import { SettingsView, SettingsAppearance } from "../SettingsView";
 import { useSettingsNavigation } from "../settings-navigation";
-import { routeId, writeRoute } from "../routes";
+import { routeId, writeChartRoute } from "../routes";
 function assignedSongs(items: ServiceDetail["items"]) {
   return items.filter(
     (item) => item.kind === "song" && item.songId && item.arrangementId,
@@ -133,14 +133,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     (error instanceof ApiError && error.status >= 500);
   const readChart = <T,>(path: string) =>
     api<T>(path, "GET", undefined, AbortSignal.timeout(5000));
-  const savedTypes = useMemo(
-    () => [
-      ...new Map(
-        downloads.flatMap((record) => record.types).map((t) => [t.id, t]),
-      ).values(),
-    ],
-    [downloads],
-  );
   useEffect(() => {
     let active = true;
     const refresh = () => {
@@ -569,7 +561,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     setError("");
     const params = new URLSearchParams(location.search);
     const previous = practice?.song.id === id ? practice : null;
-    if (!restore && !previous) writeRoute(`/charts/songs/${id}`);
+    if (!restore && !previous) writeChartRoute(`/charts/songs/${id}`);
     if (!previous) {
       setPractice(null);
       setLoadingPractice(true);
@@ -624,7 +616,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         pdfs: saved?.pdfs ?? previous?.pdfs,
       });
       if (!restore)
-        writeRoute(`/charts/songs/${id}`, {
+        writeChartRoute(`/charts/songs/${id}`, {
           arrangement: arr.id,
           document: choice === null ? "chart" : choice,
         });
@@ -758,7 +750,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         page: restore ? Math.max(0, Number(params.get("page")) || 0) : 0,
       };
       setReaderSelection(currentPage.current);
-      if (!restore) writeRoute(`/charts/services/${id}`);
+      if (!restore) writeChartRoute(`/charts/services/${id}`);
       setSidebarItems(true);
     } catch (e) {
       if (epoch !== requestEpoch.current) return;
@@ -788,7 +780,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     setIndex(n);
     if (document !== undefined && target.arrangementId)
       chooseDocument(target.id, target.arrangementId, document);
-    writeRoute(chartPath, {
+    writeChartRoute(chartPath, {
       item: target.id,
       document:
         document === undefined && Object.hasOwn(documentChoices, target.id)
@@ -1119,12 +1111,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                     services={services.filter((s) => !s.isTemplate)}
                     selected={plan?.id ?? ""}
                     disabled={loading}
-                    scope="charts"
-                    serviceTypes={offline ? savedTypes : undefined}
                     choose={(id) => {
                       if (plan?.id === id) {
                         setSidebarItems(true);
-                        writeRoute(`/charts/services/${id}`, {
+                        writeChartRoute(`/charts/services/${id}`, {
                           ...routeSelection(),
                         });
                       } else void selectService(id);
@@ -1151,9 +1141,12 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               </div>
             }
             items={
-              <div className="charts-items">
+              <div
+                className="charts-items"
+                role="group"
+                aria-label={plan?.title ?? tr("Order of Service")}
+              >
                 <SidebarBack onClick={() => setSidebarItems(false)} />
-                <h2>{plan?.title ?? tr("Order of Service")}</h2>
                 {plan?.items.map((entry) => {
                   if (entry.kind === "song") {
                     const rowIndex = queue.findIndex(
@@ -1275,7 +1268,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   currentPage.current = { itemId, page };
                   setIndex(selected);
                   if (!settings)
-                    writeRoute(chartPath, {
+                    writeChartRoute(chartPath, {
                       item: plan ? itemId : undefined,
                       arrangement: practice?.arrangementId,
                       document: Object.hasOwn(documentChoices, itemId)

@@ -1,5 +1,5 @@
 import { t as tr } from "../i18n";
-import type { ServiceDetail, ServiceType } from "@church/planning-model";
+import type { ServiceDetail } from "@church/planning-model";
 import {
   storedChartMark,
   type Song,
@@ -27,10 +27,7 @@ export async function downloadService(
   };
   const annotationsCapturedAt = Date.now();
   const previous = await store.get(user, id, false).catch(() => null);
-  const [service, catalog] = await Promise.all([
-    json<ServiceDetail>(`/services/${id}?view=charts`),
-    json<{ types: ServiceType[] }>("/service-types"),
-  ]);
+  const service = await json<ServiceDetail>(`/services/${id}?view=charts`);
   const songs: Record<string, Song> = {},
     pdfs: Record<string, ArrayBuffer> = {},
     annotations: Record<string, StoredChartMark[]> = {};
@@ -118,7 +115,6 @@ export async function downloadService(
     service,
     songs,
     preferences,
-    types: catalog.types,
     pdfs,
     annotations,
     annotationsCapturedAt,

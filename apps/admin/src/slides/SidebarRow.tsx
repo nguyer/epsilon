@@ -28,7 +28,7 @@ export const SidebarRow = forwardRef<
     <button
       {...buttonProps}
       ref={ref}
-      className={`slides-sidebar-row ${selected ? "selected" : ""} ${className}`}
+      className={`sidebar-entry slides-sidebar-row ${selected ? "selected" : ""} ${className}`}
       aria-current={selected ? "page" : undefined}
       disabled={disabled}
       onClick={onClick}

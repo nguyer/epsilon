@@ -1,12 +1,21 @@
 @import "./popouts.css";
 
 :root {
+  --ui-font-size: 14px;
+  --press-shade: rgb(0 0 0 / 16%);
   --ui-radius: 6px;
   --light-accent: #006464;
   --dark-accent: #00c8c8;
   --dark-panel: #161616;
   --dark-control: #222;
   --dark-line: #484848;
+}
+
+[data-appearance="dark"] {
+  --press-shade: rgb(255 255 255 / 20%);
+}
+body {
+  font-size: var(--ui-font-size);
 }
 
 /* Shared production-console appearance. Output windows bypass this wrapper. */
@@ -162,7 +171,6 @@
 .platform-app[data-appearance]
   :where(
     .people-tabs button.selected,
-    .people-list button:not(.secondary),
     nav button.selected,
     .app-navigation button.selected
   ):not(:where(.slides-app *)) {
@@ -171,7 +179,7 @@
   border-color: var(--cue);
 }
 .platform-app[data-appearance]
-  :where(.people-list button, aside nav button):not(:where(.slides-app *)) {
+  :where(aside nav button):not(:where(.slides-app *)) {
   border-radius: 0;
   border: 0;
   border-left: 4px solid transparent;
@@ -180,7 +188,7 @@
   text-align: left;
 }
 .platform-app[data-appearance]
-  :where(.people-list button, aside nav button):not(:where(.slides-app *)):is(
+  :where(aside nav button):not(:where(.slides-app *)):is(
     :hover,
     [data-pointer-hover]
   ):not(:where([data-input-modality="touch"] *)) {
@@ -189,9 +197,7 @@
   border-bottom-color: var(--line);
 }
 .platform-app[data-appearance]
-  :where(.people-list button:not(.secondary), aside nav button.selected):not(
-    :where(.slides-app *)
-  ) {
+  :where(aside nav button.selected):not(:where(.slides-app *)) {
   background: var(--cue-fill);
   border-left-color: var(--cue);
   border-bottom-color: var(--line);
@@ -279,8 +285,7 @@
     :where(
       .slides-app *,
       nav button,
-      .people-list button,
-      .app-launcher button,
+      .sidebar-entry,
       .musician-toolbar button,
       .plan-heading-value,
       .service-item-toggle,
@@ -300,8 +305,7 @@
     :where(
       .slides-app *,
       nav button,
-      .people-list button,
-      .app-launcher button,
+      .sidebar-entry,
       .musician-toolbar button,
       .plan-heading-value,
       .service-item-toggle,
@@ -323,10 +327,12 @@
   color: var(--secondary-ink);
 }
 .platform-app[data-appearance]
-  button.secondary:not(:where(.slides-app *)):not(:disabled):is(
-    :hover,
-    [data-pointer-hover]
-  ):not(:where([data-input-modality="touch"] *)) {
+  :is(
+    button.secondary:not(:where(.slides-app *)),
+    header button.toolbar-icon-button
+  ):not(:disabled):is(:hover, [data-pointer-hover]):not(
+    :where([data-input-modality="touch"] *)
+  ) {
   background: color-mix(in srgb, var(--secondary-bg) 88%, var(--secondary-ink));
   border-color: color-mix(
     in srgb,
@@ -334,26 +340,23 @@
     var(--secondary-ink)
   );
 }
-.platform-app[data-appearance] .people-list button.secondary {
-  background: transparent;
-  color: var(--ink);
-  border: 0;
-  border-left: 4px solid transparent;
-  border-bottom: 1px solid var(--line);
-}
-.platform-app[data-appearance]
-  .people-list
-  button.secondary:is(:hover, [data-pointer-hover]):not(
-    :where([data-input-modality="touch"] *)
-  ) {
-  background: var(--control);
-  border-left-color: var(--cue);
-  border-bottom-color: var(--line);
-}
-.platform-app[data-appearance] .account-toolbar .secondary {
+.platform-app[data-appearance] header button.toolbar-icon-button {
+  --toolbar-icon-size: 36px;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 var(--toolbar-icon-size);
+  inline-size: var(--toolbar-icon-size);
+  block-size: var(--toolbar-icon-size);
+  min-block-size: var(--toolbar-icon-size);
+  padding: 0;
   background: var(--control);
   color: var(--ink);
-  border-color: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+}
+.toolbar-icon-button > :is(.app-icon, .slides-icon) {
+  width: 22px;
+  height: 22px;
 }
 
 .type-buttons {
@@ -645,8 +648,7 @@
   outline: none;
 }
 
-:is(.home-apps, .sidebar-app-navigation, .app-launcher-links)
-  a[aria-disabled="true"]:not([href]) {
+:is(.home-apps, .sidebar-app-navigation) a[aria-disabled="true"]:not([href]) {
   opacity: 0.55;
   filter: grayscale(1);
 }

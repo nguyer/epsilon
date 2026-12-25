@@ -36,9 +36,8 @@ export const SlideThemes = forwardRef<
   ThemeWorkspaceProps & {
     open: boolean;
     back: () => void;
-    beforeLeave: () => Promise<boolean>;
   }
->(function SlideThemes({ open, back, beforeLeave, ...props }, ref) {
+>(function SlideThemes({ open, back, ...props }, ref) {
   const panel = useRef<HTMLElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const [present, setPresent] = useState(open);
@@ -79,7 +78,6 @@ export const SlideThemes = forwardRef<
           label={tr("Back to Slides")}
           back={back}
           buttonRef={backButton}
-          beforeLeave={beforeLeave}
         />
         {present && <ThemeWorkspace {...props} active={open} ref={ref} />}
       </section>

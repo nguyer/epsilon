@@ -4,7 +4,7 @@ Prepara el orden del servicio, define el diseño del contenido y controla lo que
 
 ## Abre una presentación
 
-Elige un servicio de hoy, próximo o anterior. En **Plantillas** puedes preparar material reutilizable. Usa el filtro para ver solo ciertos tipos de servicio. Selecciona uno para abrir su orden y usa la flecha de arriba para volver a la lista.
+Elige un servicio de hoy, próximo o anterior. En **Plantillas** puedes preparar material reutilizable. Selecciona uno para abrir su orden y usa la flecha de arriba para volver a la lista.
 
 ![El controlador muestra el orden, las miniaturas y las salidas en vivo al mismo tiempo.](images/controller.jpg)
 

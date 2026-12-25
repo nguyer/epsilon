@@ -40,26 +40,11 @@
 .slides-order,
 .slides-live {
   padding: 20px 14px;
-  font-size: 13px;
+  font-size: var(--ui-font-size);
 }
 .slides-order h2,
 .slides-live h2 {
   font-size: 16px;
-}
-.slides-order > button {
-  display: flex;
-  flex-direction: column;
-  text-align: left;
-  width: 100%;
-  gap: 7px;
-  margin: 8px 0;
-}
-.slides-order .selected {
-  background: #245c4d;
-  color: white;
-}
-.slides-order button small {
-  color: inherit;
 }
 .slides-work {
   padding: 20px;
@@ -257,9 +242,6 @@
     display: flex;
     overflow: auto;
     gap: 8px;
-  }
-  .slides-order > button {
-    min-width: 150px;
   }
   .slides-order h2 {
     display: none;
@@ -581,11 +563,6 @@
   .slides-console .slides-order {
     display: block;
     padding: 8px;
-  }
-  .slides-console .slides-order > button {
-    min-width: 0;
-    width: 100%;
-    overflow-wrap: anywhere;
   }
   .slides-console .slides-live {
     --slides-sidebar-gutter: 8px;

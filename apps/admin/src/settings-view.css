@@ -45,8 +45,6 @@
 .app-settings-menu,
 .app-settings-scroll {
   min-height: 0;
-  margin: 0;
-  overflow-y: auto;
   overscroll-behavior: contain;
 }
 .app-settings-menu {
@@ -56,48 +54,9 @@
   border-inline-end: 1px solid var(--line);
   background: var(--surface);
 }
-:is(.platform-app, .slides-app)[data-appearance]
-  .app-settings-view
-  .app-settings-menu
-  > button {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 18px;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 12px 14px;
-  border: 0;
-  border-inline-start: 4px solid transparent;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--ink);
-  text-align: start;
-}
-.app-settings-menu .app-icon {
-  width: 22px;
-  height: 22px;
-}
 .app-settings-menu .app-icon:last-child {
-  width: 18px;
-  height: 18px;
+  margin-inline-start: auto;
   color: var(--muted);
-}
-:is(.platform-app, .slides-app)[data-appearance]
-  .app-settings-view
-  .app-settings-menu
-  > button[aria-current="page"] {
-  border-inline-start-color: var(--cue);
-  background: var(--cue-fill);
-}
-:is(.platform-app, .slides-app)[data-appearance]
-  .app-settings-view
-  .app-settings-menu
-  > button:not([aria-current]):is(:hover, [data-pointer-hover]):not(
-    :where([data-input-modality="touch"] *)
-  ) {
-  border-bottom-color: var(--line);
-  background: var(--control);
 }
 .app-settings-detail {
   display: flex;
@@ -107,6 +66,8 @@
 }
 .app-settings-scroll {
   flex: 1;
+  margin: 0;
+  overflow-y: auto;
 }
 .app-settings-content {
   padding: 24px clamp(16px, 4vw, 40px);

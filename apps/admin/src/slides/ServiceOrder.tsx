@@ -163,11 +163,8 @@ export function ServiceOrder({
       reorder(arrayMove(start.ids, from, to), start.revision);
   }
   return (
-    <aside className="slides-order">
-      <div className="order-heading">
-        {sidebarToggle}
-        <h2>{tr("Order of Service")}</h2>
-      </div>
+    <aside className="slides-order" aria-label={tr("Order of Service")}>
+      {sidebarToggle}
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}

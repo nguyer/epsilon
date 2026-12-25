@@ -4,7 +4,7 @@ Open a set list during a service or practice one arrangement independently. Use 
 
 ## Pick a chart
 
-Choose **Services**, optionally filter by service type and select a service. Select a song from the order. Check the arrangement and performance key under its title. Use the arrow above the list to return to services.
+Open **Services** and select a service. Select a song from the order. Check the arrangement and performance key under its title. Use the arrow above the list to return to services.
 
 ![The sidebar highlights the current song and shows which arrangement the team is using.](images/setlist.jpg)
 

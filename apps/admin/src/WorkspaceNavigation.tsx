@@ -64,6 +64,7 @@ function WorkspaceSidebarLink({
   });
   return (
     <a
+      className="sidebar-entry"
       ref={item.acceptsDrop ? setNodeRef : undefined}
       href={disabled ? undefined : item.href}
       data-indented={item.indented || undefined}
@@ -94,7 +95,7 @@ export function WorkspaceSidebar({
 }) {
   const sidebar = useSidebar();
   return (
-    <Sidebar>
+    <Sidebar beforeNavigate={beforeNavigate}>
       <nav className="workspace-navigation" aria-label={label}>
         {items.map((item) => (
           <WorkspaceSidebarLink

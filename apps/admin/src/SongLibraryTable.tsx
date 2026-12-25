@@ -14,7 +14,11 @@ import {
 import type { SongFolder, SongLibraryEntry } from "@church/music-model";
 import { AlbumArtwork } from "./AlbumArtwork";
 import { AppIcon } from "./AppIcon";
-import { searchText, WorkspaceListHeader } from "./WorkspaceTable";
+import {
+  searchText,
+  WorkspaceFilters,
+  WorkspaceListHeader,
+} from "./WorkspaceTable";
 import { Modal, ModalPresence } from "./slides/Modal";
 import { LibraryTagChip } from "./LibraryTagChip";
 import { getLanguage, t as tr } from "./i18n";
@@ -189,6 +193,7 @@ export function SongLibraryTable({
   params: URLSearchParams;
   canOpenPlans: boolean;
 }) {
+  const small = useSidebar()?.small;
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const busy = loading || working;
@@ -472,6 +477,26 @@ export function SongLibraryTable({
     },
   });
 
+  const timeFilter = (
+    <select
+      className="song-library-time-filter"
+      aria-label={tr("Not scheduled within")}
+      value={days}
+      onChange={(event) =>
+        updateView({
+          unscheduledDays: event.target.value === "0" ? "" : event.target.value,
+        })
+      }
+    >
+      <option value={0}>{tr("Not scheduled within")}</option>
+      {recencyOptions.map((days) => (
+        <option key={days} value={days}>
+          {tr("Not scheduled within {v0} days", { v0: days })}
+        </option>
+      ))}
+    </select>
+  );
+
   return (
     <section
       hidden={hidden}
@@ -497,7 +522,9 @@ export function SongLibraryTable({
           !folder && (
             <button
               type="button"
-              className="secondary"
+              className={small ? "secondary song-folder-icon" : "secondary"}
+              aria-label={tr("New folder")}
+              title={small ? tr("New folder") : undefined}
               disabled={busy}
               onClick={() => {
                 setError("");
@@ -505,30 +532,13 @@ export function SongLibraryTable({
                 setCreatingFolder(true);
               }}
             >
-              <AppIcon name="folder" /> {tr("New folder")}
+              <AppIcon name="folder" /> {!small && tr("New folder")}
             </button>
           )
         }
         tools={
           <>
-            <select
-              className="song-library-time-filter"
-              aria-label={tr("Not scheduled within")}
-              value={days}
-              onChange={(event) =>
-                updateView({
-                  unscheduledDays:
-                    event.target.value === "0" ? "" : event.target.value,
-                })
-              }
-            >
-              <option value={0}>{tr("Not scheduled within")}</option>
-              {recencyOptions.map((days) => (
-                <option key={days} value={days}>
-                  {tr("Not scheduled within {v0} days", { v0: days })}
-                </option>
-              ))}
-            </select>
+            {!small && timeFilter}
             <input
               className="workspace-name-search"
               type="search"
@@ -539,6 +549,11 @@ export function SongLibraryTable({
                 updateView({ q: event.target.value }, "replace")
               }
             />
+            {small && (
+              <WorkspaceFilters active={days > 0}>
+                {timeFilter}
+              </WorkspaceFilters>
+            )}
           </>
         }
       />

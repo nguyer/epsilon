@@ -165,6 +165,17 @@ export function routeId(
       : new RegExp(`^/${section}/services/([0-9a-f-]{36})(?:/|$)`);
   return pattern.exec(location.pathname)?.[1] ?? "";
 }
+// Reader callbacks and pending song loads can finish while React is
+// transitioning away from Charts. Never replace the destination's history entry.
+export function writeChartRoute(
+  path: string,
+  values?: Parameters<typeof writeRoute>[1],
+) {
+  if (!/^\/charts(?:\/(?:songs|services)(?:\/|$)|\/?$)/.test(location.pathname))
+    return;
+  writeRoute(path, values);
+}
+
 export function writeRoute(
   path: string,
   values: Record<string, string | number | null | undefined> = {},

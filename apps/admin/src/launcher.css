@@ -1,60 +1,4 @@
-.app-launcher {
-  position: relative;
-  flex-shrink: 0;
-}
-.app-launcher svg {
-  width: 24px;
-  height: 24px;
-  display: block;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.app-launcher .app-launcher-links {
-  position: absolute;
-  top: 100%;
-  inset-inline-start: 0;
-  width: min(290px, calc(100vw - 76px));
-  padding: 16px;
-  margin: 0;
-  display: block;
-  max-height: calc(100dvh - 90px);
-  overflow: auto;
-  background: var(--panel, #fff);
-  color: var(--ink, #171717);
-  border: 1px solid var(--line, #aaa);
-  border-radius: var(--ui-radius);
-  box-shadow: 0 10px 30px #0004;
-  z-index: 1000;
-}
-.launcher-heading {
-  display: block;
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  margin-bottom: 12px;
-}
-.app-launcher-links > div {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-.app-launcher .app-launcher-links a {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: center;
-  justify-content: center;
-  padding: 15px 8px;
-  min-height: 90px;
-  text-decoration: none;
-  color: inherit;
-  border: 1px solid var(--line, #ddd);
-  border-radius: var(--ui-radius);
-  font-size: 13px;
-}
-:is(.app-launcher-links a, .home-app):any-link:is(
+.home-app:any-link:is(
     :is(:hover, [data-pointer-hover], :focus-visible):not(
       :where([data-input-modality="touch"] *)
     ),
@@ -66,47 +10,6 @@
   outline-offset: -2px;
   box-shadow: inset 0 0 0 2px var(--cue, #996400);
 }
-.app-launcher-links a[aria-current="page"] {
-  border-color: var(--cue, #996400);
-}
-
-.app-launcher .app-launcher-links a.launcher-home-link {
-  flex-direction: row;
-  justify-content: flex-start;
-  min-height: 44px;
-  padding: 8px 10px;
-  margin-bottom: 14px;
-  border-color: transparent;
-}
-
-.app-launcher .app-launcher-links a.launcher-footer-link {
-  flex-direction: row;
-  justify-content: flex-start;
-  gap: 8px;
-  min-height: 36px;
-  margin-top: 8px;
-  padding: 8px;
-  border: 0;
-  font-size: 12px;
-}
-.app-launcher
-  .app-launcher-links
-  .launcher-footer-link
-  + .launcher-footer-link {
-  position: relative;
-}
-.launcher-footer-link + .launcher-footer-link::before {
-  content: "";
-  position: absolute;
-  inset: -5px 0 auto;
-  height: 1px;
-  background: var(--line, #ddd);
-}
-.app-launcher .launcher-footer-link svg {
-  width: 16px;
-  height: 16px;
-}
-
 .app-icon {
   display: block;
   width: 24px;
@@ -119,46 +22,23 @@
   gap: 12px;
   flex-shrink: 0;
 }
-.app-brand .app-launcher {
-  min-width: 0;
-  flex-shrink: 1;
-}
-.app-brand {
-  --brand-gap: 12px;
-}
-.platform-app[data-appearance] header .app-brand button.app-launcher-brand,
-.slides-app[data-appearance]
-  .slides-header
-  .app-brand
-  button.app-launcher-brand {
+.app-brand h1 {
   display: flex;
   align-items: center;
-  gap: var(--brand-gap);
-  width: auto;
-  max-width: 100%;
-  height: auto;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  font: inherit;
-  color: inherit;
-  text-align: start;
-}
-.app-launcher-brand > span {
+  gap: inherit;
   min-width: 0;
+  margin: 0;
+}
+.app-brand h1 > span {
+  min-width: 0;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.app-brand .app-launcher-brand > .app-icon {
+.app-brand h1 > .app-icon {
   width: 28px;
   height: 28px;
   flex-basis: 28px;
-}
-.app-brand h1 {
-  margin: 0;
 }
 .account-toolbar {
   display: flex;
@@ -168,20 +48,6 @@
   flex-shrink: 0;
 }
 
-header button.toolbar-icon-button {
-  --toolbar-icon-size: 36px;
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 var(--toolbar-icon-size);
-  inline-size: var(--toolbar-icon-size);
-  block-size: var(--toolbar-icon-size);
-  min-block-size: var(--toolbar-icon-size);
-  padding: 0;
-}
-.toolbar-icon-button > :is(.app-icon, .slides-icon) {
-  width: 22px;
-  height: 22px;
-}
 .musician-top h2 {
   font-size: 16px;
   margin: 0;
@@ -191,7 +57,6 @@ header button.toolbar-icon-button {
     gap: 4px;
   }
   .app-brand {
-    --brand-gap: 8px;
     gap: 8px;
   }
   .app-brand h1 {
@@ -206,11 +71,6 @@ header button.toolbar-icon-button {
 .musician-top > .account-toolbar {
   flex: 0 0 auto;
 }
-.app-launcher .launcher-footer-link svg {
-  flex: 0 0 16px;
-  aspect-ratio: 1;
-}
-
 .account-menu {
   position: relative;
   flex: 0 0 auto;
@@ -220,7 +80,8 @@ header button.toolbar-icon-button {
   z-index: 1000;
   top: 100%;
   right: 0;
-  width: 200px;
+  width: max-content;
+  min-width: min(200px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
   display: grid;
   margin: 0;
@@ -228,64 +89,4 @@ header button.toolbar-icon-button {
 .account-menu-panel > p {
   margin: 8px;
   font-size: 13px;
-}
-
-.app-launcher .launcher-screen {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right)
-    env(safe-area-inset-bottom) env(safe-area-inset-left);
-  border: 0;
-  border-radius: 0;
-  background: var(--surface);
-  color: var(--ink);
-  overflow: hidden;
-}
-.app-launcher .launcher-screen[open] {
-  display: flex;
-  flex-direction: column;
-}
-.launcher-screen-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: none;
-  height: 64px;
-  padding: 0 8px 0 16px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-  font-size: 16px;
-}
-.app-launcher .launcher-screen-toolbar button.secondary {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--ui-radius);
-  background: var(--control);
-  color: var(--ink);
-}
-.app-launcher .launcher-screen .app-launcher-links {
-  position: static;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  max-height: none;
-  overscroll-behavior: contain;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-@media (orientation: landscape) {
-  .launcher-screen .app-launcher-links > div {
-    grid-template-columns: repeat(3, 1fr);
-  }
 }

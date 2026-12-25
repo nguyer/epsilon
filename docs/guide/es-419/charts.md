@@ -4,7 +4,7 @@ Abre la lista de un servicio o practica un arreglo por tu cuenta. Usa el botón 
 
 ## Elige la música
 
-Abre **Servicios**, filtra por tipo si lo necesitas y selecciona un servicio. Elige una canción del orden. Revisa el arreglo y la tonalidad bajo el título. Usa la flecha de arriba para volver a la lista de servicios.
+Abre **Servicios** y selecciona un servicio. Elige una canción del orden. Revisa el arreglo y la tonalidad bajo el título. Usa la flecha de arriba para volver a la lista de servicios.
 
 ![La barra lateral resalta la canción actual e indica qué arreglo está usando el equipo.](images/setlist.jpg)
 

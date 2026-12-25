@@ -8,6 +8,7 @@ export function AnimatedDetails({
   headingActions,
   children,
   open: controlledOpen,
+  defaultOpen = false,
   onOpenChange,
 }: {
   className: string;
@@ -15,9 +16,12 @@ export function AnimatedDetails({
   headingActions?: ReactNode;
   children: ReactNode;
   open?: boolean;
+  defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const [localOpen, setLocalOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(defaultOpen);
+  // Keep the initial DOM state stable so the animation controls subsequent changes.
+  const initialOpen = useRef(defaultOpen);
   const open = controlledOpen ?? localOpen;
   const details = useRef<HTMLDetailsElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -61,7 +65,12 @@ export function AnimatedDetails({
   useLayoutEffect(() => () => animation.current?.cancel(), []);
 
   return (
-    <details ref={details} className={className} data-expanded={open}>
+    <details
+      open={initialOpen.current}
+      ref={details}
+      className={className}
+      data-expanded={open}
+    >
       <summary
         className="animated-details-summary"
         onClick={(event) => {

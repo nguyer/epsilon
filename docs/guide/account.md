@@ -24,7 +24,7 @@ Review **Connected applications** for clients with access through MCP. When conn
 
 ## System settings
 
-Administrators can open **System settings** from the app menu. Under **Appearance**, upload a logo for sign-in and password changes. Check the result in a separate browser window.
+Administrators can open **System settings** from the user menu. Under **Appearance**, upload a logo for sign-in and password changes. Check the result in a separate browser window.
 
 Under **Data Management**, set the media upload limit, choose whether to archive old services automatically and choose the age threshold. Use **Apply archive rule now** only after checking the period. Restore individual services from [Plans](plans.md). Use service visibility to allow users to opt into seeing more services.
 

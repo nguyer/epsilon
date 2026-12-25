@@ -1,19 +1,23 @@
 import { platform } from "./platform";
-import { t as tr } from "./i18n";
-import { useId, useState } from "react";
+import { t as tr, useLanguage } from "./i18n";
+import { useId, useState, type MouseEvent } from "react";
 import { useToolbarPopout } from "./useToolbarPopout";
 import { UserAvatar } from "./UserAvatar";
 import { AppIcon } from "./AppIcon";
-import { signOut, useCurrentUser } from "./auth";
-import { appLinkTarget, openAppRoute } from "./routes";
+import { signOut, useCurrentUser, useOfflineSession } from "./auth";
+import { appLinkProps, appLinkTarget, openAppRoute } from "./routes";
 export function AccountMenu({
   beforeLeave,
 }: {
   beforeLeave?: () => Promise<boolean>;
 }) {
+  const language = useLanguage();
+  const settings = appLinkProps("/settings", useOfflineSession());
   const user = useCurrentUser(),
     id = useId();
-  const { open, close, hostProps, triggerProps } = useToolbarPopout();
+  const { open, close, hostProps, triggerProps } = useToolbarPopout({
+    openOnHover: false,
+  });
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   async function leave(action: () => void | Promise<void>) {
@@ -27,6 +31,19 @@ export function AccountMenu({
     } finally {
       setBusy(false);
     }
+  }
+  function navigate(event: MouseEvent<HTMLAnchorElement>) {
+    if (busy) {
+      event.preventDefault();
+      return;
+    }
+    const path = appLinkTarget(event, false);
+    if (!path) return;
+    event.preventDefault();
+    void leave(() => {
+      close();
+      openAppRoute(path);
+    });
   }
   return (
     <div className="account-menu" {...hostProps}>
@@ -55,23 +72,36 @@ export function AccountMenu({
           className="menu-item"
           href="/account"
           aria-disabled={busy}
-          onClick={(event) => {
-            if (busy) {
-              event.preventDefault();
-              return;
-            }
-            const path = appLinkTarget(event, false);
-            if (!path) return;
-            event.preventDefault();
-            void leave(() => {
-              close();
-              openAppRoute(path);
-            });
-          }}
+          onClick={navigate}
         >
           <AppIcon name="user" />
           <span>{tr("My Account")}</span>
         </a>
+        <a
+          className="menu-item"
+          href={
+            language === "es"
+              ? "https://nguyer.github.io/epsilon/es-419"
+              : "https://nguyer.github.io/epsilon/"
+          }
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={close}
+        >
+          <AppIcon name="help" />
+          <span>{tr("Help")}</span>
+        </a>
+        {user?.userType === "Admin" && (
+          <a
+            className="menu-item"
+            {...settings}
+            aria-disabled={settings["aria-disabled"] || busy}
+            onClick={settings.href ? navigate : undefined}
+          >
+            <AppIcon name="settings" />
+            <span>{tr("System settings")}</span>
+          </a>
+        )}
         {platform.accounts && (
           <button
             type="button"

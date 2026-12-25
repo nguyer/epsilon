@@ -215,19 +215,8 @@ class MainActivity : Activity() {
             accounts.busy -> return
             accounts.showing || page == null -> accounts.back()
             accounts.isLogin() -> switchAccounts()
-            // WebView history doesn't include the app switcher's modal dialog.
-            else -> page.evaluateJavascript(
-                """(() => {
-                    const menu = document.querySelector('dialog.launcher-screen[open]');
-                    if (!menu) return false;
-                    menu.close();
-                    return true;
-                })()"""
-            ) { handled ->
-                if (handled != "true" && web === page && !accounts.showing) {
-                    if (page.canGoBack()) page.goBack() else moveTaskToBack(true)
-                }
-            }
+            page.canGoBack() -> page.goBack()
+            else -> moveTaskToBack(true)
         }
     }
 
