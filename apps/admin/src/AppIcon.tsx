@@ -52,6 +52,8 @@ const paths: Record<string, string> = {
   add: "M12 5v14M5 12h14",
   addTag: "M3 4h9l9 9-8 8-10-10ZM7 8h.01",
   media: "M3 4h18v16H3ZM3 16l6-6 5 5 3-3 4 4M16 7h.01",
+  storage:
+    "M5 4h14l3 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5L5 4ZM2 14h20M6 17h.01M10 17h.01",
   server: "M3 4h18v6H3ZM3 14h18v6H3ZM6 7h.1M6 17h.1M15 7h3M15 17h3",
   settings:
     "M9 3h6l1 3 3 1 2 5-2 2 1 3-4 3-3-1-3 1-4-3 1-3-2-2 2-5 3-1ZM9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0",

@@ -72,7 +72,8 @@ export function clearPresentationMedia(retained, removed) {
       const url = row.primaryKey;
       if (
         typeof url === "string" &&
-        url.startsWith("/api/media/assets/") &&
+        (url.startsWith("/api/media/assets/") ||
+          (removed && url.startsWith("/api/slides/fonts/"))) &&
         (!removed || removed.has(url)) &&
         !retained.has(url)
       )

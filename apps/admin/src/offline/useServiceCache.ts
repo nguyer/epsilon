@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { t as tr } from "../i18n";
-import { offlineChanged, offlineChanges, offlineServices } from "./store";
+import {
+  onOfflineRemoval,
+  offlineChanged,
+  offlineChanges,
+  offlineServices,
+} from "./store";
 
 export function useServiceCache(
   user: string,
@@ -15,6 +20,17 @@ export function useServiceCache(
   const [attempt, retry] = useState(0);
   const [cleared, setCleared] = useState<string>();
   useEffect(() => setCleared(undefined), [service]);
+  useEffect(
+    () =>
+      onOfflineRemoval((row) => {
+        if (row.kind === "charts" && !row.song && row.id === service) {
+          worker.current?.postMessage({ user, service, cancel: true });
+          setStatus(null);
+          setCleared(service);
+        }
+      }),
+    [service, user],
+  );
   const worker = useRef<Worker | null>(null);
   useEffect(() => {
     const stop = () => {

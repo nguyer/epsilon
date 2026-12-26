@@ -1,6 +1,7 @@
 import { t as tr } from "../i18n";
 import { decodedAudio } from "./decoded-cache";
-import type { Resource } from "@church/music-model";
+import { indexSong, type AudioGroup } from "./groups";
+import type { Resource, Song } from "@church/music-model";
 import {
   DeviceAudioStore,
   type AudioStore,
@@ -154,6 +155,15 @@ type Pending = {
 export class AudioRangeCache {
   readonly changes = new EventTarget();
   private user = "";
+  private groups = new Map<string, AudioGroup>();
+  registerSong(user: string, song: Song) {
+    if (this.user === user) indexSong(this.groups, song);
+  }
+  async rememberGroups(user: string, groups: Map<string, AudioGroup>) {
+    if (user !== this.user) return;
+    for (const [id, group] of groups) this.groups.set(id, group);
+    await this.store.rememberGroups?.(user, groups);
+  }
   private epoch = 0;
   private memory = new Map<string, ArrayBuffer>();
   private memoryBytes = 0;
@@ -171,6 +181,7 @@ export class AudioRangeCache {
   setUser(user: string | null) {
     if (this.user === (user ?? "")) return;
     this.user = user ?? "";
+    this.groups.clear();
     this.epoch++;
     decodedAudio.clear();
     this.memory.clear();
@@ -182,6 +193,7 @@ export class AudioRangeCache {
       key: `${user}:${resource.id}:${resource.bytes}`,
       user,
       id: resource.id,
+      group: this.groups.get(resource.id),
       name: resource.name,
       bytes: resource.bytes,
       blocks: audioBlockCount(resource.bytes),
@@ -528,7 +540,7 @@ export class AudioRangeCache {
       files,
     };
   }
-  async clear(resources?: readonly Resource[]) {
+  async clear(resources?: readonly Pick<Resource, "id">[]) {
     const user = this.user;
     this.epoch++;
     decodedAudio.clear();

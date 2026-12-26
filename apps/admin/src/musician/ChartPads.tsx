@@ -31,20 +31,12 @@ import {
   padForTarget,
   padParts,
   padResources,
+  readCatalog,
   type PadTarget,
 } from "./pad-selection";
 
 import { type SavedAudio } from "../audio/device-store";
 import { serviceAudioSaved } from "./offline-status";
-
-function readCatalog(key: string): Pad[] {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
-    return Array.isArray(value) ? value : [];
-  } catch {
-    return [];
-  }
-}
 
 const settingsInput = z.object({
   enabled: z.boolean().default(false),

@@ -1,3 +1,4 @@
+import { slideFont } from "./presentation-font";
 import {
   blackoutOutput,
   outputForSlide,
@@ -47,6 +48,40 @@ type SavedPresentation = {
 };
 const retention = 14 * 24 * 60 * 60 * 1000;
 
+function presentationAssets(room: Room) {
+  const media = new Set<string>();
+  const live = room.live.data as OutputState | null;
+  const resources = [
+    ...slideResources(room.items),
+    ...outputThemeResources(
+      room.outputs,
+      room.outputThemes,
+      room.items,
+      live?.outputWatermarks,
+    ),
+  ];
+  for (const item of resources) {
+    for (const style of [item.style, ...(item.countdownFonts ?? [])]) {
+      const url = slideFont(style);
+      if (url) media.add(url);
+    }
+  }
+  if (live?.style) {
+    const url = slideFont(live.style);
+    if (url) media.add(url);
+  }
+  for (const asset of [
+    ...resources.flatMap((item) => item.media),
+    live?.media,
+    live?.style.backgroundMedia,
+    live?.watermark?.image,
+  ]) {
+    if (!asset) continue;
+    media.add(mediaUrl(asset));
+    if (asset.kind === "video") media.add(mediaThumbnailUrl(asset));
+  }
+  return media;
+}
 export class OfflinePresentations {
   private opening?: Promise<IDBDatabase>;
 
@@ -124,6 +159,34 @@ export class OfflinePresentations {
     });
   }
 
+  inspect(
+    user: string,
+    visit?: (song: import("@church/music-model").Song) => void,
+  ) {
+    return this.run((store) => {
+      const entries: { plan: ServicePlan; bytes: number; urls: Set<string> }[] =
+        [];
+      const protectedUrls = new Set<string>();
+      const cursor = store.openCursor();
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (!row) return;
+        const record: SavedPresentation = row.value;
+        const urls = presentationAssets(record.room);
+        if (record.user === user) {
+          for (const song of Object.values(record.audio?.songs ?? {}))
+            visit?.(song);
+          entries.push({
+            plan: record.plan,
+            bytes: new TextEncoder().encode(JSON.stringify(record)).length,
+            urls,
+          });
+        } else for (const url of urls) protectedUrls.add(url);
+        row.continue();
+      };
+      return () => ({ entries, protectedUrls });
+    });
+  }
   async clear(user: string, id?: string) {
     const removed = new Set<string>();
     const retained = await this.run((store) => {
@@ -137,26 +200,7 @@ export class OfflinePresentations {
         if (remove) row.delete();
         const media = remove ? removed : retainedUrls;
         if (!remove || id) {
-          const live = entry.room.live.data as OutputState | null;
-          const resources = [
-            ...slideResources(entry.room.items),
-            ...outputThemeResources(
-              entry.room.outputs,
-              entry.room.outputThemes,
-              entry.room.items,
-              live?.outputWatermarks,
-            ),
-          ].flatMap((item) => item.media);
-          for (const asset of [
-            ...resources,
-            live?.media,
-            live?.style.backgroundMedia,
-            live?.watermark?.image,
-          ]) {
-            if (!asset) continue;
-            media.add(mediaUrl(asset));
-            if (asset.kind === "video") media.add(mediaThumbnailUrl(asset));
-          }
+          for (const url of presentationAssets(entry.room)) media.add(url);
         }
         row.continue();
       };

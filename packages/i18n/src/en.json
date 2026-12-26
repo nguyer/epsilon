@@ -1,4 +1,13 @@
 {
+  "No cached items.": "No cached items.",
+  "App files and storage overhead": "App files and storage overhead",
+  "Remove offline copy of {v0}": "Remove offline copy of {v0}",
+  "Calculating storage…": "Calculating storage…",
+  "Could not remove the offline copy.": "Could not remove the offline copy.",
+  "Remove the offline copy of {v0} from this device?": "Remove the offline copy of {v0} from this device?",
+  "Thumbnail": "Thumbnail",
+  "Could not read device storage.": "Could not read device storage.",
+  "Storage": "Storage",
   "Remove all downloaded tracks for this service from this device?": "Remove all downloaded tracks for this service from this device?",
   "Remove this downloaded track from this device?": "Remove this downloaded track from this device?",
   "Remove the downloaded slides from this device?": "Remove the downloaded slides from this device?",

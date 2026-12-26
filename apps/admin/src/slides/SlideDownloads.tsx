@@ -1,3 +1,4 @@
+import { audioCache } from "../audio/range-cache";
 import { createContext, useEffect, useMemo, useState } from "react";
 import type { Song, Resource } from "@church/music-model";
 import {
@@ -152,6 +153,7 @@ export function useSlideDownloads(
                   undefined,
                   signal,
                 );
+                audioCache.registerSong(user, song);
                 catalog.songs[songId] = {
                   ...song,
                   trashedArrangements: [],

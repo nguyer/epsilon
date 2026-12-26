@@ -17,6 +17,7 @@ export const settingsSections = {
     "preferences",
     "charts",
     "slides",
+    "storage",
     "connections",
   ],
   settings: ["appearance", "data-management", "language-location", "security"],

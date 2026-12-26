@@ -1,0 +1,113 @@
+.storage-summary strong {
+  font-size: 1.65rem;
+  letter-spacing: -0.02em;
+}
+.storage-bar {
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  border-radius: var(--ui-radius);
+  height: 14px;
+  background: var(--line);
+  margin: 18px 0;
+}
+.storage-summary [data-category] {
+  background: var(--storage-color);
+  min-width: 2px;
+}
+.storage-summary [data-category="charts"] {
+  --storage-color: #2896df;
+}
+.storage-summary [data-category="slides"] {
+  --storage-color: #a271e4;
+}
+.storage-summary [data-category="tracks"] {
+  --storage-color: #21b287;
+}
+.storage-summary [data-category="pads"] {
+  --storage-color: #e69b31;
+}
+.storage-summary [data-category="other"] {
+  --storage-color: #89949d;
+}
+.storage-legend {
+  display: flex;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+}
+.storage-legend div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.storage-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.storage-legend span,
+.storage-item span,
+.storage-item small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.storage-items > p {
+  padding: 0 16px;
+}
+.storage-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 36px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+}
+.storage-item + .storage-item {
+  border-top: 1px solid var(--line);
+}
+.storage-item > div {
+  overflow-wrap: anywhere;
+}
+.storage-item small {
+  display: block;
+  margin-top: 3px;
+}
+.platform-app[data-appearance] .storage-item button.secondary {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+}
+.storage-item button svg {
+  width: 20px;
+  height: 20px;
+}
+@media (max-width: 600px) {
+  .storage-legend {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .storage-legend span {
+    margin-left: auto;
+  }
+  .storage-items .arrangement-tabs > .people-tabs button {
+    padding: 12px;
+  }
+  .storage-item {
+    gap: 8px;
+    padding: 10px;
+  }
+}
+.platform-app[data-appearance] .storage-items .people-tabs button.selected {
+  color: var(--selected-tab-ink, var(--ink));
+}
+.storage-description {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.storage-description > div {
+  min-width: 0;
+}

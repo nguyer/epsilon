@@ -1,4 +1,13 @@
 {
+  "No cached items.": "No hay elementos en caché.",
+  "App files and storage overhead": "Archivos de la aplicación y espacio adicional",
+  "Remove offline copy of {v0}": "Quitar la copia sin conexión de {v0}",
+  "Calculating storage…": "Calculando el almacenamiento…",
+  "Could not remove the offline copy.": "No se pudo quitar la copia sin conexión.",
+  "Remove the offline copy of {v0} from this device?": "¿Quitar la copia sin conexión de {v0} de este dispositivo?",
+  "Thumbnail": "Miniatura",
+  "Could not read device storage.": "No se pudo leer el almacenamiento del dispositivo.",
+  "Storage": "Almacenamiento",
   "Remove all downloaded tracks for this service from this device?": "¿Quitar de este dispositivo todas las pistas descargadas de este servicio?",
   "Remove this downloaded track from this device?": "¿Quitar esta pista descargada de este dispositivo?",
   "Remove the downloaded slides from this device?": "¿Quitar las diapositivas descargadas de este dispositivo?",

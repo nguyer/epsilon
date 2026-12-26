@@ -109,6 +109,27 @@ export class OfflineServiceStore {
       });
     return this.opening;
   }
+  // Scan snapshots one at a time so a storage overview never retains every PDF.
+  async inspect(
+    user: string,
+    visit: (record: SavedService | SavedPractice) => void,
+  ) {
+    const db = await this.open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["services", "practice"], "readonly");
+      for (const name of ["services", "practice"]) {
+        const cursor = tx.objectStore(name).index("user").openCursor(user);
+        cursor.onsuccess = () => {
+          const row = cursor.result;
+          if (!row) return;
+          visit(row.value);
+          row.continue();
+        };
+      }
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+  }
   async listPractice(user: string): Promise<SavedPractice[]> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
@@ -301,6 +322,13 @@ export class OfflineServiceStore {
 }
 export const offlineServices = new OfflineServiceStore();
 export const offlineChanges = new EventTarget();
+export function onOfflineRemoval(
+  callback: (row: import("./storage").StorageRow) => void,
+) {
+  const listener = (event: Event) => callback((event as CustomEvent).detail);
+  offlineChanges.addEventListener("removed", listener);
+  return () => offlineChanges.removeEventListener("removed", listener);
+}
 export async function clearCachedChartServices(user: string) {
   offlineChanges.dispatchEvent(new Event("clear"));
   const retained = await offlineServices.remove(user, undefined, true);

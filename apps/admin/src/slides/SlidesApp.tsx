@@ -1,3 +1,4 @@
+import { onOfflineRemoval } from "../offline/store";
 import { DownloadMenu } from "../DownloadMenu";
 import { SlideAudioContext, useSlideDownloads } from "./SlideDownloads";
 import { api } from "../api";
@@ -445,6 +446,21 @@ export function SlidesApp({
   const clearingCache = useRef(false);
   const excludedService = useRef<string | null>(null);
   const [clearedId, setClearedId] = useState<string>();
+  useEffect(
+    () =>
+      onOfflineRemoval((row) => {
+        if (row.kind !== "slides") return;
+        setSavedServices((list) =>
+          list.filter((service) => service.id !== row.id),
+        );
+        if (row.id === serviceId) {
+          excludedService.current = row.id;
+          setClearedId(row.id);
+          setSavedRevision(undefined);
+        }
+      }),
+    [serviceId],
+  );
   const manuallyCleared = !!serviceId && serviceId === clearedId;
   useEffect(() => {
     if (excludedService.current !== serviceId) {

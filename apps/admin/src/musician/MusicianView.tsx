@@ -6,12 +6,14 @@ import {
   useWorkspaceTheme,
 } from "../appearance";
 import { t as tr } from "../i18n";
+import { audioCache } from "../audio/range-cache";
 import { downloadPracticeChart } from "../offline/download";
 import { OfflineServiceSettings } from "../offline/OfflineServices";
 import { useServiceCache } from "../offline/useServiceCache";
 import {
   offlineServices,
   offlineChanges,
+  onOfflineRemoval,
   verifyService,
   type SavedService,
   type SavedPractice,
@@ -271,6 +273,13 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   const playbackEnabled = tracksEnabled;
   const savedAudio = useSavedAudio(user.id, tracksEnabled);
   const [practiceVersion, refreshPractice] = useState(0);
+  useEffect(
+    () =>
+      onOfflineRemoval((row) => {
+        if (row.kind === "charts" && row.song) refreshPractice((n) => n + 1);
+      }),
+    [],
+  );
   const practiceSaved =
     !!practice &&
     savedPractice?.some(({ song }) =>
@@ -374,11 +383,16 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     }
     let pending = songCache.current.get(id);
     if (!pending) {
-      pending = readChart<Song>(`/songs/${id}`).catch((error) => {
-        if (unavailable(error)) reportOffline();
-        songCache.current.delete(id);
-        throw error;
-      });
+      pending = readChart<Song>(`/songs/${id}`)
+        .then((song) => {
+          audioCache.registerSong(user.id, song);
+          return song;
+        })
+        .catch((error) => {
+          if (unavailable(error)) reportOffline();
+          songCache.current.delete(id);
+          throw error;
+        });
       songCache.current.set(id, pending);
     }
     return pending;
@@ -542,6 +556,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         saved?.song ??
         (await readChart<Song>(`/songs/${id}`));
       if (epoch !== requestEpoch.current) return;
+      audioCache.registerSong(user.id, detail);
       const arr = practiceArrangement(
         detail.arrangements,
         requestedArrangement ??

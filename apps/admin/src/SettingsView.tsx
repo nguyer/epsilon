@@ -25,6 +25,7 @@ const sections = {
   pedals: { label: "Foot pedals", icon: "pedal" },
   offline: { label: "Offline cache", icon: "download" },
   profile: { label: "Profile", icon: "user" },
+  storage: { label: "Storage", icon: "storage" },
   connections: { label: "Connected applications", icon: "link" },
   security: { label: "Security", icon: "lock" },
   password: { label: "Password", icon: "lock" },

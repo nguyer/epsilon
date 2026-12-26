@@ -1,5 +1,7 @@
 import { t as tr } from "../i18n";
+import type { AudioGroup } from "./groups";
 export type SavedAudio = {
+  group?: AudioGroup;
   key: string;
   user: string;
   id: string;
@@ -17,6 +19,7 @@ export interface AudioStore {
   blockKeys(file: string): Promise<Set<string>>;
   putBatch(batch: Block[], file: SavedAudio): Promise<boolean>;
   markDownloaded(key: string): Promise<boolean>;
+  rememberGroups?(user: string, groups: Map<string, AudioGroup>): Promise<void>;
   files(user: string): Promise<SavedAudio[]>;
   clear(user: string, resourceIds?: readonly string[]): Promise<void>;
 }
@@ -133,6 +136,7 @@ export class DeviceAudioStore implements AudioStore {
               if (--remaining === 0)
                 files.put({
                   ...file,
+                  group: file.group ?? previous?.group,
                   downloaded: previous ? previous.downloaded : false,
                   savedBlocks,
                   savedBytes,
@@ -172,6 +176,24 @@ export class DeviceAudioStore implements AudioStore {
     } catch {
       return false;
     }
+  }
+  async rememberGroups(user: string, groups: Map<string, AudioGroup>) {
+    const db = await this.open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("files", "readwrite");
+      const request = tx.objectStore("files").index("user").openCursor(user);
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const file: SavedAudio = cursor.value;
+        const group = groups.get(file.id);
+        if (group && JSON.stringify(group) !== JSON.stringify(file.group))
+          cursor.update({ ...file, group });
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
   }
   async files(user: string) {
     try {

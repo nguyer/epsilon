@@ -1,3 +1,4 @@
+import { onOfflineRemoval } from "../offline/store";
 import type { SavedAudio } from "../audio/device-store";
 import { useConfirmation } from "../Confirmation";
 import {
@@ -31,6 +32,15 @@ export function useTrackDownloads(
   const user = useCurrentUser();
   const controller = useRef<AbortController | null>(null);
   const [job, setJob] = useState<Resource[]>([]);
+  const removedPads = useRef(new Set<string>());
+  useEffect(
+    () =>
+      onOfflineRemoval((row) => {
+        if (row.kind === "pads")
+          for (const id of row.resourceIds) removedPads.current.add(id);
+      }),
+    [],
+  );
   const attemptedPads = useRef(new Set<string>());
   const padKey = ({ id, bytes }: Resource) => id + ":" + bytes;
   const [busy, setBusy] = useState(false),
@@ -54,7 +64,11 @@ export function useTrackDownloads(
       (!clear && !enabled)
     )
       return;
-    if (!clear) for (const pad of pads) attemptedPads.current.add(padKey(pad));
+    if (!clear)
+      for (const pad of pads) {
+        removedPads.current.delete(pad.id);
+        attemptedPads.current.add(padKey(pad));
+      }
     setBusy(true);
     setError("");
     const abort = new AbortController();
@@ -124,7 +138,9 @@ export function useTrackDownloads(
     for (const key of attemptedPads.current)
       if (!wanted.has(key)) attemptedPads.current.delete(key);
     const needed = pendingPads.filter(
-      (pad) => !attemptedPads.current.has(padKey(pad)),
+      (pad) =>
+        !removedPads.current.has(pad.id) &&
+        !attemptedPads.current.has(padKey(pad)),
     );
     if (needed.length) void run([], [], false, needed, practiceChart);
   }, [enabled, busy, pendingPads, practiceChart]);

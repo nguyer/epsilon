@@ -22,6 +22,7 @@ import {
 } from "./settings-navigation";
 import { globalSettingsApp, openAppRoute, writeRoute } from "./routes";
 
+const StorageSettings = lazy(() => import("./offline/StorageSettings"));
 const ChartsSettings = lazy(async () => ({
   default: (await import("./musician/MusicianView")).StandaloneChartsSettings,
 }));
@@ -58,7 +59,7 @@ export function GlobalSettings({
             page === section &&
             page !== "charts" &&
             page !== "slides" &&
-            (!offline || page === "appearance"),
+            (!offline || page === "appearance" || page === "storage"),
         )
       : undefined;
   const selected =
@@ -168,6 +169,14 @@ export function GlobalSettings({
                   ...(canAccess(user, "charts") ? { charts: null } : {}),
                   ...(canAccess(user, "slides") ? { slides: null } : {}),
                   appearance: <AccountAppearanceSettings />,
+                  storage:
+                    app === "account" &&
+                    !nested &&
+                    (!small || current.detail) ? (
+                      <Suspense fallback={null}>
+                        <StorageSettings />
+                      </Suspense>
+                    ) : null,
                   ...(!offline
                     ? {
                         profile: <AccountProfile />,
