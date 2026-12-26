@@ -1,6 +1,7 @@
 import { t as tr } from "./i18n";
 import { ConfirmationProvider } from "./Confirmation";
 import { LanguageBoundary } from "./i18n";
+import { SettingsSlotContext, type SettingsSlot } from "./settings-navigation";
 import { GlobalSettings } from "./GlobalSettings";
 import { registerOfflineShell } from "./offline/shell";
 import { MediaLibrary } from "./MediaLibrary";
@@ -162,6 +163,7 @@ function HomeRoute() {
 function Application() {
   const [route, setRoute] = useState(() => location.pathname + location.search);
   const path = route.split("?")[0];
+  const [slot, setSlot] = useState<SettingsSlot | null>(null);
   const settingsOpen = !!globalSettingsApp(route);
   const [workspace, setWorkspace] = useState(() =>
     settingsOpen ? (history.state?.globalSettings?.workspace ?? "/") : route,
@@ -228,10 +230,20 @@ function Application() {
         <LanguageBoundary>
           {() => (
             <ConfirmationProvider key={workspacePath.split("/")[1]}>
-              <div className="global-settings-workspace" inert={settingsOpen}>
-                <Root path={workspacePath} route={workspace} editor={editor} />
-              </div>
-              <GlobalSettings route={route} />
+              <SettingsSlotContext.Provider value={slot}>
+                <div className="global-settings-workspace" inert={settingsOpen}>
+                  <Root
+                    path={workspacePath}
+                    route={workspace}
+                    editor={editor}
+                  />
+                </div>
+              </SettingsSlotContext.Provider>
+              <GlobalSettings
+                route={route}
+                workspace={workspacePath.split("/")[1]}
+                setSlot={setSlot}
+              />
             </ConfirmationProvider>
           )}
         </LanguageBoundary>

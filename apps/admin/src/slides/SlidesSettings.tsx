@@ -1,17 +1,27 @@
+import { useCurrentUser, useOfflineSession } from "../auth";
+import { hasAppGrant } from "../access";
+import { offlinePresentations } from "./offline-presentation";
+import "./appearance.css";
 import { t as tr } from "../i18n";
 import { AccentColorPicker } from "../AccentColorPicker";
-import type { useSlidesDisplayPreferences } from "../display-preferences";
+import { useSlidesDisplayPreferences } from "../display-preferences";
 import { AudioPartRouting } from "../AudioPartRouting";
-import type { KeepAwakeSetting } from "../useKeepAwake";
+import { type KeepAwakeSetting, useKeepAwake } from "../useKeepAwake";
 import { ClearCachedServicesButton } from "../offline/ClearCachedServicesButton";
 import { SettingsAppearance, SettingsView } from "../SettingsView";
-import type { useSettingsNavigation } from "../settings-navigation";
-import type { useOutputAutosave } from "./useOutputAutosave";
+import {
+  type SettingsPanelNavigation,
+  embeddedNavigation,
+  type SettingsSection,
+} from "../settings-navigation";
+import { useOutputAutosave } from "./useOutputAutosave";
 import { OutputSettings } from "./OutputSettings";
 import {
   defaultAccent,
   type Appearance,
-  type useWorkspaceTheme,
+  useWorkspaceTheme,
+  resolveTheme,
+  useAccountAppearance,
 } from "../appearance";
 
 export function SlidesSettings({
@@ -26,7 +36,7 @@ export function SlidesSettings({
   offline,
   clearCachedServices,
 }: {
-  navigation: ReturnType<typeof useSettingsNavigation>;
+  navigation: SettingsPanelNavigation;
   keepAwake: KeepAwakeSetting;
   appearance: Appearance;
   theme: ReturnType<typeof useWorkspaceTheme>;
@@ -41,6 +51,7 @@ export function SlidesSettings({
   return (
     <SettingsView
       app="slides"
+      embedded={navigation.embedded}
       open={navigation.open}
       page={navigation.page}
       detail={navigation.detail}
@@ -103,6 +114,30 @@ export function SlidesSettings({
           </div>
         ),
       }}
+    />
+  );
+}
+
+export function StandaloneSlidesSettings({ page }: { page: SettingsSection }) {
+  const user = useCurrentUser()!;
+  const offline = useOfflineSession();
+  const display = useSlidesDisplayPreferences(user.id, offline);
+  const theme = useWorkspaceTheme("slides");
+  const account = useAccountAppearance();
+  const keepAwake = useKeepAwake("slides", false);
+  const editor = useOutputAutosave(page === "outputs", offline);
+  return (
+    <SlidesSettings
+      navigation={embeddedNavigation(page)}
+      keepAwake={keepAwake}
+      display={display}
+      theme={theme}
+      appearance={resolveTheme(theme.mode, account.system, account.appearance)}
+      inheritedAccent={account.accentColor}
+      outputEditor={editor}
+      canEditOutputs={hasAppGrant(user, "plans") && !offline}
+      offline={offline}
+      clearCachedServices={() => offlinePresentations.clear(user.id)}
     />
   );
 }

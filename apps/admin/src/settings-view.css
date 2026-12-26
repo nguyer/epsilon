@@ -123,26 +123,15 @@
     display: flex;
     flex-direction: column;
     background: var(--surface);
-    transition: transform var(--settings-motion-duration) var(--panel-ease-out);
   }
   .app-settings-menu {
     flex: 1;
     border-inline-end: 0;
   }
-  .app-settings-detail {
-    transform: translateX(100%);
-  }
-  .app-settings-body[data-detail="true"] > .app-settings-menu-pane {
-    transform: translateX(-100%);
-  }
-  .app-settings-body[data-detail="true"] > .app-settings-detail {
-    transform: translateX(0);
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .app-settings-view,
-  .app-settings-view[data-open="true"],
-  .app-settings-body > :is(.app-settings-menu-pane, .app-settings-detail) {
+  .app-settings-view[data-open="true"] {
     transition: none;
   }
 }
@@ -166,4 +155,7 @@
 .usb-test-grid button.secondary {
   min-height: 44px;
   padding-inline: 4px;
+}
+.app-settings-content > .workspace-settings-panels {
+  padding: 0;
 }

@@ -40,23 +40,14 @@
   grid-template-columns: 0 minmax(0, 1fr);
 }
 .sidebar-levels {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   height: 100%;
   min-height: 0;
   clip-path: inset(-1px 0 0);
 }
-.sidebar-level-track {
-  display: flex;
-  width: 200%;
-  height: 100%;
-  transform: translateX(0);
-  transition: transform 260ms ease-in-out;
-}
-.sidebar-level-track.show-items {
-  transform: translateX(-50%);
-}
 .sidebar-level {
-  flex: 0 0 50%;
-  width: 50%;
+  grid-area: 1 / 1;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -184,11 +175,6 @@
     .slides-console
     .slides-layout.shared-slides-layout {
     grid-template-columns: 0 minmax(0, 1fr) 150px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sidebar-level-track {
-    transition: none;
   }
 }
 

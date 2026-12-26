@@ -69,7 +69,8 @@ export function useOutputAutosave(
     window.addEventListener("beforeunload", warn);
     return () => {
       window.removeEventListener("beforeunload", warn);
-      writer.current?.save.dispose();
+      const save = writer.current?.save;
+      if (save) void save.flush().finally(() => save.dispose());
     };
   }, []);
 

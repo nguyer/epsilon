@@ -5,7 +5,7 @@ import {
   readKeepAwake,
   type WakeState,
 } from "./screen-wake-lock";
-export function useKeepAwake(app: "charts" | "slides") {
+export function useKeepAwake(app: "charts" | "slides", active = true) {
   const key = `church.${app}.keepAwake`;
   const [enabled, setEnabled] = useState(() => {
     try {
@@ -29,7 +29,7 @@ export function useKeepAwake(app: "charts" | "slides") {
     return () => window.removeEventListener("storage", changed);
   }, [key]);
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || !active) {
       setState("idle");
       return;
     }
@@ -60,7 +60,7 @@ export function useKeepAwake(app: "charts" | "slides") {
       },
       setState,
     );
-  }, [enabled]);
+  }, [enabled, active]);
   return {
     enabled,
     change(value: boolean) {

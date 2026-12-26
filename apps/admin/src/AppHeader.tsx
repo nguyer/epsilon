@@ -21,7 +21,7 @@ export function AppBrand({
       app === "home"
         ? "εpsilon"
         : app === "account"
-          ? tr("My Account")
+          ? tr("Settings")
           : (entry?.name ?? tr("System settings"));
   return (
     <div className="app-brand">
@@ -32,8 +32,8 @@ export function AppBrand({
             app === "home"
               ? "bible"
               : app === "account"
-                ? "user"
-                : (entry?.icon ?? "settings")
+                ? "settings"
+                : (entry?.icon ?? "server")
           }
         />
         <span>{title ?? name}</span>

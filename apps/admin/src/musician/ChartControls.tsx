@@ -79,7 +79,8 @@ function useController() {
     (trigger: PedalTrigger, event?: KeyboardEvent) => boolean
   >(() => false);
   receive.current = (trigger, event) => {
-    if (globalSettingsApp(location.pathname)) return false;
+    if (globalSettingsApp(location.pathname) && !latest.current.learning)
+      return false;
     const current = latest.current;
     if (current.learning) {
       save(bindPedal(current.bindings, current.learning, trigger));
@@ -96,7 +97,7 @@ function useController() {
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (
-        globalSettingsApp(location.pathname) ||
+        (globalSettingsApp(location.pathname) && !latest.current.learning) ||
         event.defaultPrevented ||
         document.visibilityState !== "visible"
       )

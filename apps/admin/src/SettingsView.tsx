@@ -4,6 +4,7 @@ import {
   type WorkspaceThemeMode,
 } from "./appearance";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { AppBrand } from "./AppHeader";
 import { AppIcon } from "./AppIcon";
 import { t as tr } from "./i18n";
@@ -16,6 +17,8 @@ import {
 import "./settings-view.css";
 
 const sections = {
+  charts: { label: "Charts", icon: "book" },
+  slides: { label: "Slides", icon: "slides" },
   display: { label: "Display", icon: "display" },
   audio: { label: "Audio", icon: "audio" },
   outputs: { label: "Outputs", icon: "display" },
@@ -36,7 +39,9 @@ export function PanelToolbar({
   label,
   back,
   buttonRef,
+  globalToolbar = false,
 }: {
+  globalToolbar?: boolean;
   app: SettingsApp;
   title: string;
   label: string;
@@ -47,11 +52,13 @@ export function PanelToolbar({
     <header
       className={
         "app-settings-toolbar " +
-        (app === "charts"
-          ? "musician-top"
-          : app === "slides"
-            ? "slides-header"
-            : "global-settings-toolbar")
+        (globalToolbar
+          ? "global-settings-toolbar"
+          : app === "charts"
+            ? "musician-top"
+            : app === "slides"
+              ? "slides-header"
+              : "global-settings-toolbar")
       }
     >
       <AppBrand
@@ -80,6 +87,8 @@ export function SettingsView({
   page,
   detail,
   pages,
+  nested = false,
+  embedded,
   choose,
   back,
 }: {
@@ -87,27 +96,35 @@ export function SettingsView({
   open: boolean;
   page: SettingsSection;
   detail: boolean;
+  nested?: boolean;
+  embedded?: true | HTMLDivElement;
   pages: Partial<Record<SettingsSection, ReactNode>>;
   choose: (page: SettingsSection) => void;
   back: () => void;
 }) {
   const accountAppearance = useAccountAppearance();
-  const accountScope = app === "account" || app === "settings";
+  const accountScope = nested || app === "account" || app === "settings";
   const accent = accountScope ? accountAppearance.accentColor : null;
   const small = useSidebar()?.small ?? false;
   const showDetail = small && detail;
   const menuBack = useRef<HTMLButtonElement>(null);
   const detailBack = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (open)
+    if (open && !embedded)
       (showDetail ? detailBack.current : menuBack.current)?.focus({
         preventScroll: true,
       });
-  }, [open, showDetail]);
+  }, [open, showDetail, embedded]);
+  if (embedded)
+    return embedded === true ? (
+      <>{pages[page]}</>
+    ) : (
+      createPortal(pages[page], embedded)
+    );
   const title = tr(sections[page].label);
   const settingsTitle = tr(
-    app === "account"
-      ? "My Account"
+    nested && (app === "charts" || app === "slides")
+      ? sections[app].label
       : app === "settings"
         ? "System settings"
         : "Settings",
@@ -128,7 +145,7 @@ export function SettingsView({
         data-open={open}
         inert={!open}
       >
-        <div className="app-settings-body" data-detail={showDetail}>
+        <div className="app-settings-body">
           <div
             className="app-settings-menu-pane"
             inert={showDetail}
@@ -138,33 +155,42 @@ export function SettingsView({
               app={app}
               title={settingsTitle}
               label={
-                app === "charts"
-                  ? tr("Back to Charts")
-                  : app === "slides"
-                    ? tr("Back to Slides")
-                    : tr("Back")
+                nested
+                  ? tr("Back to settings")
+                  : app === "charts"
+                    ? tr("Back to Charts")
+                    : app === "slides"
+                      ? tr("Back to Slides")
+                      : tr("Back")
               }
               back={back}
+              globalToolbar={nested}
               buttonRef={menuBack}
             />
             <nav className="app-settings-menu" aria-label={settingsTitle}>
-              {settingsSections[app].map((id) => (
-                <button
-                  type="button"
-                  key={id}
-                  className="sidebar-entry"
-                  aria-current={!small && page === id ? "page" : undefined}
-                  onClick={() => choose(id)}
-                >
-                  <AppIcon name={sections[id].icon} />
-                  <span>{tr(sections[id].label)}</span>
-                  <AppIcon name="chevronRight" />
-                </button>
-              ))}
+              {settingsSections[app]
+                .filter((id) => id in pages)
+                .map((id) => (
+                  <button
+                    type="button"
+                    key={id}
+                    className="sidebar-entry"
+                    aria-current={!small && page === id ? "page" : undefined}
+                    onClick={() => choose(id)}
+                  >
+                    <AppIcon name={sections[id].icon} />
+                    <span>{tr(sections[id].label)}</span>
+                    <AppIcon name="chevronRight" />
+                  </button>
+                ))}
             </nav>
           </div>
           <section
-            className="app-settings-detail"
+            className={
+              small
+                ? "app-settings-detail page-slide-over"
+                : "app-settings-detail"
+            }
             aria-label={title}
             inert={small && !detail}
             aria-hidden={small && !detail}
@@ -175,6 +201,7 @@ export function SettingsView({
                 title={title}
                 label={tr("Back to settings")}
                 back={back}
+                globalToolbar={nested}
                 buttonRef={detailBack}
               />
             )}

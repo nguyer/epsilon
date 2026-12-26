@@ -74,8 +74,8 @@ export function AccountMenu({
           aria-disabled={busy}
           onClick={navigate}
         >
-          <AppIcon name="user" />
-          <span>{tr("My Account")}</span>
+          <AppIcon name="settings" />
+          <span>{tr("Settings")}</span>
         </a>
         <a
           className="menu-item"
@@ -98,7 +98,7 @@ export function AccountMenu({
             aria-disabled={settings["aria-disabled"] || busy}
             onClick={settings.href ? navigate : undefined}
           >
-            <AppIcon name="settings" />
+            <AppIcon name="server" />
             <span>{tr("System settings")}</span>
           </a>
         )}

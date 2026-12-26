@@ -133,7 +133,7 @@ export function openAppRoute(path: string, mode: "push" | "replace" = "push") {
           depth:
             app === previousApp
               ? mode === "push"
-                ? 2
+                ? (previous?.depth ?? 1) + 1
                 : (previous?.depth ?? 1)
               : 1,
         },

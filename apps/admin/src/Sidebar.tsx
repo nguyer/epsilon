@@ -1,3 +1,4 @@
+import "./page-slide-over.css";
 import { t as tr } from "./i18n";
 import {
   createContext,
@@ -199,22 +200,20 @@ export function SidebarLevels({
 }) {
   return (
     <div className="sidebar-levels">
-      <div className={`sidebar-level-track ${showItems ? "show-items" : ""}`}>
-        <section
-          className="sidebar-level"
-          inert={showItems}
-          aria-hidden={showItems}
-        >
-          {services}
-        </section>
-        <section
-          className="sidebar-level"
-          inert={!showItems}
-          aria-hidden={!showItems}
-        >
-          {items}
-        </section>
-      </div>
+      <section
+        className="sidebar-level"
+        inert={showItems}
+        aria-hidden={showItems}
+      >
+        {services}
+      </section>
+      <section
+        className="sidebar-level page-slide-over"
+        inert={!showItems}
+        aria-hidden={!showItems}
+      >
+        {items}
+      </section>
     </div>
   );
 }

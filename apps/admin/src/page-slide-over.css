@@ -1,0 +1,15 @@
+/* Keep the parent page stationary while its child covers it. */
+.page-slide-over {
+  background: var(--surface);
+  transform: translateX(0);
+  transition: transform 260ms
+    var(--panel-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+.page-slide-over[inert] {
+  transform: translateX(100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-slide-over {
+    transition: none;
+  }
+}

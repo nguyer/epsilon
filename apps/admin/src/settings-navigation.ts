@@ -1,16 +1,58 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { routeId, writeRoute } from "./routes";
 
 export const settingsSections = {
   charts: ["display", "audio", "pedals", "offline"],
   slides: ["display", "audio", "outputs", "offline"],
-  account: ["profile", "password", "appearance", "preferences", "connections"],
+  account: [
+    "profile",
+    "password",
+    "appearance",
+    "preferences",
+    "charts",
+    "slides",
+    "connections",
+  ],
   settings: ["appearance", "data-management", "language-location", "security"],
 } as const;
 export type SettingsApp = keyof typeof settingsSections;
 export type SettingsSection = (typeof settingsSections)[SettingsApp][number];
 
-type WorkspaceSettingsApp = "charts" | "slides";
+export type WorkspaceSettingsApp = "charts" | "slides";
+
+export type SettingsSlot = {
+  app: WorkspaceSettingsApp;
+  page: SettingsSection;
+  target: HTMLDivElement;
+};
+export const SettingsSlotContext = createContext<SettingsSlot | null>(null);
+export type SettingsPanelNavigation = {
+  open: boolean;
+  page: SettingsSection;
+  detail: boolean;
+  choose: (page: SettingsSection) => void;
+  back: () => void;
+  embedded?: true | HTMLDivElement;
+};
+export function embeddedNavigation(
+  page: SettingsSection,
+  embedded: true | HTMLDivElement = true,
+): SettingsPanelNavigation {
+  return {
+    open: true,
+    page,
+    detail: true,
+    embedded,
+    choose: () => {},
+    back: () => {},
+  };
+}
 
 type Depth = 0 | 1 | 2;
 type RouteValues = Record<string, string | number | null | undefined>;
@@ -62,7 +104,6 @@ function settingsEntry(
 export function useSettingsNavigation(
   app: WorkspaceSettingsApp,
   small: boolean,
-  restoreFocus: () => void,
 ) {
   const [view, setView] = useState(() => ({
     open: atSettings(app),
@@ -74,8 +115,9 @@ export function useSettingsNavigation(
   const lastDepth = useRef<Depth>(entryDepth(app));
   const freshContext = useRef(false);
   const busy = useRef(false);
-  const controls = useRef({ small, restoreFocus });
-  controls.current = { small, restoreFocus };
+  const controls = useRef({ small });
+  controls.current = { small };
+  const slot = useContext(SettingsSlotContext);
 
   useLayoutEffect(() => {
     if (atSettings(app) && !entryDepth(app)) {
@@ -145,20 +187,13 @@ export function useSettingsNavigation(
         page: section ?? (open && !previous.open ? "display" : previous.page),
         detail: depth === 2,
       }));
-      if (!open && previousDepth) controls.current.restoreFocus();
     }
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
   }, [app]);
 
   return {
-    ...view,
-    show(values: RouteValues) {
-      freshContext.current = false;
-      settingsEntry(app, values, 1, "push");
-      lastDepth.current = 1;
-      setView({ open: true, page: "display", detail: false });
-    },
+    ...(slot?.app === app ? embeddedNavigation(slot.page, slot.target) : view),
     choose(page: SettingsSection) {
       const detail = controls.current.small;
       const depth = detail || lastDepth.current === 2 ? 2 : 1;
@@ -185,6 +220,7 @@ export function useSettingsNavigation(
     },
     clearChart() {
       freshContext.current = true;
+      if (slot?.app === app) return;
       settingsEntry(
         app,
         { section: sectionFromRoute(app) },

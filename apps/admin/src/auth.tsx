@@ -473,7 +473,9 @@ export function AuthGate({
               data-custom-accent={customAccent ? "true" : undefined}
               style={accentStyle(customAccent)}
             >
-              {offline && !supportsOfflineRoute("/" + path) ? (
+              {offline &&
+              path !== "account" &&
+              !supportsOfflineRoute("/" + path) ? (
                 <main className="content">
                   <h1>{tr("Epsilon is offline")}</h1>
                   <p>

@@ -33,7 +33,7 @@ function setDocumentLanguage() {
     charts: "Charts",
     people: "People",
     settings: "System settings",
-    account: "My Account",
+    account: "Settings",
   };
   const title = titleKeys[location.pathname.split("/")[1]];
   document.title = title

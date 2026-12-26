@@ -426,16 +426,9 @@ export function SlidesApp({
   const updateThemes = (next: ThemeCatalog) =>
     setThemeCatalog((previous) => mergeThemeCatalog(previous, next));
   const sidebar = useSidebar();
-  const settingsTrigger = useRef<HTMLButtonElement>(null);
+
   const themesTrigger = useRef<HTMLButtonElement>(null);
-  const settingsNav = useSettingsNavigation(
-    "slides",
-    sidebar?.small ?? false,
-    () =>
-      requestAnimationFrame(() =>
-        settingsTrigger.current?.focus({ preventScroll: true }),
-      ),
-  );
+  const settingsNav = useSettingsNavigation("slides", sidebar?.small ?? false);
   const outputs = room?.outputs ?? defaultOutputs;
   const settings = settingsNav.open;
   const outputEditor = useOutputAutosave(
@@ -725,7 +718,7 @@ export function SlidesApp({
     slide: Math.max(0, Math.min(preview, Math.max(0, slides.length - 1))),
   };
   useEffect(() => {
-    if (themes || settings) return;
+    if (themes || settings || globalSettingsApp(location.pathname)) return;
     // Do not rewrite the bookmark until its subscribed room has arrived.
     if (serviceId && (!room || room.service.id !== serviceId)) return;
     writeRoute(controllerPath, controllerSelection);
@@ -1534,21 +1527,6 @@ export function SlidesApp({
               onClick={() => void openThemes()}
             >
               <AppIcon name="palette" />
-            </button>
-            <button
-              className="secondary toolbar-icon-button"
-              aria-label={tr("Settings")}
-              title={tr("Settings")}
-              ref={settingsTrigger}
-              onClick={async () => {
-                if (!(await leaveDraft())) return;
-                settingsNav.show({
-                  service: serviceId,
-                  ...controllerSelection,
-                });
-              }}
-            >
-              <AppIcon name="settings" />
             </button>
           </AccountToolbar>
         </header>

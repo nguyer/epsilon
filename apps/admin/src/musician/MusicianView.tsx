@@ -91,7 +91,12 @@ import { MusicPage } from "./MusicPage";
 import { chartIdentity } from "./annotations";
 import "./musician.css";
 import { SettingsView, SettingsAppearance } from "../SettingsView";
-import { useSettingsNavigation } from "../settings-navigation";
+import {
+  useSettingsNavigation,
+  embeddedNavigation,
+  type SettingsPanelNavigation,
+  type SettingsSection,
+} from "../settings-navigation";
 import { routeId, writeChartRoute } from "../routes";
 function assignedSongs(items: ServiceDetail["items"]) {
   return items.filter(
@@ -119,7 +124,7 @@ export function MusicianView(props: { exit: () => void }) {
 function MusicianWorkspace({ exit }: { exit: () => void }) {
   const user = useCurrentUser()!,
     offline = useOfflineSession();
-  const display = useChartDisplayPreferences(user.id, offline);
+
   const [snapshot, setSnapshot] = useState<SavedService | null>(null);
   const snapshotRef = useRef<SavedService | null>(null);
   const [downloads, setDownloads] = useState<SavedService[]>([]);
@@ -151,7 +156,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       offlineChanges.removeEventListener("change", refresh);
     };
   }, [user.id]);
-  const keepAwake = useKeepAwake("charts");
+
   const capoSaves = useRef<Promise<unknown>>(Promise.resolve());
   const [capos, setCapos] = useState<Record<string, number>>({});
   const [annotations, setAnnotations] = useState<AnnotationOptions>({
@@ -165,25 +170,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   });
   const [annotationActions, setAnnotationActions] =
     useState<HTMLDivElement | null>(null);
-  const [tracksEnabled, setTracksEnabled] = useBrowserBoolean(
-    chartsTracksKey,
-    true,
-  );
-  const theme = useWorkspaceTheme("charts");
-  const accountAppearance = useAccountAppearance();
-  const appearance = resolveTheme(
-    theme.mode,
-    accountAppearance.system,
-    accountAppearance.appearance,
-  );
-  const inheritAccent = theme.mode === "epsilon";
-  const accent = inheritAccent
-    ? accountAppearance.accentColor
-    : display.accentColor;
-  const [lyricsOnly, setLyricsOnly] = useBrowserBoolean(
-    chartsLyricsOnlyKey,
-    false,
-  );
+  const preferencesView = useChartSettings(user.id, offline);
+  const { display, tracksEnabled, appearance, accent, lyricsOnly } =
+    preferencesView;
   const transition = useMemo(() => new ReaderMotion(), []);
   useEffect(() => () => transition.cancel(), [transition]);
   const [services, setServices] = useState<ServicePlan[]>([]),
@@ -219,7 +208,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         !!routeId("charts") ||
         !!new URLSearchParams(location.search).get("service"),
     );
-  const settingsTrigger = useRef<HTMLButtonElement>(null);
+
   const [documentChoices, setDocumentChoices] = useState<
     Record<string, string | null>
   >({});
@@ -264,22 +253,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         : undefined,
     page: currentPage.current.page,
   });
-  const settingsNav = useSettingsNavigation(
-    "charts",
-    sidebar?.small ?? false,
-    () =>
-      requestAnimationFrame(() =>
-        settingsTrigger.current?.focus({ preventScroll: true }),
-      ),
-  );
+  const settingsNav = useSettingsNavigation("charts", sidebar?.small ?? false);
   const settings = settingsNav.open;
-  function openSettings() {
-    settingsNav.show({
-      service: plan?.id,
-      song: practice?.song.id,
-      ...routeSelection(),
-    });
-  }
   const playback = useMemo(() => new ChartsPlayback(), []);
   const previousTrack = useSyncExternalStore(
     playback.subscribe,
@@ -1069,18 +1044,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               />
             </>
           }
-        >
-          <button
-            type="button"
-            className="secondary toolbar-icon-button"
-            aria-label={tr("Settings")}
-            title={tr("Settings")}
-            ref={settingsTrigger}
-            onClick={openSettings}
-          >
-            <AppIcon name="settings" />
-          </button>
-        </AccountToolbar>
+        />
       </header>
       <div className="charts-layout" inert={settings} aria-hidden={settings}>
         <Sidebar>
@@ -1397,145 +1361,243 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           )}
         </div>
       </div>
-      <SettingsView
-        app="charts"
-        open={settings}
-        page={settingsNav.page}
-        detail={settingsNav.detail}
-        choose={settingsNav.choose}
-        back={settingsNav.back}
-        pages={{
-          display: (
-            <div className="app-settings-group">
-              <SettingsAppearance
-                value={theme.mode}
-                change={theme.change}
-                followEpsilon
-              />
-              <label className="app-setting-check">
-                <input
-                  type="checkbox"
-                  checked={keepAwake.enabled}
-                  onChange={(event) => keepAwake.change(event.target.checked)}
-                />
-                {tr("Keep screen awake")}
-              </label>
-              {keepAwake.message && <p role="status">{keepAwake.message}</p>}
-              <label className="app-setting-check">
-                <input
-                  type="checkbox"
-                  checked={!lyricsOnly}
-                  onChange={(event) => setLyricsOnly(!event.target.checked)}
-                />
-                {tr("Show chords")}
-              </label>
-              <label className="app-setting-check">
-                <input
-                  type="checkbox"
-                  checked={display.showAlbumArt}
-                  disabled={display.disabled}
-                  onChange={(event) =>
-                    void display.change({ showAlbumArt: event.target.checked })
-                  }
-                />
-                {tr("Show album art")}
-              </label>
-              <AccentColorPicker
-                color={accent}
-                defaultColor={defaultAccent(appearance)}
-                disabled={display.disabled || inheritAccent}
-                change={(accentColor) => display.change({ accentColor })}
-              />
-              <label className="app-setting-check">
-                <input
-                  type="checkbox"
-                  checked={display.chordsUseAccentColor}
-                  disabled={display.disabled}
-                  onChange={(event) =>
-                    void display.change({
-                      chordsUseAccentColor: event.target.checked,
-                    })
-                  }
-                />
-                {tr("Chords use accent color")}
-              </label>
-              {!theme.saved && (
-                <p role="status">
-                  {tr(
-                    "Applied for this session. This browser could not save your preference.",
-                  )}
-                </p>
-              )}
-              {display.error && (
-                <p className="error" role="alert">
-                  {display.error}
-                </p>
-              )}
-            </div>
-          ),
-          audio: (
-            <>
-              <div className="app-settings-group">
-                <label className="app-setting-check">
-                  <input
-                    type="checkbox"
-                    checked={tracksEnabled}
-                    onChange={(event) => {
-                      setTracksEnabled(event.target.checked);
-                      setPreparedItem(null);
-                      setNextStatus("");
-                    }}
-                  />
-                  {tr("Enable tracks")}
-                </label>
-                {nextStatus && <p className="muted">{nextStatus}</p>}
-              </div>
-              {tracksEnabled && !offline && !snapshot && <AudioPartRouting />}
-            </>
-          ),
-          pedals: (
-            <PedalControls
-              visible={settings && (!sidebar?.small || settingsNav.detail)}
-            />
-          ),
-          offline: (
-            <>
-              <OfflineServiceSettings
-                cleared={async () => {
-                  const saved = snapshotRef.current;
-                  if (
-                    !saved ||
-                    (await offlineServices.get(
-                      user.id,
-                      saved.service.id,
-                      false,
-                    ))
-                  )
-                    return;
-                  snapshotRef.current = null;
-                  setSnapshot(null);
-                  setPlan(null);
-                  setSong(null);
-                  setNeighbors({});
-                  setSidebarItems(false);
-                  settingsNav.clearChart();
-                }}
-              />
-              <AudioDownloadSettings timing={trackDownloads.timing} />
-              <p className="muted">
-                {tr("Charts build {v0}", {
-                  v0: import.meta.env.DEV
-                    ? tr("Development build")
-                    : new URL(import.meta.url).pathname
-                        .split("/")
-                        .at(-1)
-                        ?.replace(/^MusicianView-|\.js$/g, ""),
-                })}
-              </p>
-            </>
-          ),
+      <ChartSettingsPanels
+        navigation={settingsNav}
+        view={preferencesView}
+        offline={cacheOnly}
+        nextStatus={nextStatus}
+        timing={trackDownloads.timing}
+        onTracksChange={() => {
+          setPreparedItem(null);
+          setNextStatus("");
+        }}
+        cleared={async () => {
+          const saved = snapshotRef.current;
+          if (
+            !saved ||
+            (await offlineServices.get(user.id, saved.service.id, false))
+          )
+            return;
+          snapshotRef.current = null;
+          setSnapshot(null);
+          setPlan(null);
+          setSong(null);
+          setNeighbors({});
+          setSidebarItems(false);
+          settingsNav.clearChart();
         }}
       />
     </div>
+  );
+}
+
+function useChartSettings(userId: string, offline: boolean, active = true) {
+  const display = useChartDisplayPreferences(userId, offline);
+  const keepAwake = useKeepAwake("charts", active);
+  const [tracksEnabled, setTracksEnabled] = useBrowserBoolean(
+    chartsTracksKey,
+    true,
+  );
+  const theme = useWorkspaceTheme("charts");
+  const accountAppearance = useAccountAppearance();
+  const appearance = resolveTheme(
+    theme.mode,
+    accountAppearance.system,
+    accountAppearance.appearance,
+  );
+  const inheritAccent = theme.mode === "epsilon";
+  const accent = inheritAccent
+    ? accountAppearance.accentColor
+    : display.accentColor;
+  const [lyricsOnly, setLyricsOnly] = useBrowserBoolean(
+    chartsLyricsOnlyKey,
+    false,
+  );
+
+  return {
+    display,
+    keepAwake,
+    tracksEnabled,
+    setTracksEnabled,
+    theme,
+    appearance,
+    inheritAccent,
+    accent,
+    lyricsOnly,
+    setLyricsOnly,
+  };
+}
+
+export function StandaloneChartsSettings({ page }: { page: SettingsSection }) {
+  const user = useCurrentUser()!;
+  const offline = useOfflineSession();
+  const view = useChartSettings(user.id, offline, false);
+  const panels = (
+    <ChartSettingsPanels
+      navigation={embeddedNavigation(page)}
+      view={view}
+      offline={offline}
+      cleared={async () => {}}
+    />
+  );
+  return page === "pedals" ? (
+    <ChartControlsProvider>{panels}</ChartControlsProvider>
+  ) : (
+    panels
+  );
+}
+
+function ChartSettingsPanels({
+  navigation: settingsNav,
+  view,
+  offline,
+  nextStatus,
+  timing,
+  cleared,
+  onTracksChange,
+}: {
+  navigation: SettingsPanelNavigation;
+  view: ReturnType<typeof useChartSettings>;
+  offline: boolean;
+  nextStatus?: string;
+  timing?: import("../audio/range-cache").AudioDownloadTiming;
+  cleared: () => Promise<void>;
+  onTracksChange?: () => void;
+}) {
+  const sidebar = useSidebar();
+  const {
+    display,
+    keepAwake,
+    tracksEnabled,
+    setTracksEnabled,
+    theme,
+    appearance,
+    inheritAccent,
+    accent,
+    lyricsOnly,
+    setLyricsOnly,
+  } = view;
+  return (
+    <SettingsView
+      app="charts"
+      embedded={settingsNav.embedded}
+      open={settingsNav.open}
+      page={settingsNav.page}
+      detail={settingsNav.detail}
+      choose={settingsNav.choose}
+      back={settingsNav.back}
+      pages={{
+        display: (
+          <div className="app-settings-group">
+            <SettingsAppearance
+              value={theme.mode}
+              change={theme.change}
+              followEpsilon
+            />
+            <label className="app-setting-check">
+              <input
+                type="checkbox"
+                checked={keepAwake.enabled}
+                onChange={(event) => keepAwake.change(event.target.checked)}
+              />
+              {tr("Keep screen awake")}
+            </label>
+            {keepAwake.message && <p role="status">{keepAwake.message}</p>}
+            <label className="app-setting-check">
+              <input
+                type="checkbox"
+                checked={!lyricsOnly}
+                onChange={(event) => setLyricsOnly(!event.target.checked)}
+              />
+              {tr("Show chords")}
+            </label>
+            <label className="app-setting-check">
+              <input
+                type="checkbox"
+                checked={display.showAlbumArt}
+                disabled={display.disabled}
+                onChange={(event) =>
+                  void display.change({ showAlbumArt: event.target.checked })
+                }
+              />
+              {tr("Show album art")}
+            </label>
+            <AccentColorPicker
+              color={accent}
+              defaultColor={defaultAccent(appearance)}
+              disabled={display.disabled || inheritAccent}
+              change={(accentColor) => display.change({ accentColor })}
+            />
+            <label className="app-setting-check">
+              <input
+                type="checkbox"
+                checked={display.chordsUseAccentColor}
+                disabled={display.disabled}
+                onChange={(event) =>
+                  void display.change({
+                    chordsUseAccentColor: event.target.checked,
+                  })
+                }
+              />
+              {tr("Chords use accent color")}
+            </label>
+            {!theme.saved && (
+              <p role="status">
+                {tr(
+                  "Applied for this session. This browser could not save your preference.",
+                )}
+              </p>
+            )}
+            {display.error && (
+              <p className="error" role="alert">
+                {display.error}
+              </p>
+            )}
+          </div>
+        ),
+        audio: (
+          <>
+            <div className="app-settings-group">
+              <label className="app-setting-check">
+                <input
+                  type="checkbox"
+                  checked={tracksEnabled}
+                  onChange={(event) => {
+                    setTracksEnabled(event.target.checked);
+                    onTracksChange?.();
+                  }}
+                />
+                {tr("Enable tracks")}
+              </label>
+              {nextStatus && <p className="muted">{nextStatus}</p>}
+            </div>
+            {tracksEnabled && !offline && <AudioPartRouting />}
+          </>
+        ),
+        pedals: (
+          <PedalControls
+            visible={
+              settingsNav.open && (!sidebar?.small || settingsNav.detail)
+            }
+          />
+        ),
+        offline: (
+          <>
+            <OfflineServiceSettings cleared={cleared} />
+            <AudioDownloadSettings timing={timing} />
+            <p className="muted">
+              {tr("Charts build {v0}", {
+                v0: import.meta.env.DEV
+                  ? tr("Development build")
+                  : new URL(import.meta.url).pathname
+                      .split("/")
+                      .at(-1)
+                      ?.replace(/^MusicianView-|\.js$/g, ""),
+              })}
+            </p>
+          </>
+        ),
+      }}
+    />
   );
 }

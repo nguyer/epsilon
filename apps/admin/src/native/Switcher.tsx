@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { useEffect, useState, useRef } from "react";
 import { translate } from "@church/i18n";
 import { AppIcon } from "../AppIcon";
+import "../page-slide-over.css";
 import "./switcher.css";
 import { NativeAccountToolbar } from "./NativeAccountToolbar";
 
@@ -87,11 +88,7 @@ function Switcher({ model }: { model: State }) {
     </p>
   );
   return (
-    <div
-      className="platform-app picker"
-      data-appearance={theme}
-      data-adding={adding}
-    >
+    <div className="platform-app picker" data-appearance={theme}>
       <div className="picker-screen" inert={adding}>
         <NativeAccountToolbar
           title={listTitle}
@@ -150,7 +147,7 @@ function Switcher({ model }: { model: State }) {
           {!adding && warning}
         </section>
       </div>
-      <div className="picker-screen" inert={!adding}>
+      <div className="picker-screen page-slide-over" inert={!adding}>
         <NativeAccountToolbar
           title={tr("Add account")}
           label={tr("Back")}

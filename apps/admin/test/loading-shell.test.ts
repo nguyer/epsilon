@@ -40,6 +40,7 @@ function boot(
 test("app titles are set before loading JavaScript application modules", () => {
   for (const name of ["Plans", "Slides", "Media", "Songs", "Charts", "People"])
     assert.equal(boot("/" + name.toLowerCase()).title, `${name} · Epsilon`);
+  assert.equal(boot("/account").title, "Settings · Epsilon");
   assert.equal(boot("/settings").title, "System settings · Epsilon");
   assert.equal(boot("/").title, "Epsilon");
 });
