@@ -1,4 +1,5 @@
 <resources>
+    <string name="audio_playback">Audio playback</string>
     <string name="app_name" translatable="false">Epsilon</string>
     <string name="wordmark" translatable="false">εpsilon</string>
     <string name="server">Connect to your church’s Epsilon server</string>

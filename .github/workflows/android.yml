@@ -3,6 +3,7 @@ on:
   push:
     paths: &android-paths
       - "apps/android/**"
+      - "apps/native-audio/**"
       - "apps/admin/src/platform/**"
       - "apps/admin/src/native/**"
       - "apps/admin/build-switcher.mjs"
@@ -28,6 +29,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Test shared audio mixer
+        working-directory: apps/native-audio
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror src/mixer.c test.c -lm -o "$RUNNER_TEMP/mixer"
+          "$RUNNER_TEMP/mixer"
+          cc -std=c11 -Wall -Wextra -Werror src/stream.c stream-test.c -lm -pthread -o "$RUNNER_TEMP/stream"
+          "$RUNNER_TEMP/stream"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:

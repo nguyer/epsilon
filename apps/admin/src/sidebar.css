@@ -564,9 +564,6 @@
   .responsive-shell .platform-app header .account-toolbar {
     gap: 4px;
   }
-  .responsive-shell .account-toolbar .pedal-status {
-    font-size: 0;
-  }
 }
 
 /* Charts drawers never change the reader viewport or its pagination. */

@@ -1,28 +1,69 @@
 import { useEffect, useRef, useState } from "react";
 import { t as tr } from "../i18n";
 import type { AudioBridge } from "../platform";
+import { previewWavMix } from "../audio/usb-preview";
+import type { RehearsalEngine } from "../audio/engine";
 import { z } from "zod";
 
 const outputs = z.array(
   z.object({
     id: z.string(),
+    preview: z.boolean().optional(),
     name: z.string(),
     channels: z.number().int().min(0).max(32),
     rate: z.number().int().nonnegative(),
   }),
 );
+function testReport(value: unknown) {
+  const result = z
+    .object({
+      peaks: z.array(z.number().min(0).max(1)).min(1).max(32),
+      volume: z.number().min(0).max(1),
+    })
+    .safeParse(value);
+  if (!result.success) return;
+  const { peaks, volume } = result.data;
+  const levels = peaks
+    .map(
+      (peak, i) =>
+        i +
+        1 +
+        " · " +
+        (peak > 0 ? Math.round(20 * Math.log10(peak)) : "−∞") +
+        " dBFS",
+    )
+    .join(" / ");
+  return tr("Mix peaks by output: {v0} · System volume: {v1}%", {
+    v0: levels,
+    v1: Math.round(volume * 100),
+  });
+}
+
 type Device = z.infer<typeof outputs>[number];
 
-export function AudioDiagnostics({ bridge }: { bridge: AudioBridge }) {
+export function AudioDiagnostics({
+  bridge,
+  preview,
+}: {
+  bridge: AudioBridge;
+  preview?: () => RehearsalEngine;
+}) {
   const [devices, setDevices] = useState<Device[]>();
   const [error, setError] = useState(false);
   const [test, setTest] = useState<{
     id: string;
     channel: number;
+    report?: string;
     state: "busy" | "failed" | "done";
   }>();
+  const controller = useRef<{
+    request: AbortController;
+    device: Device;
+  } | null>(null);
   const version = useRef(0);
   function stop() {
+    controller.current?.request.abort();
+    controller.current = null;
     version.current++;
     setTest(undefined);
     void bridge.postMessage({ action: "stop" }).catch(() => {});
@@ -38,6 +79,17 @@ export function AudioDiagnostics({ bridge }: { bridge: AudioBridge }) {
           await bridge.postMessage({ action: "list" }),
         );
         if (closed) return;
+        const active = controller.current?.device;
+        if (
+          active &&
+          !next.some(
+            (d) =>
+              d.id === active.id &&
+              d.channels === active.channels &&
+              d.rate === active.rate,
+          )
+        )
+          stop();
         setError(false);
         setDevices((prev) =>
           JSON.stringify(prev) === JSON.stringify(next) ? prev : next,
@@ -69,11 +121,45 @@ export function AudioDiagnostics({ bridge }: { bridge: AudioBridge }) {
     const current = ++version.current;
     setTest({ id, channel, state: "busy" });
     try {
-      await bridge.postMessage({ action: "test", device: id, channel });
-      if (current === version.current) setTest({ id, channel, state: "done" });
+      const result = await bridge.postMessage({
+        action: "test",
+        device: id,
+        channel,
+      });
+      if (current === version.current)
+        setTest({ id, channel, state: "done", report: testReport(result) });
     } catch {
       if (current === version.current)
         setTest({ id, channel, state: "failed" });
+    }
+  }
+  async function playPreview(device: Device) {
+    if (!preview) return;
+    const current = ++version.current;
+    const request = new AbortController();
+    controller.current = { request, device };
+    setTest({ id: device.id, channel: 0, state: "busy" });
+    try {
+      const result = await previewWavMix(
+        bridge,
+        device,
+        preview(),
+        request.signal,
+      );
+      if (current === version.current) {
+        controller.current = null;
+        const report = testReport(result);
+        setTest(
+          report
+            ? { id: device.id, channel: 0, state: "done", report }
+            : undefined,
+        );
+      }
+    } catch {
+      if (current === version.current) {
+        stop();
+        setTest({ id: device.id, channel: 0, state: "failed" });
+      }
     }
   }
   const busy = test?.state === "busy";
@@ -127,17 +213,42 @@ export function AudioDiagnostics({ bridge }: { bridge: AudioBridge }) {
                         );
                       })}
                     </div>
+                    {preview && d.preview && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={
+                          busy && (test.id !== d.id || test.channel !== 0)
+                        }
+                        onClick={() => (busy ? stop() : void playPreview(d))}
+                      >
+                        {busy && test.id === d.id && test.channel === 0
+                          ? tr("Stop")
+                          : tr("Preview WAV mix from playhead (3 s)")}
+                      </button>
+                    )}
                     <p role="status">
                       {test?.id === d.id &&
-                        (test.state === "failed"
-                          ? tr(
-                              "Could not route the test tone to this USB output.",
-                            )
-                          : busy
-                            ? tr("Testing output {v0}…", { v0: test.channel })
-                            : tr("Last test · Output {v0}", {
-                                v0: test.channel,
-                              }))}
+                        (test.channel === 0
+                          ? test.state === "done"
+                            ? null
+                            : busy
+                              ? tr("Previewing WAV mix…")
+                              : tr(
+                                  "Pause playback and check the WAV mix, volume and USB routes.",
+                                )
+                          : test.state === "failed"
+                            ? tr(
+                                "Could not route the test tone to this USB output.",
+                              )
+                            : busy
+                              ? tr("Testing output {v0}…", { v0: test.channel })
+                              : tr("Last test · Output {v0}", {
+                                  v0: test.channel,
+                                }))}
+                      {test?.id === d.id && test.report && (
+                        <span style={{ display: "block" }}>{test.report}</span>
+                      )}
                     </p>
                   </>
                 ) : (

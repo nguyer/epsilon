@@ -9,6 +9,7 @@
     <meta name="theme-color" content="#101211" />
     <meta name="application-name" content="Epsilon" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="apple-mobile-web-app-title" content="Epsilon" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icons/epsilon.svg" />
@@ -24,6 +25,11 @@
     <title>Epsilon</title>
     <script>
       (() => {
+        // Keep the installed iOS app below the status bar, including fixed toolbars.
+        if (navigator.standalone) {
+          document.querySelector('meta[name="viewport"]').content =
+            "width=device-width,initial-scale=1,viewport-fit=contain";
+        }
         const app = location.pathname.split("/")[1];
         const names = {
           plans: "Plans",

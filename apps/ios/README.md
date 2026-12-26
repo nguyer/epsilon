@@ -5,9 +5,9 @@ This iPadOS 17+ app opens the Epsilon home page on your own HTTPS server. Deploy
 ## Test on your iPad
 
 1. Install a signed build using one of the methods below. Enter your trusted server hostname, such as your Tailscale HTTPS hostname, without a path. Sign in again here. The app has its own persistent website storage, separate from Safari. To switch hosts later, turn on **Change server** in iPad Settings under Epsilon and reopen the app.
-2. Put the pedal in Bluetooth **MIDI** mode. In Charts open **Settings → Foot pedals → Enable MIDI → Connect Bluetooth MIDI device**. Allow Bluetooth and connect the pedal in [Apple’s picker](https://developer.apple.com/documentation/coreaudiokit/cabtmidicentralviewcontroller). For wired USB MIDI, connect the device and enable MIDI directly.
+2. Put the pedal in Bluetooth **MIDI** mode. In Charts open **Settings → Foot pedals → Connect Bluetooth MIDI device**. Allow Bluetooth and connect the pedal in [Apple’s picker](https://developer.apple.com/documentation/coreaudiokit/cabtmidicentralviewcontroller). Charts starts MIDI automatically, including for wired USB devices.
 3. Choose a MIDI input or leave all inputs enabled. Tap **Learn** for next page and press and release one switch. Repeat for previous page, song changes or playback. Try one press, a held switch and two quick presses. Note, control change and program change messages are supported.
-4. Close settings and check the actions in a multi-page chart. Test transport with a song that has audio. Disconnect and reconnect the pedal, then background and return to Charts. Inputs refresh while MIDI is enabled. If needed, reconnect Bluetooth through the picker. Enable MIDI again after reloading Charts.
+4. Close settings and check the actions in a multi-page chart. Test transport with a song that has audio. Disconnect and reconnect the pedal, then background and return to Charts. Inputs refresh automatically. If needed, reconnect Bluetooth through the picker.
 
 Only the selected server’s main frame can request MIDI. Input stops on navigation and commands are suppressed while the app is inactive or the pairing sheet is open. The bridge has no MIDI output or SysEx support.
 
@@ -59,6 +59,32 @@ open Epsilon.xcodeproj
 
 Select your signing team and a unique bundle identifier in Signing & Capabilities. Connect and trust your iPad, enable Developer Mode, select it as the destination and run. A Personal Team can be used for short-lived local testing. Regenerating the project resets signing edits.
 
+## Wireless deployment from Windows (WSL)
+
+First run the app from Xcode on the Mac with automatic signing, then verify that Xcode still sees the unlocked iPad after disconnecting USB. Leave the Mac signed in with its login keychain unlocked. The Mac needs Xcode, XcodeGen and Python 3. The workstation needs Node 24, pnpm, Git, tar and a working SSH login to the Mac.
+
+In the workstation checkout, run `pnpm install --frozen-lockfile` once. Create `.env.ios.local` in the repository root. This file is ignored by Git. Do not store passwords or signing credentials in it.
+
+```dotenv
+IOS_SSH_HOST=user@mac-hostname
+IOS_MAC_PROJECT=path/to/checkout/apps/ios/Epsilon.xcodeproj
+```
+
+The project path is absolute or relative to the remote home directory. For a specific identity, set `IOS_SSH_KEY` to the path of your private key (for example, `~/.ssh/id_ed25519`). Use an SSH config alias for a custom port. By default the command selects the only connected iPad. If more than one is connected, set `IOS_DEVICE` to the name or identifier from `xcrun devicectl list devices` on the Mac. Set `IOS_BOUND_HOST` only if you want the single-server build described below.
+
+From the repository root in WSL:
+
+```sh
+pnpm ios:deploy --check
+pnpm ios:deploy
+```
+
+The check lists devices and reads the Debug signing settings without installing anything. Deployment builds the account switcher locally and transfers the working iPad sources, including uncommitted edits, over SSH. It generates and signs a temporary Debug project on the Mac, installs over the existing app using its bundle ID, and relaunches it. This interrupts playback. The Mac checkout is only used to look up signing settings. Deploy changes to the server-hosted web interface separately.
+
+If Xcode reports `User interaction is not allowed` or `errSecInternalComponent`, run `pnpm ios:deploy --unlock` in an interactive terminal. This stages the archive over SSH, then runs macOS’s `security unlock-keychain` in the same terminal session as the build. Enter the Mac login keychain password at the system prompt. To request this on every deploy, set `IOS_UNLOCK_KEYCHAIN=true` in the local file. Never put passwords in that file. If signing still fails, run the project on the Mac in Xcode to check for signing prompts.
+
+If SSH reports that a hardware key is unavailable, connect it to WSL or configure another SSH identity in WSL.
+
 ## Offline testing
 
 For a single-server build, set the optional repository Actions variable `IOS_BOUND_HOST` (or export it before running configure.py) to one public hostname without scheme, port or path. It is embedded in the build and restricts setup to that host on HTTPS port 443. Leave it unset for a configurable server. Avoid exposing private hostnames in public artifacts.
@@ -73,8 +99,18 @@ Saved sessions are accessible to anyone using the unlocked app. Signing in with 
 
 On iPad, each additional account uses a [persistent WebKit data store](<https://developer.apple.com/documentation/webkit/wkwebsitedatastore/init(foridentifier:)>). Single-server builds allow additional accounts only on their configured server.
 
+## Native playback
+
+With matching web and native builds, use the normal playback bar and mixer in Charts and Slides. The [shared mixer](../native-audio/README.md) handles routing, volume, mute, solo, meters and fades. Connect the interface before starting playback. If you unplug it, check the route before pressing Play again.
+
 ## USB audio diagnostics
 
 Connect an interface and open **Charts → Settings → Audio → USB audio diagnostics** in the native app. Use the updated web frontend and native binary together. Android lists USB output devices. On iPad, select the USB interface as the active system output first.
 
 Lower the monitoring volume and mute any live feeds. Tap a numbered output to send a 440 Hz tone for 750 ms at approximately −26 dBFS with short fades. Check the physical output meters or headphones for signal on that channel alone. The buttons reflect channels reported by the operating system. A successful test request cannot rule out downmixing by the system or interface. These tests leave saved mixer assignments unchanged.
+
+### Preview a WAV multitrack
+
+Rebuild the native app and update the web frontend. Pause a WAV multitrack in Charts, seek to an audible passage and open **Settings → Audio → USB audio diagnostics**. Tap **Preview WAV mix from playhead (3 s)**. Lower your interface volume first. Music can be much louder than the test tone.
+
+This preview uses the shared native mixer and the current Charts mix, including preferred routes, master volume, arrangement trim, mute and solo. Use **Default audio outputs** to assign channels beyond the browser's stereo pair. The preview refuses unavailable routes. It supports mono and stereo WAV stems and USB devices reporting 8–96 kHz, up to 32 outputs. Stop the preview or leave Audio settings to cancel. Stop regular playback and pads before running diagnostics.

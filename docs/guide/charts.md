@@ -40,11 +40,9 @@ Open **Settings → Display**. Choose light, dark, the system setting or the mai
 
 ## Connect foot pedals
 
-Pair the pedal with the device. In **Settings → Foot pedals**, choose **Learn** beside the desired action and press one switch. Repeat for page turns, previous or next song, playback and stop. Clear a binding before reusing it.
+Pair the pedal with your device. Charts starts MIDI automatically. Grant access if prompted. In the native app, use **Settings → Foot pedals → Connect Bluetooth MIDI device** to pair a Bluetooth MIDI pedal.
 
-![Use the input feedback to check which key the pedal sends before assigning actions.](images/pedals.jpg)
-
-For a keyboard pedal that types elsewhere but fails here, try compatibility mode and activate its input. For MIDI, connect the controller and grant MIDI access if the browser offers it. Test every binding with the chart open and annotations off.
+Choose **Learn** next to an action and press the switch you want to use. Choose **Toggle pad playback** to control the pad. Test each mapping with the chart open and annotations off.
 
 ## Prepare charts offline
 

@@ -17,6 +17,11 @@ struct AccountPicker: UIViewRepresentable {
         config.limitsNavigationsToAppBoundDomains = Server.boundHost != nil
         config.userContentController.add(context.coordinator, name: "switcher")
         let page = WKWebView(frame: .zero, configuration: config)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            page.scrollView.topEdgeEffect.isHidden = true
+        }
+        #endif
         page.navigationDelegate = context.coordinator
         let file = Bundle.main.url(forResource: "switcher", withExtension: "html")!
         page.loadFileURL(file, allowingReadAccessTo: file)

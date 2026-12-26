@@ -18,6 +18,7 @@
     "test:helm": "node scripts/test-helm.mjs",
     "build:runtime": "node scripts/build-runtime.mjs",
     "build:switcher": "node apps/admin/build-switcher.mjs",
+    "ios:deploy": "node scripts/ios-deploy.mjs",
     "build:web": "pnpm --filter @church/admin exec vite build",
     "docs:build": "node scripts/docs.mjs",
     "test:packaging": "node --test scripts/packaging.test.mjs"

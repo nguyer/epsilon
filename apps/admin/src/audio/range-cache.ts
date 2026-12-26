@@ -46,7 +46,10 @@ async function download(
   signal: AbortSignal,
   priority: AudioPriority,
 ) {
-  const response = await fetch(`/api/resources/${resource.id}`, {
+  const url = resource.id.startsWith("media:")
+    ? `/api/media/assets/${encodeURIComponent(resource.id.slice(6))}/content`
+    : `/api/resources/${resource.id}`;
+  const response = await fetch(url, {
     signal,
     cache: "no-store",
     headers: { Range: `bytes=${start}-${end}` },

@@ -1,3 +1,9 @@
+import {
+  NativeDecoder,
+  compressedKind,
+  supportsNativeDecode,
+} from "./native-decoder";
+import { nativeDevice, NativeVoice } from "./native-stream";
 import { t as tr } from "../i18n";
 import { afterCueFade, fadeToSilence, restoreCueGain } from "./cue-fade";
 import {
@@ -37,8 +43,10 @@ export function requestPlaybackSession(
 type Track = {
   buffer?: AudioBuffer;
   wav?: WavInfo;
+  decoder?: NativeDecoder;
   resource: Resource;
   duration: number;
+  level: number;
   fader: GainNode;
   gate: GainNode;
   muted: boolean;
@@ -64,6 +72,12 @@ type StreamChunk = {
 };
 /** All sources share one local audio clock, start time and seek offset. */
 export class RehearsalEngine {
+  private device?: Awaited<ReturnType<typeof nativeDevice>>;
+  private voice?: NativeVoice;
+  private decoders = new Map<string, NativeDecoder>();
+  get nativeOutput() {
+    return !!this.device;
+  }
   private context: AudioContext;
   private tones = new Set<{ source: OscillatorNode; gain: GainNode }>();
   private meters = new Map<string, LevelMeter>();
@@ -106,10 +120,15 @@ export class RehearsalEngine {
     return this.context;
   }
   get streaming() {
-    return [...this.tracks.values()].some((track) => !!track.wav);
+    return [...this.tracks.values()].some(
+      (track) => !!track.wav || !!track.decoder,
+    );
   }
   get bufferedUntil() {
-    return this.streaming ? this.queuedUntil : this.duration;
+    return (
+      this.voice?.buffered ??
+      (this.streaming ? this.queuedUntil : this.duration)
+    );
   }
   private clearStreamTimer() {
     if (this.streamTimer !== null) clearInterval(this.streamTimer);
@@ -165,6 +184,9 @@ export class RehearsalEngine {
       maxDecodedMiB?: number;
     },
   ) {
+    this.device = await nativeDevice();
+    signal.throwIfAborted();
+    if (this.device) this.refreshOutputChannels();
     const loop = looping !== undefined;
     this.looping = loop;
     if (resources.length > 32)
@@ -172,8 +194,30 @@ export class RehearsalEngine {
     this.streamCacheOnly = looping?.cacheOnly ?? false;
     const priority = looping?.priority ?? "playback";
     const wavs = resources.filter(isWav);
+    const candidates = resources.filter((r) => !isWav(r) && compressedKind(r));
+    if (this.device && candidates.length && (await supportsNativeDecode())) {
+      let index = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(4, candidates.length) }, async () => {
+          while (index < candidates.length) {
+            signal.throwIfAborted();
+            if (this.disposed) return;
+            const resource = candidates[index++];
+            const decoder = new NativeDecoder(resource, this.streamCacheOnly);
+            this.decoders.set(resource.id, decoder);
+            try {
+              await decoder.open(signal, priority);
+            } catch {
+              this.decoders.delete(resource.id);
+              signal.throwIfAborted();
+              // Unsupported variants (for example ALAC) can use the browser decoder.
+            }
+          }
+        }),
+      );
+    }
     const headers = new Map<string, WavInfo>();
-    if (!loop || wavs.length === resources.length) {
+    if (!loop || this.decoders.size || wavs.length === resources.length) {
       let nextHeader = 0;
       try {
         const scans = await Promise.allSettled(
@@ -196,12 +240,16 @@ export class RehearsalEngine {
         headers.clear();
       }
       // Native looping is cheaper for clips short enough to fit in one chunk.
-      if (loop && ![...headers.values()].some(({ duration }) => duration >= 1))
+      if (
+        loop &&
+        !this.decoders.size &&
+        ![...headers.values()].some(({ duration }) => duration >= 1)
+      )
         headers.clear();
     }
     if (
       resources
-        .filter(({ id }) => !headers.has(id))
+        .filter(({ id }) => !headers.has(id) && !this.decoders.has(id))
         .reduce((sum, r) => sum + r.bytes, 0) >
       250 * 1024 * 1024
     )
@@ -219,7 +267,8 @@ export class RehearsalEngine {
       signal.throwIfAborted();
       const wav = headers.get(resource.id);
       let buffer: AudioBuffer | undefined;
-      if (!wav) {
+      const decoder = this.decoders.get(resource.id);
+      if (!wav && !decoder) {
         try {
           const namespace = audioCache.namespace;
           const cacheKey = loop
@@ -263,7 +312,7 @@ export class RehearsalEngine {
       }
       signal.throwIfAborted();
       if (this.disposed) throw new Error(tr("Player closed"));
-      const duration = wav?.duration ?? buffer!.duration;
+      const duration = wav?.duration ?? decoder?.duration ?? buffer!.duration;
       const fader = this.context.createGain();
       fader.channelCount = 2;
       fader.channelCountMode = "explicit";
@@ -280,10 +329,12 @@ export class RehearsalEngine {
       this.tracks.set(resource.id, {
         buffer,
         wav,
+        decoder,
         resource,
         duration,
         fader,
         gate,
+        level: 1,
         muted: false,
         splitter,
         mono,
@@ -330,11 +381,10 @@ export class RehearsalEngine {
       }
       return;
     }
-    const bytesPerSecond = [...this.tracks.values()].reduce(
-      (sum, track) =>
-        sum + (track.wav ? track.wav.sampleRate * track.wav.channels * 4 : 0),
-      0,
-    );
+    const bytesPerSecond = [...this.tracks.values()].reduce((sum, track) => {
+      const source = track.wav ?? track.decoder;
+      return sum + (source ? source.sampleRate * source.channels * 4 : 0);
+    }, 0);
     const timing = streamTiming(bytesPerSecond);
     this.chunkSeconds = timing.chunk;
     this.streamWindow = timing.window;
@@ -352,7 +402,7 @@ export class RehearsalEngine {
         ),
       );
     this.startupWindow =
-      local || loop
+      local || loop || this.decoders.size
         ? Math.min(timing.window, Math.max(4, timing.chunk * 2))
         : timing.window;
     if (this.streaming) {
@@ -371,6 +421,10 @@ export class RehearsalEngine {
     );
   }
   get position() {
+    if (this.voice)
+      return this.looping
+        ? this.voice.position % this.duration
+        : Math.min(this.duration, this.voice.position);
     return this.looping && this.duration
       ? this.streamPosition % this.duration
       : Math.min(this.duration, this.streamPosition);
@@ -388,9 +442,16 @@ export class RehearsalEngine {
       throw new Error(
         tr("Audio is suspended. Tap Play again to enable audio."),
       );
+    if (this.device) {
+      const next = await nativeDevice();
+      if (command !== this.command || this.disposed) return;
+      if (!next) throw new Error(tr("Output unavailable"));
+      this.device = next;
+    }
     this.refreshOutputChannels();
     if (!loopCue) restoreCueGain(this.cueGain.gain, this.context.currentTime);
     if (this.offset >= this.duration) this.offset = 0;
+    if (this.device) return this.playNative(command, loopCue);
     if (this.streaming) {
       await this.playStream(command, loopCue);
       return;
@@ -407,6 +468,116 @@ export class RehearsalEngine {
       throw error;
     }
   }
+  private nativeMix() {
+    return [
+      this.masterVolume * decibelsToGain(this.arrangementLevelDb),
+      ...Array.from(this.tracks, ([id, track]) => {
+        const route = playbackRoute(
+          this.preferredRoutes.get(id) ?? { kind: "stereo", firstChannel: 0 },
+          this.outputChannels,
+        );
+        return [
+          track.level,
+          Number(!this.isTrackMuted(id)),
+          route.kind === "mono" ? route.channel : route.firstChannel,
+          route.kind === "mono" ? 1 : 2,
+        ];
+      }).flat(),
+    ];
+  }
+
+  private async playNative(command: number, cue?: PadPlaybackCue) {
+    this.buffering = true;
+    const device = this.device!;
+    const tracks = Array.from(this.tracks);
+    const initial =
+      this.prepared?.offset === this.offset ? this.prepared.chunks : [];
+    // Keep the same network runway as browser playback. The native ring is
+    // intentionally smaller than the decoded, sliding WAV window.
+    const pending: Promise<StreamChunk>[] = initial.map((chunk) =>
+      Promise.resolve(chunk),
+    );
+    let next = initial.at(-1)?.end ?? this.offset;
+    let warming = false;
+    let failed = false;
+    const warm = async (signal: AbortSignal, from: number) => {
+      if (warming || !this.streaming || failed) return;
+      warming = true;
+      try {
+        while (
+          !signal.aborted &&
+          next < from + this.streamWindow &&
+          (this.looping || next < this.duration)
+        ) {
+          const read = this.prepareChunk(next, signal);
+          pending.push(read);
+          next = (await read).end;
+        }
+      } catch {
+        failed = true;
+      } finally {
+        warming = false;
+      }
+    };
+    if (!this.looping) this.prepared = null;
+    const voice = new NativeVoice({
+      device,
+      count: tracks.length,
+      offset: this.offset,
+      duration: this.duration,
+      loop: this.looping,
+      mix: () => this.nativeMix(),
+      read: async (start, signal) => {
+        void warm(signal, start);
+        const chunk = await (pending.shift() ??
+          this.prepareChunk(start, signal));
+        signal.throwIfAborted();
+        void warm(signal, chunk.end);
+        const local = this.chunkBounds(chunk.start).start;
+        return {
+          start: chunk.start,
+          end: chunk.end,
+          inputs: tracks.map(([id, track]) =>
+            track.buffer
+              ? { buffer: track.buffer, offset: local }
+              : chunk.buffers.get(id),
+          ),
+        };
+      },
+      ended: (failed, reason) => {
+        if (command !== this.command) return;
+        this.pause();
+        if (failed) {
+          this.runtimeError =
+            reason ||
+            tr(
+              "Playback stopped because the audio buffer ran out. Check the connection and press Play to buffer and resume all stems together.",
+            );
+          cue?.failed?.(this.runtimeError);
+        } else this.offset = this.duration;
+      },
+    });
+    this.voice = voice;
+    try {
+      const envelope = cue
+        ? cue.hasOutgoingPad?.()
+          ? padCrossfadeIn(0, cue.seconds, cue.eased)
+          : padEnvelope(0, 1, 0, cue.seconds, cue.eased)
+        : undefined;
+      await voice.start(envelope);
+      if (command !== this.command) return;
+      this.startedAt = this.context.currentTime;
+      this.playing = true;
+      this.buffering = false;
+      cue?.started?.(this.startedAt);
+    } catch (error) {
+      if (command !== this.command) return;
+      this.pause();
+      if (error instanceof Error && error.message) throw error;
+      throw new Error(tr("Could not start audio playback."), { cause: error });
+    }
+  }
+
   private startLoopFade(when: number, cue?: PadPlaybackCue) {
     if (!cue) return;
     const { seconds, eased } = cue;
@@ -436,11 +607,22 @@ export class RehearsalEngine {
       source.start(when, this.offset);
     }
   }
+  // A seek replaces the audio voice, but the transport still represents playback.
+  private resumingSeek?: symbol;
+  get transportPlaying() {
+    return this.playing || !!this.resumingSeek;
+  }
+  get transportBuffering() {
+    return this.buffering && !this.resumingSeek;
+  }
   pause() {
+    this.resumingSeek = undefined;
     this.stopTones();
     this.cancelLoopRelease?.();
     this.cancelLoopRelease = undefined;
     this.offset = this.position;
+    this.voice?.stop();
+    this.voice = undefined;
     this.playing = false;
     this.buffering = false;
     ++this.command;
@@ -471,6 +653,14 @@ export class RehearsalEngine {
     dispose: () => void,
     at = this.context.currentTime,
   ) {
+    if (this.voice && this.playing) {
+      this.voice.fade(padEnvelope(1, 0, 0, seconds, eased));
+      this.cancelLoopRelease = afterCueFade(this.context, at + seconds, () => {
+        this.pause();
+        dispose();
+      });
+      return;
+    }
     if (!this.playing || !this.sources.length) {
       dispose();
       return;
@@ -504,6 +694,10 @@ export class RehearsalEngine {
   }
   fadeForCue(seconds: number) {
     if (!this.playing || !seconds) return null;
+    if (this.voice) {
+      this.voice.fade(padEnvelope(1, 0, 0, seconds, false));
+      return this.context.currentTime + seconds;
+    }
     return fadeToSilence(this.cueGain.gain, this.context.currentTime, seconds);
   }
   stop() {
@@ -511,10 +705,17 @@ export class RehearsalEngine {
     this.offset = 0;
   }
   async seek(seconds: number) {
-    const wasPlaying = this.playing;
+    const wasPlaying = this.transportPlaying;
     this.pause();
     this.offset = Math.max(0, Math.min(this.duration, seconds));
-    if (wasPlaying && this.offset < this.duration) await this.play();
+    if (!wasPlaying || this.offset >= this.duration) return;
+    const token = Symbol();
+    this.resumingSeek = token;
+    try {
+      await this.play();
+    } finally {
+      if (this.resumingSeek === token) this.resumingSeek = undefined;
+    }
   }
   private chunkBounds(timelineStart: number) {
     if (!this.looping)
@@ -549,7 +750,7 @@ export class RehearsalEngine {
   ): Promise<StreamChunk> {
     const { cycle, start, end } = this.chunkBounds(timelineStart);
     const entries = [...this.tracks.entries()].filter(
-      ([, track]) => track.wav && start < track.duration,
+      ([, track]) => (track.wav || track.decoder) && start < track.duration,
     );
     const buffers = new Map<string, WavChunk>();
     let next = 0;
@@ -559,20 +760,28 @@ export class RehearsalEngine {
           signal.throwIfAborted();
           const [id, track] = entries[next++];
           const wrap = this.wrapsTrack(track);
-          const buffer = await wavBuffer(
-            this.context,
-            track.resource,
-            track.wav!,
-            start,
-            Math.min(end, track.duration),
-            signal,
-            priority,
-            {
-              cacheOnly: this.streamCacheOnly,
-              wrapStart: !!wrap && cycle > 0 && start === 0,
-              wrapEnd: !!wrap && end >= this.duration,
-            },
-          );
+          const buffer = track.decoder
+            ? await track.decoder.read(
+                this.context,
+                start,
+                Math.min(end, track.duration),
+                signal,
+                priority,
+              )
+            : await wavBuffer(
+                this.context,
+                track.resource,
+                track.wav!,
+                start,
+                Math.min(end, track.duration),
+                signal,
+                priority,
+                {
+                  cacheOnly: this.streamCacheOnly,
+                  wrapStart: !!wrap && cycle > 0 && start === 0,
+                  wrapEnd: !!wrap && end >= this.duration,
+                },
+              );
           if (buffer) buffers.set(id, buffer);
         }
       }),
@@ -726,6 +935,21 @@ export class RehearsalEngine {
         if (this.looping) this.streamTick(command, controller, cue);
       });
   }
+  previewSnapshot() {
+    if (this.disposed || this.playing || this.buffering || !this.duration)
+      throw new Error("Pause before previewing");
+    const master = this.masterVolume * decibelsToGain(this.arrangementLevelDb);
+    return {
+      position: this.position,
+      cacheOnly: this.streamCacheOnly,
+      stems: Array.from(this.tracks, ([id, track]) => ({
+        resource: track.resource,
+        wav: track.wav,
+        route: this.preferredRoutes.get(id),
+        gain: this.isTrackMuted(id) ? 0 : master * track.level,
+      })).filter((stem) => stem.gain > 0),
+    };
+  }
   setTrack(id: string, volume: number, muted: boolean) {
     const track = this.tracks.get(id);
     if (!track) return;
@@ -733,6 +957,7 @@ export class RehearsalEngine {
       0,
       Math.min(maxMixerGain, Number.isFinite(volume) ? volume : 0),
     );
+    track.level = level;
     track.fader.gain.setTargetAtTime(level, this.context.currentTime, 0.01);
     track.muted = muted;
     this.updateTrackGate(id, track);
@@ -748,6 +973,7 @@ export class RehearsalEngine {
     );
   }
   private updateTrackGate(id: string, track: Track) {
+    this.voice?.update();
     track.gate.gain.setTargetAtTime(
       this.isTrackMuted(id) ? 0 : 1,
       this.context.currentTime,
@@ -755,7 +981,7 @@ export class RehearsalEngine {
     );
   }
   setRoute(id: string, route: OutputRoute) {
-    if (!this.looping && (this.playing || this.buffering))
+    if (!this.device && !this.looping && (this.playing || this.buffering))
       throw new Error(tr("Pause playback before changing output routing."));
     this.connectRoute(id, route);
   }
@@ -769,6 +995,7 @@ export class RehearsalEngine {
     const track = this.tracks.get(id);
     if (!track) throw new Error(tr("Stem not loaded"));
     this.preferredRoutes.set(id, route);
+    this.voice?.update();
     track.splitter.disconnect();
     track.mono.disconnect();
     if (route.kind === "mono") track.mono.connect(this.merger, 0, first);
@@ -813,7 +1040,9 @@ export class RehearsalEngine {
     } catch {
       /* Use the accepted count. */
     }
-    const accepted = Math.max(1, Math.min(available, destination.channelCount));
+    const accepted =
+      this.device?.outputs ??
+      Math.max(1, Math.min(available, destination.channelCount));
     this.initialMaxChannels = available;
     if (accepted === this.outputChannels) return false;
     const metering = this.meters.size > 0;
@@ -881,6 +1110,7 @@ export class RehearsalEngine {
       0,
       Math.min(maxMixerGain, Number.isFinite(volume) ? volume : 0),
     );
+    this.voice?.update();
     this.master.gain.setTargetAtTime(
       this.masterVolume * decibelsToGain(this.arrangementLevelDb),
       this.context.currentTime,
@@ -888,7 +1118,7 @@ export class RehearsalEngine {
     );
   }
   setMetering(enabled: boolean) {
-    if (!enabled || this.disposed) {
+    if (!enabled || this.disposed || this.device) {
       for (const meter of this.meters.values()) {
         meter.source.disconnect(meter.splitter);
         meter.splitter.disconnect();
@@ -917,6 +1147,11 @@ export class RehearsalEngine {
   }
   /** Sample peak across all channels, after the fader and before stem mute. */
   meterPeak(id = "master") {
+    if (this.voice) {
+      if (id === "master") return this.voice.peak(-1);
+      const index = [...this.tracks.keys()].indexOf(id);
+      return index < 0 ? 0 : this.voice.peak(index);
+    }
     if (!this.playing || this.context.state !== "running") return 0;
     let peak = 0;
     for (const channel of this.meters.get(id)?.channels ?? []) {
@@ -989,6 +1224,8 @@ export class RehearsalEngine {
       track.splitter.disconnect();
       track.mono.disconnect();
     });
+    for (const decoder of this.decoders.values()) decoder.close();
+    this.decoders.clear();
     this.tracks.clear();
     this.preferredRoutes.clear();
     this.master.disconnect();

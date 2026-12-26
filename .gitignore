@@ -7,3 +7,6 @@ data/
 work/
 
 .env.images
+
+# Local wireless iPad deployment
+.env.ios.local

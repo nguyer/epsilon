@@ -1,3 +1,5 @@
+import { previewWavMix } from "../src/audio/usb-preview";
+import type { AudioCommand } from "../src/platform";
 import { afterCueFade } from "../src/audio/cue-fade";
 import { chunkGuardFrames } from "../src/audio/chunk-playback";
 import { DeviceAudioStore } from "../src/audio/device-store";
@@ -1332,4 +1334,274 @@ test("a default route can move an already-playing stem without restarting playba
     engine.dispose();
     globalThis.fetch = original;
   }
+});
+
+test("USB WAV preview uses preferred hardware outputs and sends only audible stems before starting", async () => {
+  const wav = virtualWav(600);
+  const context = new FakeContext();
+  context.destination.maxChannelCount = 2;
+  const engine = new RehearsalEngine(context as unknown as AudioContext);
+  mock.method(globalThis, "fetch", wav.fetcher);
+  const previous = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "OfflineAudioContext",
+  );
+  class Offline extends FakeContext {
+    constructor(
+      private inputs: number,
+      private frames: number,
+      private rate: number,
+    ) {
+      super();
+    }
+    async startRendering() {
+      return this.createBuffer(this.inputs, this.frames, this.rate);
+    }
+  }
+  Object.defineProperty(globalThis, "OfflineAudioContext", {
+    value: Offline,
+    configurable: true,
+  });
+  try {
+    await engine.load(
+      resources.map((r) => ({ ...r, mime: "audio/wav", bytes: wav.bytes })),
+      new AbortController().signal,
+      () => {},
+    );
+    await engine.seek(5);
+    engine.setMaster(0.5);
+    engine.setTrack("0", 0.5, false);
+    engine.setPreferredRoute("0", { kind: "mono", channel: 3 });
+    engine.setSoloTracks(["0"]);
+    const commands: AudioCommand[] = [];
+    const bridge = {
+      postMessage: async (message: AudioCommand) => {
+        commands.push(message);
+      },
+    };
+    const usb = { id: "interface", rate: 48000, channels: 4 };
+    await assert.rejects(
+      previewWavMix(
+        bridge,
+        { ...usb, channels: 2 },
+        engine,
+        new AbortController().signal,
+      ),
+      /Invalid USB route/,
+    );
+    assert.equal(commands.length, 0);
+    await previewWavMix(bridge, usb, engine, new AbortController().signal);
+    assert.equal(commands.length, 2);
+    const [mix, preview] = commands;
+    assert.ok(mix.action === "mix");
+    assert.equal(mix.first, 3);
+    assert.equal(mix.width, 1);
+    assert.equal(mix.gain, 0.25);
+    assert.equal(Buffer.from(mix.pcm, "base64").length, 3 * 48000 * 2);
+    assert.deepEqual(preview, {
+      action: "preview",
+      session: mix.session,
+      device: usb.id,
+    });
+    assert.equal(engine.position, 5);
+    engine.setSoloTracks([]);
+    engine.setTrack("0", 1, true);
+    assert.deepEqual(
+      engine.previewSnapshot().stems.map((s) => s.resource.id),
+      ["1"],
+    );
+    const controller = new AbortController();
+    await assert.rejects(
+      previewWavMix(
+        {
+          postMessage: async (message) => {
+            assert.equal(message.action, "mix");
+            controller.abort();
+          },
+        },
+        usb,
+        engine,
+        controller.signal,
+      ),
+      /aborted/,
+    );
+    assert.ok(wav.downloaded < wav.bytes);
+  } finally {
+    if (previous)
+      Object.defineProperty(globalThis, "OfflineAudioContext", previous);
+    else Reflect.deleteProperty(globalThis, "OfflineAudioContext");
+    engine.dispose();
+    mock.restoreAll();
+  }
+});
+
+test("native transport routes WAV stems, changes the mix live, seeks and drops old voices", async () => {
+  const { platform } = await import("../src/platform");
+  const original = platform.audio;
+  const log: Extract<AudioCommand, { action: "stream" }>[] = [];
+  let state = 1;
+  const bridge = {
+    postMessage: async (message: AudioCommand) => {
+      if (message.action !== "stream") throw Error("unexpected command");
+      log.push(message);
+      if (message.op === 0) return [8000, 4, 7];
+      if (message.op === 6) return [800, 0, state, 0.5, 0.2, 0.4];
+      return [];
+    },
+  };
+  Object.assign(platform, { audio: bridge });
+  const wav = virtualWav(100);
+  const context = new FakeContext();
+  context.destination.maxChannelCount = 2;
+  const engine = new RehearsalEngine(context as unknown as AudioContext);
+  mock.method(globalThis, "fetch", wav.fetcher);
+  try {
+    await engine.load(
+      resources.map((r) => ({ ...r, mime: "audio/wav", bytes: wav.bytes })),
+      new AbortController().signal,
+      () => {},
+    );
+    assert.equal(engine.outputChannels, 4);
+    engine.setPreferredRoute("0", { kind: "mono", channel: 3 });
+    await engine.play();
+    assert.equal(context.sources.length, 0);
+    assert.equal(engine.playing, true);
+    const first = log.find((e) => e.op === 1)!;
+    assert.deepEqual(first.args, [2]);
+    assert.ok(log.some((e) => e.op === 2 && e.pcm));
+    engine.setMaster(0.7);
+    engine.setTrack("1", 0.4, false);
+    engine.setSoloTracks(["1"]);
+    engine.setPreferredRoute("1", { kind: "stereo", firstChannel: 2 });
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(
+      log.filter((e) => e.op === 3).at(-1)?.args,
+      [0.7, 1, 0, 3, 1, 0.4, 1, 2, 2],
+    );
+    assert.equal(engine.meterPeak("0"), 0.2);
+    assert.equal(engine.meterPeak(), 0.5);
+    assert.equal(engine.position, 0.1);
+    const superseded = engine.seek(8);
+    const seeking = engine.seek(10);
+    assert.equal(engine.transportPlaying, true);
+    assert.equal(engine.transportBuffering, false);
+    await Promise.all([superseded, seeking]);
+    assert.equal(engine.playing, true);
+    assert.ok(log.some((e) => e.voice === first.voice && e.op === 7));
+    assert.equal(log.filter((e) => e.op === 1).length, 2);
+    assert.equal(engine.position, 10);
+    engine.fadeForCue(3);
+    assert.deepEqual(log.find((e) => e.op === 5)?.args, [3, 1, 0]);
+    engine.pause();
+    assert.equal(engine.playing, false);
+    await engine.play();
+    const interrupted = engine.seek(4);
+    engine.pause();
+    await interrupted;
+    assert.equal(engine.transportPlaying, false);
+    state = 3;
+    await engine.play();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(engine.playing, false);
+    assert.ok(engine.runtimeError);
+    engine.stop();
+    assert.equal(engine.position, 0);
+  } finally {
+    engine.dispose();
+    Object.assign(platform, { audio: original });
+    mock.restoreAll();
+  }
+});
+
+test("native MP3 and M4A playback uses cached ranges, bounded startup, seeks and releases decoder sessions", async () => {
+  const { platform } = await import("../src/platform");
+  const original = platform.audio;
+  const ranges: number[] = [];
+  const read: number[] = [];
+  const open = new Set<string>();
+  const kinds: string[] = [];
+  Object.assign(platform, {
+    audio: {
+      postMessage: async (cmd: AudioCommand) => {
+        if (cmd.action === "stream")
+          return cmd.op === 0
+            ? [8000, 2, 0]
+            : cmd.op === 6
+              ? [0, 14400, 1, 0, 0, 0]
+              : [];
+        if (cmd.action !== "decode") throw Error("Unexpected bridge command");
+        switch (cmd.operation) {
+          case "supported":
+            return true;
+          case "open":
+            open.add(cmd.session);
+            kinds.push(cmd.kind);
+            return {
+              start: cmd.kind === "mp3" ? 0 : cmd.bytes - 65536,
+              size: 65536,
+            };
+          case "data":
+            assert.equal(atob(cmd.data).length, 65536);
+            return { channels: 1, sampleRate: 8000, frames: 800000 };
+          case "read":
+            assert.ok(open.has(cmd.session));
+            read.push(cmd.first);
+            return btoa("\x00\x40".repeat(cmd.count));
+          case "close":
+            open.delete(cmd.session);
+            return true;
+        }
+      },
+    },
+  });
+  const context = new FakeContext();
+  mock.method(context, "decodeAudioData", () => assert.fail("Full decode"));
+  mock.method(
+    audioCache,
+    "range",
+    async (
+      _r: Resource,
+      a: number,
+      b: number,
+      _s: AbortSignal,
+      _p: unknown,
+      cacheOnly: boolean,
+    ) => {
+      assert.equal(cacheOnly, true);
+      assert.equal(b - a + 1, 65536);
+      ranges.push(a);
+      return new ArrayBuffer(65536);
+    },
+  );
+  const engine = new RehearsalEngine(context as unknown as AudioContext);
+  try {
+    const bytes = 160 * 1024 * 1024;
+    await engine.load(
+      resources.map((r, i) => ({
+        ...r,
+        bytes,
+        name: i ? "test.mp3" : "test.m4a",
+        mime: i ? "audio/mpeg" : "audio/mp4",
+      })),
+      new AbortController().signal,
+      () => {},
+      { cacheOnly: true },
+    );
+    assert.equal(engine.streaming, true);
+    assert.deepEqual(kinds.sort(), ["m4a", "mp3"]);
+    assert.deepEqual(
+      ranges.sort((a, b) => a - b),
+      [0, bytes - 65536],
+    );
+    assert.deepEqual(read, [0, 0, 16002, 16002]);
+    await engine.play();
+    assert.ok(engine.playing);
+    await engine.seek(44);
+    assert.ok(read.includes(44 * 8000));
+  } finally {
+    engine.dispose();
+    Object.assign(platform, { audio: original });
+    mock.restoreAll();
+  }
+  assert.equal(open.size, 0);
 });

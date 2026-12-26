@@ -35,6 +35,11 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: audioHandler)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: accountsHandler)
         web = WKWebView(frame: .zero, configuration: config)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            web.scrollView.topEdgeEffect.isHidden = true
+        }
+        #endif
         web.navigationDelegate = self
         web.uiDelegate = self
         web.scrollView.contentInsetAdjustmentBehavior = .never
@@ -56,7 +61,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     @objc private func active() { midi.refresh(force: true) }
     func detach() {
         NotificationCenter.default.removeObserver(self)
-        audio.stop()
+        audio.close()
         midi.stop()
         web?.configuration.userContentController.removeScriptMessageHandler(forName: handler, contentWorld: .page)
         web?.configuration.userContentController.removeScriptMessageHandler(forName: audioHandler, contentWorld: .page)
@@ -84,9 +89,8 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
             return
         }
         if message.name == audioHandler {
-            guard view.window?.windowScene?.activationState == .foregroundActive || body["action"] as? String != "test"
-                else { replyHandler(nil, "Inactive window"); return }
-            audio.command(body, reply: replyHandler)
+            audio.command(body, active: view.window?.windowScene?.activationState == .foregroundActive,
+                reply: replyHandler)
             return
         }
         guard let token = body["session"] as? String,
@@ -129,7 +133,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        audio.stop()
+        audio.close()
         midi.stop()
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { active() }
@@ -140,7 +144,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         failed(error)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        audio.stop()
+        audio.close()
         midi.stop()
         webView.reload()
     }

@@ -52,7 +52,8 @@ struct RootView: View {
                         accounts.update(data, for: account.id)
                     }, change: show)
                         .id(account.id + accounts.sessionID.uuidString)
-                        .ignoresSafeArea(.container)
+                        // Keep toolbars below the status bar. The web playback bar handles the bottom inset.
+                        .ignoresSafeArea(.container, edges: .bottom)
                         .allowsHitTesting(!changeServer)
                         .accessibilityHidden(changeServer)
                 }

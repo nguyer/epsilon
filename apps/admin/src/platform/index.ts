@@ -17,8 +17,41 @@ export type MidiCommand = {
 export type MidiBridge = {
   postMessage(message: MidiCommand): Promise<unknown>;
 };
+export type DecodeCommand = {
+  action: "decode";
+  session: string;
+} & (
+  | { operation: "supported" | "close" }
+  | { operation: "open"; bytes: number; kind: "mp3" | "m4a" }
+  | { operation: "read"; first: number; count: number }
+  | { operation: "data"; data: string }
+);
 export type AudioCommand =
+  | DecodeCommand
+  | {
+      action: "stream";
+      op: number;
+      voice: number;
+      args: number[];
+      device?: number;
+      rate?: number;
+      outputs?: number;
+      pcm?: string;
+    }
   | { action: "list" | "stop" }
+  | {
+      action: "mix";
+      device: string;
+      rate: number;
+      session: string;
+      start: boolean;
+      inputs: number;
+      first: number;
+      width: number;
+      gain: number;
+      pcm: string;
+    }
+  | { action: "preview"; device: string; session: string }
   | { action: "test"; device: string; channel: number };
 export type AudioBridge = {
   postMessage(message: AudioCommand): Promise<unknown>;
@@ -39,7 +72,10 @@ type Host = Window & {
 
 // Both hosts implement the same request and event contract. WebKit replies
 // directly, while Android multiplexes replies and MIDI events on one port.
-function androidBridge<T>(port: AndroidEndpoint, target?: EventTarget) {
+function androidBridge<T extends { action: string }>(
+  port: AndroidEndpoint,
+  target?: EventTarget,
+) {
   const pending = new Map<string, (error?: string, value?: unknown) => void>();
   port.addEventListener("message", (event) => {
     let data;
@@ -66,7 +102,10 @@ function androidBridge<T>(port: AndroidEndpoint, target?: EventTarget) {
           if (error) reject(new Error(error));
           else resolve(value);
         };
-        const timer = setTimeout(() => done("Native request timed out"), 5000);
+        const timer = setTimeout(
+          () => done("Native request timed out"),
+          command.action === "preview" ? 8000 : 5000,
+        );
         pending.set(id, done);
         try {
           port.postMessage(JSON.stringify({ ...command, id }));

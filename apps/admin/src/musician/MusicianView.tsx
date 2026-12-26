@@ -1,5 +1,3 @@
-import { AudioDiagnostics } from "./AudioDiagnostics";
-import { platform } from "../platform";
 import {
   accentStyle,
   defaultAccent,
@@ -53,8 +51,6 @@ import { useCurrentUser, useOfflineSession } from "../auth";
 import {
   ChartControlsProvider,
   PedalControls,
-  PedalCompatibilityInput,
-  PedalCompatibilityStatus,
   useChartAction,
 } from "./ChartControls";
 import { AudioPartRouting } from "../AudioPartRouting";
@@ -1003,7 +999,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       data-chords-use-accent={display.chordsUseAccentColor}
       style={accentStyle(accent)}
     >
-      <PedalCompatibilityInput />
       <header className="musician-top" inert={settings} aria-hidden={settings}>
         <AppBrand app="charts" />
         <div>
@@ -1011,7 +1006,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           {item && <h2>{item.title || item.songTitle}</h2>}
         </div>
         <AccountToolbar
-          status={<PedalCompatibilityStatus />}
           beforeApps={
             <>
               <AnnotationMenu
@@ -1331,7 +1325,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                     />
                   }
 
-                  onPrepared={() => setPreparedItem(item.id)}
+                  onPrepared={(player) => {
+                    playback.trackPrepared(player);
+                    setPreparedItem(item.id);
+                  }}
                   beforeLoad={transition.whenIdle}
                   createPlayer={playback.createPlayer}
                   releasePlayer={(player) =>
@@ -1493,10 +1490,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 </label>
                 {nextStatus && <p className="muted">{nextStatus}</p>}
               </div>
-              {settings &&
-                settingsNav.page === "audio" &&
-                (!sidebar?.small || settingsNav.detail) &&
-                platform.audio && <AudioDiagnostics bridge={platform.audio} />}
               {tracksEnabled && !offline && !snapshot && <AudioPartRouting />}
             </>
           ),

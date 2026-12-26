@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BridgeTest {
+    @Test fun backgroundPlaybackCanRefillButCannotCreateVoices() {
+        assertTrue(allowStreamCommand(false, 0))
+        assertFalse(allowStreamCommand(false, 1))
+        assertTrue(allowStreamCommand(true, 1))
+        for (op in 2..7) assertTrue(allowStreamCommand(false, op))
+    }
+
     @Test fun restrictServerToOneHttpsOrigin() {
         assertEquals("https://example.org", serverOrigin(" Example.org:443/ "))
         assertEquals("https://example.org:3002", serverOrigin("https://example.org:3002"))

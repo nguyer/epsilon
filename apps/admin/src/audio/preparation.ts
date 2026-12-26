@@ -1,3 +1,4 @@
+import { compressedKind, supportsNativeDecode } from "./native-decoder";
 import { chunkGuardFrames } from "./chunk-playback";
 import type { Resource } from "@church/music-model";
 import { audioCache, audioBlock, audioBlockCount } from "./range-cache";
@@ -29,7 +30,22 @@ export async function prepareAudioBeginning(
   resources: Resource[],
   signal: AbortSignal,
 ) {
-  const compressed = resources.filter((resource) => !isWav(resource));
+  const native =
+    resources.some(compressedKind) && (await supportsNativeDecode());
+  const compressed = resources.filter(
+    (resource) => !isWav(resource) && !(native && compressedKind(resource)),
+  );
+  if (native)
+    for (const resource of resources.filter(compressedKind)) {
+      const first = audioBlock(0, resource.bytes);
+      await audioCache.range(
+        resource,
+        first.start,
+        first.end,
+        signal,
+        "background",
+      );
+    }
   if (
     compressed.reduce((sum, resource) => sum + resource.bytes, 0) <=
     250 * 1024 * 1024

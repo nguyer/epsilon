@@ -7,14 +7,20 @@ const bootstrap = /<script>([\s\S]*?)<\/script>/.exec(html)![1];
 function boot(
   pathname: string,
   storage: Record<string, string> = {},
-  { blocked = false, dark = false } = {},
+  { blocked = false, dark = false, standalone = false } = {},
 ) {
+  const viewport = {
+    content: /name="viewport"\s+content="([^"]+)"/.exec(html)![1],
+  };
   const document = {
+    querySelector: (selector: string) =>
+      selector === 'meta[name="viewport"]' ? viewport : null,
     title: "",
     documentElement: { dataset: {} as Record<string, string> },
   };
   runInNewContext(bootstrap, {
     document,
+    navigator: { standalone },
     location: { pathname },
     matchMedia: () => ({ matches: dark }),
     localStorage: {
@@ -26,6 +32,7 @@ function boot(
   });
   return {
     title: document.title,
+    viewport: viewport.content,
     bootAppearance: document.documentElement.dataset.bootAppearance,
     bootOutput: document.documentElement.dataset.bootOutput,
   };
@@ -82,4 +89,12 @@ test("loading shell respects Slides appearance, public black outputs and blocked
     assert.equal(state.bootAppearance, "dark");
     assert.equal(state.bootOutput, "true");
   }
+});
+
+test("the installed iOS app keeps the viewport inside the safe area", () => {
+  assert.match(
+    boot("/charts", {}, { standalone: true }).viewport,
+    /viewport-fit=contain/,
+  );
+  assert.match(boot("/charts").viewport, /viewport-fit=cover/);
 });

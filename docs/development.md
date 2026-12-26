@@ -41,7 +41,7 @@ Update `packages/database/src/schema.ts` and run `pnpm db:generate`. Review the 
 - **Offline.** Serve a production build over trusted HTTPS, or use localhost for desktop testing. On the target device, open the installed app, sign in, and prepare a service while connected. Close it, disconnect, and reopen. Verify ChordPro and PDF navigation in Charts and the controller, audience view, and confidence monitor in Slides. Download audio separately to test offline multitrack playback.
 - **Audio rendering.** Open `/test/audio-render.html` on the Vite server and run the checks. The fixture compares streamed and uninterrupted playback through `OfflineAudioContext`, including fractional seeks and sample-rate conversion. Test real-time glitches and USB routing on the actual browser and interface.
 - **USB routing.** Browser-reported output capacity determines which channels are available. In Charts, use the reconnect control by the master fader if the browser misses an interface change. Verify the backing pair, click, and guide on the mixer before a service.
-- **Pedals.** Test Bluetooth keyboard mode in Charts under **Settings → Foot pedals**. Charts has a compatibility mode for iPad keyboards that need a focused input. MIDI mode requires a secure context, browser Web MIDI support, and permission.
+- **Pedals.** Test Bluetooth keyboard mode in Charts under **Settings → Foot pedals**. Charts starts MIDI automatically through the native bridge or Web MIDI. Browser MIDI requires a secure context and permission.
 
 ## Localization
 

@@ -3,6 +3,7 @@ on:
   push:
     paths: &ipad-paths
       - "apps/ios/**"
+      - "apps/native-audio/**"
       - "apps/admin/src/musician/ChartControls.tsx"
       - "apps/admin/src/platform/**"
       - "apps/admin/src/native/**"
@@ -40,6 +41,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Test shared audio mixer
+        working-directory: apps/native-audio
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror src/mixer.c test.c -lm -o "$RUNNER_TEMP/mixer"
+          "$RUNNER_TEMP/mixer"
+          cc -std=c11 -Wall -Wextra -Werror src/stream.c stream-test.c -lm -pthread -o "$RUNNER_TEMP/stream"
+          "$RUNNER_TEMP/stream"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -50,6 +58,12 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build:switcher
+      - name: Test iPad audio buffers
+        run: |
+          clang -c ../native-audio/src/mixer.c -o "$RUNNER_TEMP/mixer.o"
+          swiftc -import-objc-header ../native-audio/src/mixer.h Epsilon/NativeMix.swift Epsilon/StreamCommand.swift \
+            Tests/Audio/main.swift "$RUNNER_TEMP/mixer.o" -o "$RUNNER_TEMP/native-mix"
+          "$RUNNER_TEMP/native-mix"
       - name: Check MIDI decoding and server isolation
         run: |
           xcodebuild -version

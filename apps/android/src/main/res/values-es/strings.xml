@@ -1,4 +1,5 @@
 <resources>
+    <string name="audio_playback">Reproducción de audio</string>
     <string name="server">Conéctate al servidor Epsilon de tu iglesia</string>
     <string name="connect">Conectar</string>
     <string name="address">Escribe un servidor HTTPS sin ruta</string>

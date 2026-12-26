@@ -7,7 +7,7 @@ targets:
   Epsilon:
     type: application
     platform: iOS
-    sources: [Epsilon]
+    sources: [Epsilon, ../native-audio/src]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: stream.opendev.epsilon

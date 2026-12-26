@@ -1,3 +1,4 @@
+import { nativeDevice } from "./audio/native-stream";
 import { multitrackGainDb } from "./musician/chart-music";
 import { t as tr } from "./i18n";
 import {
@@ -85,7 +86,7 @@ export function RehearsalPlayer({
   audioMode?: "stems" | "practice";
   preferenceApp?: AudioPreferenceApp;
   cacheOnly?: boolean;
-  onPrepared?: () => void;
+  onPrepared?: (player: RehearsalEngine) => void;
   beforeLoad?: (signal: AbortSignal) => Promise<void>;
   createPlayer?: () => RehearsalEngine;
   releasePlayer?: (player: RehearsalEngine) => void;
@@ -194,6 +195,27 @@ export function RehearsalPlayer({
   useEffect(() => {
     const player = engine.current;
     if (!ready || !player) return;
+    if (player.nativeOutput) {
+      let closed = false;
+      const timer = setInterval(async () => {
+        const device = await nativeDevice();
+        if (
+          !closed &&
+          engine.current === player &&
+          !player.playing &&
+          !player.buffering &&
+          device &&
+          device.outputs !== player.outputChannels
+        ) {
+          closed = true;
+          reconnectLatest.current();
+        }
+      }, 2000);
+      return () => {
+        closed = true;
+        clearInterval(timer);
+      };
+    }
     return watchAudioOutputs({
       context: player.outputContext,
       channels: player.outputChannels,
@@ -208,11 +230,11 @@ export function RehearsalPlayer({
       if (engine.current) {
         setOutputChannels(engine.current.outputChannels);
         setPosition(engine.current.position);
-        setPlaying(engine.current.playing);
-        setBuffering(engine.current.buffering);
+        setPlaying(engine.current.transportPlaying);
+        setBuffering(engine.current.transportBuffering);
         if (engine.current.runtimeError) setError(engine.current.runtimeError);
         const finished =
-          !engine.current.playing &&
+          !engine.current.transportPlaying &&
           !engine.current.buffering &&
           engine.current.duration > 0 &&
           engine.current.position >= engine.current.duration;
@@ -296,7 +318,8 @@ export function RehearsalPlayer({
             )
           : restore;
       controller.signal.throwIfAborted();
-      const reuse = previous?.refreshOutputChannels() ?? false;
+      const reuse =
+        !previous?.nativeOutput && (previous?.refreshOutputChannels() ?? false);
       if (!reuse) previous?.dispose();
       const player = reuse
         ? previous!
@@ -384,7 +407,7 @@ export function RehearsalPlayer({
             : "",
         );
         setReady(true);
-        onPrepared?.();
+        onPrepared?.(player);
       }
     } catch (e) {
       if (current === generation.current) {
@@ -405,10 +428,11 @@ export function RehearsalPlayer({
   }
   async function act(
     action: (player: RehearsalEngine) => void | Promise<void>,
+    seeking = false,
   ) {
     const current = generation.current;
     if (!engine.current) return;
-    setWorking(true);
+    if (!seeking) setWorking(true);
     setError("");
     try {
       await action(engine.current);
@@ -416,9 +440,10 @@ export function RehearsalPlayer({
       if (current === generation.current) setError((e as Error).message);
     } finally {
       if (current === generation.current) {
-        setWorking(false);
+        if (!seeking) setWorking(false);
         if (engine.current) {
-          setPlaying(engine.current.playing);
+          setBuffering(engine.current.transportBuffering);
+          setPlaying(engine.current.transportPlaying);
           setPosition(engine.current.position);
         }
       }
@@ -430,10 +455,12 @@ export function RehearsalPlayer({
   }
   useChartAction("play-pause", () => {
     if (!ready || working) return;
-    void act((player) => (player.playing ? player.pause() : play(player)));
+    void act((player) =>
+      player.transportPlaying ? player.pause() : play(player),
+    );
   });
   useChartAction("play", () => {
-    if (ready && !working && !engine.current?.playing) void act(play);
+    if (ready && !working && !engine.current?.transportPlaying) void act(play);
   });
   useChartAction("pause", () => {
     engine.current?.pause();
@@ -451,7 +478,8 @@ export function RehearsalPlayer({
   useChartAction("stop", stopPlayback);
   useImperativeHandle(cueControls, () => ({
     isActive: () =>
-      working || !!(engine.current?.playing || engine.current?.buffering),
+      working ||
+      !!(engine.current?.transportPlaying || engine.current?.buffering),
     stop: stopPlayback,
     fade: (seconds) => engine.current?.fadeForCue(seconds) ?? null,
   }));
@@ -572,7 +600,10 @@ export function RehearsalPlayer({
                           </span>
                           <select
                             aria-label={tr("{v0} output", { v0: stem.name })}
-                            disabled={playing || working}
+                            disabled={
+                              (playing && !engine.current?.nativeOutput) ||
+                              working
+                            }
                             value={selectedRoute}
                             onChange={(e) => routeStem(stem.id, e.target.value)}
                           >
@@ -722,7 +753,7 @@ export function RehearsalPlayer({
           }}
           seek={(seconds) => {
             setPosition(seconds);
-            void act((p) => p.seek(seconds));
+            void act((p) => p.seek(seconds), true);
           }}
           preferenceStatus={preferenceStatus}
           audioNotice={audioNotice}

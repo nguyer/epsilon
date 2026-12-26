@@ -14,6 +14,7 @@ info = {
     "CFBundleShortVersionString": "$(MARKETING_VERSION)",
     "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
     "LSRequiresIPhoneOS": True,
+    "UIBackgroundModes": ["audio"],
     "UILaunchScreen": {},
     "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
     "UISupportedInterfaceOrientations~ipad": [

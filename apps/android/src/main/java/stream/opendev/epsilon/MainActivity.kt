@@ -29,8 +29,9 @@ class MainActivity : Activity() {
     private var permissionSession: String? = null
     private var files: ValueCallback<Array<Uri>>? = null
     private val permissions = arrayOf(BLUETOOTH_SCAN, BLUETOOTH_CONNECT)
+    private val decoders = DecoderBank()
     private var active = false
-    private val diagnostics by lazy { AudioDiagnostics(getSystemService(android.media.AudioManager::class.java)!!) }
+    private val diagnostics by lazy { AudioDiagnostics(applicationContext) }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -102,7 +103,8 @@ class MainActivity : Activity() {
             }
 
             override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
-                diagnostics.stop()
+                decoders.clear()
+                diagnostics.close()
                 stopMidi()
             }
 
@@ -127,9 +129,35 @@ class MainActivity : Activity() {
                     when (body.getString("action")) {
                         "list" -> result.put("value", diagnostics.list())
                         "stop" -> diagnostics.stop()
-                        "test" -> {
+                        "decode" -> {
+                            decoders.command(body) { value ->
+                                if (value != null) result.put("value", value)
+                                respond(value != null)
+                            }
+                            return@addWebMessageListener
+                        }
+                        "stream" -> {
+                            val op = body.getInt("op")
+                            check(allowStreamCommand(active, op))
+                            if (op == 6 && body.optBoolean("nativePolling")) {
+                                // WebView timers may be throttled when the activity is hidden.
+                                diagnostics.poll(body) { status ->
+                                    if (view === web && status != null) result.put("value", status)
+                                    respond(status != null)
+                                }
+                                return@addWebMessageListener
+                            }
+                            result.put("value", diagnostics.streamCommand(body))
+                        }
+                        "mix" -> {
                             check(active && hasWindowFocus())
-                            diagnostics.play(body.getString("device"), body.getInt("channel"), ::respond)
+                            diagnostics.mix(body)
+                        }
+                        "test", "preview" -> {
+                            check(active && hasWindowFocus())
+                            val preview = body.getString("action") == "preview"
+                            diagnostics.play(body.getString("device"), if (preview) 0 else body.getInt("channel"),
+                                if (preview) body.getString("session") else null, ::respond)
                             return@addWebMessageListener
                         }
                         else -> error("Unsupported command")
@@ -227,6 +255,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        // Only cancel diagnostic tones. The active mixer belongs to the page.
         diagnostics.stop()
         active = false
         super.onPause()
@@ -241,7 +270,8 @@ class MainActivity : Activity() {
     }
 
     private fun dispose() {
-        diagnostics.stop()
+        decoders.clear()
+        diagnostics.close()
         stopMidi()
         files?.onReceiveValue(null)
         files = null
@@ -256,6 +286,7 @@ class MainActivity : Activity() {
         dispose()
         accounts.dismiss()
         accounts.close()
+        decoders.destroy()
         super.onDestroy()
     }
 }

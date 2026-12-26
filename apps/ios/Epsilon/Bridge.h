@@ -1,3 +1,4 @@
+#import "../../native-audio/src/mixer.h"
 #import <CoreMIDI/CoreMIDI.h>
 #import "PedalMessages.h"
 
@@ -16,4 +17,20 @@ static inline OSStatus EPSCreateInput(MIDIClientRef client, MIDIPortRef *port,
                 packet = MIDIEventPacketNext(packet);
             }
         });
+}
+
+#import <AudioToolbox/AudioToolbox.h>
+#import "../../native-audio/src/stream.h"
+
+static inline OSStatus EPSPull(EPSStream *stream, AudioBufferList *buffers,
+                               UInt32 frames, UInt32 channels) {
+    float *planes[32];
+    if (channels > 32 || buffers->mNumberBuffers != channels) return kAudio_ParamError;
+    for (UInt32 i = 0; i < channels; ++i) {
+        AudioBuffer *buffer = &buffers->mBuffers[i];
+        if (!buffer->mData || buffer->mDataByteSize < frames * sizeof(float)) return kAudio_ParamError;
+        planes[i] = (float *)buffer->mData;
+    }
+    eps_render(stream, (int)frames, planes, NULL);
+    return noErr;
 }

@@ -9,9 +9,11 @@ import {
 } from "@church/music-model";
 import { z } from "zod";
 import { api } from "../api";
+import { useChartAction } from "./ChartControls";
 import { AppIcon } from "../AppIcon";
 import { t as tr, getLanguage } from "../i18n";
 import { type RehearsalEngine } from "../audio/engine";
+import { compressedKind, supportsNativeDecode } from "../audio/native-decoder";
 import { isWav } from "../audio/preparation";
 import { loadPartRoutes, subscribePartRoutes } from "../audio/preferences";
 import {
@@ -296,10 +298,16 @@ export function useChartPads({
       ? padForTarget(catalog, settings.choices, next)
       : undefined;
   const nextParts = padParts(nextPad, next?.musicalKey);
+  const [nativeDecode, setNativeDecode] = useState(false);
+  useEffect(() => {
+    void supportsNativeDecode().then(setNativeDecode);
+  }, []);
   const nextResourceKey =
     nextPad &&
     nextParts.length &&
-    (nextParts.every(isWav) ||
+    (nextParts.every(
+      (part) => isWav(part) || (nativeDecode && compressedKind(part)),
+    ) ||
       nextParts.reduce((total, part) => total + part.bytes, 0) <=
         upcomingSourceBudget) &&
     (!offline || serviceAudioSaved(nextParts, savedAudio))
@@ -355,8 +363,11 @@ export function useChartPads({
       setPreparation({ key: load.resourceKey, status: "loading" });
       void load.ready
         .then(() => {
-          if (prepared.current === load)
+          if (prepared.current === load) {
+            if (load.player.nativeOutput)
+              setChannels(load.player.outputChannels);
             setPreparation({ key: load.resourceKey, status: "ready" });
+          }
         })
         .catch(() => {
           if (prepared.current !== load) return;
@@ -594,6 +605,10 @@ export function useChartPads({
   const preparing = !!resourceKey && (!status || status === "loading");
   const canStop =
     !!current.current && (current.current.song === song || !resourceKey);
+  const toggleDisabled = loading || (!canStop && (!resourceKey || preparing));
+  useChartAction("toggle-pad", () => {
+    if (playbackEnabled && !toggleDisabled) void toggle();
+  });
   const playbackLabel = tr(
     previousPad ? "Pad from previous song" : "Toggle pad playback",
   );
@@ -612,7 +627,7 @@ export function useChartPads({
         aria-pressed={active}
         ref={button}
         aria-busy={loading || (preparing && !canStop)}
-        disabled={loading || (!canStop && (!resourceKey || preparing))}
+        disabled={toggleDisabled}
         onClick={() => void toggle()}
       >
         <AppIcon name={previousPad ? "pianoKeysPrevious" : "pianoKeys"} />

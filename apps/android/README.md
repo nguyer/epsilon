@@ -1,15 +1,15 @@
 # Epsilon for Android
 
-The Kotlin host loads the server’s React interface at the Epsilon home page (`/`) and provides USB and Bluetooth MIDI. It requires Android 12 or later, a current Android System WebView and an HTTPS Epsilon server running the matching web frontend. Audio playback and routing still use the web engine.
+The Kotlin host loads the server’s React interface at the Epsilon home page (`/`) and provides USB and Bluetooth MIDI. It requires Android 12 or later, a current Android System WebView and an HTTPS Epsilon server running the matching web frontend.
 
 ## Try it on a phone
 
 From the repository root, run `pnpm install --frozen-lockfile` and `pnpm build:switcher` before building. This generates the local React screen and its font license in the native assets directory. Repeat after changing the shared switcher.
 
-1. Open this folder as a project in Android Studio, or use the included Gradle wrapper with JDK 17 or 21 and Android SDK 35. For a WSL checkout and Windows Android Studio, copy this folder onto a local Windows drive first.
+1. Open this folder as a project in Android Studio, or use the included Gradle wrapper with JDK 17 or 21 and Android SDK 35. For a WSL checkout and Windows Android Studio, copy both `apps/android` and `apps/native-audio` onto a local Windows drive as sibling folders. Install NDK 28.2.13676358 in SDK Manager.
 2. Enable Developer options and USB debugging on the phone. Unlock it, connect a data cable, and accept the authorization prompt. Run the debug configuration in Android Studio or use the commands below.
 3. Enter your trusted server hostname without a path and sign in. The app stores the server and uses its own WebView cookies and storage. Use Android Back at the root of the browsing history to change servers.
-4. In **Charts → Settings → Foot pedals**, tap **Enable MIDI**. Attach a USB MIDI device or put the pedal into Bluetooth MIDI mode, tap **Connect Bluetooth MIDI device**, allow Nearby devices and select the pedal. The scan filters for the standard Bluetooth MIDI service.
+4. Charts starts MIDI automatically. Attach a USB MIDI device or put the pedal into Bluetooth MIDI mode, open **Charts → Settings → Foot pedals → Connect Bluetooth MIDI device**, allow Nearby devices and select the pedal. The scan filters for the standard Bluetooth MIDI service.
 5. Use **Learn** to map each switch, then test page turns and transport. Inputs refresh when Android adds or removes devices. Reopen the Bluetooth picker if Android disconnects the pedal. Keyboard-mode pedals continue to use the existing keyboard controls.
 
 From this directory on Windows, with one USB phone connected, run
@@ -26,7 +26,7 @@ On Linux or macOS use `./gradlew` and forward slashes. Debug builds are signed l
 
 The server frontend detects capabilities in [platform](../admin/src/platform/index.ts). WebKit and Android implement the same versioned `epsilonMidiV1` commands (`start`, `pair`, `stop`) with a per-session UUID. Android uses an origin-scoped WebMessageListener with request IDs and replies. WebKit provides native promise replies. Both deliver input lists and byte messages through the shared session listener. The browser falls back to Web MIDI where available.
 
-Only the selected HTTPS origin’s main frame can issue commands. Backgrounding suppresses input and page navigation closes the session. No native audio engine or separate native download cache is included.
+Only the selected HTTPS origin’s main frame can issue commands. Backgrounding suppresses MIDI input and cancels diagnostic tones. Existing native tracks and pads continue through the app switcher using a media playback service. Navigating away or switching accounts closes the mixer. The web view still supplies audio data, so playback can run out of buffered audio if Android suspends it.
 
 ## Saved accounts
 
@@ -36,8 +36,18 @@ Saved sessions are accessible to anyone using the unlocked app. Signing in with 
 
 On Android, **Add account** requires [multiple WebView profiles](<https://developer.android.com/reference/androidx/webkit/WebViewCompat#setProfile(android.webkit.WebView,java.lang.String)>). Update Android System WebView if it is missing.
 
+## Native playback
+
+With matching web and native builds, use the normal playback bar and mixer in Charts and Slides. The [shared mixer](../native-audio/README.md) handles routing, volume, mute, solo, meters and fades. Connect the interface before starting playback. If you unplug it, check the route before pressing Play again.
+
 ## USB audio diagnostics
 
 Connect an interface and open **Charts → Settings → Audio → USB audio diagnostics** in the native app. Use the updated web frontend and native binary together. Android lists USB output devices. On iPad, select the USB interface as the active system output first.
 
 Lower the monitoring volume and mute any live feeds. Tap a numbered output to send a 440 Hz tone for 750 ms at approximately −26 dBFS with short fades. Check the physical output meters or headphones for signal on that channel alone. The buttons reflect channels reported by the operating system. A successful test request cannot rule out downmixing by the system or interface. These tests leave saved mixer assignments unchanged.
+
+### Preview a WAV multitrack
+
+Rebuild the native app and update the web frontend. Pause a WAV multitrack in Charts, seek to an audible passage and open **Settings → Audio → USB audio diagnostics**. Tap **Preview WAV mix from playhead (3 s)**. Lower your interface volume first. Music can be much louder than the test tone.
+
+This preview uses the shared native mixer and the current Charts mix, including preferred routes, master volume, arrangement trim, mute and solo. Use **Default audio outputs** to assign channels beyond the browser's stereo pair. The preview refuses unavailable routes. It supports mono and stereo WAV stems and USB devices reporting 8–96 kHz, up to 32 outputs. Stop the preview or leave Audio settings to cancel. Stop regular playback and pads before running diagnostics.

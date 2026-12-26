@@ -625,9 +625,19 @@
   margin: 0;
   padding: 8px 0;
 }
-.musician-player:not(.expanded) > .error {
-  grid-row: 2;
-  grid-column: 1;
+/* Keep playback errors in view without changing the dock or chart height. */
+:is(.musician-app, .slides-audio) .musician-player > .error {
+  position: absolute;
+  inset: auto 0 calc(100% + 8px);
+  z-index: 3;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: min(100%, 42rem);
+  max-height: 35dvh;
+  overflow: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 .platform-app[data-appearance="dark"]
   .musician-app
@@ -1409,53 +1419,8 @@
 .pedal-learning button {
   margin-top: 8px;
 }
-.pedal-last {
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
 .pedal-settings > button {
   margin-top: 12px;
-}
-
-.platform-app .musician-app .pedal-capture-input {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 1px;
-  min-height: 0;
-  min-width: 0;
-  padding: 0;
-  margin: 0;
-  border: 0;
-  clip-path: inset(50%);
-  opacity: 0.01;
-  font-size: 16px;
-  caret-color: transparent;
-  pointer-events: none;
-}
-.musician-app .pedal-status {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 8px 10px;
-  flex: 0 0 auto;
-  font-size: 12px;
-}
-.pedal-status-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-.pedal-status[data-active="true"] .pedal-status-dot {
-  background: #5dbb85;
-}
-
-.pedal-compatibility-toggle {
-  margin: 14px 0;
 }
 
 /* Scale ticks cross the fader lane, below the native track and moving handle. */

@@ -8,6 +8,7 @@ export const pedalActions = [
   "play",
   "pause",
   "stop",
+  "toggle-pad",
 ] as const;
 export type PedalAction = (typeof pedalActions)[number];
 export const pedalActionLabels: Record<PedalAction, string> = {
@@ -31,6 +32,9 @@ export const pedalActionLabels: Record<PedalAction, string> = {
   },
   get pause() {
     return tr("Pause");
+  },
+  get "toggle-pad"() {
+    return tr("Toggle pad playback");
   },
   get stop() {
     return tr("Stop");
@@ -181,7 +185,6 @@ export function pedalInputBlocked(target: EventTarget | null) {
     isContentEditable?: boolean;
     closest?: (selector: string) => unknown;
   } | null;
-  if (node?.closest?.("[data-pedal-capture]")) return false;
   return !!(
     node?.isContentEditable ||
     node?.closest?.(

@@ -143,6 +143,32 @@ test("MIDI program changes debounce duplicates while clock, sysex and malformed 
   ])
     assert.equal(d.receive("p", "Pedal", bytes), null);
 });
+test("learned keyboard and MIDI pad controls survive reload and dispatch independently of track playback", () => {
+  const midi = new MidiPedalDecoder().receive(
+    "pedal",
+    "Foot controller",
+    [0xb0, 64, 127],
+  )!;
+  const bindings = bindPedal(
+    bindPedal(defaultPedalBindings, "toggle-pad", key("p")),
+    "toggle-pad",
+    midi,
+  );
+  const saved = parsePedalSettings(JSON.stringify({ version: 1, bindings }));
+  const bus = new ChartControlBus();
+  let toggles = 0;
+  bus.subscribe("toggle-pad", () => toggles++);
+  for (const trigger of [key("p"), midi]) {
+    const binding = resolvePedalBinding(saved, trigger, null);
+    assert.ok(binding);
+    assert.equal(bus.dispatch(binding.action), true);
+  }
+  assert.equal(toggles, 2);
+  assert.equal(
+    resolvePedalBinding(saved, key(" "), null)?.action,
+    "play-pause",
+  );
+});
 test("control subscriptions dispatch synchronously once and clean up when Charts/player unmounts", () => {
   const bus = new ChartControlBus();
   let pages = 0,
@@ -158,29 +184,6 @@ test("control subscriptions dispatch synchronously once and clean up when Charts
   assert.equal(pages, 1);
   stop();
   assert.equal(bus.dispatch("stop"), false);
-});
-
-test("only the dedicated compatibility field accepts pedal actions while focused; normal editors stay protected", () => {
-  const capture = {
-    closest: (selector: string) =>
-      selector === "[data-pedal-capture]" ? {} : null,
-  } as unknown as EventTarget;
-  assert.equal(
-    resolvePedalBinding(defaultPedalBindings, key("ArrowDown"), capture)
-      ?.action,
-    "next-page",
-  );
-  assert.equal(
-    resolvePedalBinding(defaultPedalBindings, key(" "), capture)?.action,
-    "play-pause",
-  );
-  const ordinary = {
-    closest: (selector: string) => (selector.includes("textarea") ? {} : null),
-  } as unknown as EventTarget;
-  assert.equal(
-    resolvePedalBinding(defaultPedalBindings, key("ArrowDown"), ordinary),
-    undefined,
-  );
 });
 
 test("Native MIDI sessions track hot-plugged pedals and discard stale messages", async () => {

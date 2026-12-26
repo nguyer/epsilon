@@ -25,6 +25,16 @@ export class ChartsPlayback {
       this.stopTail();
   }
 
+  private current?: RehearsalEngine;
+  trackPrepared(player: RehearsalEngine) {
+    this.current = player;
+  }
+  previewPlayer = () => {
+    if (!this.current || this.tail?.player.playing)
+      throw new Error("No idle player");
+    return this.current;
+  };
+
   createPlayer = () => {
     const player = new RehearsalEngine(this.context, () => {
       if (--this.leases !== 0) return;
@@ -38,6 +48,7 @@ export class ChartsPlayback {
   };
 
   retire(player: RehearsalEngine, song: PlayingSong) {
+    if (this.current === player) this.current = undefined;
     const selected = this.selected;
     if (
       !player.playing ||

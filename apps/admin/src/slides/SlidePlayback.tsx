@@ -1,3 +1,5 @@
+import { platform } from "../platform";
+import { nativeDevice } from "../audio/native-stream";
 import {
   useEffect,
   useImperativeHandle,
@@ -455,7 +457,135 @@ function SongPlayback({
   );
 }
 
-function MediaPlayback({
+// Media-library files have a separate authenticated range endpoint. Keep the
+// lightweight HTML player when the host or decoder cannot handle the file.
+function MediaPlayback(props: PlayerCueProps & { id: string }) {
+  const [fallback, setFallback] = useState(!platform.audio);
+  return fallback ? (
+    <BrowserMediaPlayback {...props} />
+  ) : (
+    <NativeMediaPlayback {...props} fallback={() => setFallback(true)} />
+  );
+}
+function NativeMediaPlayback({
+  id,
+  context,
+  cueControls,
+  playCue,
+  onEnded,
+  onStop,
+  playlistPosition,
+  fallback,
+}: PlayerCueProps & { id: string; fallback: () => void }) {
+  const engine = useRef<RehearsalEngine | null>(null);
+  const handled = useRef<number | undefined>(undefined);
+  const [error, setError] = useState("");
+  const [ready, setReady] = useState(false);
+  const [, tick] = useState(0);
+  const ended = useRef(onEnded);
+  ended.current = onEnded;
+  useEffect(() => {
+    const abort = new AbortController();
+    const player = new RehearsalEngine(context, () => {});
+    engine.current = player;
+    let finished = false;
+    const timer = setInterval(() => {
+      if (player.runtimeError) setError(player.runtimeError);
+      const done =
+        player.duration > 0 &&
+        !player.playing &&
+        !player.buffering &&
+        player.position >= player.duration;
+      if (done && !finished) ended.current();
+      finished = done;
+      tick((x) => x + 1);
+    }, 100);
+    void (async () => {
+      if (!(await nativeDevice())) throw new Error();
+      const response = await fetch(mediaUrl({ id }), {
+        method: "HEAD",
+        signal: abort.signal,
+      });
+      const bytes = Number(response.headers.get("Content-Length"));
+      const mime = response.headers.get("Content-Type")?.split(";")[0] ?? "";
+      if (
+        !response.ok ||
+        !Number.isSafeInteger(bytes) ||
+        !bytes ||
+        !mime.startsWith("audio/")
+      )
+        throw new Error();
+      await player.load(
+        [{ id: "media:" + id, name: id, mime, bytes, kind: "practice" }],
+        abort.signal,
+        () => {},
+      );
+      abort.signal.throwIfAborted();
+      player.setMaster(1);
+      setReady(true);
+    })().catch(() => {
+      if (!abort.signal.aborted) fallback();
+    });
+    return () => {
+      abort.abort();
+      clearInterval(timer);
+      player.dispose();
+      engine.current = null;
+    };
+  }, [context, id]);
+  useImperativeHandle(cueControls, () => ({
+    isActive: () =>
+      !!(engine.current?.transportPlaying || engine.current?.buffering),
+    stop: () => engine.current?.stop(),
+    fade: (seconds) => engine.current?.fadeForCue(seconds) ?? null,
+  }));
+  function run(task?: Promise<void>) {
+    setError("");
+    void task?.catch(() => setError(tr("Could not start audio playback.")));
+  }
+  useEffect(() => {
+    if (ready && playCue !== undefined && handled.current !== playCue) {
+      handled.current = playCue;
+      engine.current?.stop();
+      run(engine.current?.play());
+    }
+  }, [ready, playCue]);
+  const player = engine.current;
+  return (
+    <footer
+      className="slides-audio musician-audio"
+      aria-label={tr("Audio playback")}
+    >
+      <TrackStatus position={playlistPosition}>
+        <AudioTrackLabel audio={{ source: "media", id }} />
+      </TrackStatus>
+      <section className="player musician-player">
+        <PlaybackBar
+          dock
+          ready={ready && !player?.transportBuffering}
+          playing={!!player?.transportPlaying}
+          position={player?.position ?? 0}
+          duration={player?.duration ?? 0}
+          stopPlayback={() => {
+            player?.stop();
+            onStop();
+          }}
+          togglePlayback={() =>
+            player?.transportPlaying ? player.pause() : run(player?.play())
+          }
+          seek={(seconds) => run(player?.seek(seconds))}
+        />
+      </section>
+      {error && (
+        <p role="alert" className="slides-audio-error">
+          {error}
+        </p>
+      )}
+    </footer>
+  );
+}
+
+function BrowserMediaPlayback({
   id,
   context,
   cueControls,

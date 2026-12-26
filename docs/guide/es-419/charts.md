@@ -40,11 +40,9 @@ Abre **Configuración → Pantalla**. Elige el modo claro, el oscuro, la aparien
 
 ## Conecta los pedales
 
-Vincula el pedal con el dispositivo. En **Configuración → Pedales de pie**, elige **Aprender** junto a la acción y presiona un interruptor. Repite el proceso para pasar páginas, cambiar de canción, reproducir y detener. Borra la asignación anterior antes de reutilizar un interruptor.
+Vincula el pedal con tu dispositivo. Charts activa MIDI automáticamente. Si se te solicita acceso, concédelo. En la aplicación nativa, usa **Configuración → Pedales de pie → Conectar dispositivo MIDI Bluetooth** para vincular un pedal Bluetooth MIDI.
 
-![Comprueba qué tecla envía el pedal antes de asignarle una acción.](images/pedals.jpg)
-
-Si un pedal en modo teclado funciona en otras aplicaciones pero falla aquí, prueba el modo de compatibilidad y activa la entrada. Para MIDI, conecta el controlador y concede acceso si el navegador lo permite. Prueba todas las acciones con el cifrado abierto y las anotaciones desactivadas.
+Elige **Aprender** junto a la acción y presiona un interruptor para asignarlo. Usa **Iniciar o detener el pad** para controlar el pad. Prueba las asignaciones con el cifrado abierto y las anotaciones desactivadas.
 
 ## Prepara los cifrados sin conexión
 
