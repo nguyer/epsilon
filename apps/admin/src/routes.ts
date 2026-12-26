@@ -233,6 +233,23 @@ export function appHref(path: string) {
   return path;
 }
 export function canonicalRoute(url: URL) {
+  // Keep bookmarks to the old app settings and account appearance screens working.
+  const section = url.searchParams.get("section");
+  if (
+    /^\/(?:charts|slides)(?:\/(?:songs|services)\/[0-9a-f-]{36})?\/settings\/?$/.test(
+      url.pathname,
+    ) ||
+    (url.pathname === "/account" &&
+      (url.searchParams.has("app") || section === "appearance"))
+  ) {
+    const target =
+      section === "offline"
+        ? "storage"
+        : section === "outputs" || section === "pedals" || section === "audio"
+          ? section
+          : "display";
+    return "/account?section=" + target;
+  }
   if (url.pathname === "/index.html") return "/" + url.search;
   for (const [oldPath, newPath] of [
     ["/planning", "/plans"],

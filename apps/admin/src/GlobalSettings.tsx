@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { AudioSettings } from "./AudioSettings";
 import { McpAdmin, ConnectedApplications } from "./McpSettings";
 import { SecuritySettings } from "./SecuritySettings";
@@ -46,34 +47,27 @@ export function GlobalSettings({
   const app = globalSettingsApp(route);
   const params = new URL(route, location.origin).searchParams;
   const section = params.get("section");
-  const requested = params.get("app");
-  const nested =
-    app === "account" &&
-    (requested === "charts" || requested === "slides") &&
-    canAccess(user, requested)
-      ? requested
-      : null;
-  const chosen =
-    app && !nested
-      ? settingsSections[app].find(
-          (page) =>
-            page === section &&
-            page !== "charts" &&
-            page !== "slides" &&
-            (!offline ||
-              page === "appearance" ||
-              page === "storage" ||
-              page === "audio"),
-        )
-      : undefined;
+  const charts = canAccess(user, "charts"),
+    slides = canAccess(user, "slides");
+  const chosen = app
+    ? settingsSections[app].find((page) => {
+        if (page !== section) return false;
+        if (page === "pedals") return charts;
+        if (page === "outputs") return slides;
+        if (page === "audio") return charts || slides;
+        return !offline || page === "display" || page === "storage";
+      })
+    : undefined;
   const selected =
-    chosen ?? (app && (offline ? "appearance" : settingsSections[app][0]));
+    chosen ??
+    (app &&
+      (offline && app === "account" ? "display" : settingsSections[app][0]));
   const previous = useRef<{
     app: NonNullable<typeof app>;
     page: SettingsSection;
     detail: boolean;
   } | null>(null);
-  if (app && selected && (!nested || previous.current?.app !== "account"))
+  if (app && selected)
     previous.current = { app, page: selected, detail: !!chosen };
   const current = previous.current;
   const focusBeforeSettings = useRef<HTMLElement | null>(null);
@@ -92,17 +86,6 @@ export function GlobalSettings({
       // A bookmark still gets a workspace and a phone menu to return to.
       writeRoute("/");
       openAppRoute("/" + app + (!small && chosen ? "?section=" + chosen : ""));
-      if (nested) {
-        const base = "/account?app=" + nested;
-        openAppRoute(
-          base +
-            (!small && section
-              ? "&section=" + encodeURIComponent(section)
-              : ""),
-        );
-        if (small && section)
-          openAppRoute(base + "&section=" + encodeURIComponent(section));
-      }
       if (small && chosen) openAppRoute("/" + app + "?section=" + chosen);
     }
     focusBeforeSettings.current ??=
@@ -118,99 +101,96 @@ export function GlobalSettings({
       cancelAnimationFrame(first);
       cancelAnimationFrame(next);
     };
-  }, [app, chosen, small, route, nested, section]);
+  }, [app, chosen, small, route]);
 
   if (!current) return null;
   const system = current.app === "settings";
-  return (
-    <>
-      <div inert={!!nested}>
-        <SettingsView
-          app={current.app}
-          open={!!app && opening}
-          page={current.page}
-          detail={current.detail}
-          choose={(page) =>
-            page === "charts" || page === "slides"
-              ? openAppRoute("/account?app=" + page)
-              : openAppRoute(
-                  "/" + current.app + "?section=" + page,
-                  small ? "push" : "replace",
-                )
-          }
-          back={() => {
-            if (goingBack.current) return;
-            goingBack.current = true;
-            history.go(
-              small ? -1 : -(history.state?.globalSettings?.depth ?? 1),
-            );
-          }}
-          pages={
-            system
-              ? {
-                  appearance: <LoginLogoSettings />,
-                  security: (
-                    <>
-                      <SecuritySettings />
-                      <McpAdmin />
-                    </>
-                  ),
-                  "data-management": (
-                    <>
-                      <MediaSettings />
-                      <ServiceArchivingSettings />
-                      <ServiceVisibilitySettings system />
-                    </>
-                  ),
-                  "language-location": (
-                    <>
-                      <LanguageSettings system />
-                      <ServerLocationSettings />
-                    </>
-                  ),
-                }
-              : {
-                  ...(canAccess(user, "charts") || canAccess(user, "slides")
-                    ? { audio: <AudioSettings /> }
-                    : {}),
-                  ...(canAccess(user, "charts") ? { charts: null } : {}),
-                  ...(canAccess(user, "slides") ? { slides: null } : {}),
-                  appearance: <AccountAppearanceSettings />,
-                  storage:
-                    app === "account" &&
-                    !nested &&
-                    (!small || current.detail) ? (
-                      <Suspense fallback={null}>
-                        <StorageSettings />
-                      </Suspense>
-                    ) : null,
-                  ...(!offline
-                    ? {
-                        profile: <AccountProfile />,
-                        connections: <ConnectedApplications />,
-                        password: <AccountPassword />,
-                        preferences: (
-                          <>
-                            <LanguageSettings system={false} />
-                            <PushNotificationSettings />
-                            {user?.userType === "User" && (
-                              <ServiceVisibilitySettings system={false} />
-                            )}
-                          </>
-                        ),
-                      }
-                    : {}),
-                }
-          }
-        />
-      </div>
-      <WorkspaceSettings
-        app={nested}
-        section={section}
+  const viewing = app === "account" && (!small || current.detail);
+  const panel = (source: WorkspaceSettingsApp) =>
+    viewing ? (
+      <WorkspacePanel
+        app={source}
+        page={current.page}
         workspace={workspace}
         setSlot={setSlot}
       />
-    </>
+    ) : null;
+  return (
+    <SettingsView
+      app={current.app}
+      open={!!app && opening}
+      page={current.page}
+      detail={current.detail}
+      choose={(page) =>
+        openAppRoute(
+          "/" + current.app + "?section=" + page,
+          small ? "push" : "replace",
+        )
+      }
+      back={() => {
+        if (goingBack.current) return;
+        goingBack.current = true;
+        history.go(small ? -1 : -(history.state?.globalSettings?.depth ?? 1));
+      }}
+      pages={
+        system
+          ? {
+              appearance: <LoginLogoSettings />,
+              security: (
+                <>
+                  <SecuritySettings />
+                  <McpAdmin />
+                </>
+              ),
+              "data-management": (
+                <>
+                  <MediaSettings />
+                  <ServiceArchivingSettings />
+                  <ServiceVisibilitySettings system />
+                </>
+              ),
+              "language-location": (
+                <>
+                  <LanguageSettings system />
+                  <ServerLocationSettings />
+                </>
+              ),
+            }
+          : {
+              ...(charts || slides ? { audio: <AudioSettings /> } : {}),
+              ...(charts ? { pedals: panel("charts") } : {}),
+              ...(slides ? { outputs: panel("slides") } : {}),
+              display: (
+                <>
+                  <AccountAppearanceSettings />
+                  {charts && panel("charts")}
+                  {slides && panel("slides")}
+                </>
+              ),
+              storage: viewing ? (
+                <Suspense fallback={null}>
+                  <StorageSettings />
+                </Suspense>
+              ) : null,
+              ...(!offline
+                ? {
+                    profile: <AccountProfile />,
+                    connections: <ConnectedApplications />,
+                    password: <AccountPassword />,
+                    preferences: (
+                      <>
+                        <LanguageSettings system={false} />
+                        <PushNotificationSettings />
+                        {user?.userType === "User" && (
+                          <ServiceVisibilitySettings system={false} />
+                        )}
+                      </>
+                    ),
+                  }
+                : {}),
+            }
+      }
+    />
   );
 }
 
@@ -218,6 +198,7 @@ function AccountAppearanceSettings() {
   const display = useAccountAppearance();
   return (
     <div className="app-settings-group">
+      <h2>{tr("Epsilon")}</h2>
       <SettingsAppearance
         value={display.theme}
         disabled={display.disabled}
@@ -240,87 +221,35 @@ function AccountAppearanceSettings() {
   );
 }
 
-function WorkspaceSettings({
+// When an app is already open, render its controls from the existing
+// workspace so the mixer, pedal bindings and selected output stay in sync.
+function WorkspacePanel({
   app,
-  section,
+  page,
   workspace,
   setSlot,
-}: WorkspaceProps & {
-  app: WorkspaceSettingsApp | null;
-  section: string | null;
-}) {
-  const small = useSidebar()?.small ?? false;
-  const [target, setTarget] = useState<HTMLDivElement | null>(null);
-  const [open, setOpen] = useState(false);
-  const previous = useRef<{
-    app: WorkspaceSettingsApp;
-    page: SettingsSection;
-    detail: boolean;
-  } | null>(null);
-  if (app) {
-    const choice = settingsSections[app].find((id) => id === section);
-    previous.current = { app, page: choice ?? "display", detail: !!choice };
-  }
-  const current = previous.current;
-  const page = current?.page;
+}: WorkspaceProps & { app: WorkspaceSettingsApp; page: SettingsSection }) {
   const live = workspace === app;
+  const target = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!app) {
-      setOpen(false);
-      return;
-    }
-    let next = 0;
-    const first = requestAnimationFrame(() => {
-      next = requestAnimationFrame(() => setOpen(true));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(next);
-    };
-  }, [app]);
-  useLayoutEffect(() => {
-    if (!live || !app || !target || !page) return;
-    setSlot({ app, page, target });
+    if (!live || !target.current) return;
+    setSlot({ app, page, target: target.current });
     return () => setSlot(null);
-  }, [app, page, live, target, setSlot]);
-  if (!current) return null;
-  const panels = (
+  }, [live, app, page, setSlot]);
+  return (
     <div
-      className="app-settings-content workspace-settings-panels"
-      ref={setTarget}
+      ref={target}
+      className="workspace-settings-panels app-settings-content"
     >
-      {app && !live && (
+      {!live && (
         <Suspense fallback={null}>
           {app === "charts" ? (
-            <ChartsSettings page={current.page} />
+            <ChartsSettings page={page} />
           ) : (
-            <SlidesSettings page={current.page} />
+            <SlidesSettings page={page} />
           )}
         </Suspense>
       )}
     </div>
-  );
-  return (
-    <SettingsView
-      app={current.app}
-      nested
-      open={!!app && open}
-      page={current.page}
-      detail={current.detail}
-      choose={(id) =>
-        openAppRoute(
-          "/account?app=" + app + "&section=" + id,
-          small ? "push" : "replace",
-        )
-      }
-      back={() =>
-        history.go(
-          !small && history.state?.globalSettings?.depth === 3 ? -2 : -1,
-        )
-      }
-      pages={Object.fromEntries(
-        settingsSections[current.app].map((id) => [id, panels]),
-      )}
-    />
   );
 }

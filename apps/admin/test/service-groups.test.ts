@@ -44,7 +44,23 @@ test("legacy links have stable canonical app routes and preserve audience IDs", 
   );
   assert.equal(
     canonicalRoute(new URL("http://church/slides/settings?item=abc")),
-    "/slides/settings?item=abc",
+    "/account?section=display",
+  );
+  assert.equal(
+    canonicalRoute(new URL("http://church/account?app=charts&section=offline")),
+    "/account?section=storage",
+  );
+  assert.equal(
+    canonicalRoute(new URL("http://church/account?section=appearance")),
+    "/account?section=display",
+  );
+  assert.equal(
+    canonicalRoute(new URL("http://church/settings?section=appearance")),
+    "/settings?section=appearance",
+  );
+  assert.equal(
+    canonicalRoute(new URL("http://church/charts/settings?section=pedals")),
+    "/account?section=pedals",
   );
 });
 

@@ -96,7 +96,6 @@ export function usePresentationMedia(
   frame?: Frame,
   centerStyle?: SlideStyle,
   cacheOnly = false,
-  paused = false,
   streamUncached = false,
   suspendDownloads = false,
 ) {
@@ -196,7 +195,6 @@ export function usePresentationMedia(
       .then((blob) => receive({ url, blob, stored: !!blob }));
   }
   useEffect(() => {
-    if (paused) return;
     function fallback() {
       for (const url of wanted.current.keys()) useCachedAsset(url);
     }
@@ -231,9 +229,8 @@ export function usePresentationMedia(
       for (const entry of owned.current.values()) entry.release?.();
       owned.current.clear();
     };
-  }, [paused, attempt]);
+  }, [attempt]);
   useEffect(() => {
-    if (paused) return;
     const list = JSON.parse(manifest) as Asset[];
     wanted.current = new Map(list.map((asset) => [asset.url, asset]));
     for (const [url, entry] of owned.current) {
@@ -253,15 +250,11 @@ export function usePresentationMedia(
         })),
       );
     else for (const { url } of list) useCachedAsset(url);
-  }, [manifest, cacheOnly, paused, streamUncached, attempt, suspendDownloads]);
+  }, [manifest, cacheOnly, streamUncached, attempt, suspendDownloads]);
   return {
     restart() {
       setPartial(undefined);
       retry((n) => n + 1);
-    },
-    stop() {
-      worker.current?.terminate();
-      worker.current = null;
     },
     assets: {
       cacheOnly,

@@ -78,22 +78,28 @@ export function AudioSettings() {
               {tr("Separate output routing for Slides and Charts")}
             </label>
           )}
-          {split && (
-            <div className="arrangement-tabs">
-              <WorkspaceTabs
-                label={tr("Default audio outputs")}
-                items={[
-                  { id: "charts", label: tr("Charts") },
-                  { id: "slides", label: tr("Slides") },
-                ]}
-                value={app}
-                choose={(id) =>
-                  setSelected(id === "slides" ? "slides" : "charts")
-                }
-              />
+          {split ? (
+            <div className="resource-type-panel">
+              <div className="arrangement-tabs">
+                <WorkspaceTabs
+                  label={tr("Default audio outputs")}
+                  items={[
+                    { id: "charts", label: tr("Charts") },
+                    { id: "slides", label: tr("Slides") },
+                  ]}
+                  value={app}
+                  choose={(id) =>
+                    setSelected(id === "slides" ? "slides" : "charts")
+                  }
+                />
+              </div>
+              <div className="resource-type-body">
+                <AudioPartRouting key={app} app={app} />
+              </div>
             </div>
+          ) : (
+            <AudioPartRouting key={app} app={app} />
           )}
-          <AudioPartRouting key={app} app={app} />
         </section>
       )}
     </>

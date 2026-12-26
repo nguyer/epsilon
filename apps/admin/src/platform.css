@@ -48,7 +48,6 @@ body {
   --control: var(--dark-control);
   --line: var(--dark-line);
   --ink: #f3f3ef;
-  --selected-tab-ink: var(--ink);
   --muted: #aaa;
   --cue: var(--dark-accent);
   --on-cue: #171717;
@@ -209,6 +208,7 @@ body {
   background: transparent;
 }
 .platform-app[data-appearance] .people-tabs button.selected {
+  color: var(--ink);
   border-bottom-color: var(--cue);
 }
 .platform-app[data-appearance] .people-sidebar-actions,

@@ -1,19 +1,16 @@
 import { useAudioOptions } from "../audio/options";
 import { onOfflineRemoval } from "../offline/store";
 import type { SavedAudio } from "../audio/device-store";
-import { useConfirmation } from "../Confirmation";
 import {
   arrangementForKey,
   arrangementTracks,
   selectTrack,
 } from "./chart-music";
-import { t as tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Resource, Arrangement, MusicalKey } from "@church/music-model";
-import { audioCache, type AudioDownloadTiming } from "../audio/range-cache";
+import { audioCache } from "../audio/range-cache";
 import { loadAudioPreferences } from "../audio/preferences";
 import { useCurrentUser } from "../auth";
-import { storageSize } from "./offline-status";
 export const arrangementAudio = (
   arrangement: Arrangement,
   choice?: string,
@@ -47,8 +44,7 @@ export function useTrackDownloads(
   const padKey = ({ id, bytes }: Resource) => id + ":" + bytes;
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [progress, setProgress] = useState<number | null>(null),
-    [timing, setTiming] = useState<AudioDownloadTiming>();
+    [progress, setProgress] = useState<number | null>(null);
   useEffect(() => {
     if (!enabled) controller.current?.abort();
   }, [enabled]);
@@ -83,7 +79,6 @@ export function useTrackDownloads(
           ...new Map([...resources, ...pads].map((r) => [r.id, r])).values(),
         ]);
         setProgress(0);
-        setTiming(undefined);
         if (chart) await chart(abort.signal);
         await navigator.storage?.persist?.().catch(() => false);
         const mixes = [...new Set(arrangementIds)];
@@ -116,7 +111,6 @@ export function useTrackDownloads(
           [...resources, ...pads],
           abort.signal,
           (done, total) => setProgress(total ? done / total : 0),
-          setTiming,
         );
         await warmMixes;
       }
@@ -151,80 +145,11 @@ export function useTrackDownloads(
     busy,
     job,
     progress,
-    timing,
     error,
     run,
     cancel: () => controller.current?.abort(),
   };
 }
-export function AudioDownloadSettings({
-  timing,
-}: {
-  timing?: AudioDownloadTiming;
-}) {
-  const confirmAction = useConfirmation();
-  const [bytes, setBytes] = useState(0),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  useEffect(() => {
-    let active = true;
-    const refresh = () => {
-      void audioCache.status().then((status) => {
-        if (active) setBytes(status.bytes);
-      });
-    };
-    refresh();
-    audioCache.changes.addEventListener("change", refresh);
-    return () => {
-      active = false;
-      audioCache.changes.removeEventListener("change", refresh);
-    };
-  }, []);
-  return (
-    <section className="audio-download-settings">
-      <h2>{tr("Offline tracks")}</h2>
-      <p>
-        {storageSize(bytes)} {tr("used on this device")}
-      </p>
-      {timing && timing.receivedBytes > 0 && (
-        <p className="muted">
-          {tr(
-            "{v0} received · Transfer {v1}s · Device storage {v2}s · Queued {v3}s",
-            {
-              v0: storageSize(timing.receivedBytes),
-              v1: Math.round(timing.transferMs / 1000),
-              v2: Math.round(timing.storageMs / 1000),
-              v3: Math.round(timing.queueMs / 1000),
-            },
-          )}
-        </p>
-      )}
-      <button
-        type="button"
-        className="secondary"
-        disabled={busy || !bytes}
-        onClick={async () => {
-          if (
-            !(await confirmAction(
-              tr("Clear all downloaded tracks from this device?"),
-            ))
-          )
-            return;
-          setBusy(true);
-          setError("");
-          void audioCache
-            .clear()
-            .catch((e) => setError(e.message))
-            .finally(() => setBusy(false));
-        }}
-      >
-        {tr("Clear all downloads")}
-      </button>
-      {error && <p role="alert">{error}</p>}
-    </section>
-  );
-}
-
 export function useSavedAudio(userId: string, tracksEnabled = true) {
   const [savedAudio, setSavedAudio] = useState<SavedAudio[]>([]);
   useEffect(() => {

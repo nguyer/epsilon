@@ -38,7 +38,7 @@
 .people-tabs button.selected {
   border-bottom-color: #245c4d;
   background: transparent;
-  color: var(--selected-tab-ink, var(--cue, #245c4d));
+  color: var(--ink, #245c4d);
 }
 .people-page > .error {
   margin: 12px 24px;

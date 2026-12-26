@@ -1,3 +1,5 @@
+import { settingsSections } from "../src/settings-navigation";
+
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openAppRoute, writeChartRoute } from "../src/routes";
@@ -24,6 +26,20 @@ test("late chart updates leave Home and settings URLs intact", (t) => {
     writeChartRoute("/charts/songs/two");
     assert.equal(url.pathname + url.search, destination);
   }
+});
+
+test("account settings expose one display and storage page and direct workspace controls", () => {
+  assert.deepEqual(settingsSections.account, [
+    "profile",
+    "password",
+    "display",
+    "preferences",
+    "audio",
+    "pedals",
+    "outputs",
+    "storage",
+    "connections",
+  ]);
 });
 
 test("app settings preserve the workspace and push a separate phone detail entry", (t) => {
@@ -55,19 +71,13 @@ test("app settings preserve the workspace and push a separate phone detail entry
       Reflect.deleteProperty(globalThis, key);
   });
   openAppRoute("/account");
-  openAppRoute("/account?app=slides");
-  openAppRoute("/account?app=slides&section=outputs");
-  assert.deepEqual(history.state.globalSettings, { workspace, depth: 3 });
+  openAppRoute("/account?section=outputs");
+  assert.deepEqual(history.state.globalSettings, { workspace, depth: 2 });
   assert.deepEqual(
     entries.map((entry) => entry.url),
-    [
-      workspace,
-      "/account",
-      "/account?app=slides",
-      "/account?app=slides&section=outputs",
-    ],
+    [workspace, "/account", "/account?section=outputs"],
   );
-  openAppRoute("/account?app=slides&section=audio", "replace");
-  assert.equal(entries.length, 4);
-  assert.deepEqual(history.state.globalSettings, { workspace, depth: 3 });
+  openAppRoute("/account?section=audio", "replace");
+  assert.equal(entries.length, 3);
+  assert.deepEqual(history.state.globalSettings, { workspace, depth: 2 });
 });

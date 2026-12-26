@@ -79,8 +79,6 @@
     .account-section,
     .app-settings-group,
     .audio-part-routing,
-    .audio-download-settings,
-    .offline-service-settings,
     .pedal-settings
   ) {
   min-inline-size: 0;
@@ -91,11 +89,7 @@
   background: var(--panel);
 }
 .app-settings-content
-  > :is(
-    .audio-part-routing,
-    .audio-download-settings,
-    .offline-service-settings
-  )
+  > :is(.audio-part-routing, .app-settings-group)
   > h2:first-child {
   margin-block-start: 0;
 }
@@ -160,12 +154,27 @@
   padding: 0;
 }
 
-.platform-app[data-appearance]
-  .app-settings-content
-  .people-tabs
-  button.selected {
-  color: var(--selected-tab-ink, var(--ink));
+.audio-part-routing p {
+  font-size: 12px;
+  line-height: 1.5;
 }
+.part-routing-list {
+  display: grid;
+  gap: 10px;
+}
+.part-routing-list label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.audio-part-routing > .resource-type-panel {
+  margin-top: 16px;
+  background: var(--surface);
+}
+.audio-part-routing .resource-type-body > p:first-child {
+  margin-top: 0;
+}
+
 @media (max-width: 600px) {
   .app-settings-content .arrangement-tabs > .people-tabs button {
     padding: 12px;

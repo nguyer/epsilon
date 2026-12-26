@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useAudioOptions } from "../audio/options";
 import { onOfflineRemoval } from "../offline/store";
 import { DownloadMenu } from "../DownloadMenu";
@@ -86,7 +87,7 @@ import { useKeepAwake } from "../useKeepAwake";
 import { useSlidesDisplayPreferences } from "../display-preferences";
 import { SlidesSettings } from "./SlidesSettings";
 import { useOutputAutosave } from "./useOutputAutosave";
-import { useSettingsNavigation } from "../settings-navigation";
+import { useWorkspaceSettings } from "../settings-navigation";
 import { SlidesIcon } from "./SlidesIcon";
 import {
   globalSettingsApp,
@@ -242,7 +243,6 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
     frame,
     undefined,
     !!local?.active || !navigator.onLine,
-    false,
     true,
   );
   const displayed = useReadyOutput(frame, preparation.frameReady, serviceId);
@@ -433,18 +433,16 @@ export function SlidesApp({
   const sidebar = useSidebar();
 
   const themesTrigger = useRef<HTMLButtonElement>(null);
-  const settingsNav = useSettingsNavigation("slides", sidebar?.small ?? false);
+  const settingsSlot = useWorkspaceSettings("slides");
   const outputs = room?.outputs ?? defaultOutputs;
-  const settings = settingsNav.open;
+  const settings = !!settingsSlot;
   const outputEditor = useOutputAutosave(
-    settings && settingsNav.page === "outputs",
+    settingsSlot?.page === "outputs",
     localMode,
     room?.service.serviceTypeId,
   );
   const [downloadCancelled, setDownloadCancelled] = useState(false);
   useEffect(() => setDownloadCancelled(false), [serviceId]);
-  const [cachePaused, setCachePaused] = useState(false);
-  const clearingCache = useRef(false);
   const excludedService = useRef<string | null>(null);
   const [clearedId, setClearedId] = useState<string>();
   useEffect(
@@ -469,12 +467,6 @@ export function SlidesApp({
       setClearedId(undefined);
     }
   }, [serviceId]);
-  useEffect(() => {
-    if (!settings) {
-      clearingCache.current = false;
-      setCachePaused(false);
-    }
-  }, [settings]);
   const [acknowledgingWarning, setAcknowledgingWarning] = useState(false);
   const [sidebarItems, setSidebarItems] = useState(() =>
     Boolean(routeId("slides")),
@@ -571,11 +563,7 @@ export function SlidesApp({
           setError("");
           setTransportLost(false);
           setLocalFrame(null);
-          if (
-            event.room &&
-            !clearingCache.current &&
-            event.room.service.id !== excludedService.current
-          ) {
+          if (event.room && event.room.service.id !== excludedService.current) {
             const presentation = event.room;
             const plan = event.services.find(
               ({ id }) => id === presentation.service.id,
@@ -1167,18 +1155,9 @@ export function SlidesApp({
     hasLiveFrame ? live : firstPresentationFrame,
     item?.style,
     localMode,
-    cachePaused,
     manuallyCleared,
     downloadCancelled,
   );
-  async function clearCachedServices() {
-    clearingCache.current = true;
-    preparation.stop();
-    setCachePaused(true);
-    await offlinePresentations.clear(userId);
-    setSavedServices([]);
-    setSavedRoom(null);
-  }
   const displayed = useReadyOutput(live, preparation.frameReady, serviceId);
   const roomLoading =
     !!serviceId && !room && !error && (!localMode || !cacheReady);
@@ -1242,7 +1221,6 @@ export function SlidesApp({
   }
   const storedRoom =
     !!room &&
-    !cachePaused &&
     !room.service.isTemplate &&
     (localMode
       ? !!savedRoom && savedRoom.service.id === room.service.id
@@ -1610,7 +1588,6 @@ export function SlidesApp({
                   working={
                     !!room &&
                     !localMode &&
-                    !cachePaused &&
                     !manuallyCleared &&
                     !downloadCancelled &&
                     preparation.done < preparation.total
@@ -2215,20 +2192,23 @@ export function SlidesApp({
         returnTo={themeReturn}
         back={() => history.back()}
       />
-      <SlidesSettings
-        navigation={settingsNav}
-        keepAwake={keepAwake}
-        appearance={appearance}
-        theme={theme}
-        inheritedAccent={
-          inheritAccent ? accountAppearance.accentColor : undefined
-        }
-        display={display}
-        outputEditor={outputEditor}
-        canEditOutputs={canPlan && !localMode}
-        offline={localMode}
-        clearCachedServices={clearCachedServices}
-      />
+      {settingsSlot &&
+        createPortal(
+          <SlidesSettings
+            page={settingsSlot.page}
+            keepAwake={keepAwake}
+            appearance={appearance}
+            theme={theme}
+            inheritedAccent={
+              inheritAccent ? accountAppearance.accentColor : undefined
+            }
+            display={display}
+            outputEditor={outputEditor}
+            canEditOutputs={canPlan && !localMode}
+            offline={localMode}
+          />,
+          settingsSlot.target,
+        )}
     </div>
   );
 }
