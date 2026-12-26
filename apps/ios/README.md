@@ -89,7 +89,7 @@ If SSH reports that a hardware key is unavailable, connect it to WSL or configur
 
 For a single-server build, set the optional repository Actions variable `IOS_BOUND_HOST` (or export it before running configure.py) to one public hostname without scheme, port or path. It is embedded in the build and restricts setup to that host on HTTPS port 443. Leave it unset for a configurable server. Avoid exposing private hostnames in public artifacts.
 
-Use a bound build to test the existing service worker with [WebKit app-bound domains](https://webkit.org/blog/10882/app-bound-domains/). Open a service online in the app, download audio there, then disable Wi-Fi while keeping Bluetooth on and reopen Charts. Verify PDFs, page turns and playback on the device before relying on them live. Offline cold starts on arbitrary hosts are not guaranteed. No separate native cache is included.
+Use a bound build to test the existing service worker with [WebKit app-bound domains](https://webkit.org/blog/10882/app-bound-domains/). Open a service online in the app, download audio there, then disable Wi-Fi while keeping Bluetooth on and reopen Charts. Verify PDFs, page turns and playback on the device before relying on them live. Offline cold starts on arbitrary hosts are not guaranteed. Matching native and server builds use [native offline storage](../../docs/native-storage.md) for downloaded content and preferences. The web shell still requires WebKit to load the frontend.
 
 ## Saved accounts
 

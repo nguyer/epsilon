@@ -3,7 +3,7 @@ import {
   resolvedFontWeight,
   type SlideStyle,
 } from "@church/slides-model";
-import { cachedAsset, transaction } from "./asset-store.js";
+import { cachedAsset, putAsset } from "./assets";
 
 export function slideFont(
   style: Pick<SlideStyle, "font" | "bold" | "fontWeight" | "italic">,
@@ -59,9 +59,7 @@ export function readSlideFont(
         return;
       const blob = await response.blob();
       if (!blob.size) return;
-      await transaction((store) => {
-        store.put({ url, blob, accessed: Date.now() });
-      }).catch(() => {});
+      await putAsset(url, blob).catch(() => {});
       return blob;
     };
     const read = async () =>

@@ -1,3 +1,4 @@
+import { appStorage } from "./platform/preferences";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import {
   translate,
@@ -11,7 +12,7 @@ export type { Language } from "@church/i18n";
 const storageKey = "epsilon.language";
 let language: Language = "en";
 try {
-  const saved = localStorage.getItem(storageKey);
+  const saved = appStorage().getItem(storageKey);
   if (isLanguage(saved)) language = saved;
 } catch {}
 const listeners = new Set<() => void>();
@@ -44,7 +45,7 @@ export function setLanguage(value: unknown, serverDefault: unknown = "en") {
   language = resolveLanguage(value, serverDefault);
   setDocumentLanguage();
   try {
-    localStorage.setItem(storageKey, language);
+    appStorage().setItem(storageKey, language);
   } catch {}
   listeners.forEach((listener) => listener());
 }

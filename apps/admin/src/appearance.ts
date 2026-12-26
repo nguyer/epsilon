@@ -1,3 +1,4 @@
+import { appStorage } from "./platform/preferences";
 import {
   createContext,
   useContext,
@@ -85,7 +86,7 @@ export function useSystemAppearance() {
 
 export function useWorkspaceTheme(app: Workspace) {
   const read = () =>
-    readWorkspaceTheme({ getItem: (key) => localStorage.getItem(key) }, app);
+    readWorkspaceTheme({ getItem: (key) => appStorage().getItem(key) }, app);
   const [mode, setMode] = useState(read);
   const [saved, setSaved] = useState(true);
   useEffect(() => {
@@ -97,7 +98,7 @@ export function useWorkspaceTheme(app: Workspace) {
       )
         setMode(
           readWorkspaceTheme(
-            { getItem: (key) => localStorage.getItem(key) },
+            { getItem: (key) => appStorage().getItem(key) },
             app,
           ),
         );
@@ -120,7 +121,7 @@ export function useWorkspaceTheme(app: Workspace) {
     setMode(next);
     setSaved(
       saveWorkspaceTheme(
-        { setItem: (key, value) => localStorage.setItem(key, value) },
+        { setItem: (key, value) => appStorage().setItem(key, value) },
         app,
         next,
       ),

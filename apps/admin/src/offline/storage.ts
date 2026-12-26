@@ -3,6 +3,8 @@ import { audioCache } from "../audio/range-cache";
 import type { SavedAudio } from "../audio/device-store";
 import { readCatalog } from "../musician/pad-selection";
 import { offlinePresentations } from "../slides/offline-presentation";
+import { nativeFiles, nativeUsage } from "../platform/files";
+import { nativeAssetSizes, removeNativeAsset } from "../slides/assets";
 import { transaction } from "../slides/asset-store.js";
 import {
   cachedPdfSize,
@@ -10,6 +12,7 @@ import {
   offlineChanged,
   offlineChanges,
   type SavedService,
+  type ChartSummary,
   type SavedPractice,
 } from "./store";
 
@@ -43,7 +46,9 @@ export type StorageRow = Item &
 const size = (item: unknown) =>
   new TextEncoder().encode(JSON.stringify(item)).length;
 type AssetInfo = { url: string; bytes: number; mime: string; accessed: number };
-export function chartRows(record: SavedPractice | SavedService): StorageRow[] {
+export function chartRows(
+  record: ChartSummary<SavedPractice> | ChartSummary<SavedService>,
+): StorageRow[] {
   const { pdfs, ...metadata } = record;
   if ("service" in record)
     return [
@@ -161,6 +166,7 @@ export function audioRows(
 }
 
 async function assetSizes() {
+  if (nativeFiles) return nativeAssetSizes();
   return (
     (await transaction((store) => {
       // Read Blob metadata only, never materialize a video as an ArrayBuffer.
@@ -191,7 +197,7 @@ export function summarize(rows: StorageRow[], estimate = 0) {
 }
 async function appUsage() {
   const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
-  return estimate?.usage ?? 0;
+  return (estimate?.usage ?? 0) + (nativeFiles ? await nativeUsage() : 0);
 }
 export async function inventory(user: string) {
   const charts: StorageRow[] = [];
@@ -253,9 +259,11 @@ export async function removeLocalItem(user: string, row: StorageRow) {
         decks.entries.some((d) => d.urls.has(row.id))
       )
         throw new Error();
-      await transaction((store) => {
-        store.delete(row.id);
-      });
+      if (nativeFiles) await removeNativeAsset(row.id);
+      else
+        await transaction((store) => {
+          store.delete(row.id);
+        });
       break;
     }
   }

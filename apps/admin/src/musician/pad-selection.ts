@@ -1,3 +1,4 @@
+import { appStorage } from "../platform/preferences";
 import {
   musicalKeyLabel,
   type MusicalKey,
@@ -54,7 +55,7 @@ export function padResources(
 
 export function readCatalog(key: string): Pad[] {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    const value: unknown = JSON.parse(appStorage().getItem(key) ?? "[]");
     return Array.isArray(value) ? value : [];
   } catch {
     return [];

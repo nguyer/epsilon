@@ -1,3 +1,4 @@
+import { useStoragePort } from "../platform/files";
 import { downloadService } from "./download";
 
 type Job = { user: string; service: string };
@@ -6,6 +7,8 @@ let running = false;
 let active: { service: string; controller: AbortController } | undefined;
 
 self.onmessage = (event: MessageEvent<Job & { cancel?: boolean }>) => {
+  if ("storage" in event.data)
+    return useStoragePort(event.data.storage as MessagePort);
   if (event.data.cancel) {
     jobs.delete(event.data.service);
     if (active?.service === event.data.service) active.controller.abort();

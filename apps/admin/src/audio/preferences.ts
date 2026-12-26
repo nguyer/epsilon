@@ -1,3 +1,4 @@
+import { appStorage } from "../platform/preferences";
 import { t as tr, localizeMessage } from "../i18n";
 import {
   arrangementAudioInput,
@@ -133,14 +134,14 @@ const arrangementKey = (app: AudioPreferenceApp, userId: string, id: string) =>
 
 function readCached(key: string): unknown {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? "null");
+    return JSON.parse(appStorage().getItem(key) ?? "null");
   } catch {
     return null;
   }
 }
 function writeCached(key: string, value: unknown) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    appStorage().setItem(key, JSON.stringify(value));
   } catch {
     /* Audio can play without a stored mix. */
   }

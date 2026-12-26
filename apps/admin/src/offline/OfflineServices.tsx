@@ -9,12 +9,13 @@ import {
   offlineChanges,
   verifyService,
   type SavedService,
+  type ChartSummary,
 } from "./store";
 import { verifyOfflineShell } from "./shell";
 import { storageSize } from "../musician/offline-status";
 function useDownloads() {
   const user = useCurrentUser();
-  const [records, setRecords] = useState<SavedService[]>([]),
+  const [records, setRecords] = useState<ChartSummary<SavedService>[]>([]),
     [error, setError] = useState("");
   useEffect(() => {
     let active = true;

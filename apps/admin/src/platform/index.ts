@@ -56,15 +56,28 @@ export type AudioCommand =
 export type AudioBridge = {
   postMessage(message: AudioCommand): Promise<unknown>;
 };
+export type StorageCommand = {
+  action: "read" | "write" | "list" | "usage" | "remove";
+  store: string;
+  key?: string;
+  offset?: number;
+  data?: string;
+  last?: boolean;
+};
+export type StorageBridge = {
+  postMessage(command: StorageCommand): Promise<unknown>;
+};
 type AndroidEndpoint = EventTarget & { postMessage(message: string): void };
 type Host = Window & {
   webkit?: {
     messageHandlers?: {
+      epsilonStorageV1?: StorageBridge;
       epsilonAccountsV1?: AccountsBridge;
       epsilonMidiV1?: MidiBridge;
       epsilonAudioV1?: AudioBridge;
     };
   };
+  epsilonStorageV1?: AndroidEndpoint;
   epsilonAccountsV1?: AndroidEndpoint;
   epsilonMidiV1?: AndroidEndpoint;
   epsilonAudioV1?: AndroidEndpoint;
@@ -104,7 +117,11 @@ function androidBridge<T extends { action: string }>(
         };
         const timer = setTimeout(
           () => done("Native request timed out"),
-          command.action === "preview" ? 8000 : 5000,
+          "store" in command
+            ? 30000
+            : command.action === "preview"
+              ? 8000
+              : 5000,
         );
         pending.set(id, done);
         try {
@@ -137,6 +154,11 @@ export function detectPlatform(host?: Host) {
       ? androidBridge<AccountCommand>(main.epsilonAccountsV1)
       : undefined);
   return {
+    storage:
+      main?.webkit?.messageHandlers?.epsilonStorageV1 ??
+      (main?.epsilonStorageV1
+        ? androidBridge<StorageCommand>(main.epsilonStorageV1)
+        : undefined),
     accounts,
     audio,
     host:

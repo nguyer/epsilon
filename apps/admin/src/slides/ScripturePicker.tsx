@@ -1,3 +1,4 @@
+import { appStorage } from "../platform/preferences";
 import { useEffect, useRef, useState } from "react";
 import { slideTextBox, type SlideStyle } from "@church/slides-model";
 import { getLanguage, localizeMessage, t } from "../i18n";
@@ -35,7 +36,7 @@ type LastPassage = {
 };
 function readLastPassage(): Partial<LastPassage> {
   try {
-    const saved = JSON.parse(localStorage.getItem(lastPassageKey) ?? "null");
+    const saved = JSON.parse(appStorage().getItem(lastPassageKey) ?? "null");
     if (saved && typeof saved === "object") return saved;
   } catch {}
   return {};
@@ -150,7 +151,7 @@ export function ScripturePicker({
   const translations = [...(catalog?.installed ?? []), ...added];
   const [translationId, setTranslationId] = useState(() => {
     try {
-      return localStorage.getItem(lastTranslationKey) ?? "";
+      return appStorage().getItem(lastTranslationKey) ?? "";
     } catch {
       return "";
     }
@@ -388,7 +389,7 @@ export function ScripturePicker({
       } else {
         choose(slides);
         try {
-          localStorage.setItem(lastTranslationKey, translation.id);
+          appStorage().setItem(lastTranslationKey, translation.id);
           const passage: LastPassage = {
             book: book.number,
             chapter,
@@ -401,7 +402,7 @@ export function ScripturePicker({
             lines,
             oneVerse,
           };
-          localStorage.setItem(lastPassageKey, JSON.stringify(passage));
+          appStorage().setItem(lastPassageKey, JSON.stringify(passage));
         } catch {}
       }
     } catch {

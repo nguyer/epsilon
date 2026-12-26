@@ -3,6 +3,7 @@ import WebKit
 import CoreAudioKit
 
 final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
+    private let files: LocalFiles
     private let server: Server
     private let accountsHandler = "epsilonAccountsV1"
     private let store: WKWebsiteDataStore
@@ -14,8 +15,9 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private let handler = "epsilonMidiV1"
     private var web: WKWebView!
 
-    init(server: Server, store: WKWebsiteDataStore, identity: @escaping ([String: Any]) -> Void, change: @escaping () -> Void) {
-        self.store = store
+    init(server: Server, account: SavedAccount, identity: @escaping ([String: Any]) -> Void, change: @escaping () -> Void) {
+        self.store = account.store
+        self.files = LocalFiles(account)
         self.identity = identity
         self.server = server
         self.change = change
@@ -34,6 +36,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: handler)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: audioHandler)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: accountsHandler)
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "epsilonStorageV1")
         web = WKWebView(frame: .zero, configuration: config)
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
@@ -66,6 +69,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         web?.configuration.userContentController.removeScriptMessageHandler(forName: handler, contentWorld: .page)
         web?.configuration.userContentController.removeScriptMessageHandler(forName: audioHandler, contentWorld: .page)
         web?.configuration.userContentController.removeScriptMessageHandler(forName: accountsHandler, contentWorld: .page)
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "epsilonStorageV1", contentWorld: .page)
         web?.stopLoading()
     }
 
@@ -76,6 +80,10 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
               origin.protocol == "https", origin.host.lowercased() == server.url.host?.lowercased(),
               (origin.port == 0 ? 443 : origin.port) == (server.url.port ?? 443),
               let body = message.body as? [String: Any] else { replyHandler(nil, "Invalid origin"); return }
+        if message.name == "epsilonStorageV1" {
+            files.execute(body, reply: replyHandler)
+            return
+        }
         if message.name == accountsHandler {
             switch body["action"] as? String {
             case "open":

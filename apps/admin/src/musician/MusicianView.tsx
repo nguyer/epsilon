@@ -16,6 +16,7 @@ import {
   onOfflineRemoval,
   verifyService,
   type SavedService,
+  type ChartSummary,
   type SavedPractice,
 } from "../offline/store";
 import { isConnectionError, reportOffline } from "../offline/account";
@@ -130,7 +131,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
 
   const [snapshot, setSnapshot] = useState<SavedService | null>(null);
   const snapshotRef = useRef<SavedService | null>(null);
-  const [downloads, setDownloads] = useState<SavedService[]>([]);
+  const [downloads, setDownloads] = useState<ChartSummary<SavedService>[]>([]);
   const requestEpoch = useRef(0);
   const unavailable = (error: unknown) =>
     isConnectionError(error) ||
@@ -186,7 +187,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     arrangementId: string;
     pdfs?: SavedPractice["pdfs"];
   } | null>(null);
-  const [savedPractice, setSavedPractice] = useState<SavedPractice[]>();
+  const [savedPractice, setSavedPractice] =
+    useState<Pick<SavedPractice, "song">[]>();
   const [browse, setBrowse] = useState(() =>
     practiceSongId() ? "songs" : "services",
   );
@@ -289,7 +291,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     if (!practice && !offline) return;
     let active = true;
     void offlineServices
-      .listPractice(user.id)
+      .practiceSummaries(user.id)
       .then((items) => {
         if (active) setSavedPractice(items);
       })
@@ -545,9 +547,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     setPreparedItem(null);
     try {
       const saved = offline
-        ? (await offlineServices.listPractice(user.id)).find(
-            ({ song }) => song.id === id,
-          )
+        ? await offlineServices.getPractice(user.id, id)
         : undefined;
       if (offline && !saved && !previous)
         throw new Error(tr("This song is not downloaded on this device."));

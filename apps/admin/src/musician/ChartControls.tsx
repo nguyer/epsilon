@@ -1,3 +1,4 @@
+import { appStorage } from "../platform/preferences";
 import { platform } from "../platform";
 import { listenNativeMidi } from "../platform/midi";
 import { globalSettingsApp } from "../routes";
@@ -38,7 +39,7 @@ function useController() {
   const [initial] = useState(() => {
     try {
       return {
-        bindings: parsePedalSettings(localStorage.getItem(storageKey)),
+        bindings: parsePedalSettings(appStorage().getItem(storageKey)),
         error: "",
       };
     } catch {
@@ -64,7 +65,7 @@ function useController() {
   function save(next: PedalBinding[]) {
     setBindings(next);
     try {
-      localStorage.setItem(
+      appStorage().setItem(
         storageKey,
         JSON.stringify({ version: 1, bindings: next }),
       );

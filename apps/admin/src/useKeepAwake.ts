@@ -1,3 +1,4 @@
+import { appStorage } from "./platform/preferences";
 import { t as tr } from "./i18n";
 import { useEffect, useState } from "react";
 import {
@@ -9,7 +10,7 @@ export function useKeepAwake(app: "charts" | "slides", active = true) {
   const key = `church.${app}.keepAwake`;
   const [enabled, setEnabled] = useState(() => {
     try {
-      return readKeepAwake(localStorage, key);
+      return readKeepAwake(appStorage(), key);
     } catch {
       return true;
     }
@@ -21,7 +22,7 @@ export function useKeepAwake(app: "charts" | "slides", active = true) {
     const changed = (event: StorageEvent) => {
       if (event.key === key || event.key === null) {
         try {
-          setEnabled(readKeepAwake(localStorage, key));
+          setEnabled(readKeepAwake(appStorage(), key));
         } catch {}
       }
     };
@@ -66,7 +67,7 @@ export function useKeepAwake(app: "charts" | "slides", active = true) {
     change(value: boolean) {
       setEnabled(value);
       try {
-        localStorage.setItem(key, String(value));
+        appStorage().setItem(key, String(value));
       } catch {}
     },
     message: !enabled

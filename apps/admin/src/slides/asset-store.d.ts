@@ -11,9 +11,16 @@ export function clearPresentationMedia(
 ): Promise<void>;
 export function cachedAssetRecord(
   url: string,
+  touchInterval?: number,
 ): Promise<{ blob: Blob; version?: string } | undefined>;
 export function storeGeneratedThumbnail(
   url: string,
   videoUrl: string,
   blob: Blob,
 ): Promise<void>;
+export function prune(): Promise<void>;
+export function putAsset(
+  url: string,
+  blob: Blob,
+  version?: string,
+): Promise<boolean | undefined>;

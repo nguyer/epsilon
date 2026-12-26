@@ -1,4 +1,4 @@
-import { cachedAssetRecord, prune, transaction } from "./asset-store.js";
+import { cachedAssetRecord, prune, putAsset, useStoragePort } from "./assets";
 
 let queue = [];
 let active;
@@ -98,10 +98,7 @@ async function pump() {
             Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
         // Quota or private browsing can prevent persistence. Playback can
         // still use the downloaded resource in this window.
-        stored = !!(await transaction((store) => {
-          store.put({ url, blob, version, accessed: Date.now() });
-          return () => true;
-        }).catch(() => false));
+        stored = !!(await putAsset(url, blob, version).catch(() => false));
         return {
           blob: stored && video && asset.rangePlayback ? undefined : blob,
           stored,
@@ -164,6 +161,7 @@ async function pump() {
 }
 
 self.onmessage = ({ data }) => {
+  if (data?.storage) return useStoragePort(data.storage);
   if (!Array.isArray(data)) return;
   const wasOffline = cacheOnly;
   cacheOnly = data.some((asset) => asset.cacheOnly);

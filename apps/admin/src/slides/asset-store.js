@@ -99,3 +99,10 @@ export function storeGeneratedThumbnail(url, videoUrl, blob) {
     };
   });
 }
+
+export function putAsset(url, blob, version) {
+  return transaction((store) => {
+    store.put({ url, blob, version, accessed: Date.now() });
+    return () => true;
+  });
+}

@@ -1,3 +1,4 @@
+import { appStorage } from "../platform/preferences";
 import { storedChartMark, type StoredChartMark } from "@church/music-model";
 import { api } from "../api";
 import { t as tr } from "../i18n";
@@ -40,7 +41,7 @@ export class ChartNoteDocument {
       "/" +
       encodeURIComponent(document);
     try {
-      const cached = localStorage.getItem(this.cacheKey);
+      const cached = appStorage().getItem(this.cacheKey);
       if (cached) {
         const value = JSON.parse(cached) as Cache;
         this.notes.records = storedChartMark.array().parse(value.records);
@@ -109,7 +110,7 @@ export class ChartNoteDocument {
 
   private persist() {
     try {
-      localStorage.setItem(
+      appStorage().setItem(
         this.cacheKey,
         JSON.stringify({
           records: this.notes.records,

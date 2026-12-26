@@ -1,3 +1,4 @@
+import { appStorage } from "./platform/preferences";
 import { useCallback, useEffect, useState } from "react";
 const eventName = "epsilon-browser-setting";
 export const chartsLightModeKey = "church.charts.lightMode";
@@ -18,7 +19,7 @@ export function readBooleanSetting(
 export function useBrowserBoolean(key: string, fallback: boolean) {
   const [value, setValue] = useState(() => {
     try {
-      return readBooleanSetting(window.localStorage, key, fallback);
+      return readBooleanSetting(appStorage(), key, fallback);
     } catch {
       return fallback;
     }
@@ -32,7 +33,7 @@ export function useBrowserBoolean(key: string, fallback: boolean) {
     const stored = (event: StorageEvent) => {
       if (event.key === key || event.key === null) {
         try {
-          setValue(readBooleanSetting(window.localStorage, key, fallback));
+          setValue(readBooleanSetting(appStorage(), key, fallback));
         } catch {
           setValue(fallback);
         }
@@ -49,7 +50,7 @@ export function useBrowserBoolean(key: string, fallback: boolean) {
     (next: boolean) => {
       setValue(next);
       try {
-        window.localStorage.setItem(key, String(next));
+        appStorage().setItem(key, String(next));
       } catch {}
       window.dispatchEvent(
         new CustomEvent(eventName, { detail: { key, value: next } }),

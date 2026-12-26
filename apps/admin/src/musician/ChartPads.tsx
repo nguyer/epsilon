@@ -1,3 +1,4 @@
+import { appStorage } from "../platform/preferences";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   arrangementAudioInput,
@@ -88,7 +89,7 @@ function disposePadLoad(load: PadLoad | null) {
 function readSettings(storageKey: string) {
   try {
     return settingsInput.parse(
-      JSON.parse(localStorage.getItem(storageKey) ?? "{}"),
+      JSON.parse(appStorage().getItem(storageKey) ?? "{}"),
     );
   } catch {
     return settingsInput.parse({});
@@ -201,7 +202,7 @@ export function useChartPads({
         setCatalog(catalog);
         setCatalogError("");
         try {
-          localStorage.setItem(catalogKey, JSON.stringify(catalog));
+          appStorage().setItem(catalogKey, JSON.stringify(catalog));
         } catch {}
       })
       .catch((error: Error) => {
@@ -244,7 +245,7 @@ export function useChartPads({
     newest.current = value;
     setSettings(value);
     try {
-      localStorage.setItem(storageKey, JSON.stringify(value));
+      appStorage().setItem(storageKey, JSON.stringify(value));
     } catch {}
     if (current.current) configure(current.current, value);
     for (const voice of outgoing.current) configure(voice, value);

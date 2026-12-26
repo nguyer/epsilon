@@ -1,3 +1,4 @@
+import { attachStorage } from "../platform/files";
 import { useEffect, useRef, useState } from "react";
 import { t as tr } from "../i18n";
 import {
@@ -54,6 +55,7 @@ export function useServiceCache(
             new URL("./service-cache-worker.ts", import.meta.url),
             { type: "module" },
           );
+          attachStorage(cacheWorker);
           worker.current = cacheWorker;
           cacheWorker.onmessage = ({ data }) => {
             setStatus((old) =>

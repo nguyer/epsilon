@@ -76,7 +76,7 @@ struct Browser: UIViewControllerRepresentable {
     let identity: ([String: Any]) -> Void
     let change: () -> Void
     func makeUIViewController(context: Context) -> BrowserController {
-        BrowserController(server: server, store: account.store, identity: identity, change: change)
+        BrowserController(server: server, account: account, identity: identity, change: change)
     }
     func updateUIViewController(_ controller: BrowserController, context: Context) {}
     static func dismantleUIViewController(_ controller: BrowserController, coordinator: ()) {

@@ -1,3 +1,5 @@
+import { nativeFiles } from "../platform/files";
+import { NativeAudioStore } from "./native-store";
 import { t as tr } from "../i18n";
 import { decodedAudio } from "./decoded-cache";
 import { indexSong, type AudioGroup } from "./groups";
@@ -171,7 +173,9 @@ export class AudioRangeCache {
   private queue = new NetworkQueue();
   storageWarning = "";
   constructor(
-    private store: AudioStore = new DeviceAudioStore(),
+    private store: AudioStore = nativeFiles
+      ? new NativeAudioStore()
+      : new DeviceAudioStore(),
     private fetcher: Download = download,
     private memoryLimit = 32 * 1024 * 1024,
   ) {}

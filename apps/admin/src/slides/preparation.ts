@@ -1,3 +1,4 @@
+import { attachStorage, nativeFiles } from "../platform/files";
 import { createContext, useEffect, useRef, useState } from "react";
 import {
   countdownTextStyle,
@@ -10,7 +11,7 @@ import {
   type Watermark,
 } from "@church/slides-model";
 
-import { cachedAsset, cachedAssetRecord } from "./asset-store.js";
+import { cachedAsset, cachedAssetRecord } from "./assets";
 import { thumbnailDataUrl } from "./media-cache";
 import { assetLease } from "./asset-lease";
 
@@ -204,6 +205,7 @@ export function usePresentationMedia(
         new URL("./asset-worker.js", import.meta.url),
         { type: "module" },
       );
+      attachStorage(instance);
       worker.current = instance;
       instance.onmessage = ({ data }) => {
         if (typeof data.fraction === "number") setPartial(data);
@@ -246,7 +248,7 @@ export function usePresentationMedia(
         list.map((asset) => ({
           ...asset,
           cacheOnly: cacheOnly || suspendDownloads,
-          rangePlayback: !!navigator.serviceWorker?.controller,
+          rangePlayback: !nativeFiles && !!navigator.serviceWorker?.controller,
           streamUncached,
         })),
       );

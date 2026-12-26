@@ -117,6 +117,14 @@ class MainActivity : Activity() {
             }
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            val files = LocalFiles(this, account)
+            WebViewCompat.addWebMessageListener(page, "epsilonStorageV1", setOf(origin)) { view, message, source, main, reply ->
+                if (!main || view !== web || serverOrigin(source.toString()) != origin) return@addWebMessageListener
+                val body = runCatching { JSONObject(message.data!!) }.getOrNull() ?: return@addWebMessageListener
+                files.execute(body) { result ->
+                    runOnUiThread { if (view === web) reply.postMessage(result.toString()) }
+                }
+            }
             WebViewCompat.addWebMessageListener(page, "epsilonAudioV1", setOf(origin)) { view, message, source, main, reply ->
                 if (!main || view !== web || serverOrigin(source.toString()) != origin) return@addWebMessageListener
                 val body = runCatching { JSONObject(message.data!!) }.getOrNull() ?: return@addWebMessageListener

@@ -1,3 +1,4 @@
+import { appStorage } from "./platform/preferences";
 import { t as tr } from "./i18n";
 import { useState } from "react";
 import type { ServiceType } from "@church/planning-model";
@@ -12,7 +13,7 @@ export function useServiceTypeFilter(scope: string, types: ServiceType[]) {
   const storageKey = `church.service-type-filter.${scope}`;
   const [selection, setSelection] = useState<TypeSelection>(() => {
     try {
-      return readTypeSelection(localStorage.getItem(storageKey));
+      return readTypeSelection(appStorage().getItem(storageKey));
     } catch {
       return null;
     }
@@ -20,7 +21,7 @@ export function useServiceTypeFilter(scope: string, types: ServiceType[]) {
   function choose(next: TypeSelection) {
     setSelection(next);
     try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
+      appStorage().setItem(storageKey, JSON.stringify(next));
     } catch {}
   }
   return { selection, types, choose };

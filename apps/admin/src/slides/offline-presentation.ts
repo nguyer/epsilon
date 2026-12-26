@@ -1,3 +1,4 @@
+import { collection, nativeFiles } from "../platform/files";
 import { slideFont } from "./presentation-font";
 import {
   blackoutOutput,
@@ -11,7 +12,7 @@ import {
 } from "@church/slides-model";
 import type { ServicePlan } from "@church/planning-model";
 import { outputThemeResources } from "./output-settings";
-import { clearPresentationMedia } from "./asset-store.js";
+import { clearPresentationMedia } from "./assets";
 
 export const emptyOutput: OutputState = {
   itemId: null,
@@ -47,6 +48,9 @@ type SavedPresentation = {
   accessed: number;
 };
 const retention = 14 * 24 * 60 * 60 * 1000;
+const records = collection<SavedPresentation & { attachments?: never }>(
+  "slides",
+);
 
 function presentationAssets(room: Room) {
   const media = new Set<string>();
@@ -120,6 +124,14 @@ export class OfflinePresentations {
 
   list(user: string): Promise<ServicePlan[]> {
     const cutoff = this.now() - retention;
+    if (nativeFiles)
+      return records((rows) => {
+        const plans: ServicePlan[] = [];
+        for (const [key, entry] of rows)
+          if (entry.accessed <= cutoff) rows.delete(key);
+          else if (entry.user === user) plans.push(entry.plan);
+        return plans;
+      });
     return this.run((store) => {
       const stale = store
         .index("accessed")
@@ -142,6 +154,17 @@ export class OfflinePresentations {
   }
 
   get(user: string, id: string): Promise<Room | null> {
+    if (nativeFiles)
+      return records((rows) => {
+        const key = user + ":" + id,
+          entry = rows.get(key);
+        if (!entry || entry.accessed <= this.now() - retention) {
+          rows.delete(key);
+          return null;
+        }
+        entry.accessed = this.now();
+        return entry.room;
+      });
     return this.run((store) => {
       const request = store.get(user + ":" + id);
       let room: Room | null = null;
@@ -163,25 +186,33 @@ export class OfflinePresentations {
     user: string,
     visit?: (song: import("@church/music-model").Song) => void,
   ) {
+    const entries: { plan: ServicePlan; bytes: number; urls: Set<string> }[] =
+      [];
+    const protectedUrls = new Set<string>();
+    const collect = (record: SavedPresentation) => {
+      const urls = presentationAssets(record.room);
+      if (record.user === user) {
+        for (const song of Object.values(record.audio?.songs ?? {}))
+          visit?.(song);
+        entries.push({
+          plan: record.plan,
+          bytes: new TextEncoder().encode(JSON.stringify(record)).length,
+          urls,
+        });
+      } else for (const url of urls) protectedUrls.add(url);
+    };
+    if (nativeFiles)
+      return records((rows) => {
+        rows.forEach(collect);
+        return { entries, protectedUrls };
+      });
     return this.run((store) => {
-      const entries: { plan: ServicePlan; bytes: number; urls: Set<string> }[] =
-        [];
-      const protectedUrls = new Set<string>();
       const cursor = store.openCursor();
       cursor.onsuccess = () => {
         const row = cursor.result;
         if (!row) return;
         const record: SavedPresentation = row.value;
-        const urls = presentationAssets(record.room);
-        if (record.user === user) {
-          for (const song of Object.values(record.audio?.songs ?? {}))
-            visit?.(song);
-          entries.push({
-            plan: record.plan,
-            bytes: new TextEncoder().encode(JSON.stringify(record)).length,
-            urls,
-          });
-        } else for (const url of urls) protectedUrls.add(url);
+        collect(record);
         row.continue();
       };
       return () => ({ entries, protectedUrls });
@@ -189,6 +220,19 @@ export class OfflinePresentations {
   }
   async clear(user: string, id?: string) {
     const removed = new Set<string>();
+    if (nativeFiles) {
+      const retained = await records((rows) => {
+        const kept = new Set<string>();
+        for (const [key, entry] of rows) {
+          const remove = entry.user === user && (!id || entry.plan.id === id);
+          if (remove) rows.delete(key);
+          for (const url of presentationAssets(entry.room))
+            (remove ? removed : kept).add(url);
+        }
+        return kept;
+      });
+      return clearPresentationMedia(retained, id ? removed : undefined);
+    }
     const retained = await this.run((store) => {
       const retainedUrls = new Set<string>();
       const cursor = store.openCursor();
@@ -210,12 +254,18 @@ export class OfflinePresentations {
   }
 
   audio(user: string, id: string) {
+    if (nativeFiles) return records((rows) => rows.get(user + ":" + id)?.audio);
     return this.run((store) => {
       const record = store.get(user + ":" + id);
       return () => (record.result as SavedPresentation | undefined)?.audio;
     });
   }
   saveAudio(user: string, id: string, audio: AudioCatalog) {
+    if (nativeFiles)
+      return records((rows) => {
+        const entry = rows.get(user + ":" + id);
+        if (entry) entry.audio = audio;
+      });
     return this.run((store) => {
       const request = store.get(user + ":" + id);
       request.onsuccess = () => {
@@ -228,6 +278,17 @@ export class OfflinePresentations {
     if (plan.id !== room.service.id || room.service.isTemplate)
       return Promise.resolve();
     const key = user + ":" + plan.id;
+    if (nativeFiles)
+      return records((rows) => {
+        rows.set(key, {
+          key,
+          user,
+          plan,
+          room: { ...room, peers: [] },
+          audio: rows.get(key)?.audio,
+          accessed: this.now(),
+        });
+      });
     return this.run((store) => {
       const existing = store.get(key);
       existing.onsuccess = () =>

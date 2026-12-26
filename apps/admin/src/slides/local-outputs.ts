@@ -1,3 +1,4 @@
+import { appStorage } from "../platform/preferences";
 import { useEffect, useRef, useState } from "react";
 import {
   audienceOutput,
@@ -46,7 +47,7 @@ function checkpointKey(serviceId: string) {
 
 function readCheckpoint(key: string): Checkpoint | undefined {
   try {
-    const value = localStorage.getItem(key);
+    const value = appStorage().getItem(key);
     const checkpoint = value && (JSON.parse(value) as Checkpoint);
     // A controller that was closed abruptly may have left a slide behind.
     if (checkpoint && checkpoint.revision > Date.now() - 12 * 60 * 60 * 1000)
@@ -76,7 +77,7 @@ function writeCheckpoint(
     ...payload,
   };
   try {
-    localStorage.setItem(key, JSON.stringify(checkpoint));
+    appStorage().setItem(key, JSON.stringify(checkpoint));
   } catch {
     if (requireStorage) return;
     // The controller can still use BroadcastChannel without storage.
@@ -122,7 +123,7 @@ function controlledCheckpoint(
   if (!current?.outputs || !current.controller || !current.cursor) return;
   try {
     if (
-      localStorage.getItem(controlStorageKey(serviceId, controlKey)) ===
+      appStorage().getItem(controlStorageKey(serviceId, controlKey)) ===
       current.controller
     )
       return { ...current, outputs: current.outputs, cursor: current.cursor };
@@ -267,7 +268,7 @@ export function useLocalOutputs(
     if (active) {
       publisher.current = { serviceId, publish };
       try {
-        localStorage.setItem(permission, controller);
+        appStorage().setItem(permission, controller);
       } catch {
         // Output keyboard controls can fall back to relaying through this tab.
       }
@@ -294,8 +295,8 @@ export function useLocalOutputs(
         window.removeEventListener("focus", recover);
         document.removeEventListener("resume", recover);
         try {
-          if (localStorage.getItem(permission) === controller)
-            localStorage.removeItem(permission);
+          if (appStorage().getItem(permission) === controller)
+            appStorage().removeItem(permission);
         } catch {
           // Playback through BroadcastChannel still releases below.
         }

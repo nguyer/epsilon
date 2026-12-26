@@ -1,3 +1,4 @@
+import { appStorage } from "./platform/preferences";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { useCurrentUser } from "./auth";
@@ -28,7 +29,7 @@ function promptHandled(userId: string) {
   try {
     return (
       handledInMemory.has(userId) ||
-      localStorage.getItem(promptStorageKey(userId)) === "1"
+      appStorage().getItem(promptStorageKey(userId)) === "1"
     );
   } catch {
     return handledInMemory.has(userId);
@@ -38,7 +39,7 @@ function promptHandled(userId: string) {
 function rememberPrompt(userId: string) {
   handledInMemory.add(userId);
   try {
-    localStorage.setItem(promptStorageKey(userId), "1");
+    appStorage().setItem(promptStorageKey(userId), "1");
   } catch {
     // Keep the choice for the current browser session if storage is unavailable.
   }

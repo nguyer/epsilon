@@ -142,6 +142,7 @@ final class Accounts: NSObject, ObservableObject, WKNavigationDelegate {
         page.stopLoading()
         logoutPage = nil
         if ok, let target {
+            LocalFiles(target).forget()
             update([:], for: target.id)
             if current?.id == target.id { sessionID = UUID() }
         }

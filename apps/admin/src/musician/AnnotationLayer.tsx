@@ -1,3 +1,4 @@
+import { appStorage } from "../platform/preferences";
 import { t as tr } from "../i18n";
 import {
   memo,
@@ -119,7 +120,7 @@ export function AnnotationLayer({
     )
       return;
     try {
-      const legacy = readNotes(localStorage, legacyKey);
+      const legacy = readNotes(appStorage(), legacyKey);
       noteDocument.importLegacy(
         legacyKey,
         legacy.flatMap((mark) => {

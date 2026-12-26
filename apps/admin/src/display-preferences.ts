@@ -1,3 +1,4 @@
+import { appStorage } from "./platform/preferences";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { readBooleanSetting } from "./browser-setting";
@@ -23,7 +24,7 @@ type DisplayConfiguration<T> = {
 function legacyShowAlbumArt(userId: string) {
   try {
     return readBooleanSetting(
-      localStorage,
+      appStorage(),
       "epsilon.charts.show-album-art:" + userId,
       true,
     );
@@ -76,7 +77,7 @@ function useDisplayPreferences<T>(
   const key = cachePrefix + userId;
   const readCached = useCallback(() => {
     try {
-      return schema.parse(JSON.parse(localStorage.getItem(key) ?? "null"));
+      return schema.parse(JSON.parse(appStorage().getItem(key) ?? "null"));
     } catch {
       return defaults(userId);
     }
@@ -94,7 +95,7 @@ function useDisplayPreferences<T>(
     (saved: T) => {
       setEntry({ key, preferences: saved });
       try {
-        localStorage.setItem(key, JSON.stringify(saved));
+        appStorage().setItem(key, JSON.stringify(saved));
       } catch {}
     },
     [key],

@@ -1,3 +1,4 @@
+import { appStorage, flushPreferences } from "./platform/preferences";
 import { profileThumbnail } from "./platform/avatar";
 import { platform } from "./platform";
 import { NativeAccountToolbar } from "./native/NativeAccountToolbar";
@@ -79,8 +80,8 @@ window.fetch = (input, init) => {
 export async function signOut() {
   // Lock local access immediately, even when the server cannot be reached.
   try {
-    forgetAccount(localStorage);
-    localStorage.setItem(pendingLogoutKey, "1");
+    forgetAccount(appStorage());
+    appStorage().setItem(pendingLogoutKey, "1");
   } catch {}
   setAudioCacheUser(null);
   sessionStorage.removeItem("church.slides.session");
@@ -93,12 +94,13 @@ export async function signOut() {
     if (response.ok) {
       loggedOut = true;
       try {
-        localStorage.removeItem(pendingLogoutKey);
+        appStorage().removeItem(pendingLogoutKey);
       } catch {}
     }
   } catch {
     /* Offline sign-out still closes access to downloaded services. */
   }
+  await flushPreferences();
   location.assign(loggedOut ? location.pathname : "/charts");
 }
 export function AuthGate({
@@ -118,7 +120,7 @@ export function AuthGate({
   const slidesTheme = useWorkspaceTheme("slides");
   const [lastAccountId] = useState(() => {
     try {
-      return readOfflineAccount(localStorage)?.id ?? "";
+      return readOfflineAccount(appStorage())?.id ?? "";
     } catch {
       return "";
     }
@@ -241,7 +243,7 @@ export function AuthGate({
         if (!navigator.onLine) throw new TypeError("Offline");
         let pendingLogout = false;
         try {
-          pendingLogout = localStorage.getItem(pendingLogoutKey) === "1";
+          pendingLogout = appStorage().getItem(pendingLogoutKey) === "1";
         } catch {}
         if (pendingLogout) {
           const response = await fetch("/api/auth/logout", {
@@ -250,7 +252,7 @@ export function AuthGate({
           });
           if (!response.ok) throw new Error(tr("Connect to sign in again."));
           try {
-            localStorage.removeItem(pendingLogoutKey);
+            appStorage().removeItem(pendingLogoutKey);
           } catch {}
         }
         const res = await fetch("/api/auth/me", {
@@ -270,8 +272,8 @@ export function AuthGate({
           setOffline(false);
           setError("");
           try {
-            if (u.mustChangePassword) forgetAccount(localStorage);
-            else rememberAccount(localStorage, u);
+            if (u.mustChangePassword) forgetAccount(appStorage());
+            else rememberAccount(appStorage(), u);
           } catch {}
           sessionStorage.setItem(
             "church.slides.session",
@@ -281,7 +283,7 @@ export function AuthGate({
           accessRejected = true;
           // A reachable server is authoritative: never substitute an old offline identity.
           try {
-            forgetAccount(localStorage);
+            forgetAccount(appStorage());
           } catch {}
           sessionStorage.removeItem("church.slides.session");
           setAudioCacheUser(null);
@@ -306,7 +308,7 @@ export function AuthGate({
         let saved: CurrentUser | null = null;
         if (!accessRejected && isConnectionError(error)) {
           try {
-            saved = readOfflineAccount(localStorage);
+            saved = readOfflineAccount(appStorage());
           } catch {}
         }
         if (saved) {
@@ -403,12 +405,13 @@ export function AuthGate({
                   const data = await res.json();
                   if (!res.ok) throw new Error(localizeMessage(data.message));
                   try {
-                    localStorage.removeItem(pendingLogoutKey);
+                    appStorage().removeItem(pendingLogoutKey);
                   } catch {}
                   sessionStorage.setItem(
                     "church.slides.session",
                     JSON.stringify(data),
                   );
+                  await flushPreferences();
                   location.reload();
                 } catch (e) {
                   setError((e as Error).message);
@@ -604,6 +607,7 @@ function RequiredPasswordChange({ appearance }: { appearance: Appearance }) {
                 "church.slides.session",
                 JSON.stringify(session),
               );
+              await flushPreferences();
               location.reload();
             } catch (error) {
               setError((error as Error).message);

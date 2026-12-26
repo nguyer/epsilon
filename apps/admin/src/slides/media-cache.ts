@@ -4,7 +4,7 @@ import {
   mediaThumbnailUrl,
   type MediaReference,
 } from "@church/slides-model";
-import { cachedAsset, storeGeneratedThumbnail } from "./asset-store.js";
+import { cachedAsset, storeGeneratedThumbnail } from "./assets";
 
 export function thumbnailDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

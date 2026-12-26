@@ -51,3 +51,7 @@ Lower the monitoring volume and mute any live feeds. Tap a numbered output to se
 Rebuild the native app and update the web frontend. Pause a WAV multitrack in Charts, seek to an audible passage and open **Settings → Audio → USB audio diagnostics**. Tap **Preview WAV mix from playhead (3 s)**. Lower your interface volume first. Music can be much louder than the test tone.
 
 This preview uses the shared native mixer and the current Charts mix, including preferred routes, master volume, arrangement trim, mute and solo. Use **Default audio outputs** to assign channels beyond the browser's stereo pair. The preview refuses unavailable routes. It supports mono and stereo WAV stems and USB devices reporting 8–96 kHz, up to 32 outputs. Stop the preview or leave Audio settings to cancel. Stop regular playback and pads before running diagnostics.
+
+## Offline storage
+
+Matching app and server builds use [native offline storage](../../docs/native-storage.md) for downloaded content and preferences. After upgrading, open the app online and download the services and tracks you want on this device.

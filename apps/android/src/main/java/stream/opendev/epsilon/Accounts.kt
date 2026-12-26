@@ -199,6 +199,7 @@ class Accounts(private val activity: Activity, private val prefs: SharedPreferen
                 "select" -> saved.find { it.key == value }?.let { choose(it) }
                 "logout" -> saved.find { it.key == value }?.let { account ->
                     signOut(account) { ok ->
+                        if (ok) LocalFiles(activity, account).forget()
                         if (ok) prefs.edit().putString("user:$value", "").remove("photo:$value").apply()
                         if (ok && current?.key == value) signedOut()
                         render(if (ok) null else "logout")

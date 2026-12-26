@@ -54,6 +54,11 @@
         let account = system;
         let theme = app === "charts" || app === "slides" ? "dark" : system;
         try {
+          const localStorage =
+            globalThis.epsilonStorageV1 ||
+            globalThis.webkit?.messageHandlers?.epsilonStorageV1
+              ? { getItem: () => null }
+              : globalThis.localStorage;
           const user = JSON.parse(
             localStorage.getItem("epsilon.offline.account.v1") || "null",
           );
@@ -181,6 +186,6 @@
         </div>
       </div>
     </div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/bootstrap.ts"></script>
   </body>
 </html>

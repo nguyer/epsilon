@@ -1,3 +1,4 @@
+import { appStorage } from "./platform/preferences";
 import type { MouseEvent } from "react";
 import { t as tr } from "./i18n";
 export const apps = [
@@ -199,7 +200,7 @@ export function writeRoute(
     (a) => url.pathname === a.path || url.pathname.startsWith(a.path + "/"),
   );
   try {
-    if (app) localStorage.setItem(`church.route${app.path}`, target);
+    if (app) appStorage().setItem(`church.route${app.path}`, target);
   } catch {
     /* Storage is optional. */
   }
@@ -213,8 +214,8 @@ export function appHref(path: string) {
       } as Record<string, string>
     )[path];
     const stored =
-      localStorage.getItem(`church.route${path}`) ??
-      (oldPath ? localStorage.getItem(`church.route${oldPath}`) : null);
+      appStorage().getItem(`church.route${path}`) ??
+      (oldPath ? appStorage().getItem(`church.route${oldPath}`) : null);
     const saved = stored
       ? canonicalRoute(new URL(stored, location.origin))
       : null;

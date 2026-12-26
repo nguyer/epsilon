@@ -1,3 +1,4 @@
+import { appStorage } from "../platform/preferences";
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { presentationKey, loopKeys, type PresentationKey } from "./navigation";
 
@@ -66,7 +67,7 @@ export function useOutputKeyboard(
     let userId: string | undefined;
     let mounted = true;
     try {
-      userId = readOfflineAccount(localStorage)?.id;
+      userId = readOfflineAccount(appStorage())?.id;
     } catch {
       // Online keyboard relay still works without local storage.
     }

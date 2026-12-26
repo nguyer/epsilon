@@ -1,3 +1,4 @@
+import { appStorage } from "../platform/preferences";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   chartArrangementChoicesById,
@@ -12,7 +13,7 @@ const fields = ["document", "track"] as const;
 
 function read(key: string): SavedChoices {
   try {
-    const value = JSON.parse(localStorage.getItem(key) ?? "null");
+    const value = JSON.parse(appStorage().getItem(key) ?? "null");
     return {
       saved: chartArrangementChoicesById.parse(value?.saved ?? {}),
       pending: chartArrangementChoicesById.parse(value?.pending ?? {}),
@@ -35,7 +36,7 @@ export function useArrangementChoices(userId: string, offline: boolean) {
     current.current = value;
     setData(value);
     try {
-      localStorage.setItem(key, JSON.stringify(value));
+      appStorage().setItem(key, JSON.stringify(value));
     } catch {
       // Keep using in-memory preferences even when browser storage is full.
     }
