@@ -213,14 +213,15 @@ function PlaybackSeek({
   const position = drag?.position ?? current;
   function readPosition(event: PointerEvent<HTMLDivElement>) {
     const box = event.currentTarget.getBoundingClientRect();
+    if (disabled || !duration || !box.width) return null;
+    // Only the initial touch must be on the slider. Captured drags can
+    // leave the bar and still reach either end of the track.
     if (
-      disabled ||
-      !duration ||
-      !box.width ||
-      event.clientX < box.left ||
-      event.clientX > box.right ||
-      event.clientY < box.top ||
-      event.clientY > box.bottom
+      event.type === "pointerdown" &&
+      (event.clientX < box.left ||
+        event.clientX > box.right ||
+        event.clientY < box.top ||
+        event.clientY > box.bottom)
     )
       return null;
     // The thumb's center stops half a thumb width short of either edge.

@@ -143,6 +143,13 @@ select:where(:not([multiple]):is(:not([size]), [size="1"])):not(
   padding-inline-end: 28px;
 }
 
+/* Disabled choices must stay distinct even when the picker inherits its text color. */
+:is(.platform-app, .slides-app)[data-appearance] select option:disabled {
+  color: var(--muted);
+  color: color-mix(in srgb, var(--ink) 55%, var(--panel));
+  cursor: default;
+}
+
 @supports (appearance: base-select) and selector(::picker(select)) {
   :is(.platform-app, .slides-app)[data-appearance]
     select:not([multiple]):is(:not([size]), [size="1"]),

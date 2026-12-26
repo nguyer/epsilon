@@ -1015,10 +1015,15 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       plan && id
         ? playback.previousControls(plan.id, id, activeItem?.id)
         : undefined;
-    if (
+    // Paint the two neighboring mixers before native scrolling exposes them.
+    // Audio engines are still only needed for visible or playing songs.
+    const previewOnly =
       !current &&
       !visible &&
-      !(plan && id && playback.playingItem(plan.id, id))
+      !(plan && id && playback.playingItem(plan.id, id));
+    if (
+      previewOnly &&
+      (!mixerExpanded || (id !== nextItem?.id && id !== queue[index - 1]?.id))
     )
       return placeholder(otherTrack);
     const item = current ? activeItem : queue.find((entry) => entry.id === id);
@@ -1032,27 +1037,21 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     const { audioArrangement, tracks, track, trackReady } = current
       ? currentAudio
       : audioFor(item, arrangement);
+    const target =
+      arrangement && item
+        ? {
+            arrangementId: arrangement.id,
+            musicalKey: item.scheduledKey ?? arrangement.musicalKey,
+          }
+        : undefined;
     const mixer: ChartMixerControls = current
       ? chartMixer
       : {
           ...chartMixer,
-          tab: "track",
-          selector: null,
+          ...(chartMixer.tab === "pad" ? pads.incomingMixer(target) : {}),
           notice: "",
-          panel: null,
           button:
-            item &&
-            finish &&
-            pads.incomingButton(
-              item.id,
-              arrangement
-                ? {
-                    arrangementId: arrangement.id,
-                    musicalKey: item.scheduledKey ?? arrangement.musicalKey,
-                  }
-                : undefined,
-              finish,
-            ),
+            item && finish && pads.incomingButton(item.id, target, finish),
         };
     return (
       <footer className="musician-audio">
@@ -1097,6 +1096,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             close={() => sidebar?.setOpen(true)}
             dock
             autoLoad
+            previewOnly={previewOnly}
             audioMode={track.kind === "stem" ? "stems" : "practice"}
             cacheOnly={cacheOnly}
           />
@@ -1114,7 +1114,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               <div className="player-mixer-panel">
                 <ChartMixerTabs {...mixer} />
                 {mixer.tab === "pad" ? (
-                  pads.panel
+                  mixer.panel
                 ) : (
                   <p className="pad-track-empty" role="status">
                     {track || (item && !arrangement && !error)

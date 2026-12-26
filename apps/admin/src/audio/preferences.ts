@@ -165,7 +165,7 @@ export function subscribePartRoutes(
   };
 }
 
-function cachedArrangement(
+export function cachedArrangement(
   app: AudioPreferenceApp,
   userId: string,
   arrangementId: string,

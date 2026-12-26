@@ -50,11 +50,14 @@ export function VolumeFader({
             displayed > 0
               ? Math.max(0, Math.min(1, (gainToDb(displayed) + 60) / 60))
               : 0;
-          meter.current.style.setProperty("--meter-level", String(height));
-          meter.current.dataset.clip = String(now < clippedUntil);
-          meter.current.dataset.muted = String(
-            readMeter.current.getMuted?.() ?? false,
-          );
+          const node = meter.current;
+          const level = String(height);
+          const clip = String(now < clippedUntil);
+          const muted = String(readMeter.current.getMuted?.() ?? false);
+          if (node.style.getPropertyValue("--meter-level") !== level)
+            node.style.setProperty("--meter-level", level);
+          if (node.dataset.clip !== clip) node.dataset.clip = clip;
+          if (node.dataset.muted !== muted) node.dataset.muted = muted;
         }
         lastFrame = now;
       }

@@ -338,11 +338,6 @@ export function useChartPads({
   const parts = padParts(pad, musicalKey);
   const canStart =
     !!parts.length && (!offline || serviceAudioSaved(parts, savedAudio));
-  const mixerChannels = parts
-    .map((stem) => ({ stem, name: padChannelName(stem.name) }))
-    .sort((a, b) =>
-      a.name.localeCompare(b.name, getLanguage(), { numeric: true }),
-    );
   const resourceKey =
     playbackEnabled && settings.enabled && song && canStart && pad
       ? padResourceKey(pad, musicalKey, offline, parts)
@@ -720,6 +715,145 @@ export function useChartPads({
       </button>
     );
   }
+  function mixerFor(target: PadTarget | undefined, preview: boolean) {
+    const { arrangementId, musicalKey } = target ?? {};
+    const pad = target && padForTarget(catalog, settings.choices, target);
+    const parts = padParts(pad, musicalKey);
+    const mixerChannels = parts
+      .map((stem) => ({ stem, name: padChannelName(stem.name) }))
+      .sort((a, b) =>
+        a.name.localeCompare(b.name, getLanguage(), { numeric: true }),
+      );
+    return {
+      selector: settings.enabled ? (
+        <select
+          aria-label={tr("Pad")}
+          value={pad?.id ?? ""}
+          disabled={preview || !arrangementId || !settings.enabled}
+          onChange={(event) => {
+            if (arrangementId)
+              change({
+                choices: {
+                  ...settings.choices,
+                  [arrangementId]: event.target.value,
+                },
+              });
+          }}
+        >
+          <option value="">{tr("No pad")}</option>
+          {catalog.map((entry) => (
+            <option
+              key={entry.id}
+              value={entry.id}
+              disabled={!padParts(entry, musicalKey).length}
+            >
+              {entry.name}
+            </option>
+          ))}
+        </select>
+      ) : null,
+      panel: (
+        <div className="mixer-console pad-mixer" inert={preview}>
+          <div className="mixer" aria-label={tr("Pad parts")}>
+            {mixerChannels.map(({ stem, name }) => {
+              const mix = settings.mix.tracks[stem.id];
+              const route = playbackRoute(
+                preferredRoute(stem, defaultRoutes, settings.mix),
+                channels,
+              );
+              const first =
+                route.kind === "mono"
+                  ? route.channel + 1
+                  : route.firstChannel + 1;
+              return (
+                <div className="mixer-track" key={stem.id}>
+                  <MixerChannelName name={name} title={stem.name} />
+                  <VolumeFader
+                    name={name}
+                    gain={mix?.volume ?? 1}
+                    active={catalogOpen && !preview}
+                    getLevel={() => peak(stem.id)}
+                    getMuted={() =>
+                      current.current?.player.isTrackMuted(stem.id) ?? false
+                    }
+                    onChange={(volume) => editPart(stem.id, { volume })}
+                  />
+                  <label className="output-route" title={routeLabel(route)}>
+                    <span aria-hidden="true">
+                      {route.kind === "mono"
+                        ? first
+                        : first + "/" + (first + 1)}{" "}
+                      <AppIcon name="chevronDown" />
+                    </span>
+                    <select
+                      aria-label={tr("{v0} output", { v0: name })}
+                      value={routeValue(route)}
+                      onChange={(event) =>
+                        editPart(stem.id, {
+                          route: parseRoute(event.target.value),
+                        })
+                      }
+                    >
+                      <RouteOptions channels={channels} />
+                    </select>
+                  </label>
+                  <div className="mixer-channel-buttons">
+                    <button
+                      type="button"
+                      className="mixer-solo"
+                      aria-label={tr("Solo channel {v0}", { v0: name })}
+                      aria-pressed={!!mix?.solo}
+                      onClick={() => editPart(stem.id, { solo: !mix?.solo })}
+                    >
+                      {tr("S")}
+                    </button>
+                    <button
+                      type="button"
+                      className="mixer-mute"
+                      aria-label={tr("Mute {v0}", { v0: name })}
+                      aria-pressed={!!mix?.muted}
+                      onClick={() => editPart(stem.id, { muted: !mix?.muted })}
+                    >
+                      {tr("M")}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="mixer-track mixer-master">
+            <MixerChannelName name={tr("Pad master")} />
+            <VolumeFader
+              name={tr("Pad master")}
+              gain={settings.mix.master}
+              active={catalogOpen && !preview}
+              getLevel={() => peak()}
+              onChange={(master) =>
+                change({ mix: { ...settings.mix, master } })
+              }
+            />
+            <span className="mixer-master-output" aria-hidden="true" />
+            <button
+              type="button"
+              className="mixer-mute"
+              aria-label={tr("Mute pad master")}
+              aria-pressed={settings.mix.masterMuted}
+              onClick={() =>
+                change({
+                  mix: {
+                    ...settings.mix,
+                    masterMuted: !settings.mix.masterMuted,
+                  },
+                })
+              }
+            >
+              {tr("MUTE")}
+            </button>
+          </div>
+        </div>
+      ),
+    };
+  }
   const playbackLabel = tr(
     previousPad ? "Pad from previous song" : "Toggle pad playback",
   );
@@ -750,128 +884,10 @@ export function useChartPads({
         <AppIcon name={previousPad ? "pianoKeysPrevious" : "pianoKeys"} />
       </button>
     ),
-    selector: settings.enabled ? (
-      <select
-        aria-label={tr("Pad")}
-        value={pad?.id ?? ""}
-        disabled={!arrangementId || !settings.enabled}
-        onChange={(event) => {
-          if (arrangementId)
-            change({
-              choices: {
-                ...settings.choices,
-                [arrangementId]: event.target.value,
-              },
-            });
-        }}
-      >
-        <option value="">{tr("No pad")}</option>
-        {catalog.map((entry) => (
-          <option
-            key={entry.id}
-            value={entry.id}
-            disabled={!padParts(entry, musicalKey).length}
-          >
-            {entry.name}
-          </option>
-        ))}
-      </select>
-    ) : null,
-    panel: (
-      <div className="mixer-console pad-mixer">
-        <div className="mixer" aria-label={tr("Pad parts")}>
-          {mixerChannels.map(({ stem, name }) => {
-            const mix = settings.mix.tracks[stem.id];
-            const route = playbackRoute(
-              preferredRoute(stem, defaultRoutes, settings.mix),
-              channels,
-            );
-            const first =
-              route.kind === "mono"
-                ? route.channel + 1
-                : route.firstChannel + 1;
-            return (
-              <div className="mixer-track" key={stem.id}>
-                <MixerChannelName name={name} title={stem.name} />
-                <VolumeFader
-                  name={name}
-                  gain={mix?.volume ?? 1}
-                  active={catalogOpen}
-                  getLevel={() => peak(stem.id)}
-                  getMuted={() =>
-                    current.current?.player.isTrackMuted(stem.id) ?? false
-                  }
-                  onChange={(volume) => editPart(stem.id, { volume })}
-                />
-                <label className="output-route" title={routeLabel(route)}>
-                  <span aria-hidden="true">
-                    {route.kind === "mono" ? first : first + "/" + (first + 1)}{" "}
-                    <AppIcon name="chevronDown" />
-                  </span>
-                  <select
-                    aria-label={tr("{v0} output", { v0: name })}
-                    value={routeValue(route)}
-                    onChange={(event) =>
-                      editPart(stem.id, {
-                        route: parseRoute(event.target.value),
-                      })
-                    }
-                  >
-                    <RouteOptions channels={channels} />
-                  </select>
-                </label>
-                <div className="mixer-channel-buttons">
-                  <button
-                    type="button"
-                    className="mixer-solo"
-                    aria-label={tr("Solo channel {v0}", { v0: name })}
-                    aria-pressed={!!mix?.solo}
-                    onClick={() => editPart(stem.id, { solo: !mix?.solo })}
-                  >
-                    {tr("S")}
-                  </button>
-                  <button
-                    type="button"
-                    className="mixer-mute"
-                    aria-label={tr("Mute {v0}", { v0: name })}
-                    aria-pressed={!!mix?.muted}
-                    onClick={() => editPart(stem.id, { muted: !mix?.muted })}
-                  >
-                    {tr("M")}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        <div className="mixer-track mixer-master">
-          <MixerChannelName name={tr("Pad master")} />
-          <VolumeFader
-            name={tr("Pad master")}
-            gain={settings.mix.master}
-            active={catalogOpen}
-            getLevel={() => peak()}
-            onChange={(master) => change({ mix: { ...settings.mix, master } })}
-          />
-          <span className="mixer-master-output" aria-hidden="true" />
-          <button
-            type="button"
-            className="mixer-mute"
-            aria-label={tr("Mute pad master")}
-            aria-pressed={settings.mix.masterMuted}
-            onClick={() =>
-              change({
-                mix: {
-                  ...settings.mix,
-                  masterMuted: !settings.mix.masterMuted,
-                },
-              })
-            }
-          >
-            {tr("MUTE")}
-          </button>
-        </div>
-      </div>
+    ...mixerFor(
+      arrangementId && musicalKey ? { arrangementId, musicalKey } : undefined,
+      false,
     ),
+    incomingMixer: (target: PadTarget | undefined) => mixerFor(target, true),
   };
 }

@@ -794,9 +794,30 @@
 
 /* Fixed master strip beside a horizontally scrolling bank of channels. */
 .player .mixer-console {
+  position: relative;
   display: flex;
   min-width: 0;
   overflow: hidden;
+}
+@keyframes mixer-loading-delay {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+.player .mixer-loading {
+  animation: mixer-loading-delay 0s 350ms backwards;
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  background: var(--panel);
+  color: var(--ink);
 }
 .player .mixer {
   display: flex;
@@ -1055,12 +1076,14 @@
   padding: 8px 0;
 }
 
+.player {
+  --fader-height: clamp(40px, calc(80dvh - 275px), 340px);
+}
 .player .mixer-fader-bank {
   display: grid;
   grid-template-columns: 8px 24px 18px;
   justify-content: center;
   gap: 3px;
-  --fader-height: clamp(40px, calc(80dvh - 275px), 340px);
   height: var(--fader-height);
   flex: 0 0 var(--fader-height);
   min-height: 0;
@@ -1802,6 +1825,14 @@
     > .audio-fade[data-fading="true"] {
     animation: none;
   }
+}
+/* The incoming song can still be loading as its dock scrolls into view.
+   Reserve the same strip height (controls, gaps and padding) as a ready mixer. */
+.chart-song .player-mixer-panel > .pad-track-empty {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px;
+  min-height: calc(var(--fader-height) + 198px);
 }
 .pad-track-empty {
   margin: 12px;

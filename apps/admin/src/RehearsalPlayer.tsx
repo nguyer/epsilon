@@ -29,6 +29,7 @@ import { VolumeFader } from "./VolumeFader";
 import { orderedMixerChannels } from "./audio/mixer";
 import { RouteOptions } from "./AudioPartRouting";
 import {
+  cachedArrangement,
   preferenceWriter,
   loadAudioPreferences,
   loadPartRoutes,
@@ -64,6 +65,7 @@ export function RehearsalPlayer({
   close,
   dock = false,
   autoLoad = false,
+  previewOnly = false,
   audioMode = "stems",
   preferenceApp = "charts",
   cacheOnly = false,
@@ -83,6 +85,7 @@ export function RehearsalPlayer({
   close: () => void;
   dock?: boolean;
   autoLoad?: boolean;
+  previewOnly?: boolean;
   audioMode?: "stems" | "practice";
   preferenceApp?: AudioPreferenceApp;
   cacheOnly?: boolean;
@@ -130,10 +133,31 @@ export function RehearsalPlayer({
   const [localExpanded, setExpanded] = useState(false);
   const expanded = chartMixer?.expanded ?? localExpanded;
   const mixerId = useId();
-  const [soloTracks, setSoloTracks] = useState(() => new Set<string>());
+  // Paint the incoming mixer from locally saved positions before audio is ready.
+  const [initialMix] = useState(() =>
+    user && chartMixer && expanded
+      ? cachedArrangement(preferenceApp, user.id, arrangement.id)
+      : undefined,
+  );
+  const [soloTracks, setSoloTracks] = useState(
+    () =>
+      new Set(
+        stems
+          .filter((stem) => initialMix?.tracks[stem.id]?.solo)
+          .map((stem) => stem.id),
+      ),
+  );
   useEffect(() => {
-    if (autoLoad) void load();
-  }, []);
+    if (previewOnly) {
+      setReady(false);
+      setLoading(false);
+      setPlaying(false);
+      setBuffering(false);
+      setPosition(0);
+      setError("");
+      recovery.current = null;
+    } else if (autoLoad) void load();
+  }, [previewOnly]);
   const engine = useRef<RehearsalEngine | null>(null),
     abort = useRef<AbortController | null>(null),
     generation = useRef(0);
@@ -159,11 +183,20 @@ export function RehearsalPlayer({
   }, [playing, buffering, ready, onTransportChange]);
   const [mix, setMix] = useState<
       Record<string, { volume: number; muted: boolean }>
-    >({}),
-    [master, setMaster] = useState(1);
+    >(() =>
+      Object.fromEntries(
+        Object.entries(initialMix?.tracks ?? {}).map(([id, track]) => [
+          id,
+          { volume: track.volume ?? 1, muted: track.muted ?? false },
+        ]),
+      ),
+    ),
+    [master, setMaster] = useState(initialMix?.master ?? 1);
   const [routes, setRoutes] = useState<Record<string, string>>({});
   const [outputChannels, setOutputChannels] = useState(0);
-  const [masterMuted, setMasterMuted] = useState(false);
+  const [masterMuted, setMasterMuted] = useState(
+    initialMix?.masterMuted ?? false,
+  );
   const recovery = useRef<ReconnectSnapshot | null>(null);
   const reconnectLatest = useRef<() => void>(() => {});
   const [audioNotice, setAudioNotice] = useState("");
@@ -234,6 +267,7 @@ export function RehearsalPlayer({
     });
   }, [ready, outputChannels]);
   useEffect(() => {
+    if (previewOnly) return;
     const timer = window.setInterval(() => {
       if (engine.current) {
         setOutputChannels(engine.current.outputChannels);
@@ -258,7 +292,7 @@ export function RehearsalPlayer({
       engine.current = null;
       player?.dispose();
     };
-  }, []);
+  }, [previewOnly]);
   useEffect(() => {
     engine.current?.setMetering(ready && (!dock || expanded));
   }, [ready, dock, expanded]);
@@ -320,13 +354,6 @@ export function RehearsalPlayer({
     setWorking(false);
     setBuffering(false);
     setPosition(restore?.position ?? 0);
-    if (!restore) {
-      setMix({});
-      setMaster(1);
-      setMasterMuted(false);
-      setRoutes({});
-      setOutputChannels(0);
-    }
     try {
       controller.signal.throwIfAborted();
       if (!user)
@@ -587,8 +614,17 @@ export function RehearsalPlayer({
           )}
           {chartMixer?.tab === "pad" ? (
             chartMixer.panel
-          ) : ready ? (
-            <div className="mixer-console">
+          ) : ready ||
+            (preferenceApp === "charts" &&
+              chartMixer &&
+              expanded &&
+              stems.length > 0) ? (
+            <div className="mixer-console" inert={!ready} aria-busy={!ready}>
+              {!ready && !previewOnly && !error && (
+                <span className="mixer-loading" role="status">
+                  {tr("Track loading...")}
+                </span>
+              )}
               <div className="mixer" aria-label={tr("Stem channels")}>
                 {orderedMixerChannels(stems).map(
                   ({ stem, name: channelName }) => {
@@ -616,7 +652,7 @@ export function RehearsalPlayer({
                         <VolumeFader
                           name={stem.name}
                           gain={track.volume}
-                          active={!dock || expanded}
+                          active={ready && (!dock || expanded)}
                           getLevel={() =>
                             engine.current?.meterPeak(stem.id) ?? 0
                           }
@@ -690,7 +726,7 @@ export function RehearsalPlayer({
                 <VolumeFader
                   name="Master"
                   gain={master}
-                  active={!dock || expanded}
+                  active={ready && (!dock || expanded)}
                   getLevel={() => engine.current?.meterPeak() ?? 0}
                   onChange={(volume) => {
                     setMaster(volume);
