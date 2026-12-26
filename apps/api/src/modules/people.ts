@@ -190,22 +190,24 @@ export async function people(
         .from(systemSettings)
         .where(eq(systemSettings.id, "church"))
     )[0]?.defaultLanguage ?? "en";
-  app.get("/api/auth/status", async () => ({
-    defaultLanguage: await defaultLanguage(),
-    hasLogo: Boolean(
-      (
-        await db
-          .select({
-            present: sql<boolean>`${systemSettings.loginLogoMime} is not null`,
-          })
-          .from(systemSettings)
-          .where(eq(systemSettings.id, "church"))
-      )[0]?.present,
-    ),
-    setup:
-      !booleanSetting("DISABLE_PUBLIC_REGISTRATION") &&
-      !(await db.select({ id: users.id }).from(users).limit(1)).length,
-  }));
+  app.get("/api/auth/status", async () => {
+    const [settings] = await db
+      .select({
+        defaultLanguage: systemSettings.defaultLanguage,
+        hasLogo: sql<boolean>`${systemSettings.loginLogoMime} is not null`,
+        hasDarkLogo: sql<boolean>`${systemSettings.darkLoginLogoMime} is not null`,
+      })
+      .from(systemSettings)
+      .where(eq(systemSettings.id, "church"));
+    return {
+      defaultLanguage: settings?.defaultLanguage ?? "en",
+      hasLogo: !!settings?.hasLogo,
+      hasDarkLogo: !!settings?.hasDarkLogo,
+      setup:
+        !booleanSetting("DISABLE_PUBLIC_REGISTRATION") &&
+        !(await db.select({ id: users.id }).from(users).limit(1)).length,
+    };
+  });
   app.get("/api/auth/me", async (req, reply) => {
     const u = await auth.operator(req, true);
     const token = auth.token(req)!;

@@ -232,17 +232,17 @@ test(
 
       const svg =
         '<svg xmlns="http://www.w3.org/2000/svg"><script>bad()</script><rect width="5" height="5"/></svg>';
-      const putLogo = (headers: { authorization: string }) =>
+      const putLogo = (headers: { authorization: string }, dark = false) =>
         app.inject({
           method: "PUT",
-          url: "/api/settings/branding",
+          url: "/api/settings/branding" + (dark ? "?theme=dark" : ""),
           headers: {
             ...headers,
             "content-type": "multipart/form-data; boundary=epsilon-logo",
           },
           payload: Buffer.from(
             '--epsilon-logo\r\nContent-Disposition: form-data; name="file"; filename="logo.svg"\r\nContent-Type: image/svg+xml\r\n\r\n' +
-              svg +
+              (dark ? svg.replace("rect", "circle") : svg) +
               "\r\n--epsilon-logo--\r\n",
           ),
         });
@@ -254,6 +254,59 @@ test(
       assert.equal(logo.statusCode, 200);
       assert.match(String(logo.headers["content-type"]), /image\/svg\+xml/);
       assert.doesNotMatch(logo.body, /script|bad\(/);
+      assert.equal((await putLogo(regular, true)).statusCode, 403);
+      assert.equal((await putLogo(admin, true)).statusCode, 200);
+      assert.equal(
+        (await app.inject("/api/auth/status")).json().hasDarkLogo,
+        true,
+      );
+      const dark = await app.inject("/api/auth/logo?theme=dark");
+      assert.match(dark.body, /circle/);
+      assert.doesNotMatch(dark.body, /script|bad\(/);
+      assert.equal(
+        (
+          await app.inject({
+            method: "DELETE",
+            url: "/api/settings/branding?theme=dark",
+            headers: admin,
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (await app.inject("/api/auth/status")).json().hasDarkLogo,
+        false,
+      );
+      assert.equal((await app.inject("/api/auth/logo")).body, logo.body);
+
+      const storage = (headers: typeof admin, url = "/api/media/storage") =>
+        app.inject({ url, headers });
+      assert.equal((await storage(regular)).statusCode, 403);
+      assert.equal(
+        (await storage(regular, "/api/media/capacity")).statusCode,
+        403,
+      );
+      const oldLimit = process.env.MEDIA_QUOTA_BYTES;
+      try {
+        delete process.env.MEDIA_QUOTA_BYTES;
+        assert.deepEqual((await storage(admin, "/api/media/capacity")).json(), {
+          quotaBytes: null,
+        });
+        process.env.MEDIA_QUOTA_BYTES = "1000000000";
+        const summary = (await storage(admin)).json();
+        assert.equal(summary.quotaBytes, 1e9);
+        assert.equal(
+          Object.values<number>(summary.categories).reduce((a, b) => a + b, 0),
+          summary.usedBytes,
+        );
+        assert.deepEqual((await storage(admin, "/api/media/capacity")).json(), {
+          quotaBytes: 1e9,
+          usedBytes: summary.usedBytes,
+        });
+      } finally {
+        if (oldLimit === undefined) delete process.env.MEDIA_QUOTA_BYTES;
+        else process.env.MEDIA_QUOTA_BYTES = oldLimit;
+      }
     } finally {
       await app.close();
       if (serviceIds.length)

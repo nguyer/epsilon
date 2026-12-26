@@ -1,3 +1,4 @@
+import { ServerStorage } from "./ServerStorage";
 import {
   useEffect,
   useLayoutEffect,
@@ -518,6 +519,7 @@ export function MediaLibrary() {
                   );
                 })}
               </div>
+              <ServerStorage compact revision={revision} />
             </aside>
           </Sidebar>
           <main className="media-main">

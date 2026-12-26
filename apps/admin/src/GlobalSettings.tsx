@@ -1,3 +1,4 @@
+import { ServerStorage } from "./ServerStorage";
 import { t as tr } from "./i18n";
 import { AudioSettings } from "./AudioSettings";
 import { McpAdmin, ConnectedApplications } from "./McpSettings";
@@ -17,12 +18,13 @@ import { ServiceArchivingSettings } from "./ServiceArchivingSettings";
 import { useSidebar } from "./Sidebar";
 import { SettingsAppearance, SettingsView } from "./SettingsView";
 import {
+  ensureSettingsHistory,
   settingsSections,
   type SettingsSection,
   type SettingsSlot,
   type WorkspaceSettingsApp,
 } from "./settings-navigation";
-import { globalSettingsApp, openAppRoute, writeRoute } from "./routes";
+import { globalSettingsApp, openAppRoute } from "./routes";
 
 const StorageSettings = lazy(() => import("./offline/StorageSettings"));
 const ChartsSettings = lazy(async () => ({
@@ -82,12 +84,7 @@ export function GlobalSettings({
       focusBeforeSettings.current = null;
       return;
     }
-    if (!history.state?.globalSettings) {
-      // A bookmark still gets a workspace and a phone menu to return to.
-      writeRoute("/");
-      openAppRoute("/" + app + (!small && chosen ? "?section=" + chosen : ""));
-      if (small && chosen) openAppRoute("/" + app + "?section=" + chosen);
-    }
+    ensureSettingsHistory(app, chosen, small);
     focusBeforeSettings.current ??=
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -144,6 +141,7 @@ export function GlobalSettings({
               ),
               "data-management": (
                 <>
+                  <ServerStorage />
                   <MediaSettings />
                   <ServiceArchivingSettings />
                   <ServiceVisibilitySettings system />

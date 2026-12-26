@@ -138,7 +138,7 @@ export function AuthGate({
     [offline, setOffline] = useState(false),
     [loaded, setLoaded] = useState(false),
     [setup, setSetup] = useState(false),
-    [hasLogo, setHasLogo] = useState(false),
+    [logos, setLogos] = useState<LogoStatus>({}),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const preferenceUser = user?.id ?? (loaded ? "" : lastAccountId);
@@ -297,7 +297,7 @@ export function AuthGate({
           const data = await status.json();
           if (active) {
             setSetup(data.setup);
-            setHasLogo(!!data.hasLogo);
+            setLogos(data);
             setLanguage(null, data.defaultLanguage);
           }
         } else if (res.status >= 500)
@@ -379,7 +379,7 @@ export function AuthGate({
         />
         {loaded && (
           <main className="people-signin">
-            {hasLogo && <SignInLogo />}
+            <SignInLogo logos={logos} appearance={currentAppearance} />
             {!platform.accounts && (
               <h1>{setup ? tr("Create your Admin account") : tr("Sign in")}</h1>
             )}
@@ -530,9 +530,22 @@ export function AuthGate({
   );
 }
 
-function SignInLogo() {
+type LogoStatus = { hasLogo?: boolean; hasDarkLogo?: boolean };
+function SignInLogo({
+  logos,
+  appearance,
+}: {
+  logos: LogoStatus;
+  appearance: Appearance;
+}) {
+  const dark = appearance === "dark" && logos.hasDarkLogo;
+  if (!dark && !logos.hasLogo) return null;
   return (
-    <img className="signin-logo" src="/api/auth/logo" alt={tr("Church logo")} />
+    <img
+      className="signin-logo"
+      src={dark ? "/api/auth/logo?theme=dark" : "/api/auth/logo"}
+      alt={tr("Church logo")}
+    />
   );
 }
 
@@ -565,17 +578,12 @@ function SignInToolbar({
 function RequiredPasswordChange({ appearance }: { appearance: Appearance }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [hasLogo, setHasLogo] = useState(false);
+  const [logos, setLogos] = useState<LogoStatus>({});
   useEffect(() => {
     const controller = new AbortController();
-    void api<{ hasLogo: boolean }>(
-      "/auth/status",
-      "GET",
-      undefined,
-      controller.signal,
-    )
-      .then(({ hasLogo }) => {
-        if (!controller.signal.aborted) setHasLogo(hasLogo);
+    void api<LogoStatus>("/auth/status", "GET", undefined, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setLogos(data);
       })
       .catch(() => {});
     return () => controller.abort();
@@ -584,7 +592,7 @@ function RequiredPasswordChange({ appearance }: { appearance: Appearance }) {
     <div className="signin-page platform-app" data-appearance={appearance}>
       <SignInToolbar title={tr("Sign in")} busy={busy} setError={setError} />
       <main className="people-signin">
-        {hasLogo && <SignInLogo />}
+        <SignInLogo logos={logos} appearance={appearance} />
         <h1>{tr("Change your password to continue.")}</h1>
         <form
           onSubmit={async (event) => {

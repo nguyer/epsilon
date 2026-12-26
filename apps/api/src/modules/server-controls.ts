@@ -112,19 +112,31 @@ export function serverControls(
     return data;
   });
 
+  const darkLogo = (req: FastifyRequest) =>
+    z.object({ theme: z.enum(["light", "dark"]).optional() }).parse(req.query)
+      .theme === "dark";
   app.get("/api/settings/branding", async (req) => {
     await admin(req);
     const [row] = await db
       .select({ id: systemSettings.id })
       .from(systemSettings)
-      .where(isNotNull(systemSettings.loginLogoMime));
+      .where(
+        isNotNull(
+          darkLogo(req)
+            ? systemSettings.darkLoginLogoMime
+            : systemSettings.loginLogoMime,
+        ),
+      );
     return { hasLogo: !!row };
   });
-  app.get("/api/auth/logo", async (_req, reply) => {
+  app.get("/api/auth/logo", async (req, reply) => {
+    const dark = darkLogo(req);
     const [row] = await db
       .select({
-        bytes: systemSettings.loginLogo,
-        mime: systemSettings.loginLogoMime,
+        bytes: dark ? systemSettings.darkLoginLogo : systemSettings.loginLogo,
+        mime: dark
+          ? systemSettings.darkLoginLogoMime
+          : systemSettings.loginLogoMime,
       })
       .from(systemSettings)
       .where(system);
@@ -169,12 +181,20 @@ export function serverControls(
     } else if (["GIF87a", "GIF89a"].includes(bytes.toString("ascii", 0, 6))) {
       mime = "image/gif";
     } else throw fail(415, "Choose a PNG, JPEG, WebP, GIF or SVG logo.");
-    await saveSettings({ loginLogo: bytes, loginLogoMime: mime });
+    await saveSettings(
+      darkLogo(req)
+        ? { darkLoginLogo: bytes, darkLoginLogoMime: mime }
+        : { loginLogo: bytes, loginLogoMime: mime },
+    );
     return { hasLogo: true };
   });
   app.delete("/api/settings/branding", async (req) => {
     await admin(req);
-    await saveSettings({ loginLogo: null, loginLogoMime: null });
+    await saveSettings(
+      darkLogo(req)
+        ? { darkLoginLogo: null, darkLoginLogoMime: null }
+        : { loginLogo: null, loginLogoMime: null },
+    );
     return { hasLogo: false };
   });
 }

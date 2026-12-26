@@ -722,6 +722,8 @@ export const systemSettings = pgTable(
     fixedUtcOffset: integer("fixed_utc_offset"),
     loginLogo: binary("login_logo"),
     loginLogoMime: text("login_logo_mime"),
+    darkLoginLogo: binary("dark_login_logo"),
+    darkLoginLogoMime: text("dark_login_logo_mime"),
   },
   (t) => [
     check(

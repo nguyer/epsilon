@@ -71,6 +71,15 @@ export function ServiceVisibilitySettings({ system }: { system: boolean }) {
 }
 
 export function LoginLogoSettings() {
+  return (
+    <>
+      <LogoForm />
+      <LogoForm dark />
+    </>
+  );
+}
+function LogoForm({ dark = false }: { dark?: boolean }) {
+  const path = dark ? "/settings/branding?theme=dark" : "/settings/branding";
   const [hasLogo, setHasLogo] = useState(false);
   const [version, setVersion] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -79,12 +88,7 @@ export function LoginLogoSettings() {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const controller = new AbortController();
-    void api<{ hasLogo: boolean }>(
-      "/settings/branding",
-      "GET",
-      undefined,
-      controller.signal,
-    )
+    void api<{ hasLogo: boolean }>(path, "GET", undefined, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
         setHasLogo(data.hasLogo);
@@ -94,16 +98,12 @@ export function LoginLogoSettings() {
         if (!controller.signal.aborted) setError(error.message);
       });
     return () => controller.abort();
-  }, []);
+  }, [path]);
   async function update(method: "PUT" | "DELETE", data?: FormData) {
     setBusy(true);
     setError("");
     try {
-      const result = await api<{ hasLogo: boolean }>(
-        "/settings/branding",
-        method,
-        data,
-      );
+      const result = await api<{ hasLogo: boolean }>(path, method, data);
       setHasLogo(result.hasLogo);
       setVersion((version) => version + 1);
     } catch (error) {
@@ -125,11 +125,15 @@ export function LoginLogoSettings() {
         void update("PUT", data);
       }}
     >
-      <h3>{t("Login logo")}</h3>
+      <h3>{dark ? t("Dark mode login logo") : t("Login logo")}</h3>
       {hasLogo && (
         <img
           className="signin-logo"
-          src={"/api/auth/logo?v=" + version}
+          style={{ background: dark ? "#161616" : "#fafaf8" }}
+          src={
+            (dark ? "/api/auth/logo?theme=dark&v=" : "/api/auth/logo?v=") +
+            version
+          }
           alt={t("Church logo")}
         />
       )}

@@ -206,7 +206,8 @@ export function writeRoute(
   }
 }
 export function appHref(path: string) {
-  if (["/plans", "/songs", "/media", "/people"].includes(path)) return path;
+  if (["/plans", "/songs", "/media", "/people", "/settings"].includes(path))
+    return path;
   try {
     const oldPath = (
       {

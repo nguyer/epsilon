@@ -1,3 +1,17 @@
+.storage-summary {
+  --storage-documents: #4138cf;
+  --storage-visuals: #008ccc;
+  --storage-tracks: #00977b;
+  --storage-pads: #76ba00;
+  --storage-other: #c141a7;
+}
+.app-settings-view[data-appearance="dark"] .storage-summary {
+  --storage-documents: #7265ff;
+  --storage-visuals: #00bdff;
+  --storage-tracks: #00d4a8;
+  --storage-pads: #a2e632;
+  --storage-other: #ff65ce;
+}
 .storage-summary strong {
   font-size: 1.65rem;
   letter-spacing: -0.02em;
@@ -15,20 +29,23 @@
   background: var(--storage-color);
   min-width: 2px;
 }
+.storage-summary [data-category="pdfs"],
 .storage-summary [data-category="charts"] {
-  --storage-color: #2896df;
+  --storage-color: var(--storage-documents);
 }
+.storage-summary [data-category="media"],
 .storage-summary [data-category="slides"] {
-  --storage-color: #a271e4;
+  --storage-color: var(--storage-visuals);
 }
 .storage-summary [data-category="tracks"] {
-  --storage-color: #21b287;
+  --storage-color: var(--storage-tracks);
 }
 .storage-summary [data-category="pads"] {
-  --storage-color: #e69b31;
+  --storage-color: var(--storage-pads);
 }
+.storage-summary [data-category="scripture"],
 .storage-summary [data-category="other"] {
-  --storage-color: #89949d;
+  --storage-color: var(--storage-other);
 }
 .storage-legend {
   display: flex;
@@ -104,4 +121,37 @@
 }
 .storage-description > div {
   min-width: 0;
+}
+
+.server-storage-sidebar {
+  flex: none;
+  padding: 14px 16px max(14px, env(safe-area-inset-bottom));
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.server-storage-sidebar .server-storage-totals {
+  column-gap: 6px;
+}
+.server-storage-sidebar .storage-bar {
+  height: 9px;
+  margin: 0 0 8px;
+}
+.server-storage-fill {
+  display: flex;
+  overflow: hidden;
+  background: var(--cue);
+}
+.storage-summary .server-storage-fill {
+  background: transparent;
+}
+.server-storage-fill [data-category] {
+  min-width: 0;
+}
+.server-storage-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
 }

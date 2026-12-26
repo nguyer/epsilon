@@ -14,7 +14,11 @@ import {
 import { and, eq, isNull, isNotNull, inArray, asc, sql } from "drizzle-orm";
 import { z } from "zod";
 import { createMediaStorage, FilesystemStorage } from "../storage.js";
-import { storageUsage, mediaQuotaBytes } from "../storage-quota.js";
+import {
+  storageUsage,
+  storageSummary,
+  mediaQuotaBytes,
+} from "../storage-quota.js";
 import type { peopleAuth } from "./people.js";
 const uuid = z.string().uuid();
 const name = z
@@ -53,13 +57,19 @@ export async function mediaManagement(
     if (actor.userType !== "Admin")
       throw fail(403, "Only Admins can view storage usage.");
     return {
-      usedBytes: await storageUsage(db),
+      ...(await storageSummary(db)),
       quotaBytes: mediaQuotaBytes() ?? null,
     };
   });
 
   const manage = (req: import("fastify").FastifyRequest) =>
     auth.requireApps(req, "media");
+  app.get("/api/media/capacity", async (req) => {
+    await manage(req);
+    const quotaBytes = mediaQuotaBytes();
+    if (!quotaBytes) return { quotaBytes: null };
+    return { quotaBytes, usedBytes: await storageUsage(db) };
+  });
   const hasSongs = (u: { userType: string; appAccess: string[] }) =>
     u.userType === "Admin" || u.appAccess.includes("songs");
   async function trash(music: boolean): Promise<TrashEntry[]> {

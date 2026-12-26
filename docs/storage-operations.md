@@ -32,11 +32,20 @@ to bounded local processing storage, with two thumbnail jobs at a time. Thumbnai
 remain regenerable files under `MEDIA_DIR/thumbnails`; they are not canonical backups.
 Set `/tmp` capacity for concurrent uploads plus processing your largest videos.
 
-The quota serializes accounting and row insertion across both upload paths, rejects
-excess with HTTP 413, and exposes Admin-only `GET /api/media/storage`. It counts database
-bytes, including soft-deleted originals. It excludes thumbnails, staging files, S3
-versions, and unreferenced files; permanent deletion frees logical quota. This is an
-application quota, not a physical disk/object-store limit. Set provider limits and
+**System settings → Data Management → Data usage** shows the original file sizes
+for Media, tracks and stems, pads, song PDFs, and Bible translations. Epsilon
+aggregates stored byte counts in PostgreSQL on demand. It does not scan the
+filesystem, list S3 objects, or poll for changes. Trash counts until permanent deletion.
+
+Set `MEDIA_QUOTA_BYTES` to a positive integer (for example, `100000000000` for 100 GB)
+and recreate the app container to enforce a global quota. The Media sidebar then
+shows used and remaining space to users with Media access. Without a quota the
+sidebar omits the meter and the admin bar shows relative proportions only.
+
+The quota serializes upload accounting and insertion, rejecting excess with HTTP 413.
+Only admins can read the category breakdown. The quota excludes database storage
+(including logos, profile photos and album art), thumbnails, staging files,
+S3 versions and unreferenced objects. Set provider limits and
 monitor physical usage separately. Failed cleanup or process crashes can leave
 unreferenced objects; reconcile them against a stopped instance's inventory before
 deleting anything. Failed permanent deletion retains the existing durable retry queue.

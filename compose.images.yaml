@@ -37,6 +37,7 @@ services:
       retries: 3
       start_period: 10s
     environment:
+      MEDIA_QUOTA_BYTES: ${MEDIA_QUOTA_BYTES-}
       MCP_PUBLIC_ORIGIN: ${MCP_PUBLIC_ORIGIN:-}
       LOG_HEALTH_CHECKS: ${LOG_HEALTH_CHECKS:-false}
       TZ: ${TZ:-UTC}

@@ -1,4 +1,7 @@
-import { settingsSections } from "../src/settings-navigation";
+import {
+  ensureSettingsHistory,
+  settingsSections,
+} from "../src/settings-navigation";
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -28,6 +31,10 @@ test("late chart updates leave Home and settings URLs intact", (t) => {
   }
 });
 
+test("system settings default to data management", () => {
+  assert.equal(settingsSections.settings[0], "data-management");
+});
+
 test("account settings expose one display and storage page and direct workspace controls", () => {
   assert.deepEqual(settingsSections.account, [
     "profile",
@@ -42,7 +49,7 @@ test("account settings expose one display and storage page and direct workspace 
   ]);
 });
 
-test("app settings preserve the workspace and push a separate phone detail entry", (t) => {
+function setupHistory(t: import("node:test").TestContext) {
   const workspace = "/slides/services/one?slide=3";
   const url = new URL(workspace, "https://example.test");
   const entries: { url: string; state: unknown }[] = [
@@ -70,6 +77,10 @@ test("app settings preserve the workspace and push a separate phone detail entry
     for (const key of ["location", "history", "window"])
       Reflect.deleteProperty(globalThis, key);
   });
+  return { history, entries, workspace, url };
+}
+test("app settings preserve the workspace and push a separate phone detail entry", (t) => {
+  const { history, entries, workspace } = setupHistory(t);
   openAppRoute("/account");
   openAppRoute("/account?section=outputs");
   assert.deepEqual(history.state.globalSettings, { workspace, depth: 2 });
@@ -80,4 +91,28 @@ test("app settings preserve the workspace and push a separate phone detail entry
   openAppRoute("/account?section=audio", "replace");
   assert.equal(entries.length, 3);
   assert.deepEqual(history.state.globalSettings, { workspace, depth: 2 });
+});
+
+test("phone system settings keep the menu behind the default data page", (t) => {
+  const { history, entries, workspace, url } = setupHistory(t);
+  openAppRoute("/settings");
+  ensureSettingsHistory("settings", undefined, true);
+  assert.deepEqual(
+    entries.map((entry) => entry.url),
+    [workspace, "/settings?menu", "/settings?section=data-management"],
+  );
+  assert.deepEqual(history.state.globalSettings, { workspace, depth: 2 });
+  entries.pop();
+  url.href = new URL(entries.at(-1)!.url, url).href;
+  ensureSettingsHistory("settings", undefined, true);
+  assert.equal(entries.length, 2);
+});
+test("a bookmarked phone settings page preserves the selected section", (t) => {
+  const { entries, url } = setupHistory(t);
+  url.href = new URL("/settings?section=appearance", url).href;
+  ensureSettingsHistory("settings", "appearance", true);
+  assert.deepEqual(
+    entries.map((entry) => entry.url),
+    ["/", "/settings?menu", "/settings?section=appearance"],
+  );
 });
