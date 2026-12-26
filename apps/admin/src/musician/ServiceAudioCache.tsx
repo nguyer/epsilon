@@ -1,3 +1,4 @@
+import { useAudioOptions } from "../audio/options";
 import { onOfflineRemoval } from "../offline/store";
 import type { SavedAudio } from "../audio/device-store";
 import { useConfirmation } from "../Confirmation";
@@ -30,6 +31,7 @@ export function useTrackDownloads(
   app: "charts" | "slides" = "charts",
 ) {
   const user = useCurrentUser();
+  const { slidesRoutes } = useAudioOptions();
   const controller = useRef<AbortController | null>(null);
   const [job, setJob] = useState<Resource[]>([]);
   const removedPads = useRef(new Set<string>());
@@ -102,6 +104,7 @@ export function useTrackDownloads(
               mixSignal,
               false,
               app,
+              app === "slides" ? slidesRoutes : "charts",
             ).catch(() => {});
         }
         const warmMixes = Promise.all([

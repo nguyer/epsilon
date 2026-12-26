@@ -5,7 +5,7 @@ import "./appearance.css";
 import { t as tr } from "../i18n";
 import { AccentColorPicker } from "../AccentColorPicker";
 import { useSlidesDisplayPreferences } from "../display-preferences";
-import { AudioPartRouting } from "../AudioPartRouting";
+
 import { type KeepAwakeSetting, useKeepAwake } from "../useKeepAwake";
 import { ClearCachedServicesButton } from "../offline/ClearCachedServicesButton";
 import { SettingsAppearance, SettingsView } from "../SettingsView";
@@ -94,10 +94,6 @@ export function SlidesSettings({
             )}
           </div>
         ),
-        audio:
-          navigation.open && navigation.page === "audio" ? (
-            <AudioPartRouting app="slides" />
-          ) : null,
         outputs:
           navigation.open && navigation.page === "outputs" ? (
             <div className="app-settings-group">

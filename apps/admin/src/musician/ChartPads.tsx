@@ -1,5 +1,13 @@
+import { flushSync } from "react-dom";
+import { audioOptions, useAudioOptions } from "../audio/options";
 import { appStorage } from "../platform/preferences";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   arrangementAudioInput,
   type MusicalKey,
@@ -16,7 +24,11 @@ import { t as tr, getLanguage } from "../i18n";
 import { type RehearsalEngine } from "../audio/engine";
 import { compressedKind, supportsNativeDecode } from "../audio/native-decoder";
 import { isWav } from "../audio/preparation";
-import { loadPartRoutes, subscribePartRoutes } from "../audio/preferences";
+import {
+  cachedPartRoutes,
+  loadPartRoutes,
+  subscribePartRoutes,
+} from "../audio/preferences";
 import {
   parseRoute,
   playbackRoute,
@@ -40,9 +52,6 @@ import { type SavedAudio } from "../audio/device-store";
 import { serviceAudioSaved } from "./offline-status";
 
 const settingsInput = z.object({
-  enabled: z.boolean().default(false),
-  seconds: z.number().min(0).max(60).default(8),
-  eased: z.boolean().default(true),
   choices: z.record(z.string(), z.string()).default({}),
   mix: arrangementAudioInput.default(() => arrangementAudioInput.parse({})),
 });
@@ -96,14 +105,25 @@ function readSettings(storageKey: string) {
   }
 }
 
+const padUpdate = "epsilon-pad-update";
+export function usePadRevision() {
+  const [revision, update] = useState(0);
+  useEffect(() => {
+    const refresh = () => update((v) => v + 1);
+    window.addEventListener(padUpdate, refresh);
+    return () => window.removeEventListener(padUpdate, refresh);
+  }, []);
+  return revision;
+}
 export function savedPadResources(user: string, targets: PadTarget[]) {
   const key = "epsilon.charts.pads." + user;
-  const settings = readSettings(key);
-  return settings.enabled
+  const settings = readSettings("epsilon.slides.pads." + user);
+  return audioOptions(user).pad
     ? padResources(readCatalog(key + ".catalog"), settings.choices, targets)
     : [];
 }
 export function useChartPads({
+  app = "charts",
   userId,
   song,
   arrangementId,
@@ -114,6 +134,7 @@ export function useChartPads({
   savedAudio,
   createPlayer,
 }: {
+  app?: "charts" | "slides";
   userId: string;
   song?: string;
   arrangementId?: string;
@@ -124,17 +145,28 @@ export function useChartPads({
   savedAudio: SavedAudio[];
   createPlayer: () => RehearsalEngine;
 }) {
-  const storageKey = "epsilon.charts.pads." + userId;
-  const [settings, setSettings] = useState(() => readSettings(storageKey));
-  const catalogKey = storageKey + ".catalog";
+  const storageKey = "epsilon." + app + ".pads." + userId;
+  const options = useAudioOptions();
+  const [saved, setSettings] = useState(() => readSettings(storageKey));
+  const settings = {
+    ...saved,
+    enabled: options.pad,
+    seconds: options.seconds,
+    eased: options.eased,
+  };
+  const catalogKey = "epsilon.charts.pads." + userId + ".catalog";
+  const routingApp = app === "slides" ? options.slidesRoutes : "charts";
   const [catalog, setCatalog] = useState(() => readCatalog(catalogKey));
-  const [defaultRoutes, setDefaultRoutes] = useState<PartRouting>({});
+  const [defaultRoutes, setDefaultRoutes] = useState<PartRouting>(() =>
+    cachedPartRoutes(userId, routingApp),
+  );
   const [catalogError, setCatalogError] = useState("");
   const [playbackError, setPlaybackError] = useState("");
   const [playingSong, setPlayingSong] = useState<string>();
   const active = playingSong !== undefined;
   const previousPad = active && playingSong !== song;
   const [loading, setLoading] = useState(false);
+  const [warmedKey, setWarmedKey] = useState<string>();
   const [preparation, setPreparation] = useState<{
     key: string;
     status: "loading" | "ready" | "failed";
@@ -145,12 +177,24 @@ export function useChartPads({
     seconds: number;
     target: 0 | 1;
   }>();
-  const button = useRef<HTMLButtonElement>(null);
+  const buttons = useRef(new Set<HTMLButtonElement>());
   const brightness = useRef(0);
+  const button = useCallback((element: HTMLButtonElement | null) => {
+    if (!element) return;
+    buttons.current.add(element);
+    element.style.setProperty(
+      "--pad-highlight",
+      brightness.current * 100 + "%",
+    );
+    return () => {
+      buttons.current.delete(element);
+    };
+  }, []);
   useLayoutEffect(() => {
     function paint(value: number) {
       brightness.current = value;
-      button.current?.style.setProperty("--pad-highlight", `${value * 100}%`);
+      for (const button of buttons.current)
+        button.style.setProperty("--pad-highlight", `${value * 100}%`);
     }
     if (!fade || matchMedia("(prefers-reduced-motion: reduce)").matches) {
       paint(active ? 1 : 0);
@@ -203,22 +247,30 @@ export function useChartPads({
         setCatalogError("");
         try {
           appStorage().setItem(catalogKey, JSON.stringify(catalog));
+          window.dispatchEvent(new Event(padUpdate));
         } catch {}
       })
       .catch((error: Error) => {
         if (!abort.signal.aborted) setCatalogError(error.message);
       });
-    void loadPartRoutes()
+    void loadPartRoutes(routingApp)
       .then(({ routes }) => {
         if (!abort.signal.aborted) setDefaultRoutes(routes);
       })
       .catch(() => {});
     return () => abort.abort();
-  }, [playbackEnabled, offline, catalogOpen, settings.enabled, catalogKey]);
-  useEffect(
-    () => subscribePartRoutes(userId, "charts", setDefaultRoutes),
-    [userId],
-  );
+  }, [
+    playbackEnabled,
+    offline,
+    catalogOpen,
+    settings.enabled,
+    catalogKey,
+    routingApp,
+  ]);
+  useEffect(() => {
+    setDefaultRoutes(cachedPartRoutes(userId, routingApp));
+    return subscribePartRoutes(userId, routingApp, setDefaultRoutes);
+  }, [userId, routingApp]);
   useEffect(() => {
     for (const voice of [current.current, ...outgoing.current])
       if (voice) configure(voice, newest.current);
@@ -243,9 +295,11 @@ export function useChartPads({
   function change(patch: Partial<Settings>) {
     const value = { ...newest.current, ...patch };
     newest.current = value;
-    setSettings(value);
+    const persisted = settingsInput.parse(value);
+    setSettings(persisted);
     try {
-      appStorage().setItem(storageKey, JSON.stringify(value));
+      appStorage().setItem(storageKey, JSON.stringify(persisted));
+      if (patch.choices) window.dispatchEvent(new Event(padUpdate));
     } catch {}
     if (current.current) configure(current.current, value);
     for (const voice of outgoing.current) configure(voice, value);
@@ -360,7 +414,11 @@ export function useChartPads({
       return;
     function watchSelected(load: PadLoad, retry: () => void) {
       prepared.current = load;
-      setPreparation({ key: load.resourceKey, status: "loading" });
+      setPreparation({
+        key: load.resourceKey,
+        status:
+          load === warm && warmedKey === load.resourceKey ? "ready" : "loading",
+      });
       void load.ready
         .then(() => {
           if (prepared.current === load) {
@@ -400,7 +458,8 @@ export function useChartPads({
     !!resourceKey &&
     (preparation?.key !== resourceKey || preparation.status === "loading");
   useEffect(() => {
-    if (upcoming.current?.resourceKey !== nextResourceKey) {
+    if (!upcoming.current || upcoming.current.resourceKey !== nextResourceKey) {
+      setWarmedKey(undefined);
       disposePadLoad(upcoming.current);
       upcoming.current = null;
     }
@@ -415,11 +474,15 @@ export function useChartPads({
     try {
       const warm = preparePad(nextResourceKey, nextParts, offline, "upcoming");
       upcoming.current = warm;
-      void warm.ready.catch(() => {
-        if (upcoming.current !== warm) return;
-        upcoming.current = null;
-        disposePadLoad(warm);
-      });
+      void warm.ready
+        .then(() => {
+          if (upcoming.current === warm) setWarmedKey(warm.resourceKey);
+        })
+        .catch(() => {
+          if (upcoming.current !== warm) return;
+          upcoming.current = null;
+          disposePadLoad(warm);
+        });
     } catch {
       // The selected pad can still be prepared normally when the song opens.
     }
@@ -602,26 +665,80 @@ export function useChartPads({
   }
   const status =
     preparation?.key === resourceKey ? preparation?.status : undefined;
-  const preparing = !!resourceKey && (!status || status === "loading");
+  const preparing =
+    !!resourceKey &&
+    resourceKey !== warmedKey &&
+    (!status || status === "loading");
   const canStop =
     !!current.current && (current.current.song === song || !resourceKey);
   const toggleDisabled = loading || (!canStop && (!resourceKey || preparing));
   useChartAction("toggle-pad", () => {
     if (playbackEnabled && !toggleDisabled) void toggle();
   });
+  const selectedToggle = useRef({ song, toggle });
+  useLayoutEffect(() => {
+    selectedToggle.current = { song, toggle };
+  });
+  function incomingButton(
+    id: string,
+    target: PadTarget | undefined,
+    finish: () => void,
+  ) {
+    if (!settings.enabled && !active) return null;
+    const pad = target && padForTarget(catalog, settings.choices, target);
+    const parts = padParts(pad, target?.musicalKey);
+    const key =
+      pad && parts.length && (!offline || serviceAudioSaved(parts, savedAudio))
+        ? padResourceKey(pad, target?.musicalKey, offline, parts)
+        : undefined;
+    const ready = key
+      ? warmedKey === key || (key === resourceKey && status === "ready")
+      : !!current.current;
+    const previous = active && playingSong !== id;
+    const label = tr(
+      previous ? "Pad from previous song" : "Toggle pad playback",
+    );
+    return (
+      <button
+        type="button"
+        className="secondary chart-pad-toggle"
+        data-transport="pad"
+        ref={button}
+        aria-label={label}
+        title={label}
+        aria-pressed={active}
+        disabled={loading || !ready}
+        onClick={() => {
+          // Promote the warmed pad and bind the mixer to the tapped song in this
+          // user gesture, before resuming its audio context.
+          flushSync(finish);
+          if (selectedToggle.current.song === id)
+            void selectedToggle.current.toggle();
+        }}
+      >
+        <AppIcon name={previous ? "pianoKeysPrevious" : "pianoKeys"} />
+      </button>
+    );
+  }
   const playbackLabel = tr(
     previousPad ? "Pad from previous song" : "Toggle pad playback",
   );
   return {
+    incomingButton,
     activate: setCatalogOpen,
     resourcesFor: (targets: readonly PadTarget[]) =>
       settings.enabled ? padResources(catalog, settings.choices, targets) : [],
     active,
-    notice: playbackError,
+    notice: playbackError || catalogError,
+    fadeAll: () => {
+      cancelLoad();
+      if (current.current) fadeOut(current.current);
+    },
     button: (settings.enabled || active) && (
       <button
         type="button"
         className="secondary chart-pad-toggle"
+        data-transport="pad"
         aria-label={playbackLabel}
         title={playbackLabel}
         aria-pressed={active}
@@ -633,73 +750,35 @@ export function useChartPads({
         <AppIcon name={previousPad ? "pianoKeysPrevious" : "pianoKeys"} />
       </button>
     ),
+    selector: settings.enabled ? (
+      <select
+        aria-label={tr("Pad")}
+        value={pad?.id ?? ""}
+        disabled={!arrangementId || !settings.enabled}
+        onChange={(event) => {
+          if (arrangementId)
+            change({
+              choices: {
+                ...settings.choices,
+                [arrangementId]: event.target.value,
+              },
+            });
+        }}
+      >
+        <option value="">{tr("No pad")}</option>
+        {catalog.map((entry) => (
+          <option
+            key={entry.id}
+            value={entry.id}
+            disabled={!padParts(entry, musicalKey).length}
+          >
+            {entry.name}
+          </option>
+        ))}
+      </select>
+    ) : null,
     panel: (
       <div className="mixer-console pad-mixer">
-        <div className="pad-mixer-settings">
-          <label className="app-setting-check">
-            <input
-              type="checkbox"
-              checked={settings.enabled}
-              onChange={(event) => change({ enabled: event.target.checked })}
-            />
-            {tr("Enable pad")}
-          </label>
-          <label>
-            {tr("Pad")}
-            <select
-              value={pad?.id ?? ""}
-              disabled={!arrangementId || !settings.enabled}
-              onChange={(event) => {
-                if (arrangementId)
-                  change({
-                    choices: {
-                      ...settings.choices,
-                      [arrangementId]: event.target.value,
-                    },
-                  });
-              }}
-            >
-              <option value="">{tr("No pad")}</option>
-              {catalog.map((entry) => (
-                <option
-                  key={entry.id}
-                  value={entry.id}
-                  disabled={!padParts(entry, musicalKey).length}
-                >
-                  {entry.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {tr("Fade in/out (seconds)")}
-            <input
-              type="number"
-              min={0}
-              max={60}
-              step={0.5}
-              value={settings.seconds}
-              onChange={(event) => {
-                const seconds = event.target.valueAsNumber;
-                if (Number.isFinite(seconds))
-                  change({ seconds: Math.min(60, Math.max(0, seconds)) });
-              }}
-            />
-          </label>
-          <label className="app-setting-check">
-            <input
-              type="checkbox"
-              checked={settings.eased}
-              onChange={(event) => change({ eased: event.target.checked })}
-            />
-            {tr("Ease fades")}
-          </label>
-          {(playbackError || catalogError) && (
-            <p className="error" role="alert">
-              {playbackError || catalogError}
-            </p>
-          )}
-        </div>
         <div className="mixer" aria-label={tr("Pad parts")}>
           {mixerChannels.map(({ stem, name }) => {
             const mix = settings.mix.tracks[stem.id];

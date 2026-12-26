@@ -20,7 +20,12 @@ import {
   type OutputState,
   type SlideAudio,
 } from "@church/slides-model";
-import { ActionPopover } from "../SidebarItemMenu";
+import { useAudioOptions } from "../audio/options";
+import { useCurrentUser } from "../auth";
+import { useChartPads } from "../musician/ChartPads";
+import { useSavedAudio } from "../musician/ServiceAudioCache";
+import { TrackSelector } from "../musician/ChartMixerTabs";
+import { FadeControl } from "../PlaybackBar";
 import { api } from "../api";
 import { t as tr } from "../i18n";
 import {
@@ -112,6 +117,8 @@ export function SlideAudioDock({
   toolbarSlot: HTMLElement | null;
 }) {
   const { offline, available, catalog } = useContext(SlideAudioContext);
+  const options = useAudioOptions();
+  const [isFading, setIsFading] = useState(false);
   const [localOwner, setLocalOwner] = useState(false);
   useEffect(() => {
     if (!offline) setLocalOwner(false);
@@ -177,6 +184,7 @@ export function SlideAudioDock({
     [],
   );
   function cancelFade() {
+    setIsFading(false);
     fading.current?.();
     fading.current = null;
   }
@@ -185,14 +193,16 @@ export function SlideAudioDock({
     setCommand({ action: "stop", id: ++sequence.current });
     const player = transport.current;
     const finish = () => {
+      setIsFading(false);
       fading.current = null;
       player?.stop();
       after?.();
     };
-    const endsAt = player?.fade(seconds);
-    if (endsAt != null && context.current)
+    const endsAt = player?.fade(seconds, options.eased);
+    if (endsAt != null && context.current) {
+      setIsFading(true);
       fading.current = afterCueFade(context.current, endsAt, finish);
-    else finish();
+    } else finish();
   }
   function followLiveItem() {
     const id = desiredRef.current?.id ?? null;
@@ -221,7 +231,7 @@ export function SlideAudioDock({
         : null;
     if (action === "stop" && liveItem) {
       lastCue.current = cue;
-      stop(active ? audioActionsFor(active).fadeSeconds : 0, followLiveItem);
+      stop(active ? options.seconds : 0, followLiveItem);
       return;
     }
     const playing =
@@ -298,17 +308,24 @@ export function SlideAudioDock({
         </p>
       )}
       {owner && active && activeHasAudio && context.current && (
-        <ItemPlayback
-          key={
-            active.id + ":" + JSON.stringify(audioActionsFor(active).playlist)
-          }
-          item={active}
-          context={context.current}
-          cueControls={transport}
-          command={command}
-          canAdvance={() => fading.current === null}
-          onIdle={idle}
-        />
+        <FadeControl.Provider
+          value={{
+            start: () => stop(options.seconds, followLiveItem),
+            fading: isFading,
+          }}
+        >
+          <ItemPlayback
+            key={
+              active.id + ":" + JSON.stringify(audioActionsFor(active).playlist)
+            }
+            item={active}
+            context={context.current}
+            cueControls={transport}
+            command={command}
+            canAdvance={() => fading.current === null}
+            onIdle={idle}
+          />
+        </FadeControl.Provider>
       )}
     </div>
   );
@@ -432,6 +449,23 @@ function SongPlayback({
   );
   const tracks = options.filter((t) => available(t.resources));
   const track = tracks.find(({ id }) => id === selected) ?? tracks[0];
+
+  const user = useCurrentUser()!;
+  const savedAudio = useSavedAudio(user.id);
+  const [expanded, setExpanded] = useState(false);
+  const [tab, choose] = useState<"track" | "pad">("track");
+  const pads = useChartPads({
+    app: "slides",
+    userId: user.id,
+    song: item.id,
+    arrangementId: arrangement?.id,
+    musicalKey: track?.musicalKey,
+    playbackEnabled: !!track,
+    offline,
+    savedAudio,
+    createPlayer: () => new RehearsalEngine(context, () => {}),
+  });
+  useEffect(() => pads.activate(expanded && tab === "pad"), [expanded, tab]);
   if (!arrangement || !track) {
     return error || (attached && song) ? (
       <p className="slides-audio-error" role="alert">
@@ -452,6 +486,18 @@ function SongPlayback({
       <RehearsalPlayer
         key={track.id}
         preferenceApp="slides"
+        chartMixer={{
+          expanded,
+          toggle: () => setExpanded((v) => !v),
+          tab: pads.selector ? tab : "track",
+          choose,
+          button: pads.button,
+          selector: pads.selector,
+          panel: pads.panel,
+          notice: pads.notice,
+          active: pads.active,
+          fadePads: pads.fadeAll,
+        }}
         cacheOnly={offline}
         createPlayer={() => new RehearsalEngine(context, () => {})}
         cueControls={cueControls}
@@ -463,24 +509,18 @@ function SongPlayback({
         dock
         autoLoad
         audioMode={track.kind === "stem" ? "stems" : "practice"}
-        playbackActions={
-          tracks.length > 1 ? (
-            <ActionPopover
-              label={tr("Choose track")}
-              icon="more"
-              className="charts-track-menu"
-              actions={tracks.map((choice) => ({
-                id: choice.id,
-                label: trackName(choice),
-                icon: "music",
-                selected: choice.id === track.id,
-                choose: () => {
-                  setSelected(choice.id);
-                  select({ item: item.id, index: 0, track: choice.id });
-                },
-              }))}
-            />
-          ) : undefined
+        trackSelector={
+          <TrackSelector
+            choices={tracks.map((choice) => ({
+              id: choice.id,
+              name: trackName(choice),
+            }))}
+            selected={track.id}
+            choose={(id) => {
+              setSelected(id);
+              select({ item: item.id, index: 0, track: id });
+            }}
+          />
         }
       />
     </footer>
@@ -557,7 +597,8 @@ function NativeMediaPlayback({
     isActive: () =>
       !!(engine.current?.transportPlaying || engine.current?.buffering),
     stop: () => engine.current?.stop(),
-    fade: (seconds) => engine.current?.fadeForCue(seconds) ?? null,
+    fade: (seconds, eased) =>
+      engine.current?.fadeForCue(seconds, eased) ?? null,
   }));
   function run(task?: Promise<void>) {
     setError("");
@@ -691,11 +732,11 @@ function BrowserMediaPlayback({
       );
     },
     stop,
-    fade(seconds) {
+    fade(seconds, eased) {
       const gain = nodes.current?.gain.gain;
       if (!gain || !player.current || player.current.paused || !seconds)
         return null;
-      return fadeToSilence(gain, context.currentTime, seconds);
+      return fadeToSilence(gain, context.currentTime, seconds, eased);
     },
   }));
   useEffect(() => {

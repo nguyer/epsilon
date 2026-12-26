@@ -111,7 +111,7 @@ export async function library(
   const storage = createMediaStorage(mediaDir);
   libraryTagRoutes(app, db);
   app.get("/api/pads", async (req) => {
-    const user = await auth.requireApps(req, "songs", "charts");
+    const user = await auth.requireApps(req, "songs", "charts", "slides");
     const includeTrash =
       user.userType === "Admin" || user.appAccess.includes("songs");
     const rows = await db
@@ -1031,7 +1031,7 @@ export async function library(
           ),
         );
       if (!row) return reply.code(404).send({ message: "Resource not found" });
-      if (row.padId) await auth.requireApps(req, "songs", "charts");
+      if (row.padId) await auth.requireApps(req, "songs", "charts", "slides");
       const size = await storage.size(row.storageKey);
       reply.header("Accept-Ranges", "bytes");
       let start = 0,

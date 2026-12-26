@@ -216,20 +216,27 @@ export function preferenceWriter(
   }
   return writer;
 }
+export function cachedPartRoutes(
+  userId: string,
+  app: AudioPreferenceApp,
+): PartRouting {
+  const defaults = partRoutingInput.safeParse(
+    readCached(defaultsKey(app, userId)),
+  );
+  return defaults.success ? defaults.data : {};
+}
 export async function loadAudioPreferences(
   userId: string,
   arrangementId: string,
   signal: AbortSignal,
   cacheOnly = false,
   app: AudioPreferenceApp = "charts",
+  routingApp: AudioPreferenceApp = app,
 ) {
   if (cacheOnly) {
     signal.throwIfAborted();
-    const defaults = partRoutingInput.safeParse(
-      readCached(defaultsKey(app, userId)),
-    );
     return {
-      defaults: defaults.success ? defaults.data : {},
+      defaults: cachedPartRoutes(userId, routingApp),
       arrangement: cachedArrangement(app, userId, arrangementId),
     };
   }
@@ -239,11 +246,11 @@ export async function loadAudioPreferences(
         "Your latest audio preferences could not be saved. Check the connection and try loading again.",
       ),
     );
-  const key = defaultsKey(app, userId);
+  const key = defaultsKey(routingApp, userId);
   const revision = routeRevisions.get(key);
   const [defaults, arrangement] = await Promise.all([
     request<{ routes: PartRouting }>(
-      app,
+      routingApp,
       "",
       "GET",
       undefined,
@@ -266,7 +273,7 @@ export async function loadAudioPreferences(
         : partRoutingInput.parse(readCached(key) ?? defaults.routes),
     arrangement: arrangementAudioInput.parse(arrangement),
   };
-  writeCached(defaultsKey(app, userId), preferences.defaults);
+  writeCached(defaultsKey(routingApp, userId), preferences.defaults);
   writeCached(
     arrangementKey(app, userId, arrangementId),
     preferences.arrangement,

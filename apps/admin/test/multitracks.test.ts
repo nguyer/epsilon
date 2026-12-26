@@ -248,6 +248,8 @@ test("offline mixes and pending writes are scoped independently for Charts and S
       { resourceId, solo: false, volume: 0.8 },
       "charts",
     );
+    const routes = { click: { kind: "mono", channel: 3 } };
+    cache.set("epsilon.audio.defaults:" + userId, JSON.stringify(routes));
     const charts = await loadAudioPreferences(
       userId,
       arrangementId,
@@ -261,6 +263,17 @@ test("offline mixes and pending writes are scoped independently for Charts and S
       true,
       "slides",
     );
+    const shared = await loadAudioPreferences(
+      userId,
+      arrangementId,
+      signal,
+      true,
+      "slides",
+      "charts",
+    );
+    assert.deepEqual(shared.defaults, routes);
+    assert.deepEqual(slides.defaults, {});
+    assert.deepEqual(shared.arrangement, slides.arrangement);
     assert.deepEqual(charts.arrangement, {
       master: 0.5,
       masterMuted: false,

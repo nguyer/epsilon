@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  groupSheets,
   readerSheets,
   sheetIndex,
   snappedSheet,
@@ -19,6 +20,31 @@ const song = (
   arrangementInfo: "Default · C",
   resourceId: null,
   ready: true,
+});
+test("each song spans its own pages with one dock even for repeated arrangements", () => {
+  const sheets = readerSheets(
+    [
+      song("first"),
+      { ...song("pdf"), resourceId: "doc" },
+      { ...song("last"), identity: "first" },
+    ],
+    1024,
+    700,
+    new Map([["doc", 3]]),
+  );
+  const groups = groupSheets(sheets);
+  assert.deepEqual(
+    groups.map(({ itemId, start, pages }) => [itemId, start, pages.length]),
+    [
+      ["first", 0, 2],
+      ["pdf", 2, 3],
+      ["last", 5, 2],
+    ],
+  );
+  assert.deepEqual(
+    groups.flatMap((g) => g.pages),
+    sheets,
+  );
 });
 test("one strip crosses chart and PDF song boundaries in either direction without losing pages", () => {
   const songs = [
@@ -70,30 +96,17 @@ test("selection commits only at snapped positions, including fractional widths a
   assert.equal(snappedSheet(0, 0, 4), null);
   assert.equal(snappedSheet(0, 800, 0), null);
 });
-test("audio waits through continuous native scrolling and an interrupted fling, and cancelled waiters cannot resume", async () => {
-  const motion = new ReaderMotion(),
-    abort = new AbortController();
+test("continuous page turns defer repagination until cancelled or settled", () => {
+  const motion = new ReaderMotion();
   motion.setMoving(true);
-  let ready = false;
-  const idle = motion.whenIdle(new AbortController().signal).then(() => {
-    ready = true;
-  });
-  const abandoned = motion.whenIdle(abort.signal);
-  abort.abort();
-  await assert.rejects(abandoned);
   motion.setMoving(true);
-  await Promise.resolve();
-  assert.equal(ready, false);
-  motion.setMoving(false);
-  await idle;
-  assert.equal(ready, true);
-  motion.setMoving(true);
-  const closing = motion.whenIdle(new AbortController().signal);
+  assert.equal(motion.running, true);
   motion.cancel();
-  await closing;
+  assert.equal(motion.running, false);
+  motion.setMoving(true);
+  motion.setMoving(false);
   assert.equal(motion.running, false);
 });
-
 test("fast mouse flicks stop at the adjacent page and respect the service ends", () => {
   assert.equal(mouseSheet(3300, 4000, 10, 1000, 8), 3);
   assert.equal(mouseSheet(4700, 4000, -10, 1000, 8), 5);

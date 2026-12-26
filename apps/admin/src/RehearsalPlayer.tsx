@@ -1,3 +1,4 @@
+import { useAudioOptions } from "./audio/options";
 import { nativeDevice } from "./audio/native-stream";
 import { multitrackGainDb } from "./musician/chart-music";
 import { t as tr } from "./i18n";
@@ -56,7 +57,7 @@ import {
 export type PlaybackCueHandle = {
   isActive: () => boolean;
   stop: () => void;
-  fade: (seconds: number) => number | null;
+  fade: (seconds: number, eased?: boolean) => number | null;
 };
 export function RehearsalPlayer({
   arrangement,
@@ -67,12 +68,11 @@ export function RehearsalPlayer({
   preferenceApp = "charts",
   cacheOnly = false,
   onPrepared,
-  beforeLoad,
+  onTransportChange,
+  pedalsEnabled = true,
   createPlayer,
-  releasePlayer,
-  beforePlay,
   previousTrack,
-  playbackActions,
+  trackSelector,
   chartMixer,
   cueControls,
   playCue,
@@ -87,12 +87,11 @@ export function RehearsalPlayer({
   preferenceApp?: AudioPreferenceApp;
   cacheOnly?: boolean;
   onPrepared?: (player: RehearsalEngine) => void;
-  beforeLoad?: (signal: AbortSignal) => Promise<void>;
+  onTransportChange?: () => void;
+  pedalsEnabled?: boolean;
   createPlayer?: () => RehearsalEngine;
-  releasePlayer?: (player: RehearsalEngine) => void;
-  beforePlay?: () => void;
   previousTrack?: { title: string; stop: () => void };
-  playbackActions?: ReactNode;
+  trackSelector?: ReactNode;
   chartMixer?: ChartMixerControls;
   cueControls?: Ref<PlaybackCueHandle>;
   playCue?: number;
@@ -100,6 +99,9 @@ export function RehearsalPlayer({
   onStop?: () => void;
 }) {
   const user = useCurrentUser();
+  const { slidesRoutes } = useAudioOptions();
+  const routingApp = preferenceApp === "slides" ? slidesRoutes : "charts";
+  const lastRoutingApp = useRef(routingApp);
   const writer = useMemo(
     () => preferenceWriter(user?.id ?? "", arrangement.id, preferenceApp),
     [user?.id, arrangement.id, preferenceApp],
@@ -138,6 +140,11 @@ export function RehearsalPlayer({
   const [loading, setLoading] = useState(false),
     [ready, setReady] = useState(false),
     [progress, setProgress] = useState(0);
+  const preparedCallback = useRef(onPrepared);
+  preparedCallback.current = onPrepared;
+  useEffect(() => {
+    if (ready && engine.current) preparedCallback.current?.(engine.current);
+  }, [ready, pedalsEnabled]);
   const endCallback = useRef(onEnded);
   endCallback.current = onEnded;
   const reachedEnd = useRef(false);
@@ -147,6 +154,9 @@ export function RehearsalPlayer({
     [playing, setPlaying] = useState(false),
     [working, setWorking] = useState(false),
     [buffering, setBuffering] = useState(false);
+  useEffect(() => {
+    onTransportChange?.();
+  }, [playing, buffering, ready, onTransportChange]);
   const [mix, setMix] = useState<
       Record<string, { volume: number; muted: boolean }>
     >({}),
@@ -155,8 +165,6 @@ export function RehearsalPlayer({
   const [outputChannels, setOutputChannels] = useState(0);
   const [masterMuted, setMasterMuted] = useState(false);
   const recovery = useRef<ReconnectSnapshot | null>(null);
-  const releaseLatest = useRef(releasePlayer);
-  releaseLatest.current = releasePlayer;
   const reconnectLatest = useRef<() => void>(() => {});
   const [audioNotice, setAudioNotice] = useState("");
   useEffect(() => {
@@ -248,10 +256,7 @@ export function RehearsalPlayer({
       abort.current?.abort();
       const player = engine.current;
       engine.current = null;
-      if (player) {
-        if (releaseLatest.current) releaseLatest.current(player);
-        else player.dispose();
-      }
+      player?.dispose();
     };
   }, []);
   useEffect(() => {
@@ -264,11 +269,27 @@ export function RehearsalPlayer({
   useEffect(() => {
     latestDefaults.current = undefined;
     if (!user) return;
-    return subscribePartRoutes(user.id, preferenceApp, (next) => {
+    let active = true;
+    if (lastRoutingApp.current !== routingApp) {
+      lastRoutingApp.current = routingApp;
+      void loadPartRoutes(routingApp)
+        .then(({ routes }) => {
+          if (active && !latestDefaults.current) {
+            latestDefaults.current = routes;
+            setDefaultRoutes(routes);
+          }
+        })
+        .catch(() => {});
+    }
+    const unsubscribe = subscribePartRoutes(user.id, routingApp, (next) => {
       latestDefaults.current = next;
       setDefaultRoutes(next);
     });
-  }, [user?.id, preferenceApp]);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [user?.id, routingApp]);
   useLayoutEffect(() => {
     const player = engine.current;
     if (!ready || !player) return;
@@ -307,14 +328,13 @@ export function RehearsalPlayer({
       setOutputChannels(0);
     }
     try {
-      await beforeLoad?.(controller.signal);
       controller.signal.throwIfAborted();
       if (!user)
         throw new Error(tr("Sign in before loading audio preferences."));
       const refreshed =
         restore && !cacheOnly
           ? await reconnectPreferences(restore, () =>
-              loadPartRoutes(preferenceApp),
+              loadPartRoutes(routingApp),
             )
           : restore;
       controller.signal.throwIfAborted();
@@ -340,6 +360,7 @@ export function RehearsalPlayer({
               controller.signal,
               cacheOnly,
               preferenceApp,
+              routingApp,
             ),
       ]);
       controller.signal.throwIfAborted();
@@ -407,7 +428,6 @@ export function RehearsalPlayer({
             : "",
         );
         setReady(true);
-        onPrepared?.(player);
       }
     } catch (e) {
       if (current === generation.current) {
@@ -450,19 +470,21 @@ export function RehearsalPlayer({
     }
   }
   function play(player: RehearsalEngine) {
-    beforePlay?.();
     return player.play();
   }
   useChartAction("play-pause", () => {
+    if (!pedalsEnabled) return;
     if (!ready || working) return;
     void act((player) =>
       player.transportPlaying ? player.pause() : play(player),
     );
   });
   useChartAction("play", () => {
+    if (!pedalsEnabled) return;
     if (ready && !working && !engine.current?.transportPlaying) void act(play);
   });
   useChartAction("pause", () => {
+    if (!pedalsEnabled) return;
     engine.current?.pause();
     setPlaying(false);
     setBuffering(false);
@@ -475,13 +497,25 @@ export function RehearsalPlayer({
     setWorking(false);
     setPosition(0);
   }
-  useChartAction("stop", stopPlayback);
+  useChartAction("stop", () => {
+    if (pedalsEnabled) stopPlayback();
+  });
   useImperativeHandle(cueControls, () => ({
     isActive: () =>
+      !!chartMixer?.active ||
       working ||
       !!(engine.current?.transportPlaying || engine.current?.buffering),
     stop: stopPlayback,
-    fade: (seconds) => engine.current?.fadeForCue(seconds) ?? null,
+    fade: (seconds, eased) => {
+      chartMixer?.fadePads?.();
+      const player = engine.current;
+      return (
+        player?.fadeForCue(seconds, eased) ??
+        (chartMixer?.active && player
+          ? player.outputContext.currentTime + seconds
+          : null)
+      );
+    },
   }));
   useEffect(() => {
     if (ready && playCue !== undefined && handledCue.current !== playCue) {
@@ -548,7 +582,9 @@ export function RehearsalPlayer({
               {tr("Close player")}
             </button>
           </div>
-          {chartMixer && <ChartMixerTabs {...chartMixer} />}
+          {chartMixer && (
+            <ChartMixerTabs {...chartMixer} trackSelector={trackSelector} />
+          )}
           {chartMixer?.tab === "pad" ? (
             chartMixer.panel
           ) : ready ? (
@@ -758,9 +794,10 @@ export function RehearsalPlayer({
           preferenceStatus={preferenceStatus}
           audioNotice={audioNotice}
           previousTrack={previousTrack}
-          playbackActions={playbackActions}
+
           expanded={expanded}
           mixerId={mixerId}
+          padActive={chartMixer?.active}
           padButton={chartMixer?.button}
           padNotice={chartMixer?.notice}
           mixerAvailable={!!chartMixer || (ready && !loading)}

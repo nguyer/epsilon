@@ -19,24 +19,87 @@ export class ChartsPlayback {
   };
   snapshot = () => this.tail?.song ?? null;
 
+  // The mounted song dock owns the engine. Changing the selected song only
+  // changes which playing dock is controlled by the previous-track button.
+  private prepared = new Map<RehearsalEngine, PlayingSong | undefined>();
+  trackPrepared(player: RehearsalEngine, song?: PlayingSong) {
+    this.prepared.set(player, song);
+  }
+
+  playingItem(serviceId: string, itemId: string) {
+    for (const [player, song] of this.prepared) {
+      if (
+        song?.serviceId === serviceId &&
+        song.itemId === itemId &&
+        (player.transportPlaying || player.transportBuffering)
+      )
+        return { player, song };
+    }
+    return null;
+  }
+
+  selectedPlayer = () =>
+    this.selected?.itemId
+      ? (this.playingItem(this.selected.serviceId, this.selected.itemId)
+          ?.player ?? null)
+      : null;
+
+  // Resolve against the dock being drawn, even before scroll snap commits selection.
+  previousControls(
+    serviceId: string,
+    itemId: string,
+    currentId: string | undefined,
+  ) {
+    const outgoing =
+      currentId && currentId !== itemId
+        ? this.playingItem(serviceId, currentId)
+        : null;
+    const other = outgoing ?? this.tail;
+    if (
+      !other ||
+      other.song.serviceId !== serviceId ||
+      other.song.itemId === itemId
+    )
+      return;
+    return {
+      title: other.song.title,
+      stop: () => {
+        other.player.stop();
+        if (this.tail?.player === other.player) this.setTail(null);
+        else this.transportChanged();
+      },
+    };
+  }
+
   select(selection: Selection | null) {
+    const previous = this.selected;
+    const active = this.selectedPlayer();
     this.selected = selection;
-    if (this.tail && this.tail.song.serviceId !== selection?.serviceId)
+    if (active !== this.selectedPlayer()) this.transportChanged();
+    if (!selection?.itemId || previous?.serviceId !== selection.serviceId) {
       this.stopTail();
+      return;
+    }
+    if (this.tail?.song.itemId === selection.itemId) this.setTail(null);
+    if (previous.itemId && previous.itemId !== selection.itemId) {
+      const leaving = this.playingItem(previous.serviceId, previous.itemId);
+      if (leaving) {
+        if (this.tail && this.tail.player !== leaving.player)
+          this.tail.player.stop();
+        this.setTail(leaving);
+      }
+    }
   }
 
-  private current?: RehearsalEngine;
-  trackPrepared(player: RehearsalEngine) {
-    this.current = player;
+  private setTail(next: typeof this.tail) {
+    if (this.tail?.player === next?.player) return;
+    this.tail = next;
+    this.transportChanged();
   }
-  previewPlayer = () => {
-    if (!this.current || this.tail?.player.playing)
-      throw new Error("No idle player");
-    return this.current;
-  };
-
   createPlayer = () => {
     const player = new RehearsalEngine(this.context, () => {
+      if (this.prepared.delete(player)) this.transportChanged();
+      if (this.tail?.player === player) this.setTail(null);
       if (--this.leases !== 0) return;
       const context = this.context;
       this.context = undefined;
@@ -47,41 +110,25 @@ export class ChartsPlayback {
     return player;
   };
 
-  retire(player: RehearsalEngine, song: PlayingSong) {
-    if (this.current === player) this.current = undefined;
-    const selected = this.selected;
-    if (
-      !player.playing ||
-      selected?.serviceId !== song.serviceId ||
-      !selected.itemId ||
-      song.itemId === selected.itemId
-    ) {
-      player.dispose();
-      return;
-    }
-    this.tail?.player.dispose();
-    player.setMetering(false);
-    this.tail = { player, song };
-    this.notify();
+  fadeAll(seconds: number, eased: boolean) {
+    for (const player of this.prepared.keys())
+      player.fadeAndStop(seconds, eased);
   }
-
   stopTail = () => {
-    if (!this.tail) return;
-    const { player } = this.tail;
-    this.tail = null;
-    player.dispose();
-    this.notify();
+    this.tail?.player.stop();
+    this.setTail(null);
   };
 
   collectTail = () => {
-    if (this.tail && !this.tail.player.playing) this.stopTail();
+    if (
+      this.tail &&
+      !this.tail.player.transportPlaying &&
+      !this.tail.player.transportBuffering
+    )
+      this.setTail(null);
   };
 
-  restartIfPlaying(itemId: string) {
-    if (this.tail?.song.itemId === itemId) this.stopTail();
-  }
-
-  private notify() {
+  transportChanged = () => {
     for (const listener of this.listeners) listener();
-  }
+  };
 }

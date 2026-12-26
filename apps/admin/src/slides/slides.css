@@ -742,8 +742,7 @@
   margin: 0;
 }
 @media (max-width: 700px) {
-  .slides-console .slides-audio .charts-playback-bar > button,
-  .slides-console .slides-audio .charts-track-menu {
+  .slides-console .slides-audio .charts-playback-bar > button {
     width: 36px;
     padding-inline: 5px;
   }

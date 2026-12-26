@@ -56,7 +56,7 @@ import {
   PedalControls,
   useChartAction,
 } from "./ChartControls";
-import { AudioPartRouting } from "../AudioPartRouting";
+
 import { AppBrand, AccountToolbar } from "../AppHeader";
 import {
   useEffect,
@@ -75,7 +75,7 @@ import {
   AudioDownloadSettings,
   arrangementAudio,
 } from "./ServiceAudioCache";
-import { DisabledTrackMenus, TrackMenus } from "./TrackMenus";
+import { TrackSelector } from "./ChartMixerTabs";
 import { AccentColorPicker } from "../AccentColorPicker";
 import { useChartDisplayPreferences } from "../display-preferences";
 import { useArrangementChoices } from "./arrangement-choices";
@@ -86,7 +86,8 @@ import { useSavedAudio } from "./ServiceAudioCache";
 import { serviceAudioSaved, trackDownloaded } from "./offline-status";
 import { RehearsalPlayer } from "../RehearsalPlayer";
 import { ChartsPlayback } from "./charts-playback";
-import { PlaybackBar } from "../PlaybackBar";
+import { useAudioOptions } from "../audio/options";
+import { FadeControl, PlaybackBar } from "../PlaybackBar";
 import { useChartPads } from "./ChartPads";
 import { ChartMixerTabs, type ChartMixerControls } from "./ChartMixerTabs";
 import { ReaderMotion } from "./reader-motion";
@@ -271,8 +272,27 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     playback.snapshot,
     playback.snapshot,
   );
+  const selectedPlayer = useSyncExternalStore(
+    playback.subscribe,
+    playback.selectedPlayer,
+    playback.selectedPlayer,
+  );
+  const [fadeSeconds, setFadeSeconds] = useState(0);
+  useEffect(() => {
+    if (!fadeSeconds) return;
+    const timer = window.setTimeout(
+      () => setFadeSeconds(0),
+      fadeSeconds * 1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [fadeSeconds]);
   const cacheOnly = offline || !!snapshot;
   const playbackEnabled = tracksEnabled;
+  const audioOptions = useAudioOptions();
+  useEffect(() => {
+    setPreparedItem(null);
+    setNextStatus("");
+  }, [tracksEnabled]);
   const savedAudio = useSavedAudio(user.id, tracksEnabled);
   const [practiceVersion, refreshPractice] = useState(0);
   useEffect(
@@ -336,13 +356,19 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     (a) => a.id === item?.arrangementId,
   );
   const activeKey = item?.scheduledKey ?? arrangement?.musicalKey;
+  const [approaching, setApproaching] = useState<string>();
+  const padCandidate =
+    (approaching && approaching !== item?.id
+      ? queue.find((entry) => entry.id === approaching)
+      : undefined) ?? nextItem;
   const nextPadKey =
-    nextItem?.scheduledKey ??
-    neighbors[nextItem?.id ?? ""]?.arrangements.find(
-      ({ id }) => id === nextItem?.arrangementId,
+    padCandidate?.scheduledKey ??
+    neighbors[padCandidate?.id ?? ""]?.arrangements.find(
+      ({ id }) => id === padCandidate?.arrangementId,
     )?.musicalKey;
   const [mixerExpanded, setMixerExpanded] = useState(false);
   const [mixerTab, setMixerTab] = useState<ChartMixerControls["tab"]>("track");
+
   const emptyMixerId = useId();
   const pads = useChartPads({
     userId: user.id,
@@ -350,8 +376,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     arrangementId: item?.arrangementId ?? undefined,
     musicalKey: activeKey,
     next:
-      nextItem?.arrangementId && nextPadKey
-        ? { arrangementId: nextItem.arrangementId, musicalKey: nextPadKey }
+      padCandidate?.arrangementId && nextPadKey
+        ? { arrangementId: padCandidate.arrangementId, musicalKey: nextPadKey }
         : undefined,
     playbackEnabled,
     offline: cacheOnly,
@@ -365,7 +391,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   const chartMixer: ChartMixerControls = {
     expanded: mixerExpanded,
     toggle: () => setMixerExpanded((open) => !open),
-    tab: mixerTab,
+    tab: pads.selector ? mixerTab : "track",
+    selector: pads.selector,
     choose: setMixerTab,
     panel: pads.panel,
     button: pads.button,
@@ -499,6 +526,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             );
             if (!arr)
               throw new Error(tr("Planned arrangement is unavailable."));
+            setNeighbors((old) =>
+              old[item.id] === value ? old : { ...old, [item.id]: value },
+            );
             setSong({ itemId: item.id, song: value });
           }
         })
@@ -824,23 +854,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     nextItem?.scheduledKey,
     nextTrack,
   ]);
-  const tracks = arrangement
-    ? arrangementTracks(
-        arrangementForKey(arrangement, item?.scheduledKey),
-        (files) => !cacheOnly || serviceAudioSaved(files, savedAudio),
-      )
-    : [];
-  const track = arrangement
-    ? selectTrack(
-        tracks,
-        activeKey ?? arrangement.musicalKey,
-        preferences.choices[arrangement.id]?.track,
-      )
-    : undefined;
-  const trackReady = preferences.ready || tracks.length < 2;
-  const tailControls = previousTrack
-    ? { title: previousTrack.title, stop: playback.stopTail }
-    : undefined;
   const serviceAudio = useMemo(() => {
     if (!plan) return [];
     return plan.items.flatMap((entry) => {
@@ -917,10 +930,36 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     pendingPads,
     practiceChart,
   );
-  const audioArrangement =
-    arrangement && track
-      ? { ...arrangement, resources: track.resources }
+  const activeArrangement = arrangement;
+  function audioFor(
+    item: (typeof queue)[number] | undefined,
+    arrangement: typeof activeArrangement,
+  ) {
+    const activeKey = item?.scheduledKey ?? arrangement?.musicalKey;
+    const tracks = arrangement
+      ? arrangementTracks(
+          arrangementForKey(arrangement, item?.scheduledKey),
+          (files) => !cacheOnly || serviceAudioSaved(files, savedAudio),
+        )
+      : [];
+    const track = arrangement
+      ? selectTrack(
+          tracks,
+          activeKey ?? arrangement.musicalKey,
+          preferences.choices[arrangement.id]?.track,
+        )
       : undefined;
+    const trackReady = preferences.ready || tracks.length < 2;
+    const audioArrangement =
+      arrangement && track
+        ? { ...arrangement, resources: track.resources }
+        : undefined;
+
+    return { tracks, track, trackReady, audioArrangement };
+  }
+
+  const currentAudio = audioFor(item, arrangement);
+  const { audioArrangement } = currentAudio;
   const readerSongs: ReaderSong[] = queue.map((entry) => {
     const value =
       practice?.song ??
@@ -970,6 +1009,161 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         : "",
     };
   });
+
+  const activeItem = item;
+  const placeholder = (
+    otherTrack: ReturnType<typeof playback.previousControls>,
+  ) => (
+    <div aria-hidden="true" inert className="musician-audio next-audio-preview">
+      <section className="player musician-player">
+        <PlaybackBar
+          previousTrack={otherTrack}
+          dock
+          padButton={
+            pads.button ? (
+              <button type="button" disabled className="secondary">
+                <AppIcon name="pianoKeys" />
+              </button>
+            ) : null
+          }
+        />
+      </section>
+    </div>
+  );
+  function renderDock(
+    id: string | undefined,
+    visible: boolean,
+    finish?: () => void,
+  ) {
+    const current = activeItem?.id === id;
+    const otherTrack =
+      plan && id
+        ? playback.previousControls(plan.id, id, activeItem?.id)
+        : undefined;
+    if (
+      !current &&
+      !visible &&
+      !(plan && id && playback.playingItem(plan.id, id))
+    )
+      return placeholder(otherTrack);
+    const item = current ? activeItem : queue.find((entry) => entry.id === id);
+    const arrangement = current
+      ? activeArrangement
+      : item &&
+        (
+          neighbors[item.id] ??
+          (song?.itemId === item.id ? song.song : undefined)
+        )?.arrangements.find((a) => a.id === item.arrangementId);
+    const { audioArrangement, tracks, track, trackReady } = current
+      ? currentAudio
+      : audioFor(item, arrangement);
+    const mixer: ChartMixerControls = current
+      ? chartMixer
+      : {
+          ...chartMixer,
+          tab: "track",
+          selector: null,
+          notice: "",
+          panel: null,
+          button:
+            item &&
+            finish &&
+            pads.incomingButton(
+              item.id,
+              arrangement
+                ? {
+                    arrangementId: arrangement.id,
+                    musicalKey: item.scheduledKey ?? arrangement.musicalKey,
+                  }
+                : undefined,
+              finish,
+            ),
+        };
+    return (
+      <footer className="musician-audio">
+        {item && audioArrangement && track && trackReady ? (
+          <RehearsalPlayer
+            key={[item.id, audioArrangement.id, track.id].join(":")}
+            arrangement={audioArrangement}
+            chartMixer={mixer}
+            trackSelector={
+              <TrackSelector
+                choices={tracks.map(({ id, kind, resources, musicalKey }) => ({
+                  id,
+                  name: tr("{v0} · {v1}", {
+                    v0: kind === "stem" ? tr("Multitrack") : resources[0].name,
+                    v1: musicalKey,
+                  }),
+                }))}
+                selected={track.id}
+                choose={(id) =>
+                  preferences.choose(audioArrangement.id, { track: id })
+                }
+              />
+            }
+            onPrepared={(player) => {
+              playback.trackPrepared(
+                player,
+                plan
+                  ? {
+                      serviceId: plan.id,
+                      itemId: item.id,
+                      title:
+                        item.title || item.songTitle || audioArrangement.name,
+                    }
+                  : undefined,
+              );
+              if (current) setPreparedItem(item.id);
+            }}
+            onTransportChange={playback.transportChanged}
+            pedalsEnabled={current}
+            createPlayer={playback.createPlayer}
+            previousTrack={otherTrack}
+            close={() => sidebar?.setOpen(true)}
+            dock
+            autoLoad
+            audioMode={track.kind === "stem" ? "stems" : "practice"}
+            cacheOnly={cacheOnly}
+          />
+        ) : (
+          <section
+            className={
+              "player musician-player" + (mixerExpanded ? " expanded" : "")
+            }
+          >
+            <div
+              id={current ? emptyMixerId : undefined}
+              className="player-mixer-viewport"
+              inert={!mixerExpanded}
+            >
+              <div className="player-mixer-panel">
+                <ChartMixerTabs {...mixer} />
+                {mixer.tab === "pad" ? (
+                  pads.panel
+                ) : (
+                  <p className="pad-track-empty" role="status">
+                    {track || (item && !arrangement && !error)
+                      ? tr("Track loading...")
+                      : tr("No track available for this arrangement and key.")}
+                  </p>
+                )}
+              </div>
+            </div>
+            <PlaybackBar
+              dock
+              padButton={mixer.button}
+              padNotice={mixer.notice}
+              mixerAvailable
+              expanded={mixerExpanded}
+              mixerId={current ? emptyMixerId : undefined}
+              toggleMixer={chartMixer.toggle}
+              previousTrack={otherTrack}
+            />
+          </section>
+        )}
+      </footer>
+    );
+  }
   return (
     <div
       className="musician-app"
@@ -1261,152 +1455,74 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             }
           />
         </Sidebar>
-        <div className="charts-main">
-          <div className="musician-workspace">
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-            {loading && <p role="status">{tr("Loading service…")}</p>}
-            {loadingPractice && <p role="status">{tr("Loading song…")}</p>}
-            {plan && item && !arrangement && !error && (
-              <p role="status">{tr("Loading song…")}</p>
-            )}
-            {plan && !queue.length && !loading && (
-              <p>{tr("No assigned songs in this service.")}</p>
-            )}
-            {(plan || practice) && item && (
-              <MusicPage
-                key={chartPath}
-                userId={user.id}
-                offlineSnapshot={snapshot}
-                motion={transition}
-                selection={readerSelection}
-                songs={readerSongs}
-                onSelect={(itemId, page, resourceId) => {
-                  const selected = queue.findIndex(
-                    (entry) => entry.id === itemId,
-                  );
-                  if (
-                    selected < 0 ||
-                    readerSongs[selected].resourceId !== resourceId
-                  )
-                    return;
-                  currentPage.current = { itemId, page };
-                  setIndex(selected);
-                  if (!settings)
-                    writeChartRoute(chartPath, {
-                      item: plan ? itemId : undefined,
-                      arrangement: practice?.arrangementId,
-                      document: Object.hasOwn(documentChoices, itemId)
-                        ? (documentChoices[itemId] ?? "chart")
-                        : undefined,
-                      page,
-                    });
-                }}
-                annotations={annotations}
-                annotationActions={annotationActions}
-              />
-            )}
-          </div>
-          {playbackEnabled && (item || pads.active) && (
-            <footer className="musician-audio">
-              {item && audioArrangement && track && trackReady ? (
-                <RehearsalPlayer
-                  key={[item.id, audioArrangement.id, track.id].join(":")}
-                  arrangement={audioArrangement}
-                  chartMixer={chartMixer}
-                  playbackActions={
-                    <TrackMenus
-                      choices={tracks.map(
-                        ({ id, kind, resources, musicalKey }) => ({
-                          id,
-                          name: tr("{v0} · {v1}", {
-                            v0:
-                              kind === "stem"
-                                ? tr("Multitrack")
-                                : resources[0].name,
-                            v1: musicalKey,
-                          }),
-                        }),
-                      )}
-                      selected={track.id}
-                      choose={(id) =>
-                        preferences.choose(audioArrangement.id, { track: id })
-                      }
-                    />
-                  }
-
-                  onPrepared={(player) => {
-                    playback.trackPrepared(player);
-                    setPreparedItem(item.id);
-                  }}
-                  beforeLoad={transition.whenIdle}
-                  createPlayer={playback.createPlayer}
-                  releasePlayer={(player) =>
-                    plan
-                      ? playback.retire(player, {
-                          serviceId: plan.id,
-                          itemId: item.id,
-                          title:
-                            item.title ||
-                            item.songTitle ||
-                            audioArrangement.name,
-                        })
-                      : player.dispose()
-                  }
-                  beforePlay={() => playback.restartIfPlaying(item.id)}
-                  previousTrack={tailControls}
-                  close={() => sidebar?.setOpen(true)}
-                  dock
-                  autoLoad
-                  audioMode={track.kind === "stem" ? "stems" : "practice"}
-                  cacheOnly={cacheOnly}
-                />
-              ) : (
-                <section
-                  className={
-                    "player musician-player" +
-                    (mixerExpanded ? " expanded" : "")
-                  }
-                >
-                  <div
-                    id={emptyMixerId}
-                    className="player-mixer-viewport"
-                    inert={!mixerExpanded}
-                  >
-                    <div className="player-mixer-panel">
-                      <ChartMixerTabs {...chartMixer} />
-                      {mixerTab === "pad" ? (
-                        pads.panel
-                      ) : (
-                        <p className="pad-track-empty" role="status">
-                          {track || (item && !arrangement && !error)
-                            ? tr("Track loading...")
-                            : tr(
-                                "No track available for this arrangement and key.",
-                              )}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <PlaybackBar
-                    dock
-                    padButton={pads.button}
-                    padNotice={pads.notice}
-                    mixerAvailable
-                    expanded={mixerExpanded}
-                    mixerId={emptyMixerId}
-                    toggleMixer={chartMixer.toggle}
-                    previousTrack={tailControls}
-                    playbackActions={<DisabledTrackMenus />}
-                  />
-                </section>
+        <FadeControl.Provider
+          value={{
+            active: pads.active || !!selectedPlayer,
+            fading: fadeSeconds > 0,
+            start: () => {
+              setFadeSeconds(audioOptions.seconds);
+              pads.fadeAll();
+              playback.fadeAll(audioOptions.seconds, audioOptions.eased);
+            },
+          }}
+        >
+          <div className="charts-main">
+            <div className="musician-workspace">
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
               )}
-            </footer>
-          )}
-        </div>
+              {loading && <p role="status">{tr("Loading service…")}</p>}
+              {loadingPractice && <p role="status">{tr("Loading song…")}</p>}
+              {plan && item && !arrangement && !error && (
+                <p role="status">{tr("Loading song…")}</p>
+              )}
+              {plan && !queue.length && !loading && (
+                <p>{tr("No assigned songs in this service.")}</p>
+              )}
+              {(plan || practice) && item && (
+                <MusicPage
+                  key={chartPath}
+                  userId={user.id}
+                  offlineSnapshot={snapshot}
+                  motion={transition}
+                  onApproach={setApproaching}
+                  audioDock={playbackEnabled ? renderDock : undefined}
+                  selection={readerSelection}
+                  songs={readerSongs}
+                  onSelect={(itemId, page, resourceId) => {
+                    const selected = queue.findIndex(
+                      (entry) => entry.id === itemId,
+                    );
+                    if (
+                      selected < 0 ||
+                      readerSongs[selected].resourceId !== resourceId
+                    )
+                      return;
+                    currentPage.current = { itemId, page };
+                    setIndex(selected);
+                    if (!settings)
+                      writeChartRoute(chartPath, {
+                        item: plan ? itemId : undefined,
+                        arrangement: practice?.arrangementId,
+                        document: Object.hasOwn(documentChoices, itemId)
+                          ? (documentChoices[itemId] ?? "chart")
+                          : undefined,
+                        page,
+                      });
+                  }}
+                  annotations={annotations}
+                  annotationActions={annotationActions}
+                />
+              )}
+            </div>
+            {!item &&
+              playbackEnabled &&
+              pads.active &&
+              renderDock(undefined, false)}
+          </div>
+        </FadeControl.Provider>
       </div>
       <ChartSettingsPanels
         navigation={settingsNav}
@@ -1414,10 +1530,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         offline={cacheOnly}
         nextStatus={nextStatus}
         timing={trackDownloads.timing}
-        onTracksChange={() => {
-          setPreparedItem(null);
-          setNextStatus("");
-        }}
         cleared={async () => {
           const saved = snapshotRef.current;
           if (
@@ -1501,7 +1613,6 @@ function ChartSettingsPanels({
   nextStatus,
   timing,
   cleared,
-  onTracksChange,
 }: {
   navigation: SettingsPanelNavigation;
   view: ReturnType<typeof useChartSettings>;
@@ -1509,7 +1620,6 @@ function ChartSettingsPanels({
   nextStatus?: string;
   timing?: import("../audio/range-cache").AudioDownloadTiming;
   cleared: () => Promise<void>;
-  onTracksChange?: () => void;
 }) {
   const sidebar = useSidebar();
   const {
@@ -1602,25 +1712,6 @@ function ChartSettingsPanels({
             )}
           </div>
         ),
-        audio: (
-          <>
-            <div className="app-settings-group">
-              <label className="app-setting-check">
-                <input
-                  type="checkbox"
-                  checked={tracksEnabled}
-                  onChange={(event) => {
-                    setTracksEnabled(event.target.checked);
-                    onTracksChange?.();
-                  }}
-                />
-                {tr("Enable tracks")}
-              </label>
-              {nextStatus && <p className="muted">{nextStatus}</p>}
-            </div>
-            {tracksEnabled && !offline && <AudioPartRouting />}
-          </>
-        ),
         pedals: (
           <PedalControls
             visible={
@@ -1632,6 +1723,7 @@ function ChartSettingsPanels({
           <>
             <OfflineServiceSettings cleared={cleared} />
             <AudioDownloadSettings timing={timing} />
+            {nextStatus && <p className="muted">{nextStatus}</p>}
             <p className="muted">
               {tr("Charts build {v0}", {
                 v0: import.meta.env.DEV

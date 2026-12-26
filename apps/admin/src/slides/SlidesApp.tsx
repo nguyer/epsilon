@@ -1,3 +1,4 @@
+import { useAudioOptions } from "../audio/options";
 import { onOfflineRemoval } from "../offline/store";
 import { DownloadMenu } from "../DownloadMenu";
 import { SlideAudioContext, useSlideDownloads } from "./SlideDownloads";
@@ -656,7 +657,9 @@ export function SlidesApp({
     };
   }, [localMode, userId, serviceId]);
   const item = room?.items.find((i) => i.id === itemId) ?? room?.items[0];
+  const { enabled: audioEnabled } = useAudioOptions();
   const audioRoom =
+    audioEnabled &&
     room?.service.id === serviceId &&
     !room.service.isTemplate &&
     !room.service.archivedAt &&
@@ -1188,6 +1191,10 @@ export function SlidesApp({
   const showOutputs =
     canOpenOutputs ||
     (room?.service.id === serviceId && previewService === serviceId);
+  useEffect(() => {
+    if (!audioEnabled && audioDevice?.clientId === clientId.current)
+      channel.current?.audioDevice(false);
+  }, [audioEnabled, audioDevice, clientId]);
   const audioDownloads = useSlideDownloads(
     userId,
     audioRoom?.service.id,

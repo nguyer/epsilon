@@ -1213,9 +1213,42 @@ test("Charts keeps one outgoing song playing while the next starts on the shared
   try {
     playback.select(first);
     await one.load(resources, new AbortController().signal, () => {});
+    playback.trackPrepared(one, first);
     await one.play();
+    context.currentTime += 0.1;
+    const position = one.position;
+    assert.ok(position > 0);
+    assert.equal(playback.snapshot(), null);
+    assert.equal(
+      playback.previousControls(first.serviceId, first.itemId, first.itemId),
+      undefined,
+    );
+    const incoming = playback.previousControls(
+      first.serviceId,
+      second.itemId,
+      first.itemId,
+    );
+    assert.equal(incoming?.title, first.title);
+    assert.equal(playback.selectedPlayer(), one);
     playback.select(second);
-    playback.retire(one, first);
+    assert.equal(
+      playback.previousControls(first.serviceId, second.itemId, second.itemId)
+        ?.title,
+      first.title,
+    );
+    assert.equal(
+      playback.previousControls(first.serviceId, first.itemId, second.itemId),
+      undefined,
+    );
+    assert.equal(
+      playback.playingItem(first.serviceId, first.itemId)?.player,
+      one,
+    );
+    playback.select(first);
+    assert.equal(playback.snapshot(), null);
+    assert.equal(one.position, position);
+    assert.equal(one.playing, true);
+    playback.select(second);
     assert.deepEqual(playback.snapshot(), first);
     assert.equal(one.playing, true);
     two = playback.createPlayer();
@@ -1224,16 +1257,37 @@ test("Charts keeps one outgoing song playing while the next starts on the shared
     assert.equal(two.playing, false);
     await two.play();
     assert.equal(one.playing && two.playing, true);
+    playback.trackPrepared(two, second);
+    playback.select(first);
+    assert.deepEqual(playback.snapshot(), second);
+    assert.ok(one.playing && two.playing);
+    playback.select(second);
+    assert.deepEqual(playback.snapshot(), first);
+    const fadeFirst = mock.method(one, "fadeAndStop", () => {});
+    const fadeSecond = mock.method(two, "fadeAndStop", () => {});
+    playback.fadeAll(4, true);
+    for (const fade of [fadeFirst, fadeSecond])
+      assert.deepEqual(
+        fade.mock.calls.map((call) => call.arguments),
+        [[4, true]],
+      );
     context.sources[0].onended?.();
     playback.collectTail();
     assert.equal(playback.snapshot(), null);
     assert.equal(two.playing, true);
     assert.equal(context.state, "running");
+    const stopIncoming = playback.previousControls(
+      second.serviceId,
+      third.itemId,
+      second.itemId,
+    );
     playback.select(third);
-    playback.retire(two, second);
+    one.dispose();
     assert.deepEqual(playback.snapshot(), second);
-    playback.stopTail();
+    stopIncoming?.stop();
     assert.equal(two.playing, false);
+    assert.equal(playback.snapshot(), null);
+    two.dispose();
     assert.equal(context.state, "closed");
   } finally {
     playback.select(null);

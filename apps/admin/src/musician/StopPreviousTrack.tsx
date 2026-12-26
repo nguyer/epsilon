@@ -14,6 +14,7 @@ export function StopPreviousTrack({
   return (
     <button
       type="button"
+      data-transport="stop-previous"
       className="secondary stop-previous-track"
       aria-label={label}
       title={label}

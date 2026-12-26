@@ -1,3 +1,10 @@
+import { createContext, useContext } from "react";
+import { useAudioOptions } from "./audio/options";
+export const FadeControl = createContext<{
+  start: () => void;
+  active?: boolean;
+  fading?: boolean;
+} | null>(null);
 import {
   useState,
   type CSSProperties,
@@ -27,9 +34,9 @@ export function PlaybackBar({
   audioNotice,
   previousTrack,
   padButton,
+  padActive,
   padNotice,
   mixerAvailable = ready && !loading,
-  playbackActions,
   expanded = false,
   mixerId,
   toggleMixer,
@@ -48,14 +55,18 @@ export function PlaybackBar({
   preferenceStatus?: SaveState;
   audioNotice?: string;
   previousTrack?: { title: string; stop: () => void };
-  playbackActions?: ReactNode;
+
   padButton?: ReactNode;
+  padActive?: boolean;
   padNotice?: string;
   mixerAvailable?: boolean;
   expanded?: boolean;
   mixerId?: string;
   toggleMixer?: () => void;
 }) {
+  const options = useAudioOptions();
+  const fade = useContext(FadeControl);
+  const fading = fade?.fading ?? false;
   return (
     <div
       className={dock ? "charts-playback-bar" : "transport"}
@@ -64,6 +75,7 @@ export function PlaybackBar({
     >
       <button
         type="button"
+        data-transport="play"
         className={buffering ? "is-buffering" : ""}
         aria-label={
           buffering ? tr("Buffering audio") : playing ? tr("Pause") : tr("Play")
@@ -85,24 +97,49 @@ export function PlaybackBar({
           tr("Play")
         )}
       </button>
-      <button
-        type="button"
-        className="secondary"
-        aria-label={tr("Stop")}
-        title={tr("Stop")}
-        disabled={!ready || loading || working}
-        onClick={stopPlayback}
-      >
-        {dock ? <AppIcon name="stop" /> : tr("Stop")}
-      </button>
+      {(!dock || options.stop) && (
+        <button
+          type="button"
+          className="secondary"
+          aria-label={tr("Stop")}
+          title={tr("Stop")}
+          disabled={!ready || loading || working}
+          onClick={stopPlayback}
+        >
+          {dock ? <AppIcon name="stop" /> : tr("Stop")}
+        </button>
+      )}
+      {dock && options.fade && fade && (
+        <button
+          type="button"
+          data-transport="fade"
+          className="secondary audio-fade"
+          aria-label={tr("Fade out")}
+          title={tr("Fade out")}
+          data-fading={fading}
+          disabled={
+            fading || (!playing && !padActive && !fade.active && !previousTrack)
+          }
+          onClick={fade.start}
+        >
+          <svg className="app-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M3 4L21 20H3Z"
+              fill="currentColor"
+              stroke="currentColor"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      )}
       {padButton}
       {previousTrack && <StopPreviousTrack {...previousTrack} />}
       <PlaybackSeek
         dock={dock}
-        disabled={!ready || loading || working}
+        disabled={!ready || loading}
         position={position}
         duration={duration}
-        seek={seek}
+        seek={working ? undefined : seek}
       />
       <output aria-label={tr("Playback time")} aria-live="off">
         {clock(position)} / {clock(duration)}
@@ -136,7 +173,7 @@ export function PlaybackBar({
           {padNotice}
         </span>
       )}
-      {playbackActions}
+
       {dock && (
         <button
           type="button"

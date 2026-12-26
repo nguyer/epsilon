@@ -615,7 +615,20 @@ export class RehearsalEngine {
   get transportBuffering() {
     return this.buffering && !this.resumingSeek;
   }
+  private cancelManualFade?: () => void;
+  fadeAndStop(seconds: number, eased: boolean) {
+    if (!this.transportPlaying && !this.buffering) return;
+    const end = this.fadeForCue(seconds, eased);
+    if (end === null) {
+      this.stop();
+      return;
+    }
+    this.cancelManualFade?.();
+    this.cancelManualFade = afterCueFade(this.context, end, () => this.stop());
+  }
   pause() {
+    this.cancelManualFade?.();
+    this.cancelManualFade = undefined;
     this.resumingSeek = undefined;
     this.stopTones();
     this.cancelLoopRelease?.();
@@ -692,13 +705,18 @@ export class RehearsalEngine {
       dispose();
     };
   }
-  fadeForCue(seconds: number) {
+  fadeForCue(seconds: number, eased = false) {
     if (!this.playing || !seconds) return null;
     if (this.voice) {
-      this.voice.fade(padEnvelope(1, 0, 0, seconds, false));
+      this.voice.fade(padEnvelope(1, 0, 0, seconds, eased));
       return this.context.currentTime + seconds;
     }
-    return fadeToSilence(this.cueGain.gain, this.context.currentTime, seconds);
+    return fadeToSilence(
+      this.cueGain.gain,
+      this.context.currentTime,
+      seconds,
+      eased,
+    );
   }
   stop() {
     this.pause();

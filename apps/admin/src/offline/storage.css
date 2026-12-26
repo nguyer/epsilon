@@ -91,16 +91,10 @@
   .storage-legend span {
     margin-left: auto;
   }
-  .storage-items .arrangement-tabs > .people-tabs button {
-    padding: 12px;
-  }
   .storage-item {
     gap: 8px;
     padding: 10px;
   }
-}
-.platform-app[data-appearance] .storage-items .people-tabs button.selected {
-  color: var(--selected-tab-ink, var(--ink));
 }
 .storage-description {
   display: flex;

@@ -1,4 +1,7 @@
 {
+  "Fade out": "Desvanecer audio",
+  "Separate output routing for Slides and Charts": "Usar salidas de audio independientes para Slides y Charts",
+  "Playback bar buttons": "Botones de la barra de reproducción",
   "No cached items.": "No hay elementos en caché.",
   "App files and storage overhead": "Archivos de la aplicación y espacio adicional",
   "Remove offline copy of {v0}": "Quitar la copia sin conexión de {v0}",

@@ -200,23 +200,6 @@ export function SlideAudioControls({
               />
               {tr(draft.playlist.length > 1 ? "Loop playlist" : "Loop track")}
             </label>
-            <label>
-              {tr("Fade-out duration (seconds)")}
-              <input
-                type="number"
-                min={0}
-                max={30}
-                step={0.1}
-                disabled={locked}
-                value={draft.fadeSeconds}
-                onChange={(event) => {
-                  const seconds =
-                    event.target.value === "" ? 0 : event.target.valueAsNumber;
-                  if (Number.isFinite(seconds) && seconds >= 0 && seconds <= 30)
-                    change({ ...draft, fadeSeconds: seconds });
-                }}
-              />
-            </label>
           </>
         )}
       </div>

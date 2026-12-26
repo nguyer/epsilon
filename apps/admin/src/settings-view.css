@@ -159,3 +159,15 @@
 .app-settings-content > .workspace-settings-panels {
   padding: 0;
 }
+
+.platform-app[data-appearance]
+  .app-settings-content
+  .people-tabs
+  button.selected {
+  color: var(--selected-tab-ink, var(--ink));
+}
+@media (max-width: 600px) {
+  .app-settings-content .arrangement-tabs > .people-tabs button {
+    padding: 12px;
+  }
+}

@@ -1,3 +1,4 @@
+import { useAudioOptions } from "../audio/options";
 import { audioCache } from "../audio/range-cache";
 import { createContext, useEffect, useMemo, useState } from "react";
 import type { Song, Resource } from "@church/music-model";
@@ -15,7 +16,7 @@ import {
   useTrackDownloads,
 } from "../musician/ServiceAudioCache";
 import { trackDownloaded } from "../musician/offline-status";
-import { savedPadResources } from "../musician/ChartPads";
+import { usePadRevision, savedPadResources } from "../musician/ChartPads";
 import {
   offlinePresentations,
   type AudioCatalog,
@@ -104,7 +105,8 @@ export function useSlideDownloads(
   selected?: DeckItem,
   offline = false,
 ) {
-  const savedAudio = useSavedAudio(user);
+  const audio = useAudioOptions();
+  const savedAudio = useSavedAudio(user, audio.enabled);
   const downloads = useTrackDownloads(
     !!id && !offline,
     [],
@@ -223,11 +225,15 @@ export function useSlideDownloads(
       pads: savedPadResources(user, targets),
     };
   }
+  const revision = usePadRevision();
   const currentScope = useMemo(
     () => (chosen ? scope([chosen]) : undefined),
-    [user, chosen],
+    [user, chosen, audio.pad, revision],
   );
-  const serviceScope = useMemo(() => scope(all), [user, all]);
+  const serviceScope = useMemo(
+    () => scope(all),
+    [user, all, audio.pad, revision],
+  );
   return {
     context: { catalog, offline, available, select },
     menu: {

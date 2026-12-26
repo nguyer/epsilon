@@ -1,9 +1,16 @@
-export function fadeToSilence(gain: AudioParam, now: number, seconds: number) {
+import { padEnvelope } from "./pad-envelope";
+export function fadeToSilence(
+  gain: AudioParam,
+  now: number,
+  seconds: number,
+  eased = false,
+) {
   const level = gain.value;
   const endsAt = now + seconds;
   gain.cancelScheduledValues(now);
   gain.setValueAtTime(level, now);
-  gain.linearRampToValueAtTime(0, endsAt);
+  for (const point of padEnvelope(level, 0, now, seconds, eased).points)
+    gain.linearRampToValueAtTime(point.value, point.when);
   return endsAt;
 }
 

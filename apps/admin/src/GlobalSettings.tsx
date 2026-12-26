@@ -1,3 +1,4 @@
+import { AudioSettings } from "./AudioSettings";
 import { McpAdmin, ConnectedApplications } from "./McpSettings";
 import { SecuritySettings } from "./SecuritySettings";
 import { AccentColorPicker } from "./AccentColorPicker";
@@ -59,7 +60,10 @@ export function GlobalSettings({
             page === section &&
             page !== "charts" &&
             page !== "slides" &&
-            (!offline || page === "appearance" || page === "storage"),
+            (!offline ||
+              page === "appearance" ||
+              page === "storage" ||
+              page === "audio"),
         )
       : undefined;
   const selected =
@@ -166,6 +170,9 @@ export function GlobalSettings({
                   ),
                 }
               : {
+                  ...(canAccess(user, "charts") || canAccess(user, "slides")
+                    ? { audio: <AudioSettings /> }
+                    : {}),
                   ...(canAccess(user, "charts") ? { charts: null } : {}),
                   ...(canAccess(user, "slides") ? { slides: null } : {}),
                   appearance: <AccountAppearanceSettings />,

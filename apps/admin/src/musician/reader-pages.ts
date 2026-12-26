@@ -85,3 +85,15 @@ export function mouseSheet(
     Math.min(count - 1, Math.max(origin - 1, Math.min(origin + 1, projected))),
   );
 }
+
+/** Each service item owns one continuous sticky region, including multi-page PDFs. */
+export function groupSheets(sheets: readonly ReaderSheet[]) {
+  const groups: { itemId: string; start: number; pages: ReaderSheet[] }[] = [];
+  sheets.forEach((sheet, index) => {
+    const itemId = sheet.song.itemId;
+    const last = groups.at(-1);
+    if (last?.itemId === itemId) last.pages.push(sheet);
+    else groups.push({ itemId, start: index, pages: [sheet] });
+  });
+  return groups;
+}

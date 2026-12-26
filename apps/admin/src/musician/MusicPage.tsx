@@ -10,6 +10,7 @@ import { chartIdentity } from "./annotations";
 import { useChartAction } from "./ChartControls";
 import {
   readerSheets,
+  groupSheets,
   sheetIndex,
   snappedSheet,
   mouseSheet,
@@ -134,6 +135,8 @@ export function MusicPage({
   songs,
   selection,
   motion,
+  audioDock,
+  onApproach,
   onSelect,
   annotations,
   annotationActions,
@@ -143,6 +146,12 @@ export function MusicPage({
   songs: ReaderSong[];
   selection: ReaderSelection;
   motion: ReaderMotion;
+  audioDock?: (
+    itemId: string,
+    visible: boolean,
+    finish: () => void,
+  ) => React.ReactNode;
+  onApproach?: (id: string | undefined) => void;
   onSelect: (itemId: string, page: number, resourceId: string | null) => void;
   annotations: AnnotationOptions;
   annotationActions?: HTMLDivElement | null;
@@ -184,7 +193,7 @@ export function MusicPage({
     return notes;
   }
   const viewport = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [size, setSize] = useState({ width: 0, height: 0, stride: 0 });
   const [pdfs, setPdfs] = useState(new Map<string, PDFDocumentProxy>());
   const [pdfErrors, setPdfErrors] = useState(new Map<string, string>());
   const pdfTasks = useRef(new Map<string, ReturnType<typeof openPdf>>());
@@ -204,6 +213,26 @@ export function MusicPage({
     [center, setCenter] = useState(0),
     [settled, setSettled] = useState(0),
     [idleEpoch, setIdleEpoch] = useState(0);
+  const groups = useMemo(() => groupSheets(sheets), [sheets]);
+  const [edge, setEdge] = useState<number | null>(null);
+  const turnControls = useRef<HTMLDivElement>(null);
+  const pressed = useRef<{
+    id: number;
+    button: HTMLButtonElement;
+    capture: Element;
+  } | null>(null);
+  const handled = useRef(false);
+  const approaching =
+    edge === null
+      ? undefined
+      : [sheets[Math.floor(edge)], sheets[Math.ceil(edge)]].find(
+          (sheet) =>
+            sheet && sheet.song.itemId !== sheets[settled]?.song.itemId,
+        )?.song.itemId;
+  useEffect(() => {
+    onApproach?.(approaching);
+  }, [approaching, onApproach]);
+  const firstPage = useRef<HTMLDivElement>(null);
   const mouseDrag = useRef<{
     x: number;
     left: number;
@@ -222,8 +251,8 @@ export function MusicPage({
   select.current = onSelect;
   const sheetsRef = useRef(sheets);
   sheetsRef.current = sheets;
-  const widthRef = useRef(size.width);
-  widthRef.current = size.width;
+  const widthRef = useRef(size.stride);
+  widthRef.current = size.stride;
   const settleRef = useRef<() => void>(() => {});
   useEffect(() => {
     for (const song of songs) {
@@ -298,20 +327,22 @@ export function MusicPage({
   useLayoutEffect(() => {
     const node = viewport.current;
     if (!node) return;
-    const measure = () => {
-      const { width, height } = node.getBoundingClientRect();
-      if (width && height)
+    const page = firstPage.current;
+    if (!page) return;
+    // Page padding belongs to the music only. Scroll snapping and the dock use the full stride.
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      const stride = node.getBoundingClientRect().width;
+      if (width && height && stride)
         setSize((old) =>
-          old.width === width && old.height === height
+          old.width === width && old.height === height && old.stride === stride
             ? old
-            : { width, height },
+            : { width, height, stride },
         );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
+    });
+    observer.observe(page);
     return () => observer.disconnect();
-  }, []);
+  }, [sheets[0]?.key]);
   // Metadata and PDF counts may finish during a swipe. Apply them only after
   // settling, preserving the logical page as preceding page counts change.
   useLayoutEffect(() => {
@@ -331,7 +362,8 @@ export function MusicPage({
     const target = pendingSelection.current ?? anchor.current;
     const index = sheetIndex(sheets, target),
       sheet = sheets[index];
-    node.scrollTo({ left: index * size.width, behavior: "instant" });
+    node.scrollTo({ left: index * size.stride, behavior: "instant" });
+    setEdge(null);
     setCenter(index);
     setSettled(index);
     if (sheet.ready) {
@@ -339,7 +371,7 @@ export function MusicPage({
       pendingSelection.current = null;
       select.current(sheet.song.itemId, sheet.page, sheet.song.resourceId);
     }
-  }, [sheets, selection, size.width, size.height, motion]);
+  }, [sheets, selection, size, motion]);
   function scheduleSettle() {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => settleRef.current(), 140);
@@ -359,8 +391,7 @@ export function MusicPage({
     setCenter(index);
     setSettled(index);
     commandedPage.current = null;
-    // Notify selection before releasing audio waiters so intermediate songs
-    // crossed by a fling never start preparing their players.
+    if (sheet.ready) setEdge(null);
     if (sheet.ready)
       select.current(sheet.song.itemId, sheet.page, sheet.song.resourceId);
     motion.setMoving(false);
@@ -394,6 +425,19 @@ export function MusicPage({
   useEffect(() => {
     commandedPage.current = null;
   }, [selection.itemId, selection.page]);
+  function finishTurn(start: number, count: number) {
+    const node = viewport.current;
+    if (!node || !widthRef.current) return;
+    const page = Math.max(
+      start,
+      Math.min(
+        start + count - 1,
+        Math.round(node.scrollLeft / widthRef.current),
+      ),
+    );
+    node.scrollTo({ left: page * widthRef.current, behavior: "instant" });
+    settleRef.current();
+  }
   function turnPage(direction: number) {
     if (annotations.enabled) return;
     const node = viewport.current;
@@ -419,7 +463,59 @@ export function MusicPage({
   useChartAction("next-page", () => turnPage(1));
   useChartAction("previous-page", () => turnPage(-1));
   return (
-    <section className="music-reader" aria-label={tr("Music pages")}>
+    <section
+      className="music-reader"
+      aria-label={tr("Music pages")}
+      onPointerDownCapture={(event) => {
+        handled.current = false;
+        if (!motion.running || !event.isPrimary || event.button !== 0) return;
+        const target = event.target as Element;
+        // WebKit can use the first tap inside a decelerating scroller to
+        // stop momentum. Hit-test the visible buttons from a stationary sibling.
+        const outside = target === turnControls.current;
+        const button = outside
+          ? document
+              .elementsFromPoint(event.clientX, event.clientY)
+              .find(
+                (element): element is HTMLButtonElement =>
+                  element instanceof HTMLButtonElement &&
+                  element.matches(".musician-audio button") &&
+                  !!viewport.current?.contains(element),
+              )
+          : target.closest<HTMLButtonElement>("button[data-transport]");
+        if (!button || button.disabled || !event.currentTarget.contains(button))
+          return;
+        // A moving button can leave the finger before release. Hold onto the
+        // original target, even if the page finishes settling during this tap.
+        const capture = outside ? target : button;
+        capture.setPointerCapture(event.pointerId);
+        pressed.current = { id: event.pointerId, button, capture };
+      }}
+      onPointerCancelCapture={(event) => {
+        if (pressed.current?.id === event.pointerId) pressed.current = null;
+      }}
+      onPointerUpCapture={(event) => {
+        const tap = pressed.current;
+        if (!tap || tap.id !== event.pointerId) return;
+        pressed.current = null;
+        if (
+          tap.button.isConnected &&
+          tap.capture.hasPointerCapture(event.pointerId)
+        ) {
+          handled.current = true;
+          tap.button.click();
+        }
+      }}
+      onClickCapture={(event) => {
+        // A compatibility click can land on a different control as the bar
+        // moves under the finger. Only consume the click from this press.
+        if (event.detail > 0 && handled.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          handled.current = false;
+        }
+      }}
+    >
       <div
         ref={viewport}
         className="chart-scrollport"
@@ -429,7 +525,8 @@ export function MusicPage({
         onTouchStart={(event) => {
           if (
             annotations.enabled ||
-            !event.currentTarget.contains(event.target as Node)
+            !event.currentTarget.contains(event.target as Node) ||
+            (event.target as Element).closest(".musician-audio")
           )
             return;
           touch.current = true;
@@ -439,7 +536,8 @@ export function MusicPage({
         onTouchEnd={(event) => {
           if (
             annotations.enabled ||
-            !event.currentTarget.contains(event.target as Node)
+            !event.currentTarget.contains(event.target as Node) ||
+            (event.target as Element).closest(".musician-audio")
           )
             return;
           touch.current = event.touches.length > 0;
@@ -448,7 +546,8 @@ export function MusicPage({
         onTouchCancel={(event) => {
           if (
             annotations.enabled ||
-            !event.currentTarget.contains(event.target as Node)
+            !event.currentTarget.contains(event.target as Node) ||
+            (event.target as Element).closest(".musician-audio")
           )
             return;
           touch.current = false;
@@ -457,6 +556,7 @@ export function MusicPage({
         onPointerDown={(event) => {
           if (
             !event.currentTarget.contains(event.target as Node) ||
+            (event.target as Element).closest(".musician-audio") ||
             event.pointerType !== "mouse" ||
             event.button !== 0 ||
             annotations.enabled
@@ -488,7 +588,8 @@ export function MusicPage({
         onPointerUp={(event) => {
           if (
             annotations.enabled ||
-            !event.currentTarget.contains(event.target as Node)
+            !event.currentTarget.contains(event.target as Node) ||
+            (event.target as Element).closest(".musician-audio")
           )
             return;
           const drag = mouseDrag.current;
@@ -520,7 +621,8 @@ export function MusicPage({
         onPointerCancel={(event) => {
           if (
             annotations.enabled ||
-            !event.currentTarget.contains(event.target as Node)
+            !event.currentTarget.contains(event.target as Node) ||
+            (event.target as Element).closest(".musician-audio")
           )
             return;
           mouse.current = false;
@@ -528,69 +630,108 @@ export function MusicPage({
           event.currentTarget.classList.remove("mouse-dragging");
           scheduleSettle();
         }}
-        onScroll={() => {
+        onScroll={(event) => {
           if (annotations.enabled) return;
+
           motion.setMoving(true);
           scheduleSettle();
           if (!frame.current)
             frame.current = requestAnimationFrame(() => {
               frame.current = 0;
               const node = viewport.current;
-              if (node)
+              if (node) {
+                const left = node.scrollLeft;
+                const position = left / Math.max(1, widthRef.current);
+                setEdge(
+                  motion.running
+                    ? (Math.floor(position) + Math.ceil(position)) / 2
+                    : null,
+                );
                 setCenter(
                   Math.max(
                     0,
                     Math.min(
                       sheetsRef.current.length - 1,
-                      Math.round(
-                        node.scrollLeft / Math.max(1, widthRef.current),
-                      ),
+                      Math.round(position),
                     ),
                   ),
                 );
+              }
             });
         }}
       >
-        <div className="chart-page-strip">
-          {sheets.map((sheet, index) => (
-            <div
-              key={sheet.key}
-              className="chart-page-slot"
-              data-page-key={sheet.key}
-              aria-hidden={index !== settled}
-            >
-              {Math.abs(index - center) <= 2 &&
-                (sheet.song.resourceId &&
-                pdfErrors.has(sheet.song.resourceId) ? (
-                  <p className="error" role="alert">
-                    {tr("Cannot open this PDF:")}{" "}
-                    {pdfErrors.get(sheet.song.resourceId)}
-                  </p>
-                ) : (
-                  <Sheet
-                    sheet={sheet}
-                    noteDocument={annotationDocument(sheet.song)}
-                    pdf={
-                      sheet.song.resourceId
-                        ? pdfs.get(sheet.song.resourceId)
-                        : undefined
-                    }
-                    width={size.width}
-                    height={size.height}
-                    annotations={
-                      index === settled
-                        ? annotations
-                        : { ...annotations, enabled: false }
-                    }
-                    annotationActions={
-                      index === settled ? annotationActions : null
-                    }
-                  />
-                ))}
+        {groups.map(({ itemId, pages, start }) => (
+          <div
+            key={itemId}
+            className="chart-song"
+            style={
+              {
+                flexBasis: pages.length * 100 + "%",
+                "--sheet-width": 100 / pages.length + "%",
+              } as React.CSSProperties
+            }
+          >
+            <div className="chart-page-strip">
+              {pages.map((sheet, page) => {
+                const index = start + page;
+                return (
+                  <div
+                    ref={index === 0 ? firstPage : undefined}
+                    key={sheet.key}
+                    className="chart-page-slot"
+                    data-page-key={sheet.key}
+                    aria-hidden={index !== settled}
+                  >
+                    {Math.abs(index - center) <= 2 &&
+                      (sheet.song.resourceId &&
+                      pdfErrors.has(sheet.song.resourceId) ? (
+                        <p className="error" role="alert">
+                          {tr("Cannot open this PDF:")}{" "}
+                          {pdfErrors.get(sheet.song.resourceId)}
+                        </p>
+                      ) : (
+                        <Sheet
+                          sheet={sheet}
+                          noteDocument={annotationDocument(sheet.song)}
+                          pdf={
+                            sheet.song.resourceId
+                              ? pdfs.get(sheet.song.resourceId)
+                              : undefined
+                          }
+                          width={size.width}
+                          height={size.height}
+                          annotations={
+                            index === settled
+                              ? annotations
+                              : { ...annotations, enabled: false }
+                          }
+                          annotationActions={
+                            index === settled ? annotationActions : null
+                          }
+                        />
+                      ))}
+                  </div>
+                );
+              })}
             </div>
-          ))}
-        </div>
+            {audioDock?.(
+              itemId,
+              edge !== null &&
+                start <= Math.ceil(edge) &&
+                start + pages.length > Math.floor(edge),
+              () => finishTurn(start, pages.length),
+            )}
+          </div>
+        ))}
       </div>
+      {audioDock && (
+        <div
+          ref={turnControls}
+          className="turn-controls"
+          aria-hidden="true"
+          data-moving={!!approaching && motion.running}
+        />
+      )}
     </section>
   );
 }

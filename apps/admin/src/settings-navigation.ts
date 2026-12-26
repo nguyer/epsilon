@@ -8,13 +8,14 @@ import {
 import { routeId, writeRoute } from "./routes";
 
 export const settingsSections = {
-  charts: ["display", "audio", "pedals", "offline"],
-  slides: ["display", "audio", "outputs", "offline"],
+  charts: ["display", "pedals", "offline"],
+  slides: ["display", "outputs", "offline"],
   account: [
     "profile",
     "password",
     "appearance",
     "preferences",
+    "audio",
     "charts",
     "slides",
     "storage",
