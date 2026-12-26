@@ -77,8 +77,9 @@ import { AccentColorPicker } from "../AccentColorPicker";
 import { useChartDisplayPreferences } from "../display-preferences";
 import { useArrangementChoices } from "./arrangement-choices";
 import { prepareAudioBeginning } from "../audio/preparation";
-import { audioCache } from "../audio/range-cache";
-import type { SavedAudio } from "../audio/device-store";
+import { DownloadMenu } from "../DownloadMenu";
+import { useSavedAudio } from "./ServiceAudioCache";
+
 import { serviceAudioSaved, trackDownloaded } from "./offline-status";
 import { RehearsalPlayer } from "../RehearsalPlayer";
 import { ChartsPlayback } from "./charts-playback";
@@ -193,7 +194,12 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     : practice
       ? `/charts/songs/${practice.song.id}`
       : "/charts";
-  useServiceCache(user.id, plan?.id, plan?.revision, offline || !!snapshot);
+  const chartCache = useServiceCache(
+    user.id,
+    plan?.id,
+    plan?.revision,
+    offline || !!snapshot,
+  );
   const [preparedItem, setPreparedItem] = useState<string | null>(null),
     [nextStatus, setNextStatus] = useState("");
   const [index, setIndex] = useState(0),
@@ -263,27 +269,15 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   );
   const cacheOnly = offline || !!snapshot;
   const playbackEnabled = tracksEnabled;
-  const [savedAudio, setSavedAudio] = useState<SavedAudio[]>([]);
+  const savedAudio = useSavedAudio(user.id, tracksEnabled);
+  const [practiceVersion, refreshPractice] = useState(0);
+  const practiceSaved =
+    !!practice &&
+    savedPractice?.some(({ song }) =>
+      song.arrangements.some((a) => a.id === practice.arrangementId),
+    );
   useEffect(() => {
-    if (!tracksEnabled) return;
-    let active = true;
-    const refresh = () => {
-      void audioCache
-        .status()
-        .then(({ files }) => {
-          if (active) setSavedAudio(files);
-        })
-        .catch(() => {});
-    };
-    refresh();
-    audioCache.changes.addEventListener("change", refresh);
-    return () => {
-      active = false;
-      audioCache.changes.removeEventListener("change", refresh);
-    };
-  }, [tracksEnabled, user.id]);
-  useEffect(() => {
-    if (!offline) return;
+    if (!practice && !offline) return;
     let active = true;
     void offlineServices
       .listPractice(user.id)
@@ -296,15 +290,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     return () => {
       active = false;
     };
-  }, [offline, user.id, savedAudio]);
+  }, [offline, user.id, savedAudio, practice, practiceVersion]);
   const practiceCatalog = savedPractice?.flatMap(({ song }) => {
-    const arrangements = song.arrangements
-      .filter((arr) =>
-        arrangementTracks(arr).some(({ resources }) =>
-          trackDownloaded(resources, savedAudio),
-        ),
-      )
-      .map(summarizeArrangement);
+    const arrangements = song.arrangements.map(summarizeArrangement);
     return arrangements.length
       ? [
           {
@@ -983,6 +971,73 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         <AccountToolbar
           beforeApps={
             <>
+              <DownloadMenu
+                app="charts"
+                available={!!plan || !!practice}
+                key={practice?.arrangementId ?? plan?.id}
+                working={chartCache.progress !== null}
+                cancelContent={chartCache.cancel}
+                changeContent={
+                  practice
+                    ? async (clear, signal) => {
+                        if (clear)
+                          await offlineServices.removePractice(
+                            user.id,
+                            practice.song.id,
+                            practice.arrangementId,
+                          );
+                        else
+                          await practiceChart?.(
+                            AbortSignal.any([
+                              signal,
+                              AbortSignal.timeout(600000),
+                            ]),
+                          );
+                        refreshPractice((n) => n + 1);
+                      }
+                    : chartCache.change
+                }
+                content={
+                  practice
+                    ? practiceSaved
+                      ? 1
+                      : 0
+                    : chartCache.cleared
+                      ? 0
+                      : snapshot ||
+                          downloads.some(
+                            (d) =>
+                              d.service.id === plan?.id &&
+                              d.service.revision === plan?.revision,
+                          )
+                        ? 1
+                        : (chartCache.progress ?? 0)
+                }
+                downloads={trackDownloads}
+                track={
+                  tracksEnabled && audioArrangement
+                    ? {
+                        resources: audioArrangement.resources,
+                        arrangementIds: [audioArrangement.id],
+                        pads: trackPads,
+                        chart: practiceChart,
+                      }
+                    : undefined
+                }
+                service={
+                  plan && tracksEnabled
+                    ? {
+                        resources: offlineResources,
+                        pads: servicePads,
+                        arrangementIds: queue.flatMap(({ arrangementId }) =>
+                          arrangementId ? [arrangementId] : [],
+                        ),
+                      }
+                    : undefined
+                }
+                savedAudio={savedAudio}
+                cacheOnly={cacheOnly}
+              />
               <AnnotationMenu
                 options={annotations}
                 disabled={settings || !arrangement}
@@ -1265,27 +1320,6 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                       choose={(id) =>
                         preferences.choose(audioArrangement.id, { track: id })
                       }
-                      downloads={trackDownloads}
-                      track={{
-                        resources: audioArrangement.resources,
-                        arrangementIds: [audioArrangement.id],
-                        pads: trackPads,
-                        chart: practiceChart,
-                      }}
-                      service={
-                        plan
-                          ? {
-                              resources: offlineResources,
-                              pads: servicePads,
-                              arrangementIds: queue.flatMap(
-                                ({ arrangementId }) =>
-                                  arrangementId ? [arrangementId] : [],
-                              ),
-                            }
-                          : undefined
-                      }
-                      savedAudio={savedAudio}
-                      cacheOnly={cacheOnly}
                     />
                   }
 
@@ -1351,9 +1385,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                     mixerId={emptyMixerId}
                     toggleMixer={chartMixer.toggle}
                     previousTrack={tailControls}
-                    playbackActions={
-                      <DisabledTrackMenus downloads={trackDownloads} />
-                    }
+                    playbackActions={<DisabledTrackMenus />}
                   />
                 </section>
               )}

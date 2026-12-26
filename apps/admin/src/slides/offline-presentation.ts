@@ -33,7 +33,12 @@ export function localCue(
   return item && slide ? outputForSlide(room, item, slide, previous) : null;
 }
 
+export type AudioCatalog = {
+  songs: Record<string, import("@church/music-model").Song>;
+  media: Record<string, import("@church/music-model").Resource>;
+};
 type SavedPresentation = {
+  audio?: AudioCatalog;
   key: string;
   user: string;
   plan: ServicePlan;
@@ -119,16 +124,19 @@ export class OfflinePresentations {
     });
   }
 
-  async clear(user: string) {
+  async clear(user: string, id?: string) {
+    const removed = new Set<string>();
     const retained = await this.run((store) => {
-      const media = new Set<string>();
+      const retainedUrls = new Set<string>();
       const cursor = store.openCursor();
       cursor.onsuccess = () => {
         const row = cursor.result;
         if (!row) return;
         const entry: SavedPresentation = row.value;
-        if (entry.user === user) row.delete();
-        else {
+        const remove = entry.user === user && (!id || entry.plan.id === id);
+        if (remove) row.delete();
+        const media = remove ? removed : retainedUrls;
+        if (!remove || id) {
           const live = entry.room.live.data as OutputState | null;
           const resources = [
             ...slideResources(entry.room.items),
@@ -152,23 +160,41 @@ export class OfflinePresentations {
         }
         row.continue();
       };
-      return () => media;
+      return () => retainedUrls;
     });
-    await clearPresentationMedia(retained);
+    await clearPresentationMedia(retained, id ? removed : undefined);
   }
 
+  audio(user: string, id: string) {
+    return this.run((store) => {
+      const record = store.get(user + ":" + id);
+      return () => (record.result as SavedPresentation | undefined)?.audio;
+    });
+  }
+  saveAudio(user: string, id: string, audio: AudioCatalog) {
+    return this.run((store) => {
+      const request = store.get(user + ":" + id);
+      request.onsuccess = () => {
+        if (request.result) store.put({ ...request.result, audio });
+      };
+      return () => {};
+    });
+  }
   put(user: string, plan: ServicePlan, room: Room) {
     if (plan.id !== room.service.id || room.service.isTemplate)
       return Promise.resolve();
     const key = user + ":" + plan.id;
     return this.run((store) => {
-      store.put({
-        key,
-        user,
-        plan,
-        room: { ...room, peers: [] },
-        accessed: this.now(),
-      });
+      const existing = store.get(key);
+      existing.onsuccess = () =>
+        store.put({
+          audio: existing.result?.audio,
+          key,
+          user,
+          plan,
+          room: { ...room, peers: [] },
+          accessed: this.now(),
+        });
       return () => {};
     });
   }

@@ -39,6 +39,7 @@ function frameMedia(frame?: Frame) {
 
 type Asset = { url: string; kind: "font" | "media"; urgent: boolean };
 export type ReadyAsset = {
+  stored?: boolean;
   source?: string;
   localSource?: string;
   pdfData?: Blob;
@@ -96,7 +97,9 @@ export function usePresentationMedia(
   cacheOnly = false,
   paused = false,
   streamUncached = false,
+  suspendDownloads = false,
 ) {
+  const [attempt, retry] = useState(0);
   const visibleFrame = frame?.blank ? undefined : frame;
   const frameFont = visibleFrame && slideFont(visibleFrame.style);
   const frameTimerFont =
@@ -174,6 +177,7 @@ export function usePresentationMedia(
       entry.release?.();
       return;
     }
+    entry.stored = !!stored;
     owned.current.set(
       url,
       entry.release ? { ...entry, ...assetLease(entry.release) } : entry,
@@ -183,7 +187,9 @@ export function usePresentationMedia(
   function useCachedAsset(url: string) {
     const asset = wanted.current.get(url);
     const work =
-      asset?.kind === "font" ? readSlideFont(url, cacheOnly) : cachedAsset(url);
+      asset?.kind === "font"
+        ? readSlideFont(url, cacheOnly || suspendDownloads)
+        : cachedAsset(url);
     void work
       .catch(() => undefined)
       .then((blob) => receive({ url, blob, stored: !!blob }));
@@ -223,7 +229,7 @@ export function usePresentationMedia(
       for (const entry of owned.current.values()) entry.release?.();
       owned.current.clear();
     };
-  }, [paused]);
+  }, [paused, attempt]);
   useEffect(() => {
     if (paused) return;
     const list = JSON.parse(manifest) as Asset[];
@@ -239,14 +245,18 @@ export function usePresentationMedia(
       worker.current.postMessage(
         list.map((asset) => ({
           ...asset,
-          cacheOnly,
+          cacheOnly: cacheOnly || suspendDownloads,
           rangePlayback: !!navigator.serviceWorker?.controller,
           streamUncached,
         })),
       );
     else for (const { url } of list) useCachedAsset(url);
-  }, [manifest, cacheOnly, paused, streamUncached]);
+  }, [manifest, cacheOnly, paused, streamUncached, attempt, suspendDownloads]);
   return {
+    restart() {
+      setPartial(undefined);
+      retry((n) => n + 1);
+    },
     stop() {
       worker.current?.terminate();
       worker.current = null;
@@ -272,6 +282,7 @@ export function usePresentationMedia(
       (!frameTimerFont || ready.has(frameTimerFont)) &&
       (!!frame?.blank ||
         currentMedia.every((media) => ready.has(mediaUrl(media)))),
+    stored: [...assets.keys()].filter((url) => ready.get(url)?.stored).length,
     done: [...assets.keys()].filter((url) => ready.has(url)).length,
     total: assets.size,
     partial:

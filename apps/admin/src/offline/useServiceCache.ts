@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
-import { offlineChanged, offlineChanges } from "./store";
+import { useEffect, useRef, useState } from "react";
+import { t as tr } from "../i18n";
+import { offlineChanged, offlineChanges, offlineServices } from "./store";
 
 export function useServiceCache(
   user: string,
@@ -7,9 +8,17 @@ export function useServiceCache(
   revision: number | undefined,
   offline: boolean,
 ) {
+  const [status, setStatus] = useState<{
+    service: string;
+    progress: number;
+  } | null>(null);
+  const [attempt, retry] = useState(0);
+  const [cleared, setCleared] = useState<string>();
+  useEffect(() => setCleared(undefined), [service]);
   const worker = useRef<Worker | null>(null);
   useEffect(() => {
     const stop = () => {
+      setStatus(null);
       worker.current?.terminate();
       worker.current = null;
     };
@@ -20,7 +29,7 @@ export function useServiceCache(
     };
   }, [user]);
   useEffect(() => {
-    if (!service || offline) return;
+    if (!service || offline || service === cleared) return;
     function refresh() {
       if (!navigator.onLine) return;
       if (!worker.current) {
@@ -31,9 +40,17 @@ export function useServiceCache(
           );
           worker.current = cacheWorker;
           cacheWorker.onmessage = ({ data }) => {
+            setStatus((old) =>
+              old?.service === data.service
+                ? typeof data.progress === "number"
+                  ? { service: data.service, progress: data.progress }
+                  : null
+                : old,
+            );
             if (data.saved) offlineChanged();
           };
           cacheWorker.onerror = () => {
+            setStatus(null);
             cacheWorker.terminate();
             if (worker.current === cacheWorker) worker.current = null;
           };
@@ -41,10 +58,35 @@ export function useServiceCache(
           return;
         }
       }
+      if (service) setStatus({ service, progress: 0 });
       worker.current.postMessage({ user, service });
     }
     refresh();
     window.addEventListener("online", refresh);
     return () => window.removeEventListener("online", refresh);
-  }, [user, service, revision, offline]);
+  }, [user, service, revision, offline, attempt, cleared]);
+  async function change(clear: boolean) {
+    if (!service) return;
+    if (clear) {
+      if (await offlineServices.remove(user, service, true))
+        throw new Error(
+          tr("Reconnect to sync pending changes before clearing this service."),
+        );
+      setCleared(service);
+      offlineChanged();
+    } else {
+      setCleared(undefined);
+      retry((n) => n + 1);
+    }
+  }
+  return {
+    cancel() {
+      worker.current?.postMessage({ user, service, cancel: true });
+      setStatus(null);
+    },
+    change,
+    cleared: !!service && service === cleared,
+    progress:
+      !offline && status && status.service === service ? status.progress : null,
+  };
 }

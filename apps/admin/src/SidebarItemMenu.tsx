@@ -37,7 +37,7 @@ export function ActionPopover({
   actions?: PopoverAction[];
   children?: ReactNode;
   active?: boolean;
-  icon: "more" | "download" | "add" | "filter";
+  icon: "more" | "downloading" | "downloaded" | "download" | "add" | "filter";
   className: string;
   disabled?: boolean;
   text?: string;

@@ -103,6 +103,13 @@ function readSettings(storageKey: string) {
   }
 }
 
+export function savedPadResources(user: string, targets: PadTarget[]) {
+  const key = "epsilon.charts.pads." + user;
+  const settings = readSettings(key);
+  return settings.enabled
+    ? padResources(readCatalog(key + ".catalog"), settings.choices, targets)
+    : [];
+}
 export function useChartPads({
   userId,
   song,

@@ -1,3 +1,4 @@
+import type { SavedAudio } from "../audio/device-store";
 import { useConfirmation } from "../Confirmation";
 import {
   arrangementForKey,
@@ -25,9 +26,11 @@ export function useTrackDownloads(
   enabled: boolean,
   pendingPads: Resource[] = [],
   practiceChart?: (signal: AbortSignal) => Promise<void>,
+  app: "charts" | "slides" = "charts",
 ) {
   const user = useCurrentUser();
   const controller = useRef<AbortController | null>(null);
+  const [job, setJob] = useState<Resource[]>([]);
   const attemptedPads = useRef(new Set<string>());
   const padKey = ({ id, bytes }: Resource) => id + ":" + bytes;
   const [busy, setBusy] = useState(false),
@@ -60,6 +63,9 @@ export function useTrackDownloads(
       if (clear) {
         await audioCache.clear(resources);
       } else {
+        setJob([
+          ...new Map([...resources, ...pads].map((r) => [r.id, r])).values(),
+        ]);
         setProgress(0);
         setTiming(undefined);
         if (chart) await chart(abort.signal);
@@ -76,7 +82,13 @@ export function useTrackDownloads(
             id && !mixSignal.aborted;
             id = mixes.shift()
           )
-            await loadAudioPreferences(user.id, id, mixSignal).catch(() => {});
+            await loadAudioPreferences(
+              user.id,
+              id,
+              mixSignal,
+              false,
+              app,
+            ).catch(() => {});
         }
         const warmMixes = Promise.all([
           cacheMixes(),
@@ -98,6 +110,7 @@ export function useTrackDownloads(
       audioCache.changes.dispatchEvent(new Event("change"));
       setBusy(false);
       setProgress(null);
+      setJob([]);
       controller.current = null;
     }
   }
@@ -117,6 +130,7 @@ export function useTrackDownloads(
   }, [enabled, busy, pendingPads, practiceChart]);
   return {
     busy,
+    job,
     progress,
     timing,
     error,
@@ -190,4 +204,27 @@ export function AudioDownloadSettings({
       {error && <p role="alert">{error}</p>}
     </section>
   );
+}
+
+export function useSavedAudio(userId: string, tracksEnabled = true) {
+  const [savedAudio, setSavedAudio] = useState<SavedAudio[]>([]);
+  useEffect(() => {
+    if (!tracksEnabled) return;
+    let active = true;
+    const refresh = () => {
+      void audioCache
+        .status()
+        .then(({ files }) => {
+          if (active) setSavedAudio(files);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    audioCache.changes.addEventListener("change", refresh);
+    return () => {
+      active = false;
+      audioCache.changes.removeEventListener("change", refresh);
+    };
+  }, [tracksEnabled, userId]);
+  return savedAudio;
 }

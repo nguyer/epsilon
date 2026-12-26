@@ -1,3 +1,5 @@
+import { DownloadMenu } from "../DownloadMenu";
+import { SlideAudioContext, useSlideDownloads } from "./SlideDownloads";
 import { api } from "../api";
 import { t as tr, localizeMessage } from "../i18n";
 import { initialFrame, payload } from "./editor-state";
@@ -397,6 +399,7 @@ export function SlidesApp({
     [busy, setBusy] = useState(false);
   const [catalogReady, setCatalogReady] = useState(false);
   const [transportLost, setTransportLost] = useState(false);
+  const [savedRevision, setSavedRevision] = useState<string>();
   const [savedServices, setSavedServices] = useState<ServicePlan[]>([]);
   const [savedRoom, setSavedRoom] = useState<Room | null>(null);
   const [cacheReady, setCacheReady] = useState(false);
@@ -436,8 +439,19 @@ export function SlidesApp({
     localMode,
     room?.service.serviceTypeId,
   );
+  const [downloadCancelled, setDownloadCancelled] = useState(false);
+  useEffect(() => setDownloadCancelled(false), [serviceId]);
   const [cachePaused, setCachePaused] = useState(false);
   const clearingCache = useRef(false);
+  const excludedService = useRef<string | null>(null);
+  const [clearedId, setClearedId] = useState<string>();
+  const manuallyCleared = !!serviceId && serviceId === clearedId;
+  useEffect(() => {
+    if (excludedService.current !== serviceId) {
+      excludedService.current = null;
+      setClearedId(undefined);
+    }
+  }, [serviceId]);
   useEffect(() => {
     if (!settings) {
       clearingCache.current = false;
@@ -540,7 +554,11 @@ export function SlidesApp({
           setError("");
           setTransportLost(false);
           setLocalFrame(null);
-          if (event.room && !clearingCache.current) {
+          if (
+            event.room &&
+            !clearingCache.current &&
+            event.room.service.id !== excludedService.current
+          ) {
             const presentation = event.room;
             const plan = event.services.find(
               ({ id }) => id === presentation.service.id,
@@ -548,7 +566,12 @@ export function SlidesApp({
             if (plan)
               void offlinePresentations
                 .put(userId, plan, presentation)
-                .catch(() => {});
+                .then(() =>
+                  setSavedRevision(
+                    plan.id + ":" + presentation.service.revision,
+                  ),
+                )
+                .catch(() => setSavedRevision(undefined));
           }
           if (event.room && preferLiveOnEntry.current) {
             preferLiveOnEntry.current = false;
@@ -621,7 +644,6 @@ export function SlidesApp({
     room?.service.id === serviceId &&
     !room.service.isTemplate &&
     !room.service.archivedAt &&
-    !offline &&
     !themes
       ? room
       : null;
@@ -1127,6 +1149,8 @@ export function SlidesApp({
     item?.style,
     localMode,
     cachePaused,
+    manuallyCleared,
+    downloadCancelled,
   );
   async function clearCachedServices() {
     clearingCache.current = true;
@@ -1148,7 +1172,62 @@ export function SlidesApp({
   const showOutputs =
     canOpenOutputs ||
     (room?.service.id === serviceId && previewService === serviceId);
-  const showProgress = !localMode && preparation.done < preparation.total;
+  const audioDownloads = useSlideDownloads(
+    userId,
+    audioRoom?.service.id,
+    audioRoom?.items ?? [],
+    item,
+    localMode,
+  );
+  async function changeSlideDownload(clear: boolean, signal: AbortSignal) {
+    if (!room) return;
+    const id = room.service.id;
+    if (clear) {
+      excludedService.current = id;
+      try {
+        await offlinePresentations.clear(userId, id);
+        setSavedRevision(undefined);
+        setSavedServices((list) => list.filter((service) => service.id !== id));
+        setClearedId(id);
+      } catch (error) {
+        excludedService.current = null;
+        throw error;
+      }
+    } else {
+      const plan = liveServices.find((service) => service.id === id);
+      if (!plan)
+        throw new Error(
+          tr(
+            "Could not download this service. Check your connection and access.",
+          ),
+        );
+      await offlinePresentations.put(userId, plan, room);
+      signal.throwIfAborted();
+      if (audioDownloads.context.catalog)
+        await offlinePresentations.saveAudio(
+          userId,
+          id,
+          audioDownloads.context.catalog,
+        );
+      excludedService.current = null;
+      setClearedId(undefined);
+      signal.throwIfAborted();
+      setDownloadCancelled(false);
+      setSavedRevision(id + ":" + room.service.revision);
+      preparation.restart();
+    }
+  }
+  const storedRoom =
+    !!room &&
+    !cachePaused &&
+    !room.service.isTemplate &&
+    (localMode
+      ? !!savedRoom && savedRoom.service.id === room.service.id
+      : savedRevision === room.service.id + ":" + room.service.revision);
+  const contentProgress = manuallyCleared
+    ? 0
+    : (Number(storedRoom) + preparation.stored + preparation.partial) /
+      (1 + preparation.total);
   const connectionLabel = !serviceId
     ? tr("Choose a service")
     : connected
@@ -1495,15 +1574,32 @@ export function SlidesApp({
                     <SlideAudioToggle disabled />
                   )}
                 </span>
-                <button
-                  className="secondary toolbar-icon-button service-powerpoint-export"
-                  aria-label={tr("Export service to PowerPoint")}
-                  title={tr("Export service to PowerPoint")}
-                  disabled={!room || !connected || busy || !!exportProgress}
-                  onClick={() => void exportService()}
-                >
-                  <SlidesIcon name="download" />
-                </button>
+                <DownloadMenu
+                  key={serviceId}
+                  app="slides"
+                  cancelContent={() => setDownloadCancelled(true)}
+                  changeContent={
+                    room && !room.service.isTemplate
+                      ? changeSlideDownload
+                      : undefined
+                  }
+                  available={!!room}
+                  working={
+                    !!room &&
+                    !localMode &&
+                    !cachePaused &&
+                    !manuallyCleared &&
+                    !downloadCancelled &&
+                    preparation.done < preparation.total
+                  }
+                  content={contentProgress}
+                  powerPoint={
+                    room && connected && !busy && !exportProgress
+                      ? () => void exportService()
+                      : undefined
+                  }
+                  {...audioDownloads.menu}
+                />
               </>
             }
             status={
@@ -1986,20 +2082,24 @@ export function SlidesApp({
                   )}
                 </section>
                 {audioRoom && (
-                  <SlideAudioDock
-                    key={serviceId}
-                    items={audioRoom.items}
-                    audioRemovalItemId={audioRemovalItemId}
-                    selected={item}
-                    live={live}
-                    connected={connected}
-                    device={
-                      audioDevice?.serviceId === serviceId ? audioDevice : null
-                    }
-                    clientId={clientId.current}
-                    toolbarSlot={audioToolbarSlot}
-                    claim={(active) => channel.current?.audioDevice(active)}
-                  />
+                  <SlideAudioContext.Provider value={audioDownloads.context}>
+                    <SlideAudioDock
+                      key={serviceId}
+                      items={audioRoom.items}
+                      audioRemovalItemId={audioRemovalItemId}
+                      selected={item}
+                      live={live}
+                      connected={connected}
+                      device={
+                        audioDevice?.serviceId === serviceId
+                          ? audioDevice
+                          : null
+                      }
+                      clientId={clientId.current}
+                      toolbarSlot={audioToolbarSlot}
+                      claim={(active) => channel.current?.audioDevice(active)}
+                    />
+                  </SlideAudioContext.Provider>
                 )}
               </div>
               <aside
@@ -2076,14 +2176,6 @@ export function SlidesApp({
                     )}
                     <WallClock />
                   </>
-                )}
-                {showProgress && (
-                  <progress
-                    className="presentation-progress"
-                    max={preparation.total}
-                    value={preparation.done + preparation.partial}
-                    aria-label={tr("Presentation download progress")}
-                  />
                 )}
               </aside>
             </>

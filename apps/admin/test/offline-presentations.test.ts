@@ -182,6 +182,16 @@ test("clearing Slides removes unshared cached presentation media and retains oth
     request.onerror = () => reject(request.error);
   });
 
+  const sibling = { ...plan, id: "sibling" };
+  await snapshots.put("alice", sibling, {
+    ...withVideo(remove),
+    service: { ...room.service, id: sibling.id },
+  });
+  await snapshots.clear("alice", sibling.id);
+  assert.equal(await snapshots.get("alice", sibling.id), null);
+  assert.ok(await snapshots.get("alice", plan.id));
+  assert.ok(await cachedAsset(mediaUrl(remove)));
+  assert.ok(await cachedAsset(mediaThumbnailUrl(remove)));
   await snapshots.clear("alice");
 
   assert.equal(await snapshots.get("alice", plan.id), null);
@@ -191,4 +201,30 @@ test("clearing Slides removes unshared cached presentation media and retains oth
   assert.ok(await cachedAsset(mediaUrl(keep)));
   assert.ok(await cachedAsset(mediaThumbnailUrl(keep)));
   assert.ok(await cachedAsset("/assets/sample-font.woff2"));
+});
+
+test("Slides playlist metadata survives live snapshot updates and remains account-specific", async () => {
+  const factory = new IDBFactory();
+  const store = new OfflinePresentations(factory);
+  const catalog = {
+    songs: {},
+    media: {
+      intro: {
+        id: "media:intro",
+        mime: "audio/mpeg",
+        name: "Intro",
+        bytes: 400,
+        kind: "practice" as const,
+      },
+    },
+  };
+  await store.put("user-a", plan, room);
+  await store.saveAudio("user-a", plan.id, catalog);
+  await store.put("user-a", plan, {
+    ...room,
+    live: { ...room.live, revision: 12 },
+  });
+  const reopened = new OfflinePresentations(factory);
+  assert.deepEqual(await reopened.audio("user-a", plan.id), catalog);
+  assert.equal(await reopened.audio("user-b", plan.id), undefined);
 });

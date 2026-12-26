@@ -1,6 +1,7 @@
 import { platform } from "../platform";
 import { nativeDevice } from "../audio/native-stream";
 import {
+  useContext,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -22,7 +23,11 @@ import {
 import { ActionPopover } from "../SidebarItemMenu";
 import { api } from "../api";
 import { t as tr } from "../i18n";
-import { arrangementTracks } from "../musician/chart-music";
+import {
+  SlideAudioContext,
+  playbackSources,
+  mediaResource,
+} from "./SlideDownloads";
 import { PlaybackBar } from "../PlaybackBar";
 import { RehearsalPlayer, type PlaybackCueHandle } from "../RehearsalPlayer";
 import { afterCueFade, fadeToSilence, restoreCueGain } from "../audio/cue-fade";
@@ -65,25 +70,12 @@ export function SlideAudioToggle({
   );
 }
 
-function playbackSources(item: DeckItem, song?: Song, attached?: SlideAudio) {
-  const arrangementId =
-    attached?.source === "songs" ? attached.arrangementId : item.arrangementId;
-  const arrangement = song?.arrangements.find(({ id }) => id === arrangementId);
-  const all = arrangement ? arrangementTracks(arrangement) : [];
-  const tracks =
-    attached?.source === "songs"
-      ? all.filter(({ id }) => id === attached.trackId)
-      : all.filter(
-          ({ musicalKey }) =>
-            musicalKey === (item.scheduledKey || arrangement?.musicalKey),
-        );
-  return { arrangement, tracks };
-}
-
 function usePlaybackSong(songId?: string | null) {
+  const { offline, catalog } = useContext(SlideAudioContext);
+  const cached = songId ? catalog?.songs[songId] : undefined;
   const [result, setResult] = useState<{ id: string; song?: Song }>();
   useEffect(() => {
-    if (!songId) return;
+    if (!songId || cached || offline) return;
     const controller = new AbortController();
     void api<Song>(`/songs/${songId}`, "GET", undefined, controller.signal)
       .then((song) => {
@@ -93,7 +85,8 @@ function usePlaybackSong(songId?: string | null) {
         if (!controller.signal.aborted) setResult({ id: songId });
       });
     return () => controller.abort();
-  }, [songId]);
+  }, [songId, offline, cached]);
+  if (songId && (cached || offline)) return { id: songId, song: cached };
   return result?.id === songId ? result : undefined;
 }
 
@@ -118,6 +111,16 @@ export function SlideAudioDock({
   claim: (active: boolean) => void;
   toolbarSlot: HTMLElement | null;
 }) {
+  const { offline, available, catalog } = useContext(SlideAudioContext);
+  const [localOwner, setLocalOwner] = useState(false);
+  useEffect(() => {
+    if (!offline) setLocalOwner(false);
+  }, [offline]);
+  if (offline) {
+    connected = true;
+    device = localOwner ? { clientId, name: "" } : null;
+    claim = setLocalOwner;
+  }
   const owner = connected && device?.clientId === clientId;
   const context = useRef<AudioContext | null>(null);
   const transport = useRef<PlaybackCueHandle>(null);
@@ -146,8 +149,21 @@ export function SlideAudioDock({
     selected &&
     selected.id !== audioRemovalItemId &&
     (selected.kind === "song"
-      ? playbackSources(selected, selectedSong).tracks.length > 0
-      : audioActionsFor(selected).playlist.length > 0);
+      ? playbackSources(selected, selectedSong).tracks.some((t) =>
+          available(t.resources),
+        )
+      : audioActionsFor(selected).playlist.some((entry) => {
+          if (!offline) return true;
+          if (entry.source === "media") {
+            const file = catalog?.media[entry.id];
+            return !!file && available([file]);
+          }
+          return playbackSources(
+            selected,
+            catalog?.songs[entry.songId],
+            entry,
+          ).tracks.some((t) => available(t.resources));
+        }));
   useEffect(
     () => () => {
       void context.current?.close().catch(() => {});
@@ -331,6 +347,10 @@ function ItemPlayback({
         };
   if (selection !== current) setSelection(current);
   const attached = playlist[current.index];
+  const { select } = useContext(SlideAudioContext);
+  useEffect(() => {
+    select({ item: item.id, index: current.index });
+  }, [select, item.id, current.index]);
   const start = current.auto ? (command?.id ?? 0) + current.replay : undefined;
   const ended = () => {
     if (!canAdvance()) return;
@@ -404,7 +424,13 @@ function SongPlayback({
   const result = usePlaybackSong(songId);
   const song = result?.song;
   const error = result && !song;
-  const { arrangement, tracks } = playbackSources(item, song, attached);
+  const { available, offline, select } = useContext(SlideAudioContext);
+  const { arrangement, tracks: options } = playbackSources(
+    item,
+    song,
+    attached,
+  );
+  const tracks = options.filter((t) => available(t.resources));
   const track = tracks.find(({ id }) => id === selected) ?? tracks[0];
   if (!arrangement || !track) {
     return error || (attached && song) ? (
@@ -426,6 +452,7 @@ function SongPlayback({
       <RehearsalPlayer
         key={track.id}
         preferenceApp="slides"
+        cacheOnly={offline}
         createPlayer={() => new RehearsalEngine(context, () => {})}
         cueControls={cueControls}
         playCue={playCue}
@@ -447,7 +474,10 @@ function SongPlayback({
                 label: trackName(choice),
                 icon: "music",
                 selected: choice.id === track.id,
-                choose: () => setSelected(choice.id),
+                choose: () => {
+                  setSelected(choice.id);
+                  select({ item: item.id, index: 0, track: choice.id });
+                },
               }))}
             />
           ) : undefined
@@ -460,7 +490,11 @@ function SongPlayback({
 // Media-library files have a separate authenticated range endpoint. Keep the
 // lightweight HTML player when the host or decoder cannot handle the file.
 function MediaPlayback(props: PlayerCueProps & { id: string }) {
-  const [fallback, setFallback] = useState(!platform.audio);
+  const { catalog, offline, available } = useContext(SlideAudioContext);
+  const file = catalog?.media[props.id];
+  const [fallback, setFallback] = useState(!platform.audio && !offline);
+  if (offline && (fallback || !file || !available([file])))
+    return <p role="alert">{tr("Audio track is unavailable.")}</p>;
   return fallback ? (
     <BrowserMediaPlayback {...props} />
   ) : (
@@ -477,6 +511,8 @@ function NativeMediaPlayback({
   playlistPosition,
   fallback,
 }: PlayerCueProps & { id: string; fallback: () => void }) {
+  const { offline, catalog } = useContext(SlideAudioContext);
+  const file = catalog?.media[id];
   const engine = useRef<RehearsalEngine | null>(null);
   const handled = useRef<number | undefined>(undefined);
   const [error, setError] = useState("");
@@ -501,25 +537,9 @@ function NativeMediaPlayback({
       tick((x) => x + 1);
     }, 100);
     void (async () => {
-      if (!(await nativeDevice())) throw new Error();
-      const response = await fetch(mediaUrl({ id }), {
-        method: "HEAD",
-        signal: abort.signal,
-      });
-      const bytes = Number(response.headers.get("Content-Length"));
-      const mime = response.headers.get("Content-Type")?.split(";")[0] ?? "";
-      if (
-        !response.ok ||
-        !Number.isSafeInteger(bytes) ||
-        !bytes ||
-        !mime.startsWith("audio/")
-      )
-        throw new Error();
-      await player.load(
-        [{ id: "media:" + id, name: id, mime, bytes, kind: "practice" }],
-        abort.signal,
-        () => {},
-      );
+      if (!offline && !(await nativeDevice())) throw new Error();
+      const resource = file ?? (await mediaResource(id, abort.signal));
+      await player.load([resource], abort.signal, () => {});
       abort.signal.throwIfAborted();
       player.setMaster(1);
       setReady(true);

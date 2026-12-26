@@ -14,6 +14,7 @@ export async function downloadService(
   signal: AbortSignal,
   request: typeof fetch = fetch,
   store = offlineServices,
+  progress?: (value: number) => void,
 ) {
   const json = async <T>(path: string): Promise<T> => {
     const response = await request("/api" + path, { signal });
@@ -50,6 +51,7 @@ export async function downloadService(
       service.items.flatMap((item) => (item.songId ? [item.songId] : [])),
     ),
   ];
+  let completed = 0;
   for (const songId of ids) {
     const song = await json<Song>(`/songs/${songId}`);
     const arrangements = song.arrangements.filter((a) =>
@@ -80,6 +82,7 @@ export async function downloadService(
         pdfs[resource.id] = await downloadChartPdf(resource, signal, request);
       }
     }
+    progress?.(++completed / (ids.length + 1));
   }
   // Avoid marking a mixed revision complete if someone changed the service mid-download.
   const acknowledged: Record<string, number> = {};

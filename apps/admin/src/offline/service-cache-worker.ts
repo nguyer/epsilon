@@ -3,8 +3,14 @@ import { downloadService } from "./download";
 type Job = { user: string; service: string };
 const jobs = new Map<string, Job>();
 let running = false;
+let active: { service: string; controller: AbortController } | undefined;
 
-self.onmessage = (event: MessageEvent<Job>) => {
+self.onmessage = (event: MessageEvent<Job & { cancel?: boolean }>) => {
+  if (event.data.cancel) {
+    jobs.delete(event.data.service);
+    if (active?.service === event.data.service) active.controller.abort();
+    return;
+  }
   jobs.set(event.data.service, event.data);
   void prepareServices();
 };
@@ -14,16 +20,21 @@ async function prepareServices() {
   try {
     for (const [id, job] of jobs) {
       jobs.delete(id);
+      const controller = new AbortController();
+      active = { service: id, controller };
       try {
         // Pin this job to the signed-in account even if the login cookie changes.
         const me = await fetch("/api/auth/me", {
           cache: "no-store",
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(10000),
+          ]),
         });
-        if (!me.ok) continue;
+        if (!me.ok) throw new Error();
         const account = await me.json();
         if (account.id !== job.user || typeof account.token !== "string")
-          continue;
+          throw new Error();
         const request: typeof fetch = (input, options) => {
           const headers = new Headers(options?.headers);
           headers.set("Authorization", "Bearer " + account.token);
@@ -42,13 +53,18 @@ async function prepareServices() {
         await downloadService(
           job.user,
           job.service,
-          AbortSignal.timeout(600000),
+          AbortSignal.any([controller.signal, AbortSignal.timeout(600000)]),
           request,
+          undefined,
+          (progress) => self.postMessage({ service: job.service, progress }),
         );
         self.postMessage({ service: job.service, saved: true });
       } catch {
         // Keep the previous complete snapshot. Opening the service again retries.
-        self.postMessage({ service: job.service, saved: false });
+        if (!controller.signal.aborted)
+          self.postMessage({ service: job.service, saved: false });
+      } finally {
+        active = undefined;
       }
     }
   } finally {

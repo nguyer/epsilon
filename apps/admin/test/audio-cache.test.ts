@@ -316,3 +316,36 @@ test(
     );
   },
 );
+
+test("current track progress includes enabled pads without counting them twice or completing the whole service", async () => {
+  const { audioDownloadStatus } =
+    await import("../src/musician/offline-status");
+  const song = { ...resource, bytes: 30 },
+    pad = { ...resource, id: "pad", bytes: 10 },
+    next = { ...resource, id: "next", bytes: 40 };
+  const job = [song, pad];
+  const all = [song, next, pad, pad];
+  assert.equal(audioDownloadStatus(job, [], job, 0.5).progress, 0.5);
+  assert.equal(audioDownloadStatus(all, [], job, 0.5).progress, 0.25);
+  const cache = new AudioRangeCache(
+    new DeviceAudioStore(new IDBFactory()),
+    async (_, start, end) => bytes(start, end),
+  );
+  cache.setUser("test");
+  const signal = new AbortController().signal;
+  await cache.save([song], signal, () => {});
+  assert.equal(
+    audioDownloadStatus(job, (await cache.status()).files, [], null).ready,
+    false,
+  );
+  await cache.save([pad], signal, () => {});
+  const { files } = await cache.status();
+  assert.deepEqual(audioDownloadStatus(job, files, [], null), {
+    progress: 1,
+    ready: true,
+  });
+  assert.deepEqual(audioDownloadStatus(all, files, [], null), {
+    progress: 0.5,
+    ready: false,
+  });
+});

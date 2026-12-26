@@ -341,6 +341,8 @@ test("clearing cached Charts services keeps unsynced transpose edits and other u
   await store.put({ ...saved, key: "bob:service-a", user: "bob" });
   await store.updatePreference("alice", "service-a", "item-a", 4, true);
 
+  assert.equal(await store.remove("alice", "service-a", true), 1);
+  assert.ok(await store.get("alice", "service-b"));
   assert.equal(await store.remove("alice", undefined, true), 1);
   assert.equal(await store.get("alice", "service-b"), null);
   assert.equal(
@@ -348,4 +350,37 @@ test("clearing cached Charts services keeps unsynced transpose edits and other u
     4,
   );
   assert.ok(await store.get("bob", "service-a"));
+});
+
+test("clearing an individual practice chart keeps sibling arrangements and their PDFs", async () => {
+  const store = new OfflineServiceStore(new IDBFactory(), "practice-remove");
+  const record = await downloadService(
+    "alice",
+    "service-a",
+    new AbortController().signal,
+    fixture().request,
+    store,
+  );
+  const saved = record.songs["song-a"];
+  const a = saved.arrangements[0];
+  const b = {
+    ...a,
+    id: "arr-b",
+    resources: [{ ...a.resources[0], id: "pdf-b" }],
+  };
+  await store.putPractice({
+    key: "alice:song-a",
+    user: "alice",
+    song: { ...saved, arrangements: [a, b] },
+    pdfs: { ...record.pdfs, "pdf-b": await pdf.arrayBuffer() },
+  });
+  await store.removePractice("alice", "song-a", "arr-a");
+  const [remaining] = await store.listPractice("alice");
+  assert.deepEqual(
+    remaining.song.arrangements.map((a) => a.id),
+    ["arr-b"],
+  );
+  assert.deepEqual(Object.keys(remaining.pdfs), ["pdf-b"]);
+  await store.removePractice("alice", "song-a", "arr-b");
+  assert.deepEqual(await store.listPractice("alice"), []);
 });

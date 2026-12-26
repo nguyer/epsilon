@@ -63,7 +63,7 @@ export async function cachedAsset(url, touchInterval = 0) {
   return (await cachedAssetRecord(url, touchInterval))?.blob;
 }
 
-export function clearPresentationMedia(retained) {
+export function clearPresentationMedia(retained, removed) {
   return transaction((store) => {
     const cursor = store.openKeyCursor();
     cursor.onsuccess = () => {
@@ -73,6 +73,7 @@ export function clearPresentationMedia(retained) {
       if (
         typeof url === "string" &&
         url.startsWith("/api/media/assets/") &&
+        (!removed || removed.has(url)) &&
         !retained.has(url)
       )
         store.delete(url);

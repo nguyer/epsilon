@@ -7,6 +7,7 @@ export function cachedAsset(
 ): Promise<Blob | undefined>;
 export function clearPresentationMedia(
   retained: ReadonlySet<string>,
+  removed?: ReadonlySet<string>,
 ): Promise<void>;
 export function cachedAssetRecord(
   url: string,

@@ -692,16 +692,6 @@
 .slides-console .slides-live {
   position: relative;
 }
-.presentation-progress {
-  position: absolute;
-  inset: auto 0 0;
-  width: 100%;
-  height: 3px;
-  border: 0;
-  border-radius: 0;
-  accent-color: currentColor;
-}
-
 .slides-center {
   min-height: 0;
   min-width: 0;

@@ -24,6 +24,7 @@ const paths: Record<string, string> = {
   upload: "M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5",
   save: "M4 3h13l3 3v15H4ZM8 3v6h8V3M8 21v-8h8v8",
   download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
+
   play: "m8 4 12 8-12 8Z",
   pause: "M8 5v14M16 5v14",
   stop: "M6 6h12v12H6Z",
@@ -95,6 +96,21 @@ export function AppIcon({ name }: { name: string }) {
           <path d="M9 12v8M15 12v8" />
           <path d="M7.5 4h3v8h-3zM13.5 4h3v8h-3z" fill="currentColor" />
         </g>
+      ) : name === "downloaded" ? (
+        <>
+          <path
+            strokeLinecap="square"
+            strokeLinejoin="miter"
+            strokeWidth="2.8"
+            d="M6.5 10l4 4 7-8"
+          />
+          <path d="M4 16v5h16v-5" />
+        </>
+      ) : name === "downloading" ? (
+        <>
+          <path className="download-arrow" d="M12 3v12m-5-5 5 5 5-5" />
+          <path d="M4 16v5h16v-5" />
+        </>
       ) : name === "more" ? (
         <g fill="currentColor" stroke="none">
           <circle cx="5" cy="12" r="1.65" />

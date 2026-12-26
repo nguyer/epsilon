@@ -121,6 +121,37 @@ export class OfflineServiceStore {
       request.onerror = () => reject(request.error);
     });
   }
+  async removePractice(user: string, song: string, arrangement: string) {
+    const db = await this.open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("practice", "readwrite");
+      const table = tx.objectStore("practice");
+      const request = table.get(savedServiceKey(user, song));
+      request.onsuccess = () => {
+        const record: SavedPractice | undefined = request.result;
+        if (!record) return;
+        const arrangements = record.song.arrangements.filter(
+          (a) => a.id !== arrangement,
+        );
+        if (!arrangements.length) {
+          table.delete(record.key);
+          return;
+        }
+        const resources = new Set(
+          arrangements.flatMap((a) => a.resources.map((r) => r.id)),
+        );
+        table.put({
+          ...record,
+          song: { ...record.song, arrangements },
+          pdfs: Object.fromEntries(
+            Object.entries(record.pdfs).filter(([id]) => resources.has(id)),
+          ),
+        });
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+  }
   async putPractice(record: SavedPractice) {
     const db = await this.open();
     await new Promise<void>((resolve, reject) => {
@@ -246,9 +277,10 @@ export class OfflineServiceStore {
       let retained = 0;
       const tx = db.transaction("services", "readwrite"),
         store = tx.objectStore("services");
-      if (id) store.delete(savedServiceKey(user, id));
-      else {
-        const cursor = store.index("user").openCursor(user);
+      {
+        const cursor = id
+          ? store.openCursor(savedServiceKey(user, id))
+          : store.index("user").openCursor(user);
         cursor.onsuccess = () => {
           const row = cursor.result;
           if (!row) return;
