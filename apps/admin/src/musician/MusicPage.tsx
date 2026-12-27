@@ -175,7 +175,7 @@ export function MusicPage({
     let notes = documents.get(id);
     if (!notes) {
       const cached = offlineSnapshot?.annotations?.[id];
-      notes = new ChartNoteDocument(
+      notes = ChartNoteDocument.open(
         userId,
         song.arrangementId,
         key,
@@ -187,6 +187,7 @@ export function MusicPage({
                 Date.parse(offlineSnapshot.savedAt),
             }
           : undefined,
+        song.title,
       );
       documents.set(id, notes);
     }
@@ -275,13 +276,22 @@ export function MusicPage({
       pdfPending.current.set(id, epoch);
       void (async () => {
         // PDF.js transfers its input to the worker. Keep the saved copy intact.
-        const source = saved
+        const local = song.localPdfs?.find((t) => t.id === id);
+        const source = local
           ? new Uint8Array(
-              saved instanceof ArrayBuffer
-                ? saved.slice(0)
-                : await saved.arrayBuffer(),
+              await (
+                await (
+                  await import("../offline/transfers")
+                ).localBytes(id, 0, local.bytes, "application/pdf")
+              ).arrayBuffer(),
             )
-          : `/api/resources/${id}`;
+          : saved
+            ? new Uint8Array(
+                saved instanceof ArrayBuffer
+                  ? saved.slice(0)
+                  : await saved.arrayBuffer(),
+              )
+            : `/api/resources/${id}`;
         if (epoch !== pdfEpoch.current || !alive.current) return;
         const task = openPdf(source);
         pdfTasks.current.set(id, task);

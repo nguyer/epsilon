@@ -1,4 +1,4 @@
-// Cache a small raster image in the native profile, never an authenticated URL.
+// Cache a small raster image for the toolbar and native account switcher, never an authenticated URL.
 export async function profileThumbnail(version: string, signal: AbortSignal) {
   const response = await fetch(
     "/api/auth/profile/photo?v=" + encodeURIComponent(version),

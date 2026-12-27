@@ -1,3 +1,5 @@
+import { useCurrentUser, useOfflineSession } from "../auth";
+import { themeRequest } from "../offline/catalog";
 import { t as tr, localizeMessage } from "../i18n";
 import { PanelToolbar } from "../SettingsView";
 import { writeThemeRoute, type ThemeReturn } from "./theme-return";
@@ -112,7 +114,10 @@ const ThemeWorkspace = forwardRef<
   useEffect(() => {
     if (active && theme) writeThemeRoute(theme.id, returnTo);
   }, [active, theme?.id, returnTo]);
+  const offline = useOfflineSession(),
+    user = useCurrentUser()?.id;
   async function request(path: string, method = "GET", data?: unknown) {
+    if (offline && user) return themeRequest(user, path, method, data);
     const response = await fetch("/api/slides" + path, {
       method,
       headers: {
@@ -337,7 +342,7 @@ const ThemeWorkspace = forwardRef<
                     className="secondary editor-icon-button"
                     aria-label={tr("Delete theme")}
                     title={tr("Delete theme")}
-                    disabled={busy || !connected}
+                    disabled={offline || busy || !connected}
                     onClick={() => void openDialog("delete")}
                   >
                     <SlidesIcon name="trash" />

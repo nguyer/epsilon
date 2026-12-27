@@ -1,3 +1,4 @@
+import { attachBudget } from "./capacity";
 import { attachStorage } from "../platform/files";
 import { useEffect, useRef, useState } from "react";
 import { t as tr } from "../i18n";
@@ -56,6 +57,7 @@ export function useServiceCache(
             { type: "module" },
           );
           attachStorage(cacheWorker);
+          attachBudget(cacheWorker, user, service);
           worker.current = cacheWorker;
           cacheWorker.onmessage = ({ data }) => {
             setStatus((old) =>

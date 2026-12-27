@@ -32,8 +32,15 @@ export async function serviceTypeRoutes(
       .orderBy(slideThemes.name),
   }));
   const createInput = z.union([
-    input,
-    z.object({ name, createTheme: z.literal(true) }).strict(),
+    input.extend({ id: z.uuidv4().optional() }),
+    z
+      .object({
+        id: z.uuidv4().optional(),
+        themeId: z.uuidv4().optional(),
+        name,
+        createTheme: z.literal(true),
+      })
+      .strict(),
   ]);
   app.post("/api/service-types", async (req, reply) => {
     const data = createInput.parse(req.body);
@@ -56,7 +63,12 @@ export async function serviceTypeRoutes(
         });
       const [theme] = await tx
         .insert(slideThemes)
-        .values({ name: data.name, style: base.style, updatedBy: user.name })
+        .values({
+          id: data.themeId,
+          name: data.name,
+          style: base.style,
+          updatedBy: user.name,
+        })
         .onConflictDoNothing()
         .returning({ id: slideThemes.id });
       if (!theme)
@@ -66,7 +78,7 @@ export async function serviceTypeRoutes(
         );
       const [created] = await tx
         .insert(serviceTypes)
-        .values({ name: data.name, defaultThemeId: theme.id })
+        .values({ id: data.id, name: data.name, defaultThemeId: theme.id })
         .returning();
       return created;
     });

@@ -1,3 +1,4 @@
+import { useOfflineSession } from "./auth";
 import { t as tr } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import type { ServiceItem, ServiceItemInput } from "@church/planning-model";
@@ -30,6 +31,7 @@ export function ItemForm({
   busy: boolean;
   save: (data: ServiceItemInput) => Promise<boolean>;
 }) {
+  const offline = useOfflineSession();
   const [kind, setKind] = useState<ServiceItemInput["kind"]>(
       value?.kind ?? "song",
     ),
@@ -60,7 +62,12 @@ export function ItemForm({
       return;
     }
     setLoading(true);
-    void api<Song>("/songs/" + songId)
+    const saved = songs.find((s) => s.id === songId);
+    void (
+      offline
+        ? Promise.resolve({ ...saved, arrangements: saved?.arrangements ?? [] })
+        : api<Song>("/songs/" + songId)
+    )
       .then((song) => {
         if (active) {
           setArrangements(song.arrangements);
@@ -86,7 +93,7 @@ export function ItemForm({
     return () => {
       active = false;
     };
-  }, [songId]);
+  }, [songId, offline, songs]);
   const arrangement = arrangements.find(({ id }) => id === arrangementId);
   const key =
     keyChoice?.arrangementId === arrangement?.id
@@ -94,7 +101,7 @@ export function ItemForm({
       : arrangement?.musicalKey;
   const badgesByKey = new Map<MusicalKey, Set<"pdf" | "track">>();
   if (arrangement) {
-    for (const resource of arrangement.resources) {
+    for (const resource of arrangement.resources ?? []) {
       const resourceKey = resource.musicalKey ?? arrangement.musicalKey;
       const badges = badgesByKey.get(resourceKey) ?? new Set<"pdf" | "track">();
       badges.add(resource.kind === "pdf" ? "pdf" : "track");

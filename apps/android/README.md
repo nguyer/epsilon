@@ -55,3 +55,19 @@ This preview uses the shared native mixer and the current Charts mix, including 
 ## Offline storage
 
 Matching app and server builds use [native offline storage](../../docs/native-storage.md) for downloaded content and preferences. After upgrading, open the app online and download the services and tracks you want on this device.
+
+## Background sync
+
+Use a matching Epsilon web build and native app. Sign in, open **Settings → Storage**, and check **Background sync**. It defaults to on. The timestamp shows the last completed background pass for this account. Check the service’s sync menu for outstanding conflicts and actual offline readiness.
+
+Only the selected profile participates. A scheduled pass uses that profile’s HTTPS session, checks the signed-in user against the saved identity, and processes queued assignments, service edits, slide edits and chart changes. It applies the same upcoming-service filters, pins and audio settings as the foreground app. A missing or expired session requires opening the app to sign in again. Automatic audio remains opt-in. Switching off background sync leaves foreground sync enabled.
+
+Android job 2701 requests an hourly run with network access, sufficient battery and storage. Android controls the actual start time. The worker exits if the app is visible. See [JobScheduler periodic jobs](<https://developer.android.com/reference/android/app/job/JobInfo.Builder#setPeriodic(long)>).
+
+To exercise a debug build, sign in, press Home, and run the following command on the development machine.
+
+```sh
+adb shell cmd jobscheduler run -f stream.opendev.epsilon.debug 2701
+```
+
+Give the job time to complete before reopening Epsilon. Opening the app ends the background session. Check **Settings → Storage** for the timestamp. Turn off networking and open a downloaded service to check the cached content.

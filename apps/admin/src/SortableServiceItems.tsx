@@ -18,12 +18,14 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 export function SortableServiceItems({
+  sidebar = false,
   ids,
   revision,
   reorder,
   children,
   disabled,
 }: {
+  sidebar?: boolean;
   ids: string[];
   revision: number;
   reorder: (ids: string[], revision: number) => void;
@@ -62,7 +64,7 @@ export function SortableServiceItems({
       onDragEnd={end}
     >
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-        <ol className="service-order">{children}</ol>
+        {sidebar ? children : <ol className="service-order">{children}</ol>}
       </SortableContext>
     </DndContext>
   );
@@ -113,5 +115,41 @@ export function SortableServiceItem({
     >
       {children}
     </li>
+  );
+}
+
+export function SortableChartItem({
+  id,
+  disabled,
+  children,
+}: {
+  id: string;
+  disabled: boolean;
+  children: ReactNode;
+}) {
+  const { listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id, disabled });
+  return (
+    <div
+      ref={setNodeRef}
+      className={
+        "sidebar-item-row" + (isDragging ? " order-item-dragging" : "")
+      }
+      style={{
+        transform: CSS.Translate.toString(transform),
+        transition,
+        touchAction: "pan-y",
+      }}
+      onMouseDown={(e) => {
+        if (!(e.target as Element).closest(".sidebar-item-more"))
+          listeners?.onMouseDown?.(e);
+      }}
+      onTouchStart={(e) => {
+        if (!(e.target as Element).closest(".sidebar-item-more"))
+          listeners?.onTouchStart?.(e);
+      }}
+    >
+      {children}
+    </div>
   );
 }

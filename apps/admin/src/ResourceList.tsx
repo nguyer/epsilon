@@ -24,6 +24,12 @@ function ResourceRow({
 }) {
   const [name, setName] = useState(resource.name);
   useEffect(() => setName(resource.name), [resource.name]);
+  if (resource.local)
+    return (
+      <div className="resource-row">
+        {resource.name} · {tr("Pending upload")}
+      </div>
+    );
   return (
     <div className="resource-row">
       <div className="resource-summary">

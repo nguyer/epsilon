@@ -1,3 +1,6 @@
+import { pinned } from "./upcoming";
+import { hasPendingNotes } from "../musician/chart-note-store";
+import { queueEvents } from "./sync-state";
 import {
   nativeFiles,
   collection,
@@ -19,6 +22,7 @@ export type SavedPractice = {
   pdfs: Record<string, CachedPdf>;
 };
 export type SavedService = {
+  pdfChecksums?: Record<string, number>;
   key: string;
   version: 1;
   user: string;
@@ -26,6 +30,7 @@ export type SavedService = {
   accessedAt?: number;
   annotations?: Record<string, StoredChartMark[]>;
   annotationsCapturedAt?: number;
+  preferencesUpdatedAt?: number;
   pendingPreferences?: Record<string, number>;
   service: ServiceDetail;
   songs: Record<string, Song>;
@@ -57,7 +62,7 @@ export function verifyService<T extends ChartSummary<SavedService>>(record: T) {
       const bytes = cachedPdfSize(record.pdfs[pdf.id]);
       if (!bytes || bytes !== pdf.bytes)
         throw new Error(
-          tr("A saved PDF is incomplete. Download this service again."),
+          tr("The PDF {v0} is incomplete or invalid.", { v0: pdf.name }),
         );
     }
   }
@@ -66,8 +71,20 @@ export function verifyService<T extends ChartSummary<SavedService>>(record: T) {
 const retention = 14 * 24 * 60 * 60 * 1000;
 const lastAccess = (record: SavedService) =>
   record.accessedAt ?? Date.parse(record.savedAt);
+export function chartPending(record: ChartSummary<SavedService>) {
+  return (
+    Object.keys(record.pendingPreferences ?? {}).length > 0 ||
+    record.service.items?.some(
+      (i) => !!i.arrangementId && hasPendingNotes(record.user, i.arrangementId),
+    )
+  );
+}
 function expired(record: SavedService, now: number) {
-  return !(lastAccess(record) > now - retention);
+  return (
+    !(lastAccess(record) > now - retention) &&
+    !chartPending(record) &&
+    !pinned(record.user, record.service.id)
+  );
 }
 type NativeChart<T> = { record: T; attachments: Record<string, Attachment> };
 const services = collection<NativeChart<SavedService>>("services");
@@ -152,6 +169,7 @@ export class OfflineServiceStore {
     visit: (
       record: ChartSummary<SavedService> | ChartSummary<SavedPractice>,
     ) => void,
+    servicesOnly = false,
   ) {
     if (nativeFiles) {
       const collect = ({
@@ -162,13 +180,14 @@ export class OfflineServiceStore {
         visit({ ...record, pdfs: attachments });
       };
       await services((rows) => rows.forEach(collect));
-      await practice((rows) => rows.forEach(collect));
+      if (!servicesOnly) await practice((rows) => rows.forEach(collect));
       return;
     }
     const db = await this.open();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(["services", "practice"], "readonly");
-      for (const name of ["services", "practice"]) {
+      const names = servicesOnly ? ["services"] : ["services", "practice"];
+      const tx = db.transaction(names, "readonly");
+      for (const name of names) {
         const cursor = tx.objectStore(name).index("user").openCursor(user);
         cursor.onsuccess = () => {
           const row = cursor.result;
@@ -219,6 +238,10 @@ export class OfflineServiceStore {
     });
   }
   async removePractice(user: string, song: string, arrangement: string) {
+    if (hasPendingNotes(user, arrangement))
+      throw new Error(
+        tr("Reconnect to sync pending changes before clearing this service."),
+      );
     if (nativeFiles)
       return practice((rows) => {
         const key = savedServiceKey(user, song),
@@ -312,10 +335,7 @@ export class OfflineServiceStore {
       return services((rows) => {
         const result: ChartSummary<SavedService>[] = [];
         for (const [key, entry] of rows) {
-          if (
-            expired(entry.record, this.now()) &&
-            !Object.keys(entry.record.pendingPreferences ?? {}).length
-          )
+          if (entry.record.user === user && expired(entry.record, this.now()))
             rows.delete(key);
           else if (entry.record.user === user)
             result.push({ ...entry.record, pdfs: entry.attachments });
@@ -332,7 +352,7 @@ export class OfflineServiceStore {
         const row = request.result;
         if (!row) return;
         const record: SavedService = row.value;
-        if (expired(record, cutoff)) row.delete();
+        if (record.user === user && expired(record, cutoff)) row.delete();
         else if (record.user === user) records.push(record);
         row.continue();
       };
@@ -350,10 +370,7 @@ export class OfflineServiceStore {
         const key = savedServiceKey(user, id),
           entry = rows.get(key);
         if (!entry) return null;
-        if (
-          expired(entry.record, this.now()) &&
-          !Object.keys(entry.record.pendingPreferences ?? {}).length
-        ) {
+        if (touch && expired(entry.record, this.now())) {
           rows.delete(key);
           return null;
         }
@@ -362,7 +379,7 @@ export class OfflineServiceStore {
       });
     let result: SavedService | null = null;
     await this.update(savedServiceKey(user, id), (record) => {
-      if (record && !expired(record, this.now())) {
+      if (record && (!touch || !expired(record, this.now()))) {
         result = touch ? { ...record, accessedAt: this.now() } : record;
         return touch ? result : undefined;
       }
@@ -370,23 +387,25 @@ export class OfflineServiceStore {
     });
     return result && verifyService(result);
   }
-  async put(record: SavedService, acknowledged: Record<string, number> = {}) {
+  async put(record: SavedService, startedAt = Infinity) {
     verifyService(record);
     await this.update(record.key, (previous) => {
-      const pending = Object.fromEntries(
-        Object.entries(previous?.pendingPreferences ?? {}).filter(
-          ([id, value]) =>
-            acknowledged[id] !== value &&
-            record.service.items.some((item) => item.id === id),
-        ),
-      );
+      if (previous && previous.service.revision > record.service.revision)
+        return undefined;
+      const pending = previous?.pendingPreferences ?? {};
+      // An older in-flight download must not roll back a concurrent save.
+      const recent =
+        previous && (previous.preferencesUpdatedAt ?? 0) >= startedAt
+          ? previous.preferences
+          : {};
       return {
         ...record,
         accessedAt: Math.max(
           record.accessedAt ?? this.now(),
           previous ? lastAccess(previous) : 0,
         ),
-        preferences: { ...record.preferences, ...pending },
+        preferences: { ...record.preferences, ...recent, ...pending },
+        preferencesUpdatedAt: previous?.preferencesUpdatedAt,
         pendingPreferences: pending,
       };
     });
@@ -398,8 +417,10 @@ export class OfflineServiceStore {
     value: number,
     pending: boolean,
   ) {
+    let stored = false;
     await this.update(savedServiceKey(user, service), (record) => {
       if (!record || expired(record, this.now())) return undefined;
+      stored = true;
       const edits = { ...record.pendingPreferences };
       if (pending) edits[item] = value;
       else delete edits[item];
@@ -408,6 +429,28 @@ export class OfflineServiceStore {
         accessedAt: this.now(),
         preferences: { ...record.preferences, [item]: value },
         pendingPreferences: edits,
+        preferencesUpdatedAt: this.now(),
+      };
+    });
+    if (stored && pending)
+      queueEvents.dispatchEvent(new CustomEvent("transpose", { detail: user }));
+    return stored;
+  }
+  async acknowledge(
+    user: string,
+    service: string,
+    values: Record<string, number>,
+  ) {
+    await this.update(savedServiceKey(user, service), (record) => {
+      if (!record) return;
+      const pending = { ...record.pendingPreferences };
+      for (const [item, value] of Object.entries(values))
+        if (pending[item] === value) delete pending[item];
+      return {
+        ...record,
+        pendingPreferences: pending,
+        preferencesUpdatedAt: this.now(),
+        accessedAt: this.now(),
       };
     });
   }
@@ -446,18 +489,14 @@ export class OfflineServiceStore {
         );
     });
   }
-  async remove(user: string, id?: string, keepPending = false) {
+  async remove(user: string, id?: string, keepPending = true) {
     if (nativeFiles)
       return services((rows) => {
         let retained = 0;
         for (const [key, { record }] of rows) {
           if (record.user !== user || (id && record.service.id !== id))
             continue;
-          if (
-            keepPending &&
-            Object.keys(record.pendingPreferences ?? {}).length
-          )
-            retained++;
+          if (keepPending && chartPending(record)) retained++;
           else rows.delete(key);
         }
         return retained;
@@ -475,11 +514,7 @@ export class OfflineServiceStore {
           const row = cursor.result;
           if (!row) return;
           const record: SavedService = row.value;
-          if (
-            keepPending &&
-            Object.keys(record.pendingPreferences ?? {}).length
-          )
-            retained++;
+          if (keepPending && chartPending(record)) retained++;
           else row.delete();
           row.continue();
         };

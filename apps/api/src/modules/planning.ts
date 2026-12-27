@@ -6,7 +6,13 @@ import {
 import { outputThemeRecordKey } from "@church/slides-model";
 import { isChartsServiceView, visibleServices } from "./service-visibility.js";
 import type { peopleAuth } from "./people.js";
-import { copyStaffing, staffingSummaries } from "./scheduling.js";
+import {
+  copyStaffing,
+  staffingSummaries,
+  scheduleNewService,
+  offlineGroups,
+  detail as staffingDetail,
+} from "./scheduling.js";
 import { randomUUID } from "node:crypto";
 import { lyricLines, songRecordKey } from "@church/slides-model";
 import type { FastifyInstance } from "fastify";
@@ -37,6 +43,7 @@ import {
   serviceInput,
   serviceUpdateInput,
   itemMutationInput,
+  serviceItemInput,
   orderInput,
   revisionInput,
   defaultTemplateSchedule,
@@ -159,8 +166,8 @@ async function copyItem(
   source: typeof serviceItems.$inferSelect,
   serviceId: string,
   position = source.position,
+  id: string = randomUUID(),
 ) {
-  const id = randomUUID();
   await tx.insert(serviceItems).values({ ...source, id, serviceId, position });
   const records = await tx
     .select()
@@ -175,6 +182,7 @@ async function copyItem(
         updatedAt: new Date(),
       })),
     );
+  return id;
 }
 
 export async function copyItems(tx: Tx, sourceId: string, targetId: string) {
@@ -565,6 +573,207 @@ export async function planning(
             })),
           },
         ];
+      });
+    },
+  );
+  // Device-assigned IDs make a lost response safe to replay, including invitations.
+  app.put<{ Params: { id: string } }>(
+    "/api/services/:id/offline-create",
+    async (req) => {
+      await auth.requireApps(req, "plans");
+      const serviceId = id.parse(req.params.id);
+      const { heading, template, items, groups } = z
+        .strictObject({
+          heading: serviceInput,
+          template: z.strictObject({ id, revision: revisionInput }).optional(),
+          items: z
+            .array(
+              z.strictObject({
+                id,
+                copyFrom: id.optional(),
+                item: serviceItemInput,
+              }),
+            )
+            .max(200),
+          groups: offlineGroups,
+        })
+        .parse(req.body);
+      validateSchedule(heading);
+      if (heading.isTemplate && template)
+        throw new RequestError(400, "Choose a service date.");
+      const date = heading.serviceDate;
+      return db.transaction(async (tx) => {
+        const result = async () => ({
+          service: await serviceDetail(tx, serviceId),
+          staffing: await staffingDetail(tx, serviceId, false),
+        });
+        const [existing] = await tx
+          .select()
+          .from(services)
+          .where(eq(services.id, serviceId));
+        if (existing) return result();
+        if (template) {
+          const [source] = await tx
+            .select()
+            .from(services)
+            .where(eq(services.id, template.id))
+            .for("share");
+          if (
+            !source?.isTemplate ||
+            source.archivedAt ||
+            source.revision !== template.revision ||
+            source.serviceTypeId !== heading.serviceTypeId
+          )
+            throw new RequestError(409, "Template changed.");
+        }
+        const [created] = await tx
+          .insert(services)
+          .values({
+            ...heading,
+            id: serviceId,
+            ...(template
+              ? { sourceTemplateId: template.id, templateOccurrenceDate: date }
+              : {}),
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (!created) {
+          const [retry] = await tx
+            .select()
+            .from(services)
+            .where(eq(services.id, serviceId));
+          if (retry) return result();
+          throw new RequestError(
+            409,
+            "A service already exists from this template for that date.",
+          );
+        }
+        const originals = template
+          ? await tx
+              .select()
+              .from(serviceItems)
+              .where(eq(serviceItems.serviceId, template.id))
+          : [];
+        for (const [position, row] of items.entries()) {
+          if (row.copyFrom) {
+            const source = originals.find((i) => i.id === row.copyFrom);
+            if (!source) throw new RequestError(409, "Service item not found");
+            await copyItem(tx, source, serviceId, position, row.id);
+            await updatePlanItem(tx, serviceId, row.id, row.item);
+          } else {
+            await validateItem(tx, serviceId, row.item);
+            await tx
+              .insert(serviceItems)
+              .values({ ...row.item, id: row.id, serviceId, position });
+          }
+        }
+        await scheduleNewService(tx, created, groups);
+        return result();
+      });
+    },
+  );
+  // Publish the entire offline draft under one service revision lock.
+  app.put<{ Params: { id: string } }>(
+    "/api/services/:id/offline",
+    async (req) => {
+      await auth.requireApps(req, "plans");
+      const serviceId = id.parse(req.params.id);
+      const data = z
+        .strictObject({
+          revision: revisionInput,
+          groups: offlineGroups.optional(),
+          isTemplate: z.boolean().default(false),
+          heading: serviceInput.pick({
+            title: true,
+            serviceDate: true,
+            startTime: true,
+            location: true,
+            notes: true,
+          }),
+          items: z
+            .array(
+              z.union([
+                z.strictObject({ id, item: serviceItemInput.optional() }),
+                z.strictObject({
+                  copyFrom: id.optional(),
+                  newId: id.optional(),
+                  item: serviceItemInput,
+                }),
+              ]),
+            )
+            .max(200),
+          removed: z.array(id).max(200),
+        })
+        .parse(req.body);
+      if (
+        data.isTemplate
+          ? data.heading.serviceDate !== null
+          : !data.heading.serviceDate
+      )
+        throw new RequestError(400, "Choose a service date.");
+      return mutate(serviceId, data.revision, async (tx) => {
+        const [service] = await tx
+          .select()
+          .from(services)
+          .where(eq(services.id, serviceId));
+        if (service.isTemplate !== data.isTemplate)
+          throw new RequestError(409, "Service type changed.");
+        if (data.groups)
+          await scheduleNewService(tx, service, data.groups, true);
+        const existing = await tx
+          .select()
+          .from(serviceItems)
+          .where(eq(serviceItems.serviceId, serviceId));
+        const byId = new Map(existing.map((i) => [i.id, i]));
+        const referenced = [
+          ...data.removed,
+          ...data.items.flatMap((i) => ("id" in i ? [i.id] : [])),
+        ];
+        if (
+          referenced.length !== existing.length ||
+          new Set(referenced).size !== existing.length ||
+          referenced.some((key) => !byId.has(key))
+        )
+          throw new RequestError(409, "Service item list changed.");
+        await tx
+          .update(services)
+          .set(data.heading)
+          .where(eq(services.id, serviceId));
+        for (const [position, row] of data.items.entries()) {
+          if ("id" in row) {
+            if (row.item) await updatePlanItem(tx, serviceId, row.id, row.item);
+            if (position !== byId.get(row.id)!.position)
+              await tx
+                .update(serviceItems)
+                .set({ position })
+                .where(eq(serviceItems.id, row.id));
+          } else if (row.copyFrom) {
+            const source = byId.get(row.copyFrom);
+            if (!source) throw new RequestError(409, "Service item not found");
+            const copied = await copyItem(
+              tx,
+              source,
+              serviceId,
+              position,
+              row.newId,
+            );
+            await updatePlanItem(tx, serviceId, copied, row.item);
+          } else {
+            await validateItem(tx, serviceId, row.item);
+            await tx
+              .insert(serviceItems)
+              .values({ ...row.item, id: row.newId, serviceId, position });
+          }
+        }
+        if (data.removed.length)
+          await tx
+            .delete(serviceItems)
+            .where(
+              and(
+                eq(serviceItems.serviceId, serviceId),
+                inArray(serviceItems.id, data.removed),
+              ),
+            );
       });
     },
   );

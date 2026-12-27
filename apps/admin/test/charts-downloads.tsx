@@ -3,6 +3,7 @@
 // The DOM must always contain exactly one .offline-service-action for the current service.
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { PlanSync } from "../src/offline/PlanSync";
 import { AuthGate } from "../src/auth";
 import { MusicianView } from "../src/musician/MusicianView";
 import { localDate } from "../src/slides/service-groups";
@@ -68,6 +69,8 @@ window.fetch = async (input) => {
 };
 createRoot(document.getElementById("root")!).render(
   <AuthGate>
-    <MusicianView exit={() => {}} />
+    <PlanSync chartsOpen>
+      <MusicianView exit={() => {}} />
+    </PlanSync>
   </AuthGate>,
 );

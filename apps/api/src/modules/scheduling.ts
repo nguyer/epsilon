@@ -104,7 +104,124 @@ export async function copyStaffing(tx: Tx, sourceId: string, targetId: string) {
     }
   }
 }
-async function detail(db: Reader, serviceId: string, pushEnabled: boolean) {
+export const offlineGroups = z
+  .array(
+    z.strictObject({
+      groupId: id,
+      slots: z
+        .array(z.strictObject({ roleId: id, userId: id.nullable() }))
+        .max(200),
+    }),
+  )
+  .max(100);
+
+export async function scheduleNewService(
+  tx: Tx,
+  service: typeof services.$inferSelect,
+  groups: z.infer<typeof offlineGroups>,
+  updating = false,
+) {
+  if (
+    new Set(groups.map((g) => g.groupId)).size !== groups.length ||
+    groups.reduce((n, g) => n + g.slots.length, 0) > 500
+  )
+    return fail(400, "Invalid service staffing.");
+  const assigned: (typeof serviceAssignments.$inferSelect)[] = [];
+  // Preserve the IDs, responses and invitation history of unchanged assignments.
+  const previous = updating ? await detail(tx, service.id, false) : undefined;
+  for (const g of previous?.groups ?? [])
+    if (!groups.some((next) => next.groupId === g.groupId))
+      await tx.delete(serviceGroups).where(eq(serviceGroups.id, g.id));
+
+  for (const { groupId, slots } of groups) {
+    const [existing] = await tx
+      .select()
+      .from(peopleGroups)
+      .where(eq(peopleGroups.id, groupId))
+      .for("share");
+    if (!existing) return fail(409, "Choose an existing group.");
+    const group =
+      previous?.groups.find((g) => g.groupId === groupId) ??
+      (
+        await tx
+          .insert(serviceGroups)
+          .values({ serviceId: service.id, groupId })
+          .returning()
+      )[0];
+    const remaining =
+      previous?.slots.filter((s) => s.serviceGroupId === group.id) ?? [];
+
+    const roles = await tx
+      .select()
+      .from(groupRoles)
+      .where(eq(groupRoles.groupId, groupId))
+      .for("share");
+    const seen = new Set<string>();
+    for (const { roleId, userId } of slots) {
+      if (!roles.some((r) => r.id === roleId))
+        return fail(409, "Choose a role in a responsible group.");
+      if (userId) {
+        const key = roleId + ":" + userId;
+        if (seen.has(key))
+          return fail(
+            409,
+            "This person is already assigned to this role in this service.",
+          );
+        seen.add(key);
+        await eligibleMember(tx, groupId, userId, roleId);
+      }
+      const same = remaining.findIndex(
+        (s) => s.roleId === roleId && s.userId === userId,
+      );
+      if (same >= 0) {
+        remaining.splice(same, 1);
+        continue;
+      }
+      const [slot] = await tx
+        .insert(serviceAssignments)
+        .values({ serviceGroupId: group.id, roleId, userId })
+        .returning();
+      if (userId) assigned.push(slot);
+    }
+    for (const old of remaining)
+      await tx
+        .delete(serviceAssignments)
+        .where(eq(serviceAssignments.id, old.id));
+  }
+  if (
+    !service.isTemplate &&
+    assigned.length &&
+    pushConfiguration() &&
+    (await serviceAcceptsInvitations(tx, service))
+  )
+    await enqueueAssignmentPush(tx, service.id, assigned);
+}
+async function eligibleMember(
+  tx: Tx,
+  groupId: string,
+  userId: string,
+  roleId: string,
+) {
+  const [member] = await tx
+    .select({ roleIds: groupMembers.roleIds })
+    .from(groupMembers)
+    .innerJoin(users, eq(users.id, groupMembers.userId))
+    .where(
+      and(
+        eq(groupMembers.groupId, groupId),
+        eq(groupMembers.userId, userId),
+        eq(users.enabled, true),
+      ),
+    )
+    .for("share");
+  if (!member?.roleIds.includes(roleId))
+    return fail(400, "Choose an enabled member with this group role.");
+}
+export async function detail(
+  db: Reader,
+  serviceId: string,
+  pushEnabled: boolean,
+) {
   const [service] = await db
     .select()
     .from(services)
@@ -381,22 +498,12 @@ export async function scheduling(
           .for("update");
         if (!row) return fail(404, "Assignment not found.");
         if (data.userId) {
-          const [member] = await tx
-            .select({ member: groupMembers })
-            .from(groupMembers)
-            .innerJoin(users, eq(users.id, groupMembers.userId))
-            .where(
-              and(
-                eq(groupMembers.groupId, row.group.groupId),
-                eq(groupMembers.userId, data.userId),
-                eq(users.enabled, true),
-              ),
-            )
-            .for("share");
-          if (!member?.member.roleIds.includes(row.slot.roleId))
-            return fail(400, "Choose an enabled member with this group role.");
-        }
-        if (data.userId) {
+          await eligibleMember(
+            tx,
+            row.group.groupId,
+            data.userId,
+            row.slot.roleId,
+          );
           const others = await tx
             .select()
             .from(serviceAssignments)

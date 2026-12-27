@@ -1,3 +1,4 @@
+import { AppSyncMenu } from "./DownloadMenu";
 import {
   HomeNotificationPrompt,
   isInstalledPwa,
@@ -18,7 +19,9 @@ export function Home() {
     <div className="epsilon-shell">
       <header>
         <AppBrand app="home" />
-        <AccountToolbar />
+        <AccountToolbar>
+          <AppSyncMenu />
+        </AccountToolbar>
       </header>
       <div className="home-workspace">
         <Sidebar>
@@ -40,7 +43,7 @@ export function Home() {
                 </a>
               ))}
           </nav>
-          {!offline && <MyAssignments />}
+          <MyAssignments />
           {user && !offline && isInstalledPwa() && (
             <HomeNotificationPrompt key={user.id} userId={user.id} />
           )}

@@ -1,3 +1,6 @@
+import { spaceError } from "./budget-port";
+import { checksum } from "./integrity";
+import { incremental } from "./delta";
 import { t as tr } from "../i18n";
 import type { ServiceDetail } from "@church/planning-model";
 import {
@@ -15,20 +18,18 @@ export async function downloadService(
   request: typeof fetch = fetch,
   store = offlineServices,
   progress?: (value: number) => void,
+  reuse?: Map<string, ArrayBuffer>,
+  catalog?: Record<string, Song>,
+  budget?: (bytes: number) => Promise<boolean>,
 ) {
-  const json = async <T>(path: string): Promise<T> => {
-    const response = await request("/api" + path, { signal });
-    if (!response.ok)
-      throw new Error(
-        tr(
-          "Could not download this service. Check your connection and access.",
-        ),
-      );
-    return response.json();
-  };
   const annotationsCapturedAt = Date.now();
   const previous = await store.get(user, id, false).catch(() => null);
-  const service = await json<ServiceDetail>(`/services/${id}?view=charts`);
+  const service = await incremental<ServiceDetail>(
+    `/services/${id}?view=charts`,
+    previous?.service,
+    signal,
+    request,
+  );
   const songs: Record<string, Song> = {},
     pdfs: Record<string, ArrayBuffer> = {},
     annotations: Record<string, StoredChartMark[]> = {};
@@ -38,11 +39,14 @@ export async function downloadService(
     annotations[key] = storedChartMark
       .array()
       .parse(
-        await json<unknown>(
+        await incremental<unknown>(
           "/chart-preferences/annotations/" +
             arrangement +
             "/" +
             encodeURIComponent(document),
+          previous?.annotations?.[key],
+          signal,
+          request,
         ),
       );
   }
@@ -51,9 +55,16 @@ export async function downloadService(
       service.items.flatMap((item) => (item.songId ? [item.songId] : [])),
     ),
   ];
-  let completed = 0;
+  let completed = 0,
+    additional = 0;
   for (const songId of ids) {
-    const song = await json<Song>(`/songs/${songId}`);
+    const song = await incremental<Song>(
+      `/songs/${songId}`,
+      previous?.songs[songId],
+      signal,
+      request,
+    );
+    if (catalog) catalog[songId] = song;
     const arrangements = song.arrangements.filter((a) =>
       service.items.some((item) => item.arrangementId === a.id),
     );
@@ -70,40 +81,52 @@ export async function downloadService(
       )) {
         await notes(arrangement.id, "pdf:" + resource.id);
         if (pdfs[resource.id]) continue;
-        const cached = previous?.pdfs[resource.id];
+        const existing = previous?.pdfs[resource.id];
+        const cached = existing ?? reuse?.get(resource.id);
         const bytes =
           cached instanceof ArrayBuffer
             ? cached
             : await cached?.arrayBuffer().catch(() => undefined);
-        if (bytes?.byteLength === resource.bytes && bytes.byteLength > 0) {
+        if (
+          bytes?.byteLength === resource.bytes &&
+          bytes.byteLength >= 5 &&
+          new TextDecoder().decode(new Uint8Array(bytes, 0, 5)) === "%PDF-" &&
+          (previous?.pdfChecksums?.[resource.id] === undefined ||
+            checksum(bytes) === previous.pdfChecksums[resource.id])
+        ) {
+          if (!existing) {
+            additional += resource.bytes;
+            if (budget && !(await budget(additional)))
+              throw new Error(spaceError());
+          }
+          reuse?.set(resource.id, bytes);
           pdfs[resource.id] = bytes;
           continue;
         }
+        additional += Math.max(0, resource.bytes - (bytes?.byteLength ?? 0));
+        if (budget) {
+          if (!(await budget(additional))) throw new Error(spaceError());
+        }
         pdfs[resource.id] = await downloadChartPdf(resource, signal, request);
+        reuse?.set(resource.id, pdfs[resource.id]);
       }
     }
     progress?.(++completed / (ids.length + 1));
   }
   // Avoid marking a mixed revision complete if someone changed the service mid-download.
-  const acknowledged: Record<string, number> = {};
-  for (const [item, value] of Object.entries(
-    previous?.pendingPreferences ?? {},
-  )) {
-    if (!service.items.some(({ id }) => id === item)) continue;
-    const response = await request(
-      "/api/chart-preferences/services/" + id + "/items/" + item,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ capo: value }),
-        signal,
-      },
-    );
-    if (response.ok) acknowledged[item] = value;
-  }
   const [latest, preferences] = await Promise.all([
-    json<ServiceDetail>(`/services/${id}?view=charts`),
-    json<Record<string, number>>("/chart-preferences/services/" + id),
+    incremental<ServiceDetail>(
+      `/services/${id}?view=charts`,
+      service,
+      signal,
+      request,
+    ),
+    incremental<Record<string, number>>(
+      "/chart-preferences/services/" + id,
+      previous?.preferences,
+      signal,
+      request,
+    ),
   ]);
   if (latest.revision !== service.revision)
     throw new Error(
@@ -119,15 +142,18 @@ export async function downloadService(
     songs,
     preferences,
     pdfs,
+    pdfChecksums: Object.fromEntries(
+      Object.entries(pdfs).map(([key, data]) => [key, checksum(data)]),
+    ),
     annotations,
     annotationsCapturedAt,
   };
   // One transaction publishes the new complete copy; a failed download preserves the old one.
-  await store.put(record, acknowledged);
+  await store.put(record, annotationsCapturedAt);
   return record;
 }
 
-async function downloadChartPdf(
+export async function downloadChartPdf(
   resource: Resource,
   signal: AbortSignal,
   request: typeof fetch = fetch,
@@ -148,29 +174,4 @@ async function downloadChartPdf(
       tr("The PDF {v0} is incomplete or invalid.", { v0: resource.name }),
     );
   return bytes;
-}
-
-export async function downloadPracticeChart(
-  user: string,
-  song: Song,
-  arrangementId: string,
-  signal: AbortSignal,
-) {
-  const arrangement = song.arrangements.find(({ id }) => id === arrangementId);
-  if (!arrangement) return;
-  const pdfs: Record<string, ArrayBuffer> = {};
-  for (const resource of arrangement.resources)
-    if (resource.kind === "pdf")
-      pdfs[resource.id] = await downloadChartPdf(resource, signal);
-  signal.throwIfAborted();
-  await offlineServices.putPractice({
-    key: savedServiceKey(user, song.id),
-    user,
-    song: {
-      ...song,
-      trashedArrangements: [],
-      arrangements: [{ ...arrangement, trashedResources: [] }],
-    },
-    pdfs,
-  });
 }

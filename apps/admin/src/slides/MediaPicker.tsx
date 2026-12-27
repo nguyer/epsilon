@@ -1,3 +1,10 @@
+import { assetSizes } from "../offline/storage";
+import { useCurrentUser, useOfflineSession } from "../auth";
+import { mediaRequest } from "../offline/catalog";
+import { useContext } from "react";
+import { PresentationAssets } from "./preparation";
+import { mediaThumbnailUrl } from "@church/slides-model";
+import { cachedAsset } from "./assets";
 import {
   mediaAudioAccept,
   validateMediaUpload,
@@ -25,6 +32,7 @@ type Asset = MediaAssetReference & {
 };
 type Listing = { folders: Folder[]; assets: Asset[]; breadcrumbs: Folder[] };
 type PickerProps = {
+  cachedMedia?: SlideMedia[];
   toolbar?: ReactNode;
   token: string;
   close: () => void;
@@ -47,7 +55,11 @@ type PickerProps = {
     }
 );
 export function MediaPicker(props: PickerProps) {
-  const { token, close } = props;
+  const { token, close, cachedMedia } = props;
+  const user = useCurrentUser()?.id,
+    local = useOfflineSession() || !!cachedMedia;
+  const prepared = useContext(PresentationAssets);
+  const available = [...new Map(cachedMedia?.map((m) => [m.id, m])).values()];
   const kind = props.multiple ? "slides" : (props.kind ?? "visual");
   const [folder, setFolder] = useState<string | null>(null),
     [listing, setListing] = useState<Listing>({
@@ -72,6 +84,15 @@ export function MediaPicker(props: PickerProps) {
     return () => input.removeEventListener("cancel", cancel);
   }, []);
   async function request(path: string, options: RequestInit = {}) {
+    if (local && user)
+      return mediaRequest<Listing & MediaUploadSettings>(
+        user,
+        "/media" + path,
+        options.method,
+        typeof options.body === "string"
+          ? JSON.parse(options.body)
+          : options.body,
+      );
     const response = await fetch("/api/media" + path, {
       ...options,
       headers: { Authorization: `Bearer ${token}`, ...options.headers },
@@ -92,6 +113,13 @@ export function MediaPicker(props: PickerProps) {
       const next = await request(
         `?kind=${kind}${folder ? `&folderId=${folder}` : ""}`,
       );
+      if (local) {
+        const urls = new Set((await assetSizes()).map((a) => a.url));
+        next.assets = next.assets.filter(
+          (asset: Asset) =>
+            urls.has(mediaUrl(asset)) || prepared?.ready.has(mediaUrl(asset)),
+        );
+      }
       if (requestId.current === id) setListing(next);
     } catch (e) {
       if (requestId.current === id) {
@@ -107,7 +135,7 @@ export function MediaPicker(props: PickerProps) {
     return () => {
       requestId.current++;
     };
-  }, [folder, kind]);
+  }, [folder, kind, local, user]);
   async function createFolder(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -152,8 +180,41 @@ export function MediaPicker(props: PickerProps) {
       if (upload.current) upload.current.value = "";
     }
   }
-  const assetIds = listing.assets.map(({ id }) => id);
-  const selection = listing.assets.filter(({ id }) => selected.has(id));
+  const existing: Asset[] =
+    cachedMedia && !folder
+      ? available.flatMap((m, i) => {
+          const asset = prepared?.ready.get(mediaUrl(m));
+          if (!asset?.stored && !asset?.pdfData && !asset?.localSource)
+            return [];
+          if (
+            kind !== "slides" &&
+            kind !== m.kind &&
+            !(kind === "visual" && m.kind !== "pdf")
+          )
+            return [];
+          return [
+            {
+              ...m,
+              name:
+                (m.kind === "image"
+                  ? tr("Image")
+                  : m.kind === "video"
+                    ? tr("Video")
+                    : tr("PDF")) +
+                " " +
+                (i + 1),
+              bytes: 0,
+              mime: "",
+            },
+          ];
+        })
+      : [];
+  const assets = [
+    ...listing.assets,
+    ...existing.filter((a) => !listing.assets.some((row) => row.id === a.id)),
+  ];
+  const assetIds = assets.map(({ id }) => id);
+  const selection = assets.filter(({ id }) => selected.has(id));
   const overLimit = props.multiple && selection.length > props.maxSelection;
   function select(id: string, shift: boolean) {
     const extend = Boolean(props.multiple && shift);
@@ -166,7 +227,7 @@ export function MediaPicker(props: PickerProps) {
   async function confirm(clicked?: Asset) {
     if (busy || loading) return;
     const chosen = clicked
-      ? listing.assets.filter(
+      ? assets.filter(
           ({ id }) => id === clicked.id || (props.multiple && selected.has(id)),
         )
       : selection;
@@ -189,7 +250,12 @@ export function MediaPicker(props: PickerProps) {
           let pages: number;
           try {
             const { withSlidePdf } = await import("./pdf-slide");
-            pages = await withSlidePdf(mediaUrl({ id }), (pdf) => pdf.numPages);
+            const url = mediaUrl({ id });
+            const source = local
+              ? (prepared?.ready.get(url)?.pdfData ?? (await cachedAsset(url)))
+              : url;
+            if (!source) throw new Error();
+            pages = await withSlidePdf(source, (pdf) => pdf.numPages);
           } catch {
             throw new Error(
               tr(
@@ -236,43 +302,45 @@ export function MediaPicker(props: PickerProps) {
       busy={busy}
     >
       {props.toolbar}
-      <div className="media-toolbar">
-        <MediaBreadcrumbs
-          folders={listing.breadcrumbs}
-          navigate={setFolder}
-          disabled={busy}
-        />
-        <button
-          disabled={busy || loading}
-          onClick={() => setNewFolder((v) => !v)}
-        >
-          {tr("New folder")}
-        </button>
-        <button
-          disabled={busy || loading}
-          onClick={() => upload.current?.click()}
-        >
-          {busy ? tr("Working…") : tr("Upload")}
-        </button>
-        <input
-          ref={upload}
-          type="file"
-          hidden
-          multiple
-          accept={
-            kind === "audio"
-              ? mediaAudioAccept
-              : kind === "slides"
-                ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm,application/pdf,.pdf"
-                : kind === "image"
-                  ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg"
-                  : kind === "video"
-                    ? "video/mp4,video/webm"
-                    : "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm"
-          }
-          onChange={(e) => void uploadFiles(e.target.files)}
-        />
-      </div>
+      {
+        <div className="media-toolbar">
+          <MediaBreadcrumbs
+            folders={listing.breadcrumbs}
+            navigate={setFolder}
+            disabled={busy}
+          />
+          <button
+            disabled={busy || loading}
+            onClick={() => setNewFolder((v) => !v)}
+          >
+            {tr("New folder")}
+          </button>
+          <button
+            disabled={busy || loading}
+            onClick={() => upload.current?.click()}
+          >
+            {busy ? tr("Working…") : tr("Upload")}
+          </button>
+          <input
+            ref={upload}
+            type="file"
+            hidden
+            multiple
+            accept={
+              kind === "audio"
+                ? mediaAudioAccept
+                : kind === "slides"
+                  ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm,application/pdf,.pdf"
+                  : kind === "image"
+                    ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg"
+                    : kind === "video"
+                      ? "video/mp4,video/webm"
+                      : "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm"
+            }
+            onChange={(e) => void uploadFiles(e.target.files)}
+          />
+        </div>
+      }
       {newFolder && (
         <form className="media-new-folder" onSubmit={createFolder}>
           <label>
@@ -317,7 +385,7 @@ export function MediaPicker(props: PickerProps) {
                 <strong>{f.name}</strong>
               </button>
             ))}
-            {listing.assets.map((asset) => (
+            {assets.map((asset) => (
               <button
                 key={asset.id}
                 className={`media-asset ${selected.has(asset.id) ? "selected" : ""}`}
@@ -328,21 +396,34 @@ export function MediaPicker(props: PickerProps) {
                 }}
                 onDoubleClick={() => void confirm(asset)}
               >
-                <MediaThumbnail media={asset} />
+                <MediaThumbnail
+                  media={asset}
+                  preview={
+                    cachedMedia
+                      ? (prepared?.ready.get(
+                          asset.kind === "video"
+                            ? mediaThumbnailUrl(asset)
+                            : mediaUrl(asset),
+                        )?.source ?? null)
+                      : undefined
+                  }
+                />
                 <strong>{asset.name}</strong>
-                <small>
-                  {asset.kind === "video"
-                    ? tr("Video")
-                    : asset.kind === "pdf"
-                      ? tr("PDF")
-                      : asset.kind === "audio"
-                        ? tr("Audio")
-                        : tr("Image")}{" "}
-                  · {(asset.bytes / 1024 / 1024).toFixed(1)} {tr("MB")}
-                </small>
+                {!cachedMedia && (
+                  <small>
+                    {asset.kind === "video"
+                      ? tr("Video")
+                      : asset.kind === "pdf"
+                        ? tr("PDF")
+                        : asset.kind === "audio"
+                          ? tr("Audio")
+                          : tr("Image")}{" "}
+                    · {(asset.bytes / 1024 / 1024).toFixed(1)} {tr("MB")}
+                  </small>
+                )}
               </button>
             ))}
-            {!listing.folders.length && !listing.assets.length && (
+            {!listing.folders.length && !assets.length && (
               <p>{tr("This folder has no matching media.")}</p>
             )}
           </>

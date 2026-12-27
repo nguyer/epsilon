@@ -170,6 +170,10 @@ export async function readAttachment(store: Area, ref: Attachment) {
 // Each collection publishes its JSON index after the new binaries are complete.
 // Only then can the old binaries be unlinked. Interrupted writes are collected
 // on the first access after restart.
+// Plans share the native services directory. Attachment keys have 32 digits.
+export const catalogIndex = "636174616c6f67".padEnd(64, "0");
+export const songsIndex = "736f6e6773".padEnd(64, "0");
+export const planIndex = "706c616e73".padEnd(64, "0");
 const checked = new Set<Area>();
 export function collection<
   T extends { attachments?: Record<string, Attachment> },
@@ -191,7 +195,17 @@ export function collection<
       const previous = refs();
       if (index === "index" && !checked.has(store)) {
         for (const key of await listFiles(store))
-          if (key !== "index" && !previous.has(key))
+          if (
+            key !== "index" &&
+            !(
+              store === "services" &&
+              (key === planIndex ||
+                key === songsIndex ||
+                key === catalogIndex ||
+                (key.length === 64 && key.startsWith("75706c64")))
+            ) &&
+            !previous.has(key)
+          )
             await removeFile(store, key);
         checked.add(store);
       }

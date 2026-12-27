@@ -1,0 +1,179 @@
+import type { ServiceDetail, ServicePlan } from "@church/planning-model";
+import { transposeFromKey } from "@church/music-model";
+import {
+  churchDefaultThemeId,
+  defaultStyle,
+  lyricLines,
+  lyricSlides,
+  projectionSource,
+  resolveThemeStyle,
+  songRecordKey,
+  type Room,
+  type ThemeCatalog,
+  type DeckItem,
+} from "@church/slides-model";
+import { fileKey } from "../platform/files";
+import { readCatalog } from "../offline/catalog";
+import { cachedSongs } from "../offline/songs";
+import { offlinePresentations } from "./offline-presentation";
+
+// Re-resolve inherited styles for cached items without changing the server
+// revision captured for conflict detection.
+export function applyLocalThemes(room: Room, catalog: ThemeCatalog): Room {
+  const byId = new Map(catalog.themes.map((t) => [t.id, t.style]));
+  return {
+    ...room,
+    outputThemes: { ...room.outputThemes, ...Object.fromEntries(byId) },
+    items: room.items.map((item) => {
+      const binding = item.theme;
+      if (!binding) return item;
+      const id =
+        (binding.useServiceTypeDefault
+          ? item.serviceDefaultThemeId
+          : undefined) ??
+        binding.themeId ??
+        catalog.defaultThemeId;
+      const base = byId.get(id);
+      if (!base) return item;
+      const style = resolveThemeStyle(item.style, binding, base);
+      return {
+        ...item,
+        style,
+        themeBase: base,
+        slides:
+          item.kind === "song" ? lyricSlides(item.lines, style) : item.slides,
+      };
+    }),
+  };
+}
+export function summary(plan: ServiceDetail): ServicePlan {
+  const {
+    id,
+    title,
+    serviceTypeId,
+    serviceDate,
+    startTime,
+    location,
+    revision,
+    updatedAt,
+    archivedAt,
+  } = plan;
+  return {
+    notes: plan.notes,
+    id,
+    title,
+    serviceTypeId,
+    serviceDate,
+    startTime,
+    location,
+    revision,
+    updatedAt,
+    archivedAt,
+  };
+}
+const record = (key: string) => ({
+  key,
+  revision: 0,
+  data: null,
+  updatedAt: "",
+  updatedBy: "",
+});
+export async function localRoom(
+  user: string,
+  plan: ServiceDetail,
+  canReadSongs: boolean,
+  existing?: Room | null,
+): Promise<Room> {
+  const [types, catalog, songs] = await Promise.all([
+    readCatalog(user, "types"),
+    readCatalog(user, "themes"),
+    canReadSongs && plan.items.some((i) => i.arrangementId)
+      ? cachedSongs(user)
+      : [],
+  ]);
+  const type = types?.types.find((t) => t.id === plan.serviceTypeId);
+  const themeId = type?.defaultThemeId ?? churchDefaultThemeId;
+  const base = catalog?.themes.find((t) => t.id === themeId);
+  const theme = {
+    themeId,
+    overrides: {},
+    ...(plan.serviceTypeId ? { useServiceTypeDefault: true } : {}),
+  };
+  const style = base
+    ? resolveThemeStyle(defaultStyle, theme, base.style)
+    : defaultStyle;
+  const themeStamp = base
+    ? await fileKey(JSON.stringify([base.id, base.revision, 0]))
+    : undefined;
+  const parts = new Map(
+    songs.flatMap((s) => s.arrangements.map((a) => [a.id, a] as const)),
+  );
+  const items: DeckItem[] = [];
+  for (const item of plan.items) {
+    const title = item.title || item.songTitle || "";
+    const prior = existing?.items.find(
+      (d) =>
+        d.id === item.id &&
+        d.kind === item.kind &&
+        d.arrangementId === item.arrangementId,
+    );
+    if (prior) {
+      items.push({ ...prior, title: title || prior.title });
+      continue;
+    }
+    const part = item.arrangementId ? parts.get(item.arrangementId) : undefined;
+    if (item.arrangementId && !part) continue;
+    const chart = part?.chart ?? null;
+    const parsed = lyricLines(chart ?? "");
+    const target = item.scheduledKey;
+    const lines =
+      part && target && target !== part.musicalKey
+        ? parsed.lines.map((line) => ({
+            ...line,
+            chords: line.chords?.map((c) => ({
+              ...c,
+              chord: transposeFromKey(c.chord, part.musicalKey, target),
+            })),
+          }))
+        : parsed.lines;
+    items.push({
+      id: item.id,
+      title,
+      kind: item.kind,
+      arrangementId: item.arrangementId ?? null,
+      albumArtVersion: item.albumArtVersion,
+      songId: item.songId,
+      scheduledKey: target,
+      sourceHash: await fileKey(projectionSource(chart, parsed.lines)),
+      serviceDefaultThemeId: plan.serviceTypeId ? themeId : undefined,
+      theme,
+      themeBase: base?.style,
+      themeStamp,
+      record: record(
+        item.arrangementId
+          ? songRecordKey(item.arrangementId, plan.serviceTypeId)
+          : "item:" + item.id,
+      ),
+      style,
+      lines,
+      warnings: parsed.warnings,
+      slides: item.kind === "song" ? lyricSlides(lines, style) : [],
+    });
+  }
+  const room: Room = {
+    peers: [],
+    live: record("live:" + plan.id),
+    ...existing,
+    service: {
+      id: plan.id,
+      title: plan.title,
+      serviceTypeId: plan.serviceTypeId,
+      revision: plan.revision,
+      archivedAt: plan.archivedAt,
+    },
+    items,
+  };
+  if (!existing) await offlinePresentations.put(user, summary(plan), room);
+  else await offlinePresentations.addMissing(user, room);
+  return room;
+}

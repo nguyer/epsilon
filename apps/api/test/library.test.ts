@@ -5,6 +5,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  resources,
+  fileTransfers,
   arrangementArtwork,
   arrangements,
   connect,
@@ -145,6 +147,133 @@ test(
       });
       assert.equal(arrangement.statusCode, 201);
       const aid = arrangement.json().id;
+      const snapshot = await app.inject("/api/songs?summary=true&offline=true");
+      const cached = snapshot
+        .json()
+        .find((row: { id: string }) => row.id === songId);
+      assert.equal(cached.arrangements[0].chart, "[G]Amazing grace");
+      for (const [kind, base, value] of [
+        [
+          "song",
+          songInput.parse(cached),
+          { ...songInput.parse(cached), title: "Offline title" },
+        ],
+        [
+          "arrangement",
+          arrangementInput.parse(cached.arrangements[0]),
+          {
+            ...arrangementInput.parse(cached.arrangements[0]),
+            chart: "New chart",
+          },
+        ],
+      ] as const) {
+        const save = (before: typeof base, after: typeof base) =>
+          app.inject({
+            method: "PATCH",
+            url: "/api/songs/" + songId + "/offline",
+            payload: { kind, id: aid, base: before, value: after },
+          });
+        assert.equal((await save(base, value)).statusCode, 200);
+        assert.equal((await save(base, value)).statusCode, 409);
+        assert.equal((await save(value, base)).statusCode, 200);
+      }
+      const offlineId = randomUUID(),
+        transferId = randomUUID(),
+        offlineDefaultId = randomUUID(),
+        extraId = randomUUID();
+      try {
+        const create = (payload: Record<string, unknown>) =>
+          app.inject({
+            method: "PUT",
+            url: "/api/songs/" + offlineId + "/offline",
+            payload,
+          });
+        const offlineSong = {
+          kind: "song",
+          folderId,
+          defaultId: offlineDefaultId,
+          value: { title: "Offline" },
+        };
+        const extra = {
+          kind: "arrangement",
+          id: extraId,
+          value: { name: "Band", musicalKey: "C" },
+        };
+        for (const payload of [offlineSong, extra]) {
+          assert.equal((await create(payload)).statusCode, 201);
+          assert.equal((await create(payload)).statusCode, 200);
+        }
+        const url = "/api/songs/transfers/" + transferId;
+        const init = () =>
+          app.inject({
+            method: "PUT",
+            url,
+            payload: {
+              arrangement: extraId,
+              kind: "pdf",
+              name: "chart.pdf",
+              mime: "application/pdf",
+              key: "C",
+              bytes: 4194309,
+            },
+          });
+        assert.equal((await init()).json().offset, 0);
+        const send = async (offset: number, data: Buffer) => {
+          const boundary = "epsilon-transfer";
+          const posted = await app.inject({
+            method: "POST",
+            url: url + "?offset=" + offset,
+            headers: {
+              "content-type": "multipart/form-data; boundary=" + boundary,
+            },
+            payload: Buffer.concat([
+              Buffer.from(
+                "--" +
+                  boundary +
+                  '\r\nContent-Disposition: form-data; name="file"; filename="chunk"\r\nContent-Type: application/octet-stream\r\n\r\n',
+              ),
+              data,
+              Buffer.from("\r\n--" + boundary + "--\r\n"),
+            ]),
+          });
+          assert.equal(posted.statusCode, 200);
+          return posted.json().offset;
+        };
+        assert.equal(
+          await send(
+            0,
+            Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(4194304 - 5)]),
+          ),
+          4194304,
+        );
+        assert.equal((await init()).json().offset, 4194304);
+        assert.equal(await send(4194304, Buffer.from("%%EOF")), 4194309);
+        for (let i = 0; i < 2; i++)
+          assert.ok(
+            (await app.inject({ method: "POST", url: url + "/finish" })).json()
+              .done,
+          );
+        const detail = (await app.inject("/api/songs/" + offlineId)).json();
+        assert.equal(
+          detail.arrangements.find((a: { id: string }) => a.id === extraId)
+            .resources.length,
+          1,
+        );
+        assert.equal(detail.folderId, folderId);
+        assert.deepEqual(
+          detail.arrangements.map((a: { id: string }) => a.id).sort(),
+          [offlineDefaultId, extraId].sort(),
+        );
+      } finally {
+        await c.db
+          .delete(fileTransfers)
+          .where(eq(fileTransfers.id, transferId));
+        await c.db.delete(resources).where(eq(resources.id, transferId));
+        await c.db
+          .delete(arrangements)
+          .where(eq(arrangements.songId, offlineId));
+        await c.db.delete(songs).where(eq(songs.id, offlineId));
+      }
       const charts = await app.inject("/api/songs/charts?includeFolders=true");
       assert.equal(charts.statusCode, 200);
       assert.ok(

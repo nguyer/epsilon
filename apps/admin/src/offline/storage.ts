@@ -1,13 +1,18 @@
+import { mediaUrl } from "@church/slides-model";
+import { readCatalog as library } from "./catalog";
+import { transfers } from "./transfers";
+import { hasPendingNotes } from "../musician/chart-note-store";
 import { indexSong, indexPads, type AudioGroup } from "../audio/groups";
 import { audioCache } from "../audio/range-cache";
 import type { SavedAudio } from "../audio/device-store";
 import { readCatalog } from "../musician/pad-selection";
 import { offlinePresentations } from "../slides/offline-presentation";
 import { nativeFiles, nativeUsage } from "../platform/files";
-import { nativeAssetSizes, removeNativeAsset } from "../slides/assets";
+import { nativeAssetSizes, removeLooseAssets } from "../slides/assets";
 import { transaction } from "../slides/asset-store.js";
 import {
   cachedPdfSize,
+  chartPending,
   offlineServices,
   offlineChanged,
   offlineChanges,
@@ -39,13 +44,20 @@ export type StorageRow = Item &
     | (AudioGroup & { resourceIds: string[] })
     | {
         kind: "other";
-        asset: "image" | "video" | "pdf" | "font" | "thumbnail";
+        asset: "upload" | "image" | "video" | "pdf" | "font" | "thumbnail";
         accessed: number;
       }
   );
 const size = (item: unknown) =>
   new TextEncoder().encode(JSON.stringify(item)).length;
-type AssetInfo = { url: string; bytes: number; mime: string; accessed: number };
+type AssetInfo = {
+  retained?: boolean;
+  pending?: boolean;
+  url: string;
+  bytes: number;
+  mime: string;
+  accessed: number;
+};
 export function chartRows(
   record: ChartSummary<SavedPractice> | ChartSummary<SavedService>,
 ): StorageRow[] {
@@ -60,13 +72,14 @@ export function chartRows(
         bytes:
           size(metadata) +
           Object.values(pdfs).reduce((n, pdf) => n + cachedPdfSize(pdf), 0),
-        pending: !!Object.keys(record.pendingPreferences ?? {}).length,
+        pending: chartPending(record),
       },
     ];
   const { arrangements, ...song } = record.song;
   return arrangements.map((a) => ({
     kind: "charts",
     id: a.id,
+    pending: hasPendingNotes(record.user, a.id),
     song: song.id,
     name: song.title,
     detail: a.name,
@@ -84,7 +97,8 @@ export function slideRows(
   }: Awaited<ReturnType<typeof offlinePresentations.inspect>>,
   assets: AssetInfo[],
 ): StorageRow[] {
-  const rows: StorageRow[] = entries.map(({ plan, bytes }) => ({
+  const rows: StorageRow[] = entries.map(({ plan, bytes, pending }) => ({
+    pending,
     kind: "slides",
     name: plan.title,
     date: plan.serviceDate,
@@ -98,7 +112,7 @@ export function slideRows(
       list.push(index);
       owners.set(url, list);
     }
-  for (const { url, bytes, mime, accessed } of assets) {
+  for (const { url, bytes, mime, accessed, pending, retained } of assets) {
     const indices = owners.get(url);
     if (indices) {
       // Split shared backgrounds across their decks without counting any byte twice.
@@ -121,7 +135,8 @@ export function slideRows(
         kind: "other",
         id: url,
         bytes,
-        asset,
+        asset: pending ? "upload" : asset,
+        ...(pending || retained ? { pending: true } : {}),
         accessed,
         name:
           asset === "font"
@@ -165,7 +180,7 @@ export function audioRows(
   return [...rows.values()];
 }
 
-async function assetSizes() {
+export async function assetSizes() {
   if (nativeFiles) return nativeAssetSizes();
   return (
     (await transaction((store) => {
@@ -175,9 +190,16 @@ async function assetSizes() {
       cursor.onsuccess = () => {
         const row = cursor.result;
         if (!row) return;
-        const { url, blob, accessed } = row.value;
+        const { url, blob, accessed, pending, keep } = row.value;
         if (blob)
-          files.push({ url, bytes: blob.size, mime: blob.type, accessed });
+          files.push({
+            url,
+            pending,
+            retained: !!keep?.length,
+            bytes: blob.size,
+            mime: blob.type,
+            accessed,
+          });
         row.continue();
       };
       return () => files;
@@ -215,9 +237,25 @@ export async function inventory(user: string) {
       charts.push(...chartRows(record));
     }),
   ]);
+  const catalog = await library(user, "media");
+  const names = new Map(catalog?.assets.map((a) => [mediaUrl(a), a.name]));
   const rows: StorageRow[] = [
+    ...(await transfers(user)).map((t) => ({
+      kind: "other" as const,
+      asset: "upload" as const,
+      accessed: 0,
+      name: t.name,
+      detail: t.title,
+      bytes: t.bytes,
+      id: t.id,
+      pending: true,
+    })),
     ...charts,
-    ...slideRows(decks, assets),
+    ...slideRows(decks, assets).map((row) =>
+      row.kind === "other"
+        ? { ...row, name: names.get(row.id) ?? row.name }
+        : row,
+    ),
     ...audioRows(audio.files, user, groups),
   ];
   // Keep the audio identifiable after deleting a service snapshot.
@@ -234,36 +272,72 @@ export async function inventory(user: string) {
       (b.date ?? "").localeCompare(a.date ?? "") ||
       a.name.localeCompare(b.name),
   );
-  return { rows, ...summarize(rows, usage) };
+  const stored = new Set(assets.filter((a) => a.bytes > 0).map((a) => a.url));
+  const missing = decks.entries
+    .filter((d) => [...d.urls].some((u) => !stored.has(u)))
+    .map((d) => d.plan.title);
+  const loose = await cleanupCandidates(user, rows);
+  return {
+    rows,
+    missing,
+    reclaimable: loose.reduce((n, r) => n + r.bytes, 0),
+    ...summarize(rows, usage),
+  };
 }
 
+const age = 7 * 86400000;
+async function cleanupCandidates(user: string, rows: StorageRow[]) {
+  const themes = await library(user, "themes");
+  const protectedUrls = new Set(
+    themes?.themes.flatMap(({ style }) =>
+      [style.backgroundMedia, style.watermark?.image].flatMap((m) =>
+        m ? [mediaUrl(m)] : [],
+      ),
+    ),
+  );
+  return rows.filter(
+    (row) =>
+      row.kind === "other" &&
+      !row.pending &&
+      row.asset !== "upload" &&
+      row.accessed < Date.now() - age &&
+      !protectedUrls.has(row.id),
+  );
+}
+export async function clearUnused(user: string) {
+  const [decks, assets] = await Promise.all([
+    offlinePresentations.inspect(user),
+    assetSizes(),
+  ]);
+  const rows = await cleanupCandidates(user, slideRows(decks, assets));
+  await removeLooseAssets(new Set(rows.map((r) => r.id)), Date.now() - age);
+  offlineChanges.dispatchEvent(new Event("change"));
+}
 export async function removeLocalItem(user: string, row: StorageRow) {
   switch (row.kind) {
     case "charts":
+      if (row.song && hasPendingNotes(user, row.id)) return false;
       if (row.song)
         await offlineServices.removePractice(user, row.song, row.id);
       else if (await offlineServices.remove(user, row.id, true)) return false;
       offlineChanged();
       break;
     case "slides":
-      await offlinePresentations.clear(user, row.id);
+      if (!(await offlinePresentations.clear(user, row.id))) return false;
       break;
     case "tracks":
     case "pads":
       await audioCache.clear(row.resourceIds.map((id) => ({ id })));
       break;
     case "other": {
+      if (row.asset === "upload") return false;
       const decks = await offlinePresentations.inspect(user);
       if (
         decks.protectedUrls.has(row.id) ||
         decks.entries.some((d) => d.urls.has(row.id))
       )
         throw new Error();
-      if (nativeFiles) await removeNativeAsset(row.id);
-      else
-        await transaction((store) => {
-          store.delete(row.id);
-        });
+      if (!(await removeLooseAssets(new Set([row.id])))) return false;
       break;
     }
   }

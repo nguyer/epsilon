@@ -1,0 +1,32 @@
+.service-readiness,
+.service-checks {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.service-readiness {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.service-checks > span,
+.service-readiness > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.service-checks small {
+  color: var(--muted);
+  text-align: right;
+}
+.service-readiness > button .app-icon {
+  width: 18px;
+  height: 18px;
+}
+.service-readiness > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}

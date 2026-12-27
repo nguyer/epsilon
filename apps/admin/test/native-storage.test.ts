@@ -1,3 +1,10 @@
+import { enqueue, localBytes, transfers } from "../src/offline/transfers";
+import { songInput } from "@church/music-model";
+import {
+  restoreNotes,
+  readNoteActivity,
+} from "../src/musician/chart-note-store";
+import { syncTranspose } from "../src/offline/chart-queue";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { useStoragePort, nativeUsage } from "../src/platform/files";
@@ -89,10 +96,22 @@ test("native storage survives reopening, isolates users and commits complete res
   useStoragePort(port2);
   const prefs = appStorage();
   prefs.setItem("annotation:1", "título");
+  prefs.setItem(
+    "epsilon.chart-notes.v2:alice:arr-1:chart:abc:10",
+    JSON.stringify({
+      title: "Canto",
+      records: [],
+      pending: [["22222222-2222-4222-8222-222222222222", null]],
+      migrated: [],
+    }),
+  );
   prefs.setItem("epsilon.offline.account.v1", "alice");
   await flushPreferences();
   await loadPreferences();
   assert.equal(prefs.getItem("annotation:1"), "título");
+  restoreNotes("alice");
+  assert.equal(readNoteActivity("alice").items[0].title, "Canto");
+  assert.equal(readNoteActivity("bob").pending, 0);
   prefs.removeItem("epsilon.offline.account.v1");
   await flushPreferences();
   assert.ok(!disk.has("prefs/identity"));
@@ -146,6 +165,24 @@ test("native storage survives reopening, isolates users and commits complete res
   const reopened = await new OfflineServiceStore().get("alice", "s");
   assert.equal(await (reopened!.pdfs.a as Blob).text(), "pdf");
   assert.equal(reopened!.preferences.item, 3);
+  const requests: unknown[] = [];
+  await syncTranspose(
+    "alice",
+    true,
+    () => {},
+    new AbortController().signal,
+    new OfflineServiceStore(),
+    async <T>(path: string, method?: string, body?: unknown) => {
+      requests.push([path, method, body]);
+      return {} as T;
+    },
+  );
+  assert.deepEqual(requests, [
+    ["/chart-preferences/services/s/items/item", "PATCH", { capo: 3 }],
+  ]);
+  const synced = await charts.get("alice", "s");
+  assert.deepEqual(synced?.pendingPreferences, {});
+  assert.equal(await (synced!.pdfs.a as Blob).text(), "pdf");
   await charts.putPractice({
     user: "alice",
     key: "alice:song",
@@ -169,6 +206,22 @@ test("native storage survives reopening, isolates users and commits complete res
   await deck.clear("alice", "s");
   assert.deepEqual(await deck.list("alice"), []);
   const bytes = new Uint8Array(900000).fill(235);
+  const stagedFile = await enqueue(
+    "alice",
+    { id: "s", ...songInput.parse({ title: "Native" }), arrangements: [] },
+    "a",
+    "C",
+    "stem",
+    new File([bytes], "Keys.wav"),
+  );
+  assert.equal((await transfers("alice"))[0].id, stagedFile.id);
+  assert.equal((await transfers("bob")).length, 0);
+  assert.deepEqual(
+    await (
+      await localBytes(stagedFile.id, 0, bytes.length, "audio/wav")
+    ).arrayBuffer(),
+    bytes.buffer,
+  );
   const video = new Blob([bytes], { type: "video/mp4" });
   await putAsset("v", video);
   await storeGeneratedThumbnail("still", "v", new Blob(["image"]));

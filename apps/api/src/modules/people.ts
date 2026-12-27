@@ -536,7 +536,10 @@ export async function people(
   app.post("/api/people/groups", async (req, reply) => {
     await auth.requireApps(req, "people");
     const d = z
-      .object({ name: z.string().trim().min(1).max(100) })
+      .object({
+        id: z.uuidv4().optional(),
+        name: z.string().trim().min(1).max(100),
+      })
       .strict()
       .parse(req.body);
     const [g] = await db
@@ -576,7 +579,10 @@ export async function people(
     async (req, reply) => {
       await auth.requireApps(req, "people");
       const d = z
-        .object({ name: z.string().trim().min(1).max(100) })
+        .object({
+          id: z.uuidv4().optional(),
+          name: z.string().trim().min(1).max(100),
+        })
         .strict()
         .parse(req.body);
       return reply.code(201).send(

@@ -1,3 +1,5 @@
+import { useOfflineSession } from "./auth";
+import { createPlan } from "./offline/plans";
 import { getLanguage, t as tr } from "./i18n";
 import { localDate } from "./slides/service-groups";
 import { useState } from "react";
@@ -31,6 +33,8 @@ export function CopyServiceDialog({
   accept: (service: ServiceDetail) => void;
   close: () => void;
 }) {
+  const offline = useOfflineSession(),
+    user = useCurrentUser()?.id;
   const createService = mode === "create-service";
   const duplicateTemplate = !createService && source.isTemplate;
   const duplicateLabel = source.isTemplate
@@ -61,22 +65,36 @@ export function CopyServiceDialog({
         onSubmit={(event) => {
           event.preventDefault();
           void act(async () => {
-            const service = await api<ServiceDetail>(
-              createService ? "/services" : `/services/${source.id}/duplicate`,
-              "POST",
-              createService
-                ? {
+            const service =
+              offline && user && createService
+                ? await createPlan(user, {
                     title,
                     serviceDate: date,
-                    serviceTypeId: source.serviceTypeId,
+                    startTime: source.startTime,
+                    location: source.location,
+                    notes: source.notes,
+                    isTemplate: false,
+                    serviceTypeId: source.serviceTypeId ?? null,
                     templateId: source.id,
-                  }
-                : {
-                    revision: source.revision,
-                    title,
-                    serviceDate: duplicateTemplate ? null : date,
-                  },
-            );
+                  })
+                : await api<ServiceDetail>(
+                    createService
+                      ? "/services"
+                      : `/services/${source.id}/duplicate`,
+                    "POST",
+                    createService
+                      ? {
+                          title,
+                          serviceDate: date,
+                          serviceTypeId: source.serviceTypeId,
+                          templateId: source.id,
+                        }
+                      : {
+                          revision: source.revision,
+                          title,
+                          serviceDate: duplicateTemplate ? null : date,
+                        },
+                  );
             close();
             accept(service);
           });
@@ -135,6 +153,7 @@ export function ServiceTools({
     [showHeadings, setShowHeadings] = useState(false),
     [fontSize, setFontSize] = useState(10.5),
     [columns, setColumns] = useState(2);
+  const offline = useOfflineSession();
   const current = useCurrentUser(),
     kind = plan.isTemplate ? tr("template") : tr("service");
   const printable =
@@ -217,13 +236,15 @@ export function ServiceTools({
             <span>{tr("New service from template")}</span>
           </button>
         )}
-        <ActionPopover
-          label={tr("Service actions")}
-          icon="more"
-          className="plan-more"
-          disabled={busy}
-          actions={actions}
-        />
+        {!offline && (
+          <ActionPopover
+            label={tr("Service actions")}
+            icon="more"
+            className="plan-more"
+            disabled={busy}
+            actions={actions}
+          />
+        )}
       </div>
       <ModalPresence>
         {duplicating && (

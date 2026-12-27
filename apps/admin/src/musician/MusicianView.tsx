@@ -1,3 +1,18 @@
+import { draftsForPlanner, isNewPlan } from "../offline/plans";
+import { savedServiceKey } from "../offline/store";
+import { practiceSongs, songEvents } from "../offline/songs";
+import { withTransfers } from "../offline/transfers";
+import {
+  SortableServiceItems,
+  SortableChartItem,
+} from "../SortableServiceItems";
+import {
+  saveOrder,
+  cachedPlan,
+  rememberPlan,
+  planEvents,
+} from "../offline/plans";
+import { hasAppGrant } from "../access";
 import { createPortal } from "react-dom";
 import {
   accentStyle,
@@ -8,11 +23,12 @@ import {
 } from "../appearance";
 import { t as tr } from "../i18n";
 import { audioCache } from "../audio/range-cache";
-import { downloadPracticeChart } from "../offline/download";
+import { downloadPracticeChart } from "../offline/practice-download";
 import { useServiceCache } from "../offline/useServiceCache";
 import {
   offlineServices,
   offlineChanges,
+  offlineChanged,
   onOfflineRemoval,
   verifyService,
   type SavedService,
@@ -74,7 +90,7 @@ import { useTrackDownloads, arrangementAudio } from "./ServiceAudioCache";
 import { TrackSelector } from "./ChartMixerTabs";
 import { AccentColorPicker } from "../AccentColorPicker";
 import { useChartDisplayPreferences } from "../display-preferences";
-import { useArrangementChoices } from "./arrangement-choices";
+import { useSyncStatus } from "../offline/PlanSync";
 import { prepareAudioBeginning } from "../audio/preparation";
 import { DownloadMenu } from "../DownloadMenu";
 import { useSavedAudio } from "./ServiceAudioCache";
@@ -178,7 +194,29 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     pdfs?: SavedPractice["pdfs"];
   } | null>(null);
   const [savedPractice, setSavedPractice] =
-    useState<Pick<SavedPractice, "song">[]>();
+    useState<(Pick<SavedPractice, "song"> & { catalogOnly?: boolean })[]>();
+  useEffect(() => {
+    function synced(event: Event) {
+      const fresh = (event as CustomEvent<Song>).detail;
+      setPractice((old) =>
+        old?.song.id === fresh.id ? { ...old, song: fresh } : old,
+      );
+      setSong((old) =>
+        old?.song.id === fresh.id ? { ...old, song: fresh } : old,
+      );
+      setNeighbors((old) =>
+        Object.fromEntries(
+          Object.entries(old).map(([key, s]) => [
+            key,
+            s.id === fresh.id ? fresh : s,
+          ]),
+        ),
+      );
+      songCache.current.delete(fresh.id);
+    }
+    songEvents.addEventListener("synced", synced);
+    return () => songEvents.removeEventListener("synced", synced);
+  }, []);
   const [browse, setBrowse] = useState(() =>
     practiceSongId() ? "songs" : "services",
   );
@@ -211,7 +249,8 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   const [documentChoices, setDocumentChoices] = useState<
     Record<string, string | null>
   >({});
-  const preferences = useArrangementChoices(user.id, offline);
+  const { uploads } = useSyncStatus();
+  const preferences = useSyncStatus().charts.preferences;
 
   function chooseDocument(
     itemId: string,
@@ -228,6 +267,45 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   }
   const sidebar = useSidebar();
   const currentPage = useRef<ReaderSelection>({ itemId: "", page: 0 });
+  const [ordering, setOrdering] = useState(false);
+  const canReorder =
+    hasAppGrant(user, "plans") && !plan?.archivedAt && !ordering;
+  function applyOrder(next: ServiceDetail) {
+    if (next.id !== plan?.id) return;
+    const songs = assignedSongs(next.items);
+    setPlan(next);
+    setIndex(
+      Math.max(
+        0,
+        songs.findIndex((s) => s.id === currentPage.current.itemId),
+      ),
+    );
+  }
+  useEffect(() => {
+    const sync = (e: Event) =>
+      applyOrder((e as CustomEvent<ServiceDetail>).detail);
+    planEvents.addEventListener("sync", sync);
+    return () => planEvents.removeEventListener("sync", sync);
+  }, [plan?.id]);
+  async function reorder(itemIds: string[], revision: number) {
+    if (!plan || !canReorder) return;
+    setOrdering(true);
+    const epoch = requestEpoch.current;
+    try {
+      const next = cacheOnly
+        ? await saveOrder(user.id, plan.id, revision, itemIds)
+        : await api<ServiceDetail>("/services/" + plan.id + "/order", "PUT", {
+            revision,
+            itemIds,
+          });
+      if (epoch === requestEpoch.current) applyOrder(next);
+      if (!cacheOnly) void rememberPlan(user.id, next).catch(() => {});
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOrdering(false);
+    }
+  }
   const serviceSongs = assignedSongs(plan?.items ?? []);
   const queue = practice
     ? [
@@ -291,16 +369,42 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   );
   const practiceSaved =
     !!practice &&
-    savedPractice?.some(({ song }) =>
-      song.arrangements.some((a) => a.id === practice.arrangementId),
+    savedPractice?.some(
+      ({ song, catalogOnly }) =>
+        !catalogOnly &&
+        song.arrangements.some((a) => a.id === practice.arrangementId),
     );
   useEffect(() => {
     if (!practice && !offline) return;
     let active = true;
     void offlineServices
       .practiceSummaries(user.id)
-      .then((items) => {
-        if (active) setSavedPractice(items);
+      .then(async (items) => {
+        const combined: (Pick<SavedPractice, "song"> & {
+          catalogOnly?: boolean;
+        })[] = [...items];
+        if (offline) {
+          const catalog = await practiceSongs(
+            user.id,
+            hasAppGrant(user, "songs"),
+          ).catch(() => []);
+          const saved = new Set(items.map((row) => row.song.id));
+          for (const song of catalog)
+            if (!saved.has(song.id)) {
+              const arrangements = song.arrangements.filter(
+                (a) =>
+                  a.chart.trim() ||
+                  uploads.files.some((t) => t.arrangement === a.id),
+              );
+              if (arrangements.length)
+                combined.push({
+                  song: { ...song, arrangements },
+                  catalogOnly: true,
+                });
+            }
+          combined.sort((a, b) => a.song.title.localeCompare(b.song.title));
+        }
+        if (active) setSavedPractice(combined);
       })
       .catch(() => {
         if (active) setSavedPractice([]);
@@ -308,9 +412,11 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     return () => {
       active = false;
     };
-  }, [offline, user.id, savedAudio, practice, practiceVersion]);
+  }, [offline, user.id, savedAudio, practice, practiceVersion, uploads.files]);
   const practiceCatalog = savedPractice?.flatMap(({ song }) => {
-    const arrangements = song.arrangements.map(summarizeArrangement);
+    const arrangements = withTransfers(song, uploads.files).arrangements.map(
+      summarizeArrangement,
+    );
     return arrangements.length
       ? [
           {
@@ -336,9 +442,13 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     return () => window.clearInterval(timer);
   }, [playback, previousTrack]);
   const [neighbors, setNeighbors] = useState<Record<string, Song>>({});
-  const activeSong =
+  const originalSong =
     practice?.song ??
     (song && song.itemId === item?.id ? song.song : neighbors[item?.id ?? ""]);
+  const activeSong = useMemo(
+    () => originalSong && withTransfers(originalSong, uploads.files),
+    [originalSong, uploads.files],
+  );
   const arrangement = activeSong?.arrangements.find(
     (a) => a.id === item?.arrangementId,
   );
@@ -474,6 +584,14 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           (record) => record.service,
         );
       }
+      if (offline && hasAppGrant(user, "plans") && hasAppGrant(user, "songs")) {
+        const drafts = await draftsForPlanner(user.id);
+        const services = new Map(list.map((s) => [s.id, s]));
+        for (const d of drafts)
+          if (!d.isTemplate && (isNewPlan(d) || services.has(d.id)))
+            services.set(d.id, d);
+        list = [...services.values()];
+      }
       if (!active) return;
       setServices(list);
       const id =
@@ -566,11 +684,21 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       const saved = offline
         ? await offlineServices.getPractice(user.id, id)
         : undefined;
-      if (offline && !saved && !previous)
+      const local = offline
+        ? (savedPractice?.find((s) => s.song.id === id && s.catalogOnly)
+            ?.song ??
+          (await practiceSongs(user.id, hasAppGrant(user, "songs"))).find(
+            (s) => s.id === id,
+          ))
+        : undefined;
+      if (offline && !saved && !previous && !local)
         throw new Error(tr("This song is not downloaded on this device."));
       const detail =
         previous?.song ??
-        saved?.song ??
+        (local && uploads.files.some((t) => t.songId === id)
+          ? local
+          : saved?.song) ??
+        local ??
         (await readChart<Song>(`/songs/${id}`));
       if (epoch !== requestEpoch.current) return;
       audioCache.registerSong(user.id, detail);
@@ -659,18 +787,67 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
           return;
         }
         saved = await offlineServices.get(user.id, id);
+        const local = hasAppGrant(user, "plans")
+          ? await cachedPlan(user.id, id).catch(() => undefined)
+          : undefined;
+        if (
+          local &&
+          !local.isTemplate &&
+          hasAppGrant(user, "songs") &&
+          (saved || isNewPlan(local))
+        ) {
+          const ids = new Set(local.items.map((i) => i.songId));
+          const songs = { ...saved?.songs };
+          for (const song of await practiceSongs(user.id, true))
+            if (ids.has(song.id)) {
+              const previous = songs[song.id];
+              songs[song.id] = previous
+                ? {
+                    ...song,
+                    arrangements: song.arrangements.map((a) => ({
+                      ...a,
+                      resources:
+                        previous.arrangements.find((p) => p.id === a.id)
+                          ?.resources ?? a.resources,
+                    })),
+                  }
+                : song;
+            }
+          saved = saved
+            ? { ...saved, songs }
+            : {
+                key: savedServiceKey(user.id, id),
+                user: user.id,
+                version: 1,
+                savedAt: new Date().toISOString(),
+                service: local,
+                songs,
+                preferences: {},
+                pdfs: {},
+              };
+        }
         if (!saved)
           throw new Error(
             tr(
               "This service is not cached on this device. Connect to open it.",
             ),
           );
-        next = saved.service;
+        next =
+          local && local.revision >= saved.service.revision
+            ? local
+            : saved.service;
+        if (
+          hasAppGrant(user, "plans") &&
+          (!local || local.revision < saved.service.revision)
+        )
+          await rememberPlan(user.id, next).catch(() => {});
         preferences = saved.preferences;
         reportOffline();
       }
       if (epoch !== requestEpoch.current) return;
       if (!saved) {
+        if (hasAppGrant(user, "plans"))
+          void rememberPlan(user.id, next).catch(() => {});
         const cached = await offlineServices.get(user.id, id).catch(() => null);
         preferences = { ...preferences, ...cached?.pendingPreferences };
       }
@@ -940,9 +1117,11 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       practice?.song ??
       neighbors[entry.id] ??
       (song?.itemId === entry.id ? song.song : undefined);
-    const original = value?.arrangements.find(
-      (a) => a.id === entry.arrangementId,
-    );
+    const original =
+      value &&
+      withTransfers(value, uploads.files).arrangements.find(
+        (a) => a.id === entry.arrangementId,
+      );
     const arr = original && arrangementForKey(original, entry.scheduledKey);
     const musicalKey = entry.scheduledKey ?? arr?.musicalKey;
     const capo =
@@ -959,6 +1138,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     return {
       capo,
       lyricsOnly,
+      localPdfs: uploads.files.filter(
+        (t) => t.kind === "pdf" && t.arrangement === arr?.id,
+      ),
       pdfs: snapshot?.pdfs ?? (offline ? practice?.pdfs : undefined),
       musicalKey,
       sourceKey: arr?.musicalKey,
@@ -1157,6 +1339,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
             <>
               <DownloadMenu
                 app="charts"
+                disconnected={cacheOnly}
                 available={!!plan || !!practice}
                 key={practice?.arrangementId ?? plan?.id}
                 working={chartCache.progress !== null}
@@ -1248,29 +1431,21 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   const path = `/chart-preferences/services/${plan.id}/items/${item.id}`;
                   capoSaves.current = capoSaves.current
                     .then(async () => {
-                      if (
-                        offline ||
-                        snapshotRef.current?.service.id === plan.id
-                      ) {
-                        await offlineServices.updatePreference(
-                          user.id,
-                          plan.id,
-                          item.id,
-                          value,
-                          true,
-                        );
-                        return;
-                      }
-                      await api(path, "PATCH", { capo: value });
-                      await offlineServices
+                      const stored = await offlineServices
                         .updatePreference(
                           user.id,
                           plan.id,
                           item.id,
                           value,
-                          false,
+                          true,
                         )
-                        .catch(() => {});
+                        .catch(() => false);
+                      if (stored) {
+                        offlineChanged();
+                        return;
+                      }
+                      if (offline) throw new Error();
+                      await api(path, "PATCH", { capo: value });
                     })
                     .catch(() => {
                       setError(
@@ -1344,83 +1519,104 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                 aria-label={plan?.title ?? tr("Order of Service")}
               >
                 <SidebarBack onClick={() => setSidebarItems(false)} />
-                {plan?.items.map((entry) => {
-                  if (entry.kind === "song") {
-                    const rowIndex = queue.findIndex(
-                      (song) => song.id === entry.id,
-                    );
-                    const arr = (
-                      neighbors[entry.id] ??
-                      (song?.itemId === entry.id ? song.song : undefined)
-                    )?.arrangements.find(
-                      ({ id }) => id === entry.arrangementId,
-                    );
-                    const title = entry.songTitle ?? entry.title;
-                    return (
-                      <div className="sidebar-item-row" key={entry.id}>
-                        <SidebarRow
-                          className="chart-song-row"
-                          title={title}
-                          icon={
-                            <span role="img" aria-label={entry.kind}>
-                              <ChartSongIcon
-                                arrangementId={entry.arrangementId}
-                                version={entry.albumArtVersion}
-                              />
-                            </span>
-                          }
-                          detail={
-                            entry.arrangementId
-                              ? tr("{v0}{v1}", {
-                                  v0: entry.arrangementName ?? "",
-                                  v1: entry.musicalKey
-                                    ? tr(" · Key {v0}", {
-                                        v0: entry.musicalKey,
-                                      })
-                                    : "",
-                                })
-                              : tr("Song not assigned")
-                          }
-                          disabled={!entry.songId || !entry.arrangementId}
-                          selected={item?.id === entry.id}
-                          onClick={() => {
-                            navigate(rowIndex);
-                            sidebar?.closeSmall();
-                          }}
-                        />
-                        {arr && (
-                          <ChartMusicMenu
+                <SortableServiceItems
+                  sidebar
+                  ids={plan?.items.map((i) => i.id) ?? []}
+                  revision={plan?.revision ?? 0}
+                  disabled={!canReorder}
+                  reorder={reorder}
+                >
+                  {plan?.items.map((entry) => {
+                    if (entry.kind === "song") {
+                      const rowIndex = queue.findIndex(
+                        (song) => song.id === entry.id,
+                      );
+                      const arr = (
+                        neighbors[entry.id] ??
+                        (song?.itemId === entry.id ? song.song : undefined)
+                      )?.arrangements.find(
+                        ({ id }) => id === entry.arrangementId,
+                      );
+                      const title = entry.songTitle ?? entry.title;
+                      return (
+                        <SortableChartItem
+                          key={entry.id}
+                          id={entry.id}
+                          disabled={!canReorder}
+                        >
+                          <SidebarRow
+                            className="chart-song-row"
                             title={title}
-                            arrangement={summarizeArrangement(
-                              arrangementForKey(arr, entry.scheduledKey),
-                            )}
-                            selected={readerSongs[rowIndex]?.resourceId}
-                            choose={(resourceId) => {
-                              navigate(rowIndex, false, false, resourceId);
+                            icon={
+                              <span role="img" aria-label={entry.kind}>
+                                <ChartSongIcon
+                                  arrangementId={entry.arrangementId}
+                                  version={entry.albumArtVersion}
+                                />
+                              </span>
+                            }
+                            detail={
+                              entry.arrangementId
+                                ? tr("{v0}{v1}", {
+                                    v0: entry.arrangementName ?? "",
+                                    v1: entry.musicalKey
+                                      ? tr(" · Key {v0}", {
+                                          v0: entry.musicalKey,
+                                        })
+                                      : "",
+                                  })
+                                : tr("Song not assigned")
+                            }
+                            disabled={!canReorder && rowIndex < 0}
+                            aria-disabled={rowIndex < 0}
+                            selected={item?.id === entry.id}
+                            onClick={() => {
+                              if (rowIndex < 0) return;
+                              navigate(rowIndex);
                               sidebar?.closeSmall();
                             }}
                           />
-                        )}
-                      </div>
+                          {arr && (
+                            <ChartMusicMenu
+                              title={title}
+                              arrangement={summarizeArrangement(
+                                arrangementForKey(arr, entry.scheduledKey),
+                              )}
+                              selected={readerSongs[rowIndex]?.resourceId}
+                              choose={(resourceId) => {
+                                navigate(rowIndex, false, false, resourceId);
+                                sidebar?.closeSmall();
+                              }}
+                            />
+                          )}
+                        </SortableChartItem>
+                      );
+                    }
+                    return (
+                      <SortableChartItem
+                        key={entry.id}
+                        id={entry.id}
+                        disabled={!canReorder}
+                      >
+                        <SidebarRow
+                          title={entry.title}
+                          detail=""
+                          selected={false}
+                          disabled={!canReorder}
+                          aria-disabled="true"
+                          tabIndex={-1}
+                          className="chart-service-divider"
+                          onClick={() => {}}
+                          icon={
+                            <span role="img" aria-label={entry.kind}>
+                              <SlidesIcon name={entry.kind} />
+                            </span>
+                          }
+                        />
+                      </SortableChartItem>
                     );
-                  }
-                  return (
-                    <SidebarRow
-                      key={entry.id}
-                      title={entry.title}
-                      detail=""
-                      selected={false}
-                      disabled
-                      className="chart-service-divider"
-                      onClick={() => {}}
-                      icon={
-                        <span role="img" aria-label={entry.kind}>
-                          <SlidesIcon name={entry.kind} />
-                        </span>
-                      }
-                    />
-                  );
-                })}
+                  })}
+                </SortableServiceItems>
                 {!plan?.items.length && (
                   <p className="workspace-list-empty">
                     {tr("No items in this service.")}

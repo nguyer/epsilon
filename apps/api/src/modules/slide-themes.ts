@@ -106,14 +106,16 @@ export async function registerThemes(
   });
   app.post("/api/slides/themes", async (req, reply) => {
     const user = await operator(req),
-      data = input.parse(req.body);
+      { id, ...data } = input
+        .extend({ id: z.uuidv4().optional() })
+        .parse(req.body);
     await validateMedia(db, [
       data.style.backgroundMedia,
       data.style.watermark?.image,
     ]);
     try {
       const theme = await db.transaction((tx) =>
-        saveSlideTheme(tx, randomUUID(), 0, data, user.name),
+        saveSlideTheme(tx, id ?? randomUUID(), 0, data, user.name),
       );
       return reply.code(201).send(theme);
     } catch (e) {

@@ -1,3 +1,4 @@
+import { useOfflineSession } from "./auth";
 import type {
   ServiceInput,
   ServicePlan,
@@ -26,6 +27,7 @@ export function ServiceHeading({
   busy: boolean;
   save: (values: Partial<HeadingFields>) => Promise<boolean>;
 }) {
+  const offline = useOfflineSession() || "creation" in plan;
   const confirmAction = useConfirmation();
   const options = plan.isTemplate
     ? types
@@ -49,7 +51,7 @@ export function ServiceHeading({
           value={typeId}
           text={currentType.name}
           options={options}
-          editable={editable && options.length > 1}
+          editable={editable && !offline && options.length > 1}
           busy={busy}
           save={async (id) => {
             const next = options.find((option) => option.id === id);

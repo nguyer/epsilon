@@ -1,3 +1,20 @@
+import { applyLocalThemes, localRoom, summary } from "./local-room";
+import { draftsForPlanner, isNewPlan } from "../offline/plans";
+import {
+  readCatalog,
+  refreshCatalog,
+  rememberCatalog,
+} from "../offline/catalog";
+import {
+  refreshPlan,
+  saveOrder,
+  projectItems,
+  restoreSlideOrder,
+  cachedPlan,
+  rememberPlan,
+} from "../offline/plans";
+import { useSyncStatus, slideSyncEvents } from "../offline/PlanSync";
+import { SlideConflict, writeChange, type SlideChange } from "./slide-drafts";
 import { createPortal } from "react-dom";
 import { useAudioOptions } from "../audio/options";
 import { onOfflineRemoval } from "../offline/store";
@@ -298,6 +315,7 @@ export function SlidesApp({
   const userId = currentUser!.id;
   const offline = useOfflineSession();
   const display = useSlidesDisplayPreferences(userId, offline);
+  const canReadSongs = hasAppGrant(currentUser, "songs");
   const canPlan = hasAppGrant(currentUser, "plans");
   const session = useMemo<Session | null>(() => {
     if (offline) return null;
@@ -411,25 +429,53 @@ export function SlidesApp({
   } | null>(null);
   const localMode = offline || (!connected && transportLost);
   const services = localMode ? savedServices : liveServices;
+  const [themeCatalog, setThemeCatalog] = useState<ThemeCatalog | null>(null);
+  const themedRoom = useMemo(
+    () =>
+      localMode && savedRoom && themeCatalog
+        ? applyLocalThemes(savedRoom, themeCatalog)
+        : savedRoom,
+    [localMode, savedRoom, themeCatalog],
+  );
   const room =
-    serverRoom?.service.id === serviceId
-      ? serverRoom
-      : localMode && savedRoom?.service.id === serviceId
-        ? savedRoom
+    localMode && themedRoom?.service.id === serviceId
+      ? themedRoom
+      : serverRoom?.service.id === serviceId
+        ? serverRoom
         : null;
   const canPresent =
     !!room && !room.service.isTemplate && (connected || localMode);
   const returnToItem = useRef<ThemeReturn | null>(
     readThemeReturn(new URL(location.href)),
   );
-  const themes = !offline && isThemeRoute(route);
+  const themes = isThemeRoute(route);
   const themeReturn = useMemo(
     () => readThemeReturn(new URL(route, location.origin)),
     [route],
   );
-  const [themeCatalog, setThemeCatalog] = useState<ThemeCatalog | null>(null);
-  const updateThemes = (next: ThemeCatalog) =>
-    setThemeCatalog((previous) => mergeThemeCatalog(previous, next));
+
+  useEffect(() => {
+    let live = true;
+    if (!userId) return;
+    if (!offline) void refreshCatalog(userId, "media").catch(() => {});
+    void (
+      offline ? readCatalog(userId, "themes") : refreshCatalog(userId, "themes")
+    )
+      .then((next) => {
+        if (live && next) setThemeCatalog(next);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [offline, userId]);
+  const updateThemes = (next: ThemeCatalog) => {
+    if (!offline && userId)
+      void rememberCatalog(userId, "themes", next).catch(() => {});
+    setThemeCatalog((previous) =>
+      offline ? next : mergeThemeCatalog(previous, next),
+    );
+  };
   const sidebar = useSidebar();
 
   const themesTrigger = useRef<HTMLButtonElement>(null);
@@ -526,6 +572,64 @@ export function SlidesApp({
   const channel = useRef<ReturnType<typeof openSlidesChannel> | null>(null);
   const selectedService = useRef(serviceId);
   selectedService.current = serviceId;
+  const [localEditor, setLocalEditor] = useState(false);
+  const draftMode = localMode || (editing && localEditor);
+  const putSlide = (path: string, body: unknown) =>
+    request<RecordState>(path, session, "PUT", body);
+  const { slides: drafts, setSlideEditing } = useSyncStatus();
+  useEffect(() => {
+    setSlideEditing(editing);
+    return () => setSlideEditing(false);
+  }, [editing, setSlideEditing]);
+  useEffect(() => {
+    const receive = (event: Event) => {
+      const fresh = (event as CustomEvent<Room>).detail;
+      if (selectedService.current === fresh.service.id) {
+        setRoom((current) => applySnapshot(current, fresh));
+        setSavedRoom(fresh);
+      }
+    };
+    slideSyncEvents.addEventListener("sync", receive);
+    return () => slideSyncEvents.removeEventListener("sync", receive);
+  }, []);
+  useEffect(() => {
+    if (editing && localMode) setLocalEditor(true);
+  }, [editing, localMode]);
+  async function saveSlideChange(
+    source: DeckItem,
+    change: SlideChange,
+  ): Promise<RecordState> {
+    if (!draftMode && connected) {
+      try {
+        return await writeChange(putSlide, serviceId, source.id, change);
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+      }
+    }
+    if (room?.service.isTemplate)
+      throw new Error(tr("Connection lost. Try again when connected."));
+    const result = await offlinePresentations
+      .edit(userId, serviceId, source, change)
+      .catch((error) => {
+        if (error instanceof SlideConflict)
+          throw Object.assign(
+            new Error(
+              tr(
+                "Another operator saved changes to this item. Your local edits are kept.",
+              ),
+            ),
+            { status: 409 },
+          );
+        throw new Error(tr("Could not save changes on this device."));
+      });
+    setSavedRoom((current) =>
+      current?.service.id === serviceId
+        ? restoreSlideOrder(current, result.room)
+        : result.room,
+    );
+    setLocalEditor(true);
+    return { ...source.record, revision: change.revision };
+  }
   const preferLiveOnEntry = useRef(
     !new URLSearchParams(location.search).has("item"),
   );
@@ -619,10 +723,26 @@ export function SlidesApp({
     void Promise.all([
       offlinePresentations.list(userId),
       serviceId ? offlinePresentations.get(userId, serviceId) : null,
+      serviceId && canPlan
+        ? cachedPlan(userId, serviceId).catch(() => undefined)
+        : undefined,
+      canPlan ? draftsForPlanner(userId).catch(() => []) : [],
     ])
-      .then(([available, cached]) => {
+      .then(async ([available, original, plan, drafts]) => {
+        const list = new Map(available.map((s) => [s.id, s]));
+        for (const d of drafts)
+          if (!d.isTemplate && (isNewPlan(d) || list.has(d.id)))
+            list.set(d.id, summary(d));
+        const cached =
+          plan &&
+          !plan.isTemplate &&
+          (original
+            ? plan.revision >= original.service.revision
+            : isNewPlan(plan))
+            ? await localRoom(userId, plan, canReadSongs, original)
+            : original;
         if (!active) return;
-        setSavedServices(available);
+        setSavedServices([...list.values()]);
         setSavedRoom(cached);
         if (!cached) return;
         if (preferLiveOnEntry.current) {
@@ -643,7 +763,23 @@ export function SlidesApp({
     return () => {
       active = false;
     };
-  }, [localMode, userId, serviceId]);
+  }, [localMode, userId, serviceId, canPlan, canReadSongs]);
+  const cachedRevision = serverRoom?.service.revision;
+  useEffect(() => {
+    if (
+      !canPlan ||
+      !connected ||
+      localMode ||
+      !serviceId ||
+      cachedRevision === undefined
+    )
+      return;
+    const controller = new AbortController();
+    void refreshPlan(userId, serviceId, controller.signal)
+      .then((p) => rememberPlan(userId, p))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [canPlan, connected, localMode, serviceId, cachedRevision, userId]);
   const item = room?.items.find((i) => i.id === itemId) ?? room?.items[0];
   const { enabled: audioEnabled } = useAudioOptions();
   const audioRoom =
@@ -827,6 +963,7 @@ export function SlidesApp({
         setItemId(restored.id);
         setPreview(context.slide);
         if (context.view !== "controller") {
+          setLocalEditor(false);
           setEditingItem(structuredClone(restored));
           setEditing(true);
           setEditorPresence("");
@@ -1187,7 +1324,12 @@ export function SlidesApp({
     if (clear) {
       excludedService.current = id;
       try {
-        await offlinePresentations.clear(userId, id);
+        if (!(await offlinePresentations.clear(userId, id)))
+          throw new Error(
+            tr(
+              "Reconnect to sync pending changes before clearing this service.",
+            ),
+          );
         setSavedRevision(undefined);
         setSavedServices((list) => list.filter((service) => service.id !== id));
         setClearedId(id);
@@ -1239,6 +1381,7 @@ export function SlidesApp({
   function edit() {
     if (!item) return;
     setError("");
+    setLocalEditor(localMode);
     setEditingItem(structuredClone(item));
     setEditing(true);
     setEditorPresence("");
@@ -1578,6 +1721,9 @@ export function SlidesApp({
                 <DownloadMenu
                   key={serviceId}
                   app="slides"
+                  connection={serviceId ? connectionLabel : undefined}
+                  disconnected={localMode}
+                  reconnecting={!!serviceId && !connected && !localMode}
                   cancelContent={() => setDownloadCancelled(true)}
                   changeContent={
                     room && !room.service.isTemplate
@@ -1602,16 +1748,6 @@ export function SlidesApp({
                 />
               </>
             }
-            status={
-              <span
-                className={`toolbar-connection ${connected ? "connected" : "disconnected"}`}
-                role="status"
-                aria-label={connectionLabel}
-                title={connectionLabel}
-              >
-                ●
-              </span>
-            }
           >
             <button
               type="button"
@@ -1619,7 +1755,9 @@ export function SlidesApp({
               aria-label={tr("Slide themes")}
               title={tr("Slide themes")}
               ref={themesTrigger}
-              disabled={themes || busy || !connected || localMode}
+              disabled={
+                themes || busy || (localMode ? !themeCatalog : !connected)
+              }
               onClick={() => void openThemes()}
             >
               <AppIcon name="palette" />
@@ -1731,6 +1869,7 @@ export function SlidesApp({
             </Modal>
           )}
         </ModalPresence>
+
         {error && (
           <p className="error" role="alert">
             {error}
@@ -1780,10 +1919,19 @@ export function SlidesApp({
                   loading={roomLoading}
                   placeholder={<SlidePlaceholders />}
                   selected={item?.id}
+                  canReorder={
+                    !!room &&
+                    canPlan &&
+                    !busy &&
+                    !editing &&
+                    !room.service.archivedAt &&
+                    (connected || localMode)
+                  }
                   canEdit={
                     canPlan &&
                     !!room &&
                     connected &&
+                    !draftMode &&
                     !busy &&
                     !room.service.archivedAt
                   }
@@ -1802,6 +1950,27 @@ export function SlidesApp({
                   reorder={(itemIds, revision) => {
                     if (!room) return;
                     const service = room.service.id;
+                    if (localMode) {
+                      setBusy(true);
+                      void saveOrder(userId, service, revision, itemIds)
+                        .then((p) => {
+                          setSavedRoom((current) =>
+                            current?.service.id === service
+                              ? {
+                                  ...current,
+                                  service: {
+                                    ...current.service,
+                                    revision: p.revision,
+                                  },
+                                  items: projectItems(current.items, p),
+                                }
+                              : current,
+                          );
+                        })
+                        .catch((e) => setError(e.message))
+                        .finally(() => setBusy(false));
+                      return;
+                    }
                     setRoom((current) =>
                       current?.service.id === service
                         ? {
@@ -1835,91 +2004,102 @@ export function SlidesApp({
               <div className="slides-center">
                 <section className="slides-work">
                   {editing && editingItem ? (
-                    <SlideEditor
-                      key={editingItem.id}
-                      ref={editor}
-                      item={
-                        room?.items.find((i) => i.id === editingItem.id) ??
-                        editingItem
-                      }
-                      removed={
-                        !room?.items.some((i) => i.id === editingItem.id)
-                      }
-                      connected={connected}
-                      themeCatalog={themeCatalog ?? undefined}
-                      outputs={outputs}
-                      saveOutputThemes={(overrides, revision) =>
-                        request<RecordState>(
-                          `/services/${serviceId}/items/${editingItem.id}/output-themes`,
-                          session,
-                          "PUT",
-                          { revision, overrides },
-                        )
-                      }
-                      mediaToken={token ?? ""}
-                      sidebar={formatSidebar}
-                      presence={setEditorPresence}
-                      done={() => {
-                        void leaveDraft();
-                      }}
-                      removeDisabled={
-                        !canPlan ||
-                        busy ||
-                        !connected ||
-                        !!room?.service.archivedAt
-                      }
-                      removeItem={() =>
-                        editingItem && openDelete(editingItem.id)
-                      }
+                    <PresentationAssets.Provider
+                      value={draftMode ? preparation.assets : null}
+                    >
+                      <SlideEditor
+                        key={editingItem.id}
+                        ref={editor}
+                        item={
+                          draftMode
+                            ? editingItem
+                            : (room?.items.find(
+                                (i) => i.id === editingItem.id,
+                              ) ?? editingItem)
+                        }
+                        removed={
+                          !draftMode &&
+                          !room?.items.some((i) => i.id === editingItem.id)
+                        }
+                        connected={connected || draftMode}
+                        cachedMedia={
+                          draftMode
+                            ? slideResources(
+                                (savedRoom?.service.id === serviceId
+                                  ? savedRoom
+                                  : room
+                                )?.items ?? [],
+                              ).flatMap((r) => r.media)
+                            : undefined
+                        }
+                        themeCatalog={themeCatalog ?? undefined}
+                        outputs={outputs}
+                        saveOutputThemes={(overrides, revision) =>
+                          saveSlideChange(editingItem, {
+                            kind: "output-themes",
+                            overrides,
+                            revision,
+                          })
+                        }
+                        mediaToken={draftMode ? "" : (token ?? "")}
+                        sidebar={formatSidebar}
+                        presence={setEditorPresence}
+                        done={() => {
+                          void leaveDraft();
+                        }}
+                        removeDisabled={
+                          !canPlan ||
+                          draftMode ||
+                          busy ||
+                          !connected ||
+                          !!room?.service.archivedAt
+                        }
+                        removeItem={() =>
+                          editingItem && openDelete(editingItem.id)
+                        }
 
-                      discard={() => {
-                        setEditing(false);
-                        setEditingItem(null);
-                        setEditorPresence("");
-                      }}
-                      previewAudioRemoval={setAudioRemovalItemId}
-                      saveAudioActions={async (data, revision) => {
-                        const id = editingItem.id;
-                        const saved = await request<RecordState>(
-                          `/services/${serviceId}/items/${id}/audio-actions`,
-                          session,
-                          "PUT",
-                          { revision, data },
-                        );
-                        setRoom((current) =>
-                          current?.service.id === serviceId
-                            ? {
-                                ...current,
-                                items: current.items.map((entry) =>
-                                  entry.id === id &&
-                                  (entry.audioRevision ?? 0) < saved.revision
-                                    ? {
-                                        ...entry,
-                                        audioActions: data,
-                                        audioRevision: saved.revision,
-                                      }
-                                    : entry,
-                                ),
-                              }
-                            : current,
-                        );
-                        return saved;
-                      }}
-                      save={async (data, revision, sourceHash) => {
-                        if (!connected)
-                          throw new Error(
-                            tr(
-                              "Connection lost. Your edits will retry when the connection returns.",
-                            ),
+                        discard={() => {
+                          setEditing(false);
+                          setEditingItem(null);
+                          setEditorPresence("");
+                        }}
+                        previewAudioRemoval={setAudioRemovalItemId}
+                        saveAudioActions={async (data, revision) => {
+                          const id = editingItem.id;
+                          const saved = await saveSlideChange(editingItem, {
+                            kind: "audio-actions",
+                            revision,
+                            data,
+                          });
+                          setRoom((current) =>
+                            current?.service.id === serviceId
+                              ? {
+                                  ...current,
+                                  items: current.items.map((entry) =>
+                                    entry.id === id &&
+                                    (entry.audioRevision ?? 0) < saved.revision
+                                      ? {
+                                          ...entry,
+                                          audioActions: data,
+                                          audioRevision: saved.revision,
+                                        }
+                                      : entry,
+                                  ),
+                                }
+                              : current,
                           );
-                        return request<RecordState>(
-                          `/services/${serviceId}/items/${editingItem.id}`,
-                          session,
-                          "PUT",
-                          { revision, sourceHash, data },
-                        );
-                      }}
-                    />
+                          return saved;
+                        }}
+                        save={(data, revision, sourceHash) =>
+                          saveSlideChange(editingItem, {
+                            kind: "slides",
+                            data,
+                            revision,
+                            sourceHash,
+                          })
+                        }
+                      />
+                    </PresentationAssets.Provider>
                   ) : (
                     <>
                       <div className="editor-toolbar">
@@ -1927,7 +2107,13 @@ export function SlidesApp({
                         <button
                           disabled={
                             !item ||
-                            !connected ||
+                            drafts.syncing ||
+                            (!localMode && drafts.blocked(serviceId)) ||
+                            (localMode
+                              ? !cacheReady ||
+                                savedRoom?.service.id !== serviceId ||
+                                room?.service.isTemplate
+                              : !connected) ||
                             busy ||
                             !!room?.service.archivedAt
                           }
@@ -2188,7 +2374,7 @@ export function SlidesApp({
         catalog={themeCatalog}
         update={updateThemes}
         token={token ?? ""}
-        connected={connected}
+        connected={connected || offline}
         returnTo={themeReturn}
         back={() => history.back()}
       />

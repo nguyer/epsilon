@@ -1,3 +1,4 @@
+import { registerOfflineDelta } from "./offline-delta.js";
 import { registerMcp } from "./mcp/index.js";
 import { registerScripture } from "./modules/scripture.js";
 import { assignmentPushRoutes } from "./modules/assignment-notifications.js";
@@ -33,6 +34,7 @@ export async function buildApp(db: Database, mediaDir: string) {
     logController: new RequestLogging(),
     bodyLimit: 1024 * 1024,
   });
+  registerOfflineDelta(app);
   const operations = instrumentOperations(app);
   await app.register(multipart, {
     limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 0 },

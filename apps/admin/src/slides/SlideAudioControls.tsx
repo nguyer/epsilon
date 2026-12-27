@@ -111,7 +111,9 @@ export function SlideAudioControls({
             <button
               type="button"
               className="secondary slides-add-track"
-              disabled={locked || draft.playlist.length >= maxAudioTracks}
+              disabled={
+                !token || locked || draft.playlist.length >= maxAudioTracks
+              }
               onClick={() => setOpen(true)}
             >
               <AppIcon name="add" />

@@ -1,3 +1,5 @@
+import { AppSyncMenu } from "./DownloadMenu";
+import { PlanSync } from "./offline/PlanSync";
 import { t as tr } from "./i18n";
 import { ConfirmationProvider } from "./Confirmation";
 import { LanguageBoundary } from "./i18n";
@@ -64,6 +66,7 @@ type RouteProps = {
 function App({ path, route, editor }: RouteProps) {
   const offline = useOfflineSession();
   const user = useCurrentUser();
+  const [planReady, setPlanReady] = useState<boolean>();
   const [readOnly, setReadOnly] = useState(false);
   useEffect(() => {
     if (offline) return;
@@ -97,10 +100,13 @@ function App({ path, route, editor }: RouteProps) {
     <>
       <header>
         <AppBrand app={plans ? "plans" : "songs"} />
-        <AccountToolbar beforeLeave={beforeLeave} />
+        <AccountToolbar beforeLeave={beforeLeave}>
+          <AppSyncMenu ready={plans ? planReady : undefined} />
+        </AccountToolbar>
       </header>
       {plans ? (
         <ServicePlanner
+          onCache={setPlanReady}
           route={route}
           readOnlyConnection={readOnly}
           canEdit={hasAppGrant(user, "plans")}
@@ -229,22 +235,27 @@ function Application() {
       <AuthGate pathname={path} workspacePathname={workspacePath}>
         <LanguageBoundary>
           {() => (
-            <ConfirmationProvider key={workspacePath.split("/")[1]}>
-              <SettingsSlotContext.Provider value={slot}>
-                <div className="global-settings-workspace" inert={settingsOpen}>
-                  <Root
-                    path={workspacePath}
-                    route={workspace}
-                    editor={editor}
-                  />
-                </div>
-              </SettingsSlotContext.Provider>
-              <GlobalSettings
-                route={route}
-                workspace={workspacePath.split("/")[1]}
-                setSlot={setSlot}
-              />
-            </ConfirmationProvider>
+            <PlanSync chartsOpen={workspacePath.startsWith("/charts")}>
+              <ConfirmationProvider key={workspacePath.split("/")[1]}>
+                <SettingsSlotContext.Provider value={slot}>
+                  <div
+                    className="global-settings-workspace"
+                    inert={settingsOpen}
+                  >
+                    <Root
+                      path={workspacePath}
+                      route={workspace}
+                      editor={editor}
+                    />
+                  </div>
+                </SettingsSlotContext.Provider>
+                <GlobalSettings
+                  route={route}
+                  workspace={workspacePath.split("/")[1]}
+                  setSlot={setSlot}
+                />
+              </ConfirmationProvider>
+            </PlanSync>
           )}
         </LanguageBoundary>
       </AuthGate>

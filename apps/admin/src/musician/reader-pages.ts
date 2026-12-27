@@ -3,6 +3,7 @@ import type { CachedPdf } from "../offline/store";
 import { layoutChart } from "./chord-chart";
 import { readerPage } from "./reader-page";
 export type ReaderSong = {
+  localPdfs?: { id: string; bytes: number }[];
   itemId: string;
   title: string;
   arrangementInfo: string;

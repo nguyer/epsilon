@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { AlbumArt } from "@church/music-model";
 import "./album-artwork.css";
 
@@ -12,12 +12,40 @@ export function AlbumArtwork({
   size?: "song" | "item" | "editor";
 }) {
   const [unavailable, setUnavailable] = useState<string[]>([]);
-  const images = covers
-    .map(
-      ({ arrangementId, version }) =>
-        "/api/arrangements/" + arrangementId + "/album-art/" + version,
+  const [local, setLocal] = useState<Record<string, string>>({});
+  const versions = covers
+    .map((c) => c.version)
+    .filter((v) => v.startsWith("upload:"))
+    .join(",");
+  useEffect(() => {
+    if (!versions) return;
+    let live = true;
+    const urls: Record<string, string> = {};
+    void Promise.all(
+      versions.split(",").map(async (version) => {
+        const [, id, size] = version.split(":");
+        const data = await (
+          await import("./offline/transfers")
+        ).localBytes(id, 0, Number(size), "");
+        if (live) urls[version] = URL.createObjectURL(data);
+      }),
     )
-    .filter((src) => !unavailable.includes(src));
+      .then(() => {
+        if (live) setLocal(urls);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      Object.values(urls).forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [versions]);
+  const images = covers
+    .map(({ arrangementId, version }) =>
+      version.startsWith("upload:")
+        ? local[version]
+        : "/api/arrangements/" + arrangementId + "/album-art/" + version,
+    )
+    .filter((src) => src && !unavailable.includes(src));
 
   if (!images.length && fallback) return fallback;
 

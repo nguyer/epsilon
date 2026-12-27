@@ -57,7 +57,16 @@ export type AudioBridge = {
   postMessage(message: AudioCommand): Promise<unknown>;
 };
 export type StorageCommand = {
-  action: "read" | "write" | "list" | "usage" | "remove";
+  action:
+    | "read"
+    | "write"
+    | "list"
+    | "usage"
+    | "available"
+    | "remove"
+    | "background"
+    | "finish"
+    | "network";
   store: string;
   key?: string;
   offset?: number;

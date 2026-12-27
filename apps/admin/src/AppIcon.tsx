@@ -1,3 +1,46 @@
+const checkCloud = "M7 19H6a5 5 0 0 1-.7-10 6.7 6.7 0 0 1 12.95-.6";
+const openCloud = "M9 19H6a5 5 0 0 1-.7-10 6.7 6.7 0 0 1 12.95-.6";
+const downloadMark = {
+  cloud: openCloud,
+  d: "M16.6 12.2v9.2m-4.5-4.6 4.5 4.6 4.5-4.6",
+  width: 2.45,
+};
+const cloudIcons: Record<
+  string,
+  {
+    cloud?: string;
+    d: string;
+    width: number;
+    animation?: string;
+    transform?: string;
+  }
+> = {
+  offline: {
+    d: "M3 3l18 18M6 18H5a4 4 0 0 1-.6-8M9 5a6 6 0 0 1 9 4 4.5 4.5 0 0 1 2.5 8",
+    width: 1.7,
+  },
+  queued: {
+    cloud:
+      "M10 19H6a5 5 0 0 1-.7-10 6.7 6.7 0 0 1 13.1.4 4.8 4.8 0 0 1 3.2 1.6",
+    d: "M22.9 17.4a5.5 5.5 0 1 1-11 0 5.5 5.5 0 1 1 11 0M17.4 14.6v2.8l2 1.2",
+    width: 1.45,
+  },
+  synced: { cloud: checkCloud, d: "M8.4 13.85l5.4 5.4 8.8-9.22", width: 2.8 },
+  attention: {
+    cloud: checkCloud,
+    d: "M15 12.2Q16 10.7 17 12.2l5.7 8.5q.8 1.5-1 1.5H10.3q-1.8 0-1-1.5Z",
+    width: 1.65,
+  },
+  syncing: {
+    cloud: openCloud,
+    d: "M21.4 14.8a4.7 4.7 0 0 0-8.7-.1m-.2-3v3.4h3.4 M12.6 18.4a4.7 4.7 0 0 0 8.7.1m.2 3v-3.4h-3.4",
+    width: 1.65,
+    animation: "sync-spin",
+    transform: "translate(17 16.6) scale(.89) translate(-17 -16.6)",
+  },
+  available: downloadMark,
+  downloading: { ...downloadMark, animation: "download-arrow" },
+};
 const paths: Record<string, string> = {
   switchAccounts: "M3 7h17l-4-4m4 4-4 4M21 17H4l4-4m-4 4 4 4",
   help: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9.5 9a2.5 2.5 0 1 1 4.1 1.92C12.5 11.8 12 12.1 12 13.5M12 17h.01",
@@ -72,6 +115,7 @@ const paths: Record<string, string> = {
   user: "M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0M4 21v-2a8 8 0 0 1 16 0v2",
 };
 export function AppIcon({ name }: { name: string }) {
+  const icon = Object.hasOwn(cloudIcons, name) ? cloudIcons[name] : undefined;
   const previous =
     name === "stopPrevious"
       ? "stop"
@@ -99,20 +143,28 @@ export function AppIcon({ name }: { name: string }) {
           <path d="M9 12v8M15 12v8" />
           <path d="M7.5 4h3v8h-3zM13.5 4h3v8h-3z" fill="currentColor" />
         </g>
-      ) : name === "downloaded" ? (
+      ) : icon ? (
         <>
-          <path
-            strokeLinecap="square"
-            strokeLinejoin="miter"
-            strokeWidth="2.8"
-            d="M6.5 10l4 4 7-8"
-          />
-          <path d="M4 16v5h16v-5" />
-        </>
-      ) : name === "downloading" ? (
-        <>
-          <path className="download-arrow" d="M12 3v12m-5-5 5 5 5-5" />
-          <path d="M4 16v5h16v-5" />
+          {icon.cloud && <path d={icon.cloud} />}
+          <g className={icon.animation}>
+            <path
+              d={icon.d}
+              strokeWidth={icon.width}
+              transform={icon.transform}
+            />
+          </g>
+          {name === "attention" && (
+            <>
+              <path d="M16 14.9v2.6" strokeWidth="1.8" />
+              <circle
+                cx="16"
+                cy="20"
+                r=".9"
+                fill="currentColor"
+                stroke="none"
+              />
+            </>
+          )}
         </>
       ) : name === "more" ? (
         <g fill="currentColor" stroke="none">

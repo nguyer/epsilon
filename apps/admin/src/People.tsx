@@ -1,3 +1,6 @@
+import { useOfflineSession } from "./auth";
+import { peopleRequest, rememberCatalog } from "./offline/catalog";
+import { AppSyncMenu } from "./DownloadMenu";
 import { useConfirmation } from "./Confirmation";
 import { t as tr } from "./i18n";
 import { UserAvatar } from "./UserAvatar";
@@ -40,13 +43,13 @@ type User = {
 type Group = { id: string; name: string };
 type Role = Group & { groupId: string };
 type Membership = { groupId: string; userId: string; roleIds: string[] };
-type Data = {
+export type Data = {
   users: User[];
   groups: Group[];
   roles: Role[];
   members: Membership[];
 };
-async function request(path: string, method = "GET", body?: unknown) {
+async function onlineRequest(path: string, method = "GET", body?: unknown) {
   const res = await fetch("/api/people" + path, {
     method,
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
@@ -88,7 +91,8 @@ export function People({
   const tab = params.get("tab") === "groups" ? "groups" : "users";
   const selected = params.get("user");
   const selectedGroup = params.get("group");
-  const creating = params.get("new") === "1";
+  const offline = useOfflineSession();
+  const creating = params.get("new") === "1" && (!offline || tab === "groups");
   const current = useCurrentUser(),
     [data, setData] = useState<Data | null>(null),
     [draft, setDraft] = useState<User | null>(null),
@@ -137,7 +141,7 @@ export function People({
   const showingDetail =
     creating || Boolean(tab === "users" ? selected : selectedGroup);
   const protectedAccount =
-    current?.userType !== "Admin" && draft?.userType === "Admin";
+    offline || (current?.userType !== "Admin" && draft?.userType === "Admin");
   const canManagePeople = canAccess(current, "people");
   const actorId = current?.id;
   const savedUser = data?.users.find(({ id }) => id === selected);
@@ -189,12 +193,19 @@ export function People({
     return () => window.removeEventListener("beforeunload", unload);
   }, [dirty]);
 
+  async function request(path: string, method = "GET", body?: unknown) {
+    if (offline) return peopleRequest(current!.id, path, method, body);
+    const result = await onlineRequest(path, method, body);
+    if (!path && current)
+      return rememberCatalog(current.id, "people", result).catch(() => result);
+    return result;
+  }
   async function load() {
     setData(await request(""));
   }
   useEffect(() => {
     if (canManagePeople) void load().catch((e) => setError(e.message));
-  }, [canManagePeople, actorId]);
+  }, [canManagePeople, actorId, offline]);
   useEffect(() => {
     if (route === location.pathname + location.search) writeRoute(route);
   }, [route]);
@@ -261,7 +272,9 @@ export function People({
     <div className="people-shell">
       <header>
         <AppBrand app="people" />
-        <AccountToolbar beforeLeave={beforeLeave} />
+        <AccountToolbar beforeLeave={beforeLeave}>
+          <AppSyncMenu />
+        </AccountToolbar>
       </header>
       <main className="people-page">
         {!canManagePeople ? (
@@ -304,7 +317,9 @@ export function People({
                     busy={busy}
                     add={
                       tab === "users"
-                        ? { label: tr("Add user"), href: "/people?new=1" }
+                        ? offline
+                          ? undefined
+                          : { label: tr("Add user"), href: "/people?new=1" }
                         : {
                             label: tr("Add group"),
                             href: groupsRoute + "&new=1",
@@ -473,23 +488,25 @@ export function People({
                             <AppIcon name="save" />
                             {tr("Save")}
                           </button>
-                          {current?.userType === "Admin" && draft.id && (
-                            <ActionPopover
-                              icon="more"
-                              label={tr("User options")}
-                              className="people-user-more"
-                              disabled={busy}
-                              actions={[
-                                {
-                                  id: "delete",
-                                  label: tr("Delete"),
-                                  icon: "trash",
-                                  disabled: draft.id === current.id,
-                                  choose: () => void deleteUser(draft),
-                                },
-                              ]}
-                            />
-                          )}
+                          {!offline &&
+                            current?.userType === "Admin" &&
+                            draft.id && (
+                              <ActionPopover
+                                icon="more"
+                                label={tr("User options")}
+                                className="people-user-more"
+                                disabled={busy}
+                                actions={[
+                                  {
+                                    id: "delete",
+                                    label: tr("Delete"),
+                                    icon: "trash",
+                                    disabled: draft.id === current.id,
+                                    choose: () => void deleteUser(draft),
+                                  },
+                                ]}
+                              />
+                            )}
                         </div>
                       </div>
                       <fieldset disabled={busy}>
@@ -764,6 +781,8 @@ export function People({
                   </form>
                 ) : data.groups.some((g) => g.id === selectedGroup) ? (
                   <GroupEditor
+                    request={request}
+                    offline={offline}
                     key={selectedGroup}
                     group={data.groups.find((g) => g.id === selectedGroup)!}
                     roles={data.roles.filter(
@@ -891,11 +910,15 @@ function PeopleSwitchRow({
 }
 
 function GroupEditor({
+  request,
+  offline,
   group,
   roles,
   busy,
   save,
 }: {
+  request: typeof onlineRequest;
+  offline: boolean;
   group: Group;
   roles: Role[];
   busy: boolean;
@@ -994,7 +1017,7 @@ function GroupEditor({
             <button
               type="button"
               className="secondary people-role-button"
-              disabled={busy}
+              disabled={busy || offline}
               title={tr("Remove {v0}", { v0: r.name })}
               aria-label={tr("Remove {v0}", { v0: r.name })}
               onClick={async () => {
@@ -1038,7 +1061,7 @@ function GroupEditor({
       </form>
       <button
         className="secondary"
-        disabled={busy}
+        disabled={busy || offline}
         onClick={async () => {
           if (
             await confirmAction(

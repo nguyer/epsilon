@@ -1,3 +1,6 @@
+import { useOfflineSession, useCurrentUser } from "./auth";
+import { mediaRequest, refreshCatalog } from "./offline/catalog";
+import { AppSyncMenu } from "./DownloadMenu";
 import { ServerStorage } from "./ServerStorage";
 import {
   useEffect,
@@ -16,7 +19,7 @@ import {
   pointerWithin,
 } from "@dnd-kit/core";
 import { t as tr } from "./i18n";
-import { api } from "./api";
+import { api as onlineApi } from "./api";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Sidebar, useSidebar } from "./Sidebar";
 import { Modal, ModalPresence } from "./slides/Modal";
@@ -62,6 +65,11 @@ function mediaLocationFromURL(): MediaLocation {
 
 export function MediaLibrary() {
   const sidebar = useSidebar();
+  const offline = useOfflineSession(),
+    user = useCurrentUser()!.id;
+  const api: typeof onlineApi = offline
+    ? (path, method, body) => mediaRequest(user, path, method, body)
+    : onlineApi;
   const [request, setRequest] = useState<ListingRequest>(mediaLocationFromURL),
     [{ folder, view }, setLocation] = useState<MediaLocation>(request),
     [listing, setListing] = useState<Listing>({
@@ -107,12 +115,23 @@ export function MediaLibrary() {
         ];
   const selection = visible.filter((item) => selected.has(mediaKey(item))),
     keys = visible.map(mediaKey);
+  useEffect(() => {
+    if (offline) return;
+    const controller = new AbortController();
+    void refreshCatalog(user, "media", controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [offline, user, revision]);
   useLayoutEffect(() => {
     fileRows.current?.parentElement?.scrollTo(0, 0);
   }, [folder, view]);
   useEffect(() => {
     const controller = new AbortController();
     const { folder: nextFolder, view: nextView, mode } = request;
+
+    if (offline && nextView === "trash") {
+      navigate(null);
+      return;
+    }
     const changingLocation = request !== committedRequest.current;
     setLoading(true);
     void Promise.all([
@@ -174,7 +193,7 @@ export function MediaLibrary() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [request, revision]);
+  }, [request, revision, offline, user]);
   function navigate(next: string | null, tab: MediaLocation["view"] = "files") {
     setError("");
     setLoading(true);
@@ -429,7 +448,7 @@ export function MediaLibrary() {
       .filter((f) => f.parentId === null)
       .map((f) => ({ id: f.id, label: f.name, icon: "folder" }))
       .sort((a, b) => a.label.localeCompare(b.label)),
-    { id: "trash", label: tr("Trash"), icon: "trash" },
+    ...(offline ? [] : [{ id: "trash", label: tr("Trash"), icon: "trash" }]),
   ];
   return (
     <DndContext
@@ -469,7 +488,9 @@ export function MediaLibrary() {
       >
         <header>
           <AppBrand app="media" />
-          <AccountToolbar />
+          <AccountToolbar>
+            <AppSyncMenu />
+          </AccountToolbar>
         </header>
         <div className="generic-workspace media-workspace">
           <Sidebar>
@@ -519,7 +540,7 @@ export function MediaLibrary() {
                   );
                 })}
               </div>
-              <ServerStorage compact revision={revision} />
+              {!offline && <ServerStorage compact revision={revision} />}
             </aside>
           </Sidebar>
           <main className="media-main">
@@ -599,11 +620,12 @@ export function MediaLibrary() {
                       {iconButton(tr("Move selected items"), "move", () =>
                         open("move", selection),
                       )}
-                      {iconButton(
-                        tr("Move selected items to trash"),
-                        "trash",
-                        () => open("trash", selection),
-                      )}
+                      {!offline &&
+                        iconButton(
+                          tr("Move selected items to trash"),
+                          "trash",
+                          () => open("trash", selection),
+                        )}
                     </>
                   ) : (
                     <>
@@ -780,7 +802,7 @@ export function MediaLibrary() {
                             name={item.name}
                             disabled={disabled}
                             actions={[
-                              ...(asset
+                              ...(asset && !offline
                                 ? [
                                     {
                                       id: "download",
@@ -810,6 +832,7 @@ export function MediaLibrary() {
                               },
                               {
                                 id: "trash",
+                                disabled: offline,
                                 label: tr("Move to trash"),
                                 title: tr("Move {v0} to trash", {
                                   v0: item.name,

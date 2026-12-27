@@ -540,6 +540,22 @@ function sectionLabel(argument: string | undefined) {
     .trim();
 }
 
+export function projectionSource(
+  chart: string | null | undefined,
+  lines: LyricLine[],
+) {
+  return (
+    (lines.some(
+      (line) =>
+        !line.text ||
+        /^(?:verso|estrofa|coro|pre[- ]?coro|puente|interludio|refrain|refrán|estribillo|instrumental|final)(?:\s|$)/iu.test(
+          line.section,
+        ),
+    )
+      ? "projection-v2\n"
+      : "") + (chart ?? "")
+  );
+}
 export function lyricLines(chart: string): {
   lines: LyricLine[];
   sectionHeaders: Record<number, string>;

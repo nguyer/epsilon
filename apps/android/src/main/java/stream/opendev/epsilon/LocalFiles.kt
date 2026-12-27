@@ -41,6 +41,7 @@ class LocalFiles(context: Context, account: Account) {
         check(dir.isDirectory || dir.mkdirs())
         val action = body.getString("action")
         if (action == "list") return org.json.JSONArray(dir.list()!!.filter { name.matches(it) })
+        if (action == "available") return dir.usableSpace
         if (action == "usage") return dir.listFiles()!!.sumOf { it.length() }
         val key = body.getString("key")
         require(name.matches(key))

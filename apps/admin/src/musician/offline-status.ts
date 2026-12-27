@@ -7,14 +7,16 @@ export function serviceAudioSaved(
 ) {
   return (
     resources.length > 0 &&
-    resources.every((resource) =>
-      files.some(
-        (file) =>
-          file.id === resource.id &&
-          file.bytes === resource.bytes &&
-          file.savedBytes === resource.bytes &&
-          file.savedBlocks === audioBlockCount(resource.bytes),
-      ),
+    resources.every(
+      (resource) =>
+        resource.local ||
+        files.some(
+          (file) =>
+            file.id === resource.id &&
+            file.bytes === resource.bytes &&
+            file.savedBytes === resource.bytes &&
+            file.savedBlocks === audioBlockCount(resource.bytes),
+        ),
     )
   );
 }

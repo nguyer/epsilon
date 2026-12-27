@@ -1,3 +1,4 @@
+import { checksum } from "../offline/integrity";
 import { t as tr } from "../i18n";
 import type { AudioGroup } from "./groups";
 export type SavedAudio = {
@@ -11,6 +12,7 @@ export type SavedAudio = {
   savedBlocks: number;
   savedBytes: number;
   downloaded?: boolean;
+  automaticAt?: number;
 };
 type Block = { key: string; file: string; data: ArrayBuffer };
 export interface AudioStore {
@@ -18,10 +20,14 @@ export interface AudioStore {
   put(block: Block, file: SavedAudio): Promise<boolean>;
   blockKeys(file: string): Promise<Set<string>>;
   putBatch(batch: Block[], file: SavedAudio): Promise<boolean>;
-  markDownloaded(key: string): Promise<boolean>;
+  markDownloaded(key: string, automatic?: boolean): Promise<boolean>;
   rememberGroups?(user: string, groups: Map<string, AudioGroup>): Promise<void>;
   files(user: string): Promise<SavedAudio[]>;
-  clear(user: string, resourceIds?: readonly string[]): Promise<void>;
+  clear(
+    user: string,
+    resourceIds?: readonly string[],
+    olderThan?: number,
+  ): Promise<void>;
 }
 export class DeviceAudioStore implements AudioStore {
   private opening: Promise<IDBDatabase> | null = null;
@@ -82,7 +88,12 @@ export class DeviceAudioStore implements AudioStore {
         let result: ArrayBuffer | null = null;
         request.onsuccess = () => {
           const data = request.result?.data;
-          if (data instanceof ArrayBuffer) result = data;
+          if (
+            data instanceof ArrayBuffer &&
+            (request.result.checksum === undefined ||
+              request.result.checksum === checksum(data))
+          )
+            result = data;
         };
         tx.oncomplete = () => resolve(result);
         tx.onabort = tx.onerror = () => reject(tx.error);
@@ -124,22 +135,24 @@ export class DeviceAudioStore implements AudioStore {
           let savedBytes = previous?.savedBytes ?? 0;
           let remaining = batch.length;
           for (const block of batch) {
+            const verified = { ...block, checksum: checksum(block.data) };
             const old = blocks.getKey(block.key);
             old.onsuccess = () => {
               if (old.result === undefined) {
                 savedBlocks++;
                 savedBytes += block.data.byteLength;
-                blocks.put(block);
+                blocks.put(verified);
               } else if (replace) {
-                blocks.put(block);
+                blocks.put(verified);
               }
               if (--remaining === 0)
                 files.put({
                   ...file,
+                  automaticAt: previous?.automaticAt,
                   group: file.group ?? previous?.group,
                   downloaded: previous ? previous.downloaded : false,
-                  savedBlocks,
-                  savedBytes,
+                  savedBlocks: Math.min(file.blocks, savedBlocks),
+                  savedBytes: Math.min(file.bytes, savedBytes),
                 });
             };
           }
@@ -151,7 +164,7 @@ export class DeviceAudioStore implements AudioStore {
       return false;
     }
   }
-  async markDownloaded(key: string) {
+  async markDownloaded(key: string, automatic = false) {
     try {
       const db = await this.open();
       return await new Promise<boolean>((resolve, reject) => {
@@ -168,7 +181,16 @@ export class DeviceAudioStore implements AudioStore {
           )
             return;
           complete = true;
-          if (!file.downloaded) files.put({ ...file, downloaded: true });
+          if (
+            !automatic ||
+            file.downloaded === false ||
+            file.automaticAt !== undefined
+          )
+            files.put({
+              ...file,
+              downloaded: true,
+              automaticAt: automatic ? Date.now() : undefined,
+            });
         };
         tx.oncomplete = () => resolve(complete);
         tx.onabort = tx.onerror = () => reject(tx.error);
@@ -212,7 +234,11 @@ export class DeviceAudioStore implements AudioStore {
       return [];
     }
   }
-  async clear(user: string, resourceIds?: readonly string[]) {
+  async clear(
+    user: string,
+    resourceIds?: readonly string[],
+    olderThan?: number,
+  ) {
     const db = await this.open();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(["blocks", "files"], "readwrite"),
@@ -223,8 +249,9 @@ export class DeviceAudioStore implements AudioStore {
         const row = cursor.result;
         if (!row) return;
         if (
-          resourceIds &&
-          !resourceIds.includes((row.value as SavedAudio).id)
+          (olderThan !== undefined &&
+            ((row.value as SavedAudio).automaticAt ?? Infinity) >= olderThan) ||
+          (resourceIds && !resourceIds.includes((row.value as SavedAudio).id))
         ) {
           row.continue();
           return;

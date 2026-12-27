@@ -115,9 +115,13 @@ export function usePadRevision() {
   }, []);
   return revision;
 }
-export function savedPadResources(user: string, targets: PadTarget[]) {
+export function savedPadResources(
+  user: string,
+  targets: PadTarget[],
+  app: "charts" | "slides" = "slides",
+) {
   const key = "epsilon.charts.pads." + user;
-  const settings = readSettings("epsilon.slides.pads." + user);
+  const settings = readSettings("epsilon." + app + ".pads." + user);
   return audioOptions(user).pad
     ? padResources(readCatalog(key + ".catalog"), settings.choices, targets)
     : [];

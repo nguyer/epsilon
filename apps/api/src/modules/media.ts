@@ -172,6 +172,34 @@ export async function mediaLibrary(
     reply.header("Cache-Control", "no-store");
     return getMediaUploadSettings(db);
   });
+  app.get("/api/media/catalog", async (req) => {
+    await operator(req);
+    const [folders, assets, limits] = await Promise.all([
+      db
+        .select({
+          id: mediaFolders.id,
+          name: mediaFolders.name,
+          parentId: mediaFolders.parentId,
+        })
+        .from(mediaFolders)
+        .where(isNull(mediaFolders.deletedAt))
+        .orderBy(asc(mediaFolders.name)),
+      db
+        .select({
+          id: mediaAssets.id,
+          name: mediaAssets.name,
+          folderId: mediaAssets.folderId,
+          kind: mediaAssets.kind,
+          mime: mediaAssets.mime,
+          bytes: mediaAssets.bytes,
+        })
+        .from(mediaAssets)
+        .where(isNull(mediaAssets.deletedAt))
+        .orderBy(asc(mediaAssets.name)),
+      getMediaUploadSettings(db),
+    ]);
+    return { folders, assets, ...limits };
+  });
   app.get("/api/media", async (req) => {
     await operator(req);
     const query = folderQuery.parse(req.query);
@@ -228,6 +256,7 @@ export async function mediaLibrary(
     await operator(req);
     const data = z
       .object({
+        id: z.uuidv4().optional(),
         parentId: uuid.nullable().default(null),
         name: z
           .string()
@@ -275,8 +304,8 @@ export async function mediaLibrary(
   });
   app.post("/api/media/assets", async (req, reply) => {
     await operator(req);
-    const { folderId } = z
-      .object({ folderId: uuid.optional() })
+    const { folderId, id } = z
+      .object({ folderId: uuid.optional(), id: z.uuidv4().optional() })
       .strict()
       .parse(req.query);
     await folder(folderId);
@@ -289,7 +318,9 @@ export async function mediaLibrary(
     });
     if (!file)
       throw fail(400, "Choose an image, video, PDF or audio file to upload.");
-    return reply.code(201).send(await saveUpload(file, folderId, limit, false));
+    return reply
+      .code(201)
+      .send(await saveUpload(file, folderId, limit, false, id));
   });
   async function saveUpload(
     file: {
@@ -300,8 +331,10 @@ export async function mediaLibrary(
     folderId: string | undefined,
     limit: number,
     visualOnly: boolean,
+    requestedId?: string,
   ) {
-    const id = randomUUID();
+    const id = requestedId ?? randomUUID();
+    let wrote = false;
     const temporary = await temporaryMediaFile();
     const path = temporary.path;
     let bytes = 0,
@@ -355,7 +388,13 @@ export async function mediaLibrary(
           .at(-1)
           ?.replace(/[\x00-\x1f]/g, "")
           .slice(0, 200) || "Untitled media";
-      await storage.putFile(`projection/${id}`, path, type.mime);
+      // Reserve client-generated IDs before writing. A replay must never
+      // overwrite or delete an existing object's bytes.
+      const upload = async () => {
+        wrote = true;
+        await storage.putFile(`projection/${id}`, path, type!.mime);
+      };
+      if (!requestedId) await upload();
       const asset = await db.transaction(async (tx) => {
         await enforceStorageQuota(tx, bytes);
         await tx.execute(sql`select pg_advisory_xact_lock(9273421)`);
@@ -377,7 +416,10 @@ export async function mediaLibrary(
         const [created] = await tx
           .insert(mediaAssets)
           .values({ id, folderId: folderId ?? null, name, bytes, ...type! })
+          .onConflictDoNothing()
           .returning();
+        if (!created) throw fail(409, "Media already exists.");
+        if (requestedId) await upload();
         return created;
       });
       if (asset.kind === "video") {
@@ -392,7 +434,7 @@ export async function mediaLibrary(
       }
       return asset;
     } catch (e) {
-      await storage.delete(`projection/${id}`).catch(() => {});
+      if (wrote) await storage.delete(`projection/${id}`).catch(() => {});
       throw e;
     } finally {
       await temporary.release();

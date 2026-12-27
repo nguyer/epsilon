@@ -109,6 +109,7 @@ type Props = {
     overrides: OutputThemeOverrides,
     revision: number,
   ) => Promise<RecordState>;
+  cachedMedia?: import("@church/slides-model").SlideMedia[];
   mediaToken: string;
   item: DeckItem;
   removed: boolean;
@@ -135,6 +136,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
   function SlideEditor(
     {
       item,
+      cachedMedia,
       mediaToken,
       themeMode = false,
       themeCatalog,
@@ -1681,6 +1683,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             type="button"
             className="menu-item"
             role="menuitem"
+            disabled={!!cachedMedia}
             onClick={() => {
               setAddMenu(false);
               setScripturePicker(true);
@@ -1708,6 +1711,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         <ModalPresence>
           {mediaPicker === "slide" && (
             <MediaPicker
+              cachedMedia={cachedMedia}
               multiple
               maxSelection={maxCustomSlides - frame.document.slides.length}
               token={mediaToken}
@@ -1722,6 +1726,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         <ModalPresence>
           {mediaPicker === "background" && (
             <MediaPicker
+              cachedMedia={cachedMedia}
               token={mediaToken}
               close={() => setMediaPicker(null)}
               choose={(media) => {
@@ -1737,6 +1742,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         <ModalPresence>
           {mediaPicker === "watermark" && (
             <MediaPicker
+              cachedMedia={cachedMedia}
               kind="image"
               token={mediaToken}
               close={() => setMediaPicker(null)}
@@ -1759,7 +1765,9 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           <h2>{base.title}</h2>
           <span role="status" className={`autosave-status ${saveStatus.state}`}>
             {saveStatus.state === "saved"
-              ? tr("Saved")
+              ? cachedMedia
+                ? tr("Saved on this device")
+                : tr("Saved")
               : saveStatus.state === "pending"
                 ? tr("Changes pending")
                 : saveStatus.state === "saving"

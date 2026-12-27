@@ -12,7 +12,8 @@ export function AccountMenu({
   beforeLeave?: () => Promise<boolean>;
 }) {
   const language = useLanguage();
-  const settings = appLinkProps("/settings", useOfflineSession());
+  const offline = useOfflineSession();
+  const settings = appLinkProps("/settings", offline);
   const user = useCurrentUser(),
     id = useId();
   const { open, close, hostProps, triggerProps } = useToolbarPopout({
@@ -55,8 +56,8 @@ export function AccountMenu({
         title={tr("Signed in as {v0}", { v0: user?.name ?? "user" })}
         aria-controls={id}
       >
-        {user?.photoVersion ? (
-          <UserAvatar user={user} own />
+        {user?.photoVersion && (!offline || user.photoThumbnail) ? (
+          <UserAvatar user={user} own thumbnail={user.photoThumbnail} />
         ) : (
           <AppIcon name="user" />
         )}

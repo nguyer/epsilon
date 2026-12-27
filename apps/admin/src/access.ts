@@ -7,6 +7,7 @@ export type CurrentUser = {
   firstName?: string;
   lastName?: string;
   photoVersion?: string | null;
+  photoThumbnail?: string;
   userType: "User" | "Admin";
   appAccess: string[];
 };

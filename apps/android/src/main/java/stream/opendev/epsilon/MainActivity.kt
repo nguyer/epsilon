@@ -35,6 +35,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        OfflineSyncJob.foreground(this)
         window.setDecorFitsSystemWindows(false)
         findViewById<FrameLayout>(android.R.id.content).setOnApplyWindowInsetsListener { view, insets ->
             val edges: Insets = insets.getInsets(WindowInsets.Type.systemBars() or
@@ -121,6 +122,11 @@ class MainActivity : Activity() {
             WebViewCompat.addWebMessageListener(page, "epsilonStorageV1", setOf(origin)) { view, message, source, main, reply ->
                 if (!main || view !== web || serverOrigin(source.toString()) != origin) return@addWebMessageListener
                 val body = runCatching { JSONObject(message.data!!) }.getOrNull() ?: return@addWebMessageListener
+                if (body.optString("action") == "network") {
+                    reply.postMessage(JSONObject().put("reply", body.optString("id"))
+                        .put("value", if (OfflineSyncJob.wifi(this)) "wifi" else "other").toString())
+                    return@addWebMessageListener
+                }
                 files.execute(body) { result ->
                     runOnUiThread { if (view === web) reply.postMessage(result.toString()) }
                 }
@@ -254,6 +260,16 @@ class MainActivity : Activity() {
             page.canGoBack() -> page.goBack()
             else -> moveTaskToBack(true)
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        OfflineSyncJob.foreground(this)
+    }
+
+    override fun onStop() {
+        OfflineSyncJob.background()
+        super.onStop()
     }
 
     override fun onResume() {

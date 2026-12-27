@@ -1,3 +1,21 @@
+import { rememberCatalog, readCatalog } from "./offline/catalog";
+import { reportOffline } from "./offline/account";
+import { useCurrentUser, useOfflineSession } from "./auth";
+import {
+  refreshPlan,
+  plannerCatalog,
+  planningSongs,
+  planEvents,
+  createPlan,
+  prepareCreation,
+  draftsForPlanner,
+  isNewPlan,
+  cachedPlan,
+  cacheLibrary,
+  planLibrary,
+  editPlan,
+  rememberPlan,
+} from "./offline/plans";
 import { TemplateScheduling } from "./TemplateScheduling";
 import { AlbumArtwork } from "./AlbumArtwork";
 import { useConfirmation } from "./Confirmation";
@@ -71,7 +89,7 @@ function timeAt(start: string, elapsed: number) {
 }
 const itemName = (item: ServiceItem) =>
   item.title || item.songTitle || tr("Song");
-const serviceCatalogPath = "/services?archived=all&templates=include";
+
 const emptyTypeCatalog: ServiceTypeCatalog = { types: [], themes: [] };
 const servicePath = (service: ServicePlan) =>
   "/plans/services/" +
@@ -81,16 +99,20 @@ const servicePath = (service: ServicePlan) =>
 type ServiceSortKey = "name" | "date" | "time" | "type" | "location" | "status";
 
 export function ServicePlanner({
+  onCache,
   readOnlyConnection,
   canEdit,
   openSong,
   route,
 }: {
+  onCache?: (ready: boolean | undefined) => void;
   readOnlyConnection: boolean;
   canEdit: boolean;
   route: string;
   openSong?: (songId: string, arrangementId: string | null) => void;
 }) {
+  const user = useCurrentUser()!.id;
+  const offline = useOfflineSession();
   const readOnly = readOnlyConnection || !canEdit;
   const confirmAction = useConfirmation();
   const url = new URL(route, location.origin);
@@ -108,6 +130,7 @@ export function ServicePlanner({
     [songs, setSongs] = useState<Song[]>([]),
     [loadedPlan, setPlan] = useState<ServiceDetail | null>(null);
   const plan = loadedPlan?.id === serviceId ? loadedPlan : null;
+  const localPlan = offline || !!(plan && isNewPlan(plan));
   const viewTemplates = plan ? !!plan.isTemplate : tab === "templates";
   const listRoute = viewTemplates ? "/plans?tab=templates" : "/plans";
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -123,7 +146,14 @@ export function ServicePlanner({
   );
   const types = (typeCatalog ?? emptyTypeCatalog).types;
   async function loadTypes() {
-    setTypeCatalog(await api<ServiceTypeCatalog>("/service-types"));
+    const catalog = offline
+      ? await readCatalog(user, "types")
+      : await api<ServiceTypeCatalog>("/service-types");
+    if (catalog) {
+      setTypeCatalog(catalog);
+      if (!offline)
+        void rememberCatalog(user, "types", catalog).catch(() => {});
+    }
   }
   const typeFilter = useServiceTypeFilter("plans", types);
   const [busy, setBusy] = useState(false),
@@ -156,22 +186,76 @@ export function ServicePlanner({
   }
   useEffect(() => {
     alive.current = true;
+    let cancelled = false;
+    const preparation = new AbortController();
     void run(async () => {
-      const [services, library] = await Promise.all([
-        api<ServicePlan[]>(serviceCatalogPath),
-        canEdit ? api<Song[]>("/songs") : Promise.resolve([]),
-        loadTypes(),
-      ]);
-      if (alive.current) {
-        setPlans(services);
+      if (offline) {
+        const [data, cachedTypes] = await Promise.all([
+          planLibrary(user),
+          readCatalog(user, "types"),
+        ]);
+        if (cancelled) return;
+        setPlans(canEdit ? [...data.plans, ...data.templates] : data.plans);
+        setSongs(canEdit ? (data.songs ?? []) : []);
+        setTypeCatalog(cachedTypes ?? { types: data.types ?? [], themes: [] });
+        setCatalogReady(true);
+        return;
+      }
+      const [services, library, catalog] = await Promise.all([
+        plannerCatalog(user, preparation.signal),
+        canEdit ? planningSongs(user, preparation.signal) : Promise.resolve([]),
+        api<ServiceTypeCatalog>("/service-types"),
+      ]).catch((error) => {
+        if (error instanceof TypeError && !cancelled) reportOffline();
+        throw error;
+      });
+      if (!cancelled && alive.current) {
+        setTypeCatalog(catalog);
+        if (canEdit)
+          void rememberCatalog(user, "types", catalog).catch(() => {});
+        void cacheLibrary(user, { songs: library, types: catalog.types }).catch(
+          () => {},
+        );
+        if (canEdit)
+          void prepareCreation(user, services, preparation.signal).catch(
+            () => {},
+          );
+        const drafts = canEdit
+          ? await draftsForPlanner(user).catch(() => [])
+          : [];
+        if (cancelled) return;
+        setPlans([
+          ...services.filter((s) => !drafts.some((d) => d.id === s.id)),
+          ...drafts,
+        ]);
         setSongs(library);
         setCatalogReady(true);
       }
     });
     return () => {
+      cancelled = true;
+      preparation.abort();
       alive.current = false;
     };
-  }, [canEdit]);
+  }, [canEdit, offline, user]);
+  useEffect(() => {
+    const sync = (event: Event) => {
+      const next = (event as CustomEvent<ServiceDetail>).detail;
+      if (next.id === serviceId) accept(next);
+      else setPlans((old) => [...old.filter((p) => p.id !== next.id), next]);
+    };
+    const discard = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      setPlans((old) => old.filter((p) => p.id !== id));
+      if (serviceId === id) openAppRoute("/plans", "replace");
+    };
+    planEvents.addEventListener("discard", discard);
+    planEvents.addEventListener("sync", sync);
+    return () => {
+      planEvents.removeEventListener("sync", sync);
+      planEvents.removeEventListener("discard", discard);
+    };
+  }, [serviceId]);
   useEffect(() => {
     if (route === location.pathname + location.search) writeRoute(route);
   }, [route]);
@@ -188,28 +272,67 @@ export function ServicePlanner({
     const controller = new AbortController();
     const { signal } = controller;
     setLoadingPlan(true);
-    void api<ServiceDetail>("/services/" + serviceId, "GET", undefined, signal)
+    void (
+      offline
+        ? cachedPlan(user, serviceId)
+        : (async () =>
+            (canEdit
+              ? (await draftsForPlanner(user).catch(() => [])).find(
+                  (p) => p.id === serviceId && isNewPlan(p),
+                )
+              : undefined) ?? refreshPlan(user, serviceId, signal))()
+    )
       .then((service) => {
         if (signal.aborted) return;
+        if (!service)
+          throw new Error(
+            tr(
+              "This service is not cached on this device. Connect to open it.",
+            ),
+          );
         if (service.archivedAt) setIncludeArchived(true);
         accept(service);
       })
       .catch((error: Error) => {
+        if (!signal.aborted && !offline && error instanceof TypeError)
+          reportOffline();
         if (!signal.aborted) setError(error.message);
       })
       .finally(() => {
         if (!signal.aborted) setLoadingPlan(false);
       });
     return () => controller.abort();
-  }, [serviceId, tab, creating]);
+  }, [serviceId, tab, creating, offline, user, canEdit]);
+  const cacheRequest = useRef(0);
+  useEffect(() => {
+    onCache?.(undefined);
+    return () => {
+      cacheRequest.current++;
+    };
+  }, [serviceId, onCache]);
   function accept(next: ServiceDetail) {
     if (!alive.current) return;
+    const request = ++cacheRequest.current;
+    if (next.isTemplate) onCache?.(undefined);
+    else if (offline || isNewPlan(next)) onCache?.(true);
+    else
+      void rememberPlan(user, next)
+        .then(() => {
+          if (request === cacheRequest.current) onCache?.(true);
+        })
+        .catch(() => {
+          if (request === cacheRequest.current) onCache?.(false);
+        });
     setPlan(next);
     setPlans((current) => [...current.filter((p) => p.id !== next.id), next]);
   }
   async function change(path: string, method: string, body: unknown) {
     return run(async () =>
-      accept(await api<ServiceDetail>(path, method, body)),
+      accept(
+        localPlan
+          ? await editPlan(user, serviceId!, path, method, body)
+          : await api<ServiceDetail>(path, method, body),
+      ),
     );
   }
   const visible = plans.filter(
@@ -352,6 +475,11 @@ export function ServicePlanner({
       {(busy || loadingPlan) && (
         <p className="planner-inline-status" role="status">
           {tr("Saving or loading service…")}
+        </p>
+      )}
+      {offline && (
+        <p className="device-banner">
+          {tr("Offline · Changes are saved on this device.")}
         </p>
       )}
       {readOnly && (
@@ -538,11 +666,9 @@ export function ServicePlanner({
                   busy={busy}
                   save={(data) =>
                     run(async () => {
-                      const service = await api<ServiceDetail>(
-                        "/services",
-                        "POST",
-                        data,
-                      );
+                      const service = offline
+                        ? await createPlan(user, data)
+                        : await api<ServiceDetail>("/services", "POST", data);
                       accept(service);
                       openAppRoute(servicePath(service), "replace");
                     })
@@ -574,24 +700,26 @@ export function ServicePlanner({
                       })
                     }
                   />
-                  <ServiceTools
-                    plan={plan}
-                    readOnly={readOnly}
-                    busy={busy}
-                    act={run}
-                    error={error}
-                    createFromTemplate={() => {
-                      setError("");
-                      setCopyTemplate(plan);
-                    }}
-                    accept={(next) => {
-                      accept(next);
-                      if (next.archivedAt) setIncludeArchived(true);
-                      setEditing(null);
-                      if (next.id !== serviceId)
-                        openAppRoute(servicePath(next));
-                    }}
-                  />
+                  {(!localPlan || (offline && plan.isTemplate)) && (
+                    <ServiceTools
+                      plan={plan}
+                      readOnly={readOnly}
+                      busy={busy}
+                      act={run}
+                      error={error}
+                      createFromTemplate={() => {
+                        setError("");
+                        setCopyTemplate(plan);
+                      }}
+                      accept={(next) => {
+                        accept(next);
+                        if (next.archivedAt) setIncludeArchived(true);
+                        setEditing(null);
+                        if (next.id !== serviceId)
+                          openAppRoute(servicePath(next));
+                      }}
+                    />
+                  )}
                 </div>
                 {plan.archivedAt && (
                   <p className="device-banner plan-archived-notice">
@@ -601,15 +729,14 @@ export function ServicePlanner({
                   </p>
                 )}
                 {plan.notes && <p className="plan-notes">{plan.notes}</p>}
-                {plan.isTemplate && canEdit && (
+                {plan.isTemplate && canEdit && !localPlan && (
                   <TemplateScheduling
                     key={`schedule:${plan.id}`}
                     templateId={plan.id}
                     readOnly={readOnly || !!plan.archivedAt}
                     changed={() =>
                       void run(async () => {
-                        const list =
-                          await api<ServicePlan[]>(serviceCatalogPath);
+                        const list = await plannerCatalog(user);
                         if (alive.current) setPlans(list);
                       })
                     }
@@ -617,6 +744,8 @@ export function ServicePlanner({
                 )}
                 {canEdit && (
                   <ServiceStaffing
+                    account={user}
+                    accept={accept}
                     key={`staffing:${plan.id}`}
                     plan={plan}
                     readOnly={readOnly || !!plan.archivedAt}
@@ -655,7 +784,7 @@ export function ServicePlanner({
                       .reduce((sum, i) => sum + i.durationMinutes, 0);
                     const itemActions: PopoverAction[] = [];
                     const songId = item.songId;
-                    if (songId && openSong) {
+                    if (!offline && songId && openSong) {
                       itemActions.push({
                         id: "arrangement",
                         icon: "music",
@@ -871,6 +1000,7 @@ export function ServicePlanner({
       <ModalPresence>
         {adding && (
           <AddServiceItem
+            cachedSongs={localPlan ? songs : undefined}
             key={adding.id}
             template={adding.template}
             revision={adding.revision}
@@ -886,11 +1016,19 @@ export function ServicePlanner({
             save={async (item, revision) => {
               setBusy(true);
               try {
-                const next = await api<ServiceDetail>(
-                  `/services/${adding.id}/items`,
-                  "POST",
-                  { revision, item },
-                );
+                const next = localPlan
+                  ? await editPlan(
+                      user,
+                      adding.id,
+                      "/services/" + adding.id + "/items",
+                      "POST",
+                      { revision, item },
+                    )
+                  : await api<ServiceDetail>(
+                      `/services/${adding.id}/items`,
+                      "POST",
+                      { revision, item },
+                    );
                 accept(next);
                 setAdding(null);
               } finally {

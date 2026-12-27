@@ -1,3 +1,4 @@
+import { Preparation } from "../src/offline/Preparation";
 // Development-only memory fixture; no requests reach the real API.
 import React from "react";
 import { createRoot } from "react-dom/client";
@@ -40,6 +41,7 @@ window.fetch = async (input, init) => {
   const path = new URL(String(input), location.origin).pathname,
     method = init?.method ?? "GET",
     body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+  if (path === "/api/services") return Response.json([]);
   if (path === "/api/auth/me")
     return Response.json({
       ...profile,
@@ -99,12 +101,14 @@ function PeopleFixture() {
 }
 createRoot(document.getElementById("root")!).render(
   <AuthGate>
-    {home ? (
-      <Home />
-    ) : people ? (
-      <PeopleFixture />
-    ) : (
-      <LanguageSettings system={false} />
-    )}
+    <Preparation>
+      {home ? (
+        <Home />
+      ) : people ? (
+        <PeopleFixture />
+      ) : (
+        <LanguageSettings system={false} />
+      )}
+    </Preparation>
   </AuthGate>,
 );

@@ -1,3 +1,5 @@
+import { budgetClient } from "./budget-port";
+let budget: ReturnType<typeof budgetClient> | undefined;
 import { useStoragePort } from "../platform/files";
 import { downloadService } from "./download";
 
@@ -7,6 +9,10 @@ let running = false;
 let active: { service: string; controller: AbortController } | undefined;
 
 self.onmessage = (event: MessageEvent<Job & { cancel?: boolean }>) => {
+  if ("budget" in event.data) {
+    budget = budgetClient(event.data.budget as MessagePort);
+    return;
+  }
   if ("storage" in event.data)
     return useStoragePort(event.data.storage as MessagePort);
   if (event.data.cancel) {
@@ -60,6 +66,9 @@ async function prepareServices() {
           request,
           undefined,
           (progress) => self.postMessage({ service: job.service, progress }),
+          undefined,
+          undefined,
+          budget,
         );
         self.postMessage({ service: job.service, saved: true });
       } catch {

@@ -1,3 +1,5 @@
+import { useCurrentUser } from "../auth";
+import { attachBudget } from "../offline/capacity";
 import { attachStorage, nativeFiles } from "../platform/files";
 import { createContext, useEffect, useRef, useState } from "react";
 import {
@@ -99,6 +101,7 @@ export function usePresentationMedia(
   streamUncached = false,
   suspendDownloads = false,
 ) {
+  const account = useCurrentUser()?.id;
   const [attempt, retry] = useState(0);
   const visibleFrame = frame?.blank ? undefined : frame;
   const frameFont = visibleFrame && slideFont(visibleFrame.style);
@@ -204,6 +207,7 @@ export function usePresentationMedia(
         { type: "module" },
       );
       attachStorage(instance);
+      if (account) attachBudget(instance, account);
       worker.current = instance;
       instance.onmessage = ({ data }) => {
         if (typeof data.fraction === "number") setPartial(data);
@@ -229,7 +233,7 @@ export function usePresentationMedia(
       for (const entry of owned.current.values()) entry.release?.();
       owned.current.clear();
     };
-  }, [attempt]);
+  }, [attempt, account]);
   useEffect(() => {
     const list = JSON.parse(manifest) as Asset[];
     wanted.current = new Map(list.map((asset) => [asset.url, asset]));
@@ -250,7 +254,7 @@ export function usePresentationMedia(
         })),
       );
     else for (const { url } of list) useCachedAsset(url);
-  }, [manifest, cacheOnly, streamUncached, attempt, suspendDownloads]);
+  }, [manifest, cacheOnly, streamUncached, attempt, suspendDownloads, account]);
   return {
     restart() {
       setPartial(undefined);

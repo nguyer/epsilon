@@ -33,7 +33,8 @@ export function prune() {
       .openCursor(IDBKeyRange.upperBound(Date.now() - lifetime));
     cursor.onsuccess = () => {
       if (!cursor.result) return;
-      cursor.result.delete();
+      if (!cursor.result.value.pending && !cursor.result.value.keep?.length)
+        cursor.result.delete();
       cursor.result.continue();
     };
   });
@@ -47,7 +48,11 @@ export function cachedAssetRecord(url, touchInterval = 0) {
       const entry = request.result;
       if (!entry) return;
       const now = Date.now();
-      if (now - entry.accessed >= lifetime) {
+      if (
+        !entry.pending &&
+        !entry.keep?.length &&
+        now - entry.accessed >= lifetime
+      ) {
         store.delete(url);
         return;
       }
@@ -65,7 +70,7 @@ export async function cachedAsset(url, touchInterval = 0) {
 
 export function clearPresentationMedia(retained, removed) {
   return transaction((store) => {
-    const cursor = store.openKeyCursor();
+    const cursor = store.openCursor();
     cursor.onsuccess = () => {
       const row = cursor.result;
       if (!row) return;
@@ -75,6 +80,7 @@ export function clearPresentationMedia(retained, removed) {
         (url.startsWith("/api/media/assets/") ||
           (removed && url.startsWith("/api/slides/fonts/"))) &&
         (!removed || removed.has(url)) &&
+        !row.value.pending &&
         !retained.has(url)
       )
         store.delete(url);
@@ -100,9 +106,19 @@ export function storeGeneratedThumbnail(url, videoUrl, blob) {
   });
 }
 
-export function putAsset(url, blob, version) {
+export function putAsset(url, blob, version, pending = false, checksum) {
   return transaction((store) => {
-    store.put({ url, blob, version, accessed: Date.now() });
+    const old = store.get(url);
+    old.onsuccess = () =>
+      store.put({
+        url,
+        blob,
+        version,
+        pending,
+        checksum,
+        keep: old.result?.keep,
+        accessed: Date.now(),
+      });
     return () => true;
   });
 }

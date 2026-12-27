@@ -12,7 +12,8 @@ const store = readFileSync(
   new URL("../src/slides/asset-store.js", import.meta.url),
   "utf8",
 ).replace(/^export /gm, "");
-const worker = store + workerModule.replace(/^import .*\n/m, "");
+const worker =
+  store + workerModule.replace(/^import [\s\S]*?from "\.\/assets";/m, "");
 const font = "/sample-font.woff2";
 const current = "/current.mp4";
 const later = "/later.png";

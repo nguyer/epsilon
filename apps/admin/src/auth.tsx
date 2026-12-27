@@ -1,3 +1,4 @@
+import { serverReachable } from "./offline/sync-state";
 import { appStorage, flushPreferences } from "./platform/preferences";
 import { profileThumbnail } from "./platform/avatar";
 import { platform } from "./platform";
@@ -9,7 +10,9 @@ import {
   pendingLogoutKey,
   offlineAccountKey,
   reconnectEvent,
+  reportOffline,
   rememberAccount,
+  rememberThumbnail,
   readOfflineAccount,
   forgetAccount,
   isConnectionError,
@@ -141,6 +144,32 @@ export function AuthGate({
     [logos, setLogos] = useState<LogoStatus>({}),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  // Plans and Songs can sit idle without a live socket. Check the server even if the
+  // WebView missed the network event or still sees a local network.
+  useEffect(() => {
+    if ((path !== "plans" && path !== "songs") || !user || offline) return;
+    const controller = new AbortController();
+    const probe = async () => {
+      if (document.visibilityState !== "visible") return;
+      const reachable = await serverReachable(
+        navigator.onLine,
+        controller.signal,
+      );
+      if (
+        !controller.signal.aborted &&
+        !reachable &&
+        document.visibilityState === "visible"
+      )
+        reportOffline();
+    };
+    const timer = window.setInterval(probe, 10000);
+    window.addEventListener("focus", probe);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", probe);
+    };
+  }, [path, user, offline]);
   const preferenceUser = user?.id ?? (loaded ? "" : lastAccountId);
   const preferences = useAccountDisplayPreferences(
     preferenceUser,
@@ -165,14 +194,14 @@ export function AuthGate({
     /^\/slides\/services\/[^/]+\/(audience|confidence)\/?$/.test(pathname);
   useEffect(() => {
     const bridge = platform.accounts;
-    if (!loaded || publicOutput || !bridge || (!user && error)) return;
+    if (!loaded || publicOutput || (!user && error)) return;
     const controller = new AbortController();
     const name = user
       ? [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
         user.name
       : null;
     const publish = (photo?: string | null) => {
-      if (!controller.signal.aborted)
+      if (bridge && !controller.signal.aborted)
         void bridge
           .postMessage({
             action: "identity",
@@ -183,13 +212,32 @@ export function AuthGate({
           })
           .catch(() => {});
     };
-    publish(user?.photoVersion ? undefined : null);
-    if (user?.photoVersion)
-      void profileThumbnail(user.photoVersion, controller.signal)
-        .then(publish)
+    publish(user?.photoVersion ? user.photoThumbnail : null);
+    if (
+      user?.photoVersion &&
+      !user.photoThumbnail &&
+      !offline &&
+      !user.mustChangePassword
+    ) {
+      const { id, photoVersion } = user;
+      void profileThumbnail(photoVersion, controller.signal)
+        .then((photoThumbnail) => {
+          if (controller.signal.aborted) return;
+          setUser((current) =>
+            current?.id === id && current.photoVersion === photoVersion
+              ? { ...current, photoThumbnail }
+              : current,
+          );
+          rememberThumbnail(appStorage(), id, photoVersion, photoThumbnail);
+        })
         .catch(() => {});
+    }
     return () => controller.abort();
   }, [
+    offline,
+    user?.id,
+    user?.photoThumbnail,
+    user?.mustChangePassword,
     loaded,
     publicOutput,
     user?.name,
@@ -220,6 +268,26 @@ export function AuthGate({
     let active = true,
       checking = false;
     let retry: number | undefined;
+    let disconnectVersion = 0;
+    let preview: number | undefined;
+    const showSavedAccount = () => {
+      if (!active) return false;
+      try {
+        const storage = appStorage();
+        if (storage.getItem(pendingLogoutKey) === "1") return false;
+        const saved = readOfflineAccount(storage);
+        if (!saved) return false;
+        setLanguage(saved.language, saved.defaultLanguage);
+        setAudioCacheUser(saved.id);
+        setUser(saved);
+        setOffline(true);
+        setError("");
+        setLoaded(true);
+        return true;
+      } catch {
+        return false;
+      }
+    };
     const scheduleRetry = () => {
       if (
         !active ||
@@ -238,6 +306,7 @@ export function AuthGate({
       window.clearTimeout(retry);
       retry = undefined;
       checking = true;
+      const version = disconnectVersion;
       let accessRejected = false;
       try {
         if (!navigator.onLine) throw new TypeError("Offline");
@@ -268,18 +337,19 @@ export function AuthGate({
             throw new TypeError(tr("The server is unavailable."));
           setLanguage(u.language, u.defaultLanguage);
           setAudioCacheUser(u.id);
-          setUser(u);
-          setOffline(false);
+          if (version === disconnectVersion) setOffline(!navigator.onLine);
           setError("");
           try {
             if (u.mustChangePassword) forgetAccount(appStorage());
-            else rememberAccount(appStorage(), u);
+            else u.photoThumbnail = rememberAccount(appStorage(), u);
           } catch {}
+          setUser(u);
           sessionStorage.setItem(
             "church.slides.session",
             JSON.stringify({ token: u.token, name: u.name }),
           );
         } else if (res.status === 401 || res.status === 403) {
+          window.clearTimeout(preview);
           accessRejected = true;
           // A reachable server is authoritative: never substitute an old offline identity.
           try {
@@ -305,18 +375,7 @@ export function AuthGate({
         else throw new Error(tr("Could not load your account."));
       } catch (error) {
         if (!active) return;
-        let saved: CurrentUser | null = null;
-        if (!accessRejected && isConnectionError(error)) {
-          try {
-            saved = readOfflineAccount(appStorage());
-          } catch {}
-        }
-        if (saved) {
-          setLanguage(saved.language, saved.defaultLanguage);
-          setAudioCacheUser(saved.id);
-          setUser(saved);
-          setOffline(true);
-          setError("");
+        if (!accessRejected && isConnectionError(error) && showSavedAccount()) {
           scheduleRetry();
         } else
           setError(
@@ -325,21 +384,30 @@ export function AuthGate({
             ),
           );
       } finally {
+        window.clearTimeout(preview);
         checking = false;
         if (active) setLoaded(true);
       }
     };
     const disconnected = () => {
+      disconnectVersion++;
       setOffline(true);
       scheduleRetry();
     };
     const visible = () => {
-      if (document.visibilityState === "visible" && navigator.onLine)
-        void check();
+      if (document.visibilityState !== "visible") return;
+      if (navigator.onLine) void check();
+      else disconnected();
     };
+    // Give a fast local session check one short head start to avoid flashing
+    // offline controls. A slow check continues while cached content is usable.
+    if (navigator.onLine && supportsOfflineRoute(location.pathname)) {
+      preview = window.setTimeout(showSavedAccount, 100);
+    }
     void check();
     const accountChanged = (event: StorageEvent) => {
       if (event.key === offlineAccountKey && event.newValue === null) {
+        window.clearTimeout(preview);
         window.clearTimeout(retry);
         retry = undefined;
         setUser(null);
@@ -355,6 +423,7 @@ export function AuthGate({
     document.addEventListener("visibilitychange", visible);
     return () => {
       active = false;
+      window.clearTimeout(preview);
       window.clearTimeout(retry);
       window.removeEventListener("storage", accountChanged);
       window.removeEventListener(reconnectEvent, check);
@@ -468,7 +537,7 @@ export function AuthGate({
         value={{ ...preferences, appearance: accountAppearance, system }}
       >
         <OfflineSession.Provider value={offline}>
-          <SidebarProvider key={workspaceApp} app={workspaceApp}>
+          <SidebarProvider app={workspaceApp}>
             <div
               key={user.id}
               className="platform-app"
@@ -482,10 +551,18 @@ export function AuthGate({
                 <main className="content">
                   <h1>{tr("Epsilon is offline")}</h1>
                   <p>
-                    {tr(
-                      "You can open saved services in Charts or Slides while offline.",
-                    )}
+                    {tr("You can open saved services and songs while offline.")}
                   </p>
+                  {canAccess(user, "songs") && (
+                    <p>
+                      <a
+                        href={appHref("/songs")}
+                        onClick={(e) => followAppLink(e, offline)}
+                      >
+                        {tr("Songs")}
+                      </a>
+                    </p>
+                  )}
                   {canAccess(user, "charts") && (
                     <p>
                       <a

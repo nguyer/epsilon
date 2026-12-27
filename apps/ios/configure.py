@@ -14,7 +14,8 @@ info = {
     "CFBundleShortVersionString": "$(MARKETING_VERSION)",
     "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
     "LSRequiresIPhoneOS": True,
-    "UIBackgroundModes": ["audio"],
+    "UIBackgroundModes": ["audio", "processing"],
+    "BGTaskSchedulerPermittedIdentifiers": ["$(PRODUCT_BUNDLE_IDENTIFIER).prepare"],
     "UILaunchScreen": {},
     "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
     "UISupportedInterfaceOrientations~ipad": [

@@ -1,3 +1,5 @@
+import { Preparation } from "../src/offline/Preparation";
+import { AuthGate } from "../src/auth";
 // Development-only memory fixture. No requests reach the application server.
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -100,6 +102,13 @@ window.fetch = async (input, init) => {
     revision: staffing.revision,
     staffingStatus: staffingStatus(staffing.slots),
   });
+  if (path === "/api/auth/me")
+    return Response.json({
+      ...user,
+      token: "fixture",
+      userType: "User",
+      appAccess: ["plans"],
+    });
   if (path === "/api/services")
     return Response.json([current(plan), current(second)]);
   if (path === "/api/songs") return Response.json([]);
@@ -183,6 +192,8 @@ function Fixture() {
       >
         <h2>{plan.title}</h2>
         <ServiceStaffing
+          account="fixture"
+          accept={() => {}}
           plan={{
             ...plan,
             revision,
@@ -196,4 +207,10 @@ function Fixture() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<Fixture />);
+createRoot(document.getElementById("root")!).render(
+  <AuthGate>
+    <Preparation>
+      <Fixture />
+    </Preparation>
+  </AuthGate>,
+);

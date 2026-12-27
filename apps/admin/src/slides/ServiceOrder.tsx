@@ -25,6 +25,7 @@ import { SlidesIcon } from "./SlidesIcon";
 function OrderRow({
   item,
   selected,
+  movable,
   disabled,
   canDuplicate,
   choose,
@@ -34,6 +35,7 @@ function OrderRow({
 }: {
   item: DeckItem;
   selected: boolean;
+  movable: boolean;
   disabled: boolean;
   canDuplicate: boolean;
   choose: () => void;
@@ -48,7 +50,7 @@ function OrderRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: item.id, disabled });
+  } = useSortable({ id: item.id, disabled: !movable });
   return (
     <div
       ref={setNodeRef}
@@ -123,6 +125,7 @@ export function ServiceOrder({
   room,
   selected,
   canEdit,
+  canReorder = canEdit,
   choose,
   add,
   edit,
@@ -136,6 +139,7 @@ export function ServiceOrder({
   room: Room | null;
   selected: string | undefined;
   canEdit: boolean;
+  canReorder?: boolean;
   sidebarToggle: ReactNode;
   loading?: boolean;
   placeholder?: ReactNode;
@@ -156,7 +160,13 @@ export function ServiceOrder({
   function end(event: DragEndEvent) {
     const start = drag.current;
     drag.current = null;
-    if (!start || !event.over || event.active.id === event.over.id) return;
+    if (
+      !canReorder ||
+      !start ||
+      !event.over ||
+      event.active.id === event.over.id
+    )
+      return;
     const from = start.ids.indexOf(String(event.active.id)),
       to = start.ids.indexOf(String(event.over.id));
     if (from >= 0 && to >= 0)
@@ -189,6 +199,7 @@ export function ServiceOrder({
               key={item.id}
               item={item}
               selected={selected === item.id}
+              movable={canReorder}
               disabled={!canEdit}
               canDuplicate={room.items.length < 200}
               choose={() => choose(item.id)}

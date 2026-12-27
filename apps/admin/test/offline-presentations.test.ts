@@ -1,3 +1,13 @@
+import { restoreSlideOrder } from "../src/offline/plans";
+import {
+  syncDraft,
+  editRoom,
+  reconcileDraft,
+  SlideConflict,
+  type SlideChange,
+} from "../src/slides/slide-drafts";
+import { initialFrame, payload } from "../src/slides/editor-state";
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "fake-indexeddb/auto";
@@ -227,4 +237,387 @@ test("Slides playlist metadata survives live snapshot updates and remains accoun
   const reopened = new OfflinePresentations(factory);
   assert.deepEqual(await reopened.audio("user-a", plan.id), catalog);
   assert.equal(await reopened.audio("user-b", plan.id), undefined);
+});
+
+function changeText(text: string): Extract<SlideChange, { kind: "slides" }> {
+  return {
+    kind: "slides",
+    revision: 1,
+    sourceHash: "",
+    data: payload(room.items[0], {
+      style: defaultStyle,
+      slides: [{ id: "9c442774-668b-487b-b297-11c283374600", text }],
+    }),
+  };
+}
+
+test("offline autosaves survive reload, expiration, snapshots and clearing until the exact draft syncs", async () => {
+  const factory = new IDBFactory();
+  const storage = new OfflinePresentations(factory, () => 1);
+  await storage.put("a", plan, room);
+  const original = await storage.edit(
+    "a",
+    plan.id,
+    room.items[0],
+    changeText("Hello"),
+  );
+  const latest = await storage.edit(
+    "a",
+    plan.id,
+    room.items[0],
+    changeText("Bienvenidos"),
+  );
+  await storage.put("a", plan, room);
+  const reopened = new OfflinePresentations(factory, () => 31 * 86400000);
+  assert.deepEqual(await reopened.list("a"), [plan]);
+  assert.equal(await reopened.clear("a", plan.id), false);
+  assert.deepEqual(await reopened.pending("b"), []);
+  assert.equal(
+    await reopened.resolve("a", original.draft.version, room),
+    false,
+  );
+  const local = await reopened.get("a", plan.id);
+  assert.ok(local);
+  assert.equal(
+    initialFrame(local.items[0]).document.slides[0].text,
+    "Bienvenidos",
+  );
+  assert.equal(
+    localCue(local, emptyOutput, {
+      itemId: "item",
+      slideId: local.items[0].slides[0].id,
+    })?.text,
+    "Bienvenidos",
+  );
+  const [entry] = await reopened.pending("a");
+  assert.equal(entry.draft.changes.length, 1);
+  let server = room;
+  const synced = await syncDraft(
+    entry,
+    async () => server,
+    async (path, body) => {
+      assert.equal(path, "/services/service/items/item");
+      const { kind, ...expected } = changeText("Bienvenidos");
+      assert.deepEqual(body, expected);
+      server = structuredClone(latest.room);
+      server.items[0].record.revision++;
+    },
+  );
+  assert.equal(await reopened.resolve("a", entry.draft.version, synced), true);
+  assert.deepEqual(await reopened.pending("a"), []);
+  assert.equal((await reopened.get("a", plan.id))?.items[0].record.revision, 2);
+  assert.equal(await reopened.clear("a", plan.id), true);
+});
+
+test("conflicts are detected before writing and a retry skips slides accepted before a disconnect", async () => {
+  const storage = new OfflinePresentations(new IDBFactory());
+  await storage.put("a", plan, room);
+  const first = await storage.edit(
+    "a",
+    plan.id,
+    room.items[0],
+    changeText("Title"),
+  );
+  const entry = await storage.edit("a", plan.id, room.items[0], {
+    kind: "audio-actions",
+    data: { playlist: [], fadeSeconds: 3 },
+    revision: 0,
+  });
+  let server = structuredClone(room);
+  server.items[0].audioRevision = 2;
+  server.items[0].audioActions = { playlist: [], fadeSeconds: 6 };
+  const paths: string[] = [];
+  await assert.rejects(
+    syncDraft(
+      entry,
+      async () => server,
+      async (path) => {
+        paths.push(path);
+      },
+    ),
+    SlideConflict,
+  );
+  assert.equal(paths.length, 0);
+  server = structuredClone(room);
+  await assert.rejects(
+    syncDraft(
+      entry,
+      async () => server,
+      async (path) => {
+        paths.push(path);
+        server = structuredClone(first.room);
+        server.items[0].record.revision = 2;
+        throw new TypeError("offline");
+      },
+    ),
+    TypeError,
+  );
+  assert.equal((await storage.pending("a")).length, 1);
+  await syncDraft(
+    entry,
+    async () => server,
+    async (path) => {
+      paths.push(path);
+      server = entry.room;
+    },
+  );
+  assert.deepEqual(paths, [
+    "/services/service/items/item",
+    "/services/service/items/item/audio-actions",
+  ]);
+  for (const remote of [
+    { ...room, items: [] },
+    { ...room, service: { ...room.service, archivedAt: "today" } },
+    { ...room, items: [{ ...room.items[0], sourceHash: "changed" }] },
+    {
+      ...room,
+      items: [
+        {
+          ...room.items[0],
+          record: {
+            ...room.items[0].record,
+            revision: 2,
+            data: changeText("Different").data,
+          },
+        },
+      ],
+    },
+  ]) {
+    await assert.rejects(
+      syncDraft(
+        entry,
+        async () => remote,
+        async () => assert.fail(),
+      ),
+      SlideConflict,
+    );
+  }
+});
+
+test("song layout edits keep the chart source and update repeated occurrences without sharing cues", async () => {
+  const storage = new OfflinePresentations(new IDBFactory());
+  const song = {
+    ...room.items[0],
+    kind: "song",
+    arrangementId: "arr",
+    sourceHash: "original",
+    lines: [{ text: "Line", section: "Verse", index: 0, boundary: true }],
+  };
+  await storage.put("a", plan, {
+    ...room,
+    items: [song, { ...song, id: "repeat" }],
+  });
+  const style = { ...song.style, fontSize: 52 };
+  await storage.edit("a", plan.id, song, {
+    kind: "slides",
+    sourceHash: song.sourceHash,
+    revision: 1,
+    data: style,
+  });
+  const { room: local } = await storage.edit("a", plan.id, song, {
+    kind: "audio-actions",
+    revision: 0,
+    data: { playlist: [], fadeSeconds: 2, sourceHash: song.sourceHash },
+  });
+  assert.equal(local.items[1].style.fontSize, 52);
+  assert.equal(local.items[1].slides[0].text, "Line");
+  assert.equal(local.items[1].audioActions, undefined);
+  assert.equal(local.items[0].audioActions?.fadeSeconds, 2);
+  await assert.rejects(
+    storage.edit("a", plan.id, song, {
+      kind: "slides",
+      sourceHash: "different",
+      revision: 1,
+      data: style,
+    }),
+    SlideConflict,
+  );
+  assert.equal((await storage.pending("a"))[0].draft.changes.length, 2);
+});
+
+test("editing slide content retains the local plan order, revision and removals", () => {
+  const other = { ...room.items[0], id: "other" };
+  const latest = restoreSlideOrder(
+    {
+      ...room,
+      service: { ...room.service, revision: 7 },
+      items: [other, ...room.items],
+    },
+    {
+      ...room,
+      items: [
+        { ...room.items[0], slides: [] },
+        other,
+        { ...other, id: "removed" },
+      ],
+    },
+  );
+  assert.equal(latest.service.revision, 7);
+  assert.deepEqual(
+    latest.items.map((i) => i.id),
+    ["other", "item"],
+  );
+  assert.deepEqual(latest.items[1].slides, []);
+});
+
+function textDeck(texts: string[], revision = 1) {
+  const base = structuredClone(room);
+  const item = base.items[0];
+  const slides = texts.map((text, i) => ({
+    text,
+    id: "933d8164-1876-410b-ab42-4413ba92300" + i,
+  }));
+  item.record = {
+    ...item.record,
+    revision,
+    data: { style: defaultStyle, slides },
+  };
+  item.slides = slides.map((s) => ({ ...s, section: "" }));
+  return base;
+}
+function deckChange(texts: string[]): SlideChange {
+  return {
+    kind: "slides",
+    data: textDeck(texts).items[0].record.data,
+    sourceHash: "",
+    revision: 1,
+  };
+}
+test("independent slide edits merge after repeated autosaves and a cold restart", async () => {
+  const factory = new IDBFactory();
+  const store = new OfflinePresentations(factory);
+  const original = textDeck(["Alpha", "Beta"]);
+  await store.put("u", plan, original);
+  for (const text of ["Draft", "Final"])
+    await store.edit(
+      "u",
+      plan.id,
+      original.items[0],
+      deckChange([text, "Beta"]),
+    );
+  const [entry] = await new OfflinePresentations(factory).pending("u");
+  let server = textDeck(["Alpha", "Remote"], 7);
+  const writes: unknown[] = [];
+  const result = await syncDraft(
+    entry,
+    async () => server,
+    async (_, body) => {
+      writes.push(body);
+      server = textDeck(["Final", "Remote"], 8);
+    },
+  );
+  assert.equal(writes.length, 1);
+  const patch = writes[0] as {
+    revision: number;
+    data: { slides: { text: string }[] };
+  };
+  assert.equal(patch.revision, 7);
+  assert.deepEqual(
+    patch.data.slides.map((s) => s.text),
+    ["Final", "Remote"],
+  );
+  assert.equal(result.items[0].record.revision, 8);
+});
+test("review a slide collision, preserve a separate edit, and persist keep-both only once", async () => {
+  const base = textDeck(["Alpha", "Beta", "Gamma"]);
+  const local = editRoom(
+    base,
+    undefined,
+    base.items[0],
+    deckChange(["Mine", "Beta", "Local"]),
+  );
+  const remote = textDeck(["Theirs", "Server", "Gamma"], 4);
+  assert.throws(
+    () => reconcileDraft(local, remote),
+    (e) =>
+      e instanceof SlideConflict &&
+      e.differences.length === 1 &&
+      !!e.differences[0].both,
+  );
+  const texts = (p: typeof local) => p.room.items[0].slides.map((s) => s.text);
+  assert.deepEqual(texts(reconcileDraft(local, remote, ["local"])), [
+    "Mine",
+    "Server",
+    "Local",
+  ]);
+  assert.deepEqual(texts(reconcileDraft(local, remote, ["server"])), [
+    "Theirs",
+    "Server",
+    "Local",
+  ]);
+  const both = reconcileDraft(local, remote, ["both"]);
+  assert.deepEqual(texts(both), ["Theirs", "Mine", "Server", "Local"]);
+  assert.equal(new Set(both.room.items[0].slides.map((s) => s.id)).size, 4);
+  const committed = structuredClone(both.room);
+  committed.items[0].record.revision++;
+  assert.equal(reconcileDraft(both, committed).draft.changes.length, 0);
+});
+
+test("an applied slide decision survives restart, rejects stale review and checks later server changes", async () => {
+  const factory = new IDBFactory(),
+    store = new OfflinePresentations(factory);
+  const base = textDeck(["A", "B"]);
+  await store.put("alice", plan, base);
+  const local = await store.edit(
+    "alice",
+    plan.id,
+    base.items[0],
+    deckChange(["Mine", "B"]),
+  );
+  const remote = textDeck(["Server", "B"], 3);
+  const resolved = reconcileDraft(local, remote, ["both"]);
+  await store.stageResolution("alice", local.draft.version, resolved);
+  await assert.rejects(
+    store.stageResolution("alice", local.draft.version, resolved),
+  );
+  const [saved] = await new OfflinePresentations(factory).pending("alice");
+  assert.equal(saved.draft.version, resolved.draft.version);
+  const next = reconcileDraft(saved, textDeck(["Server", "Newest"], 4));
+  assert.deepEqual(
+    next.room.items[0].slides.map((s) => s.text),
+    ["Server", "Mine", "Newest"],
+  );
+  assert.equal(next.draft.changes[0].change.revision, 4);
+  assert.equal(
+    next.room.items[0].slides[1].id,
+    resolved.room.items[0].slides[1].id,
+  );
+});
+
+test("a deleted slide conflicts with an edit, while unrelated removals merge", () => {
+  const base = textDeck(["A", "B", "C"]);
+  const local = editRoom(
+    base,
+    undefined,
+    base.items[0],
+    deckChange(["Mine", "B", "C"]),
+  );
+  const remote = textDeck(["A", "B", "C"], 2);
+  const data = initialFrame(remote.items[0]).document;
+  data.slides = data.slides.slice(1);
+  remote.items[0].record.data = payload(remote.items[0], data);
+  remote.items[0].slides = remote.items[0].slides.slice(1);
+  assert.throws(() => reconcileDraft(local, remote), SlideConflict);
+  assert.deepEqual(
+    reconcileDraft(local, remote, ["server"]).room.items[0].slides.map(
+      (s) => s.text,
+    ),
+    ["B", "C"],
+  );
+  assert.deepEqual(
+    reconcileDraft(local, remote, ["local"]).room.items[0].slides.map(
+      (s) => s.text,
+    ),
+    ["Mine", "B", "C"],
+  );
+  const other = editRoom(
+    base,
+    undefined,
+    base.items[0],
+    deckChange(["A", "New", "C"]),
+  );
+  assert.deepEqual(
+    reconcileDraft(other, remote).room.items[0].slides.map((s) => s.text),
+    ["New", "C"],
+  );
 });

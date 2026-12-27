@@ -195,13 +195,10 @@ export function ArrangementResources({
                 />
               ) : (
                 visible.map((resource) => (
-                  <a
-                    key={resource.id}
-                    className="resource"
-                    href={"/api/resources/" + resource.id}
-                  >
+                  <span key={resource.id} className="resource">
                     {resource.name}
-                  </a>
+                    {resource.local && " · " + tr("Pending upload")}
+                  </span>
                 ))
               )}
             </div>

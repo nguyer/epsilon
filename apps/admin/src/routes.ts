@@ -46,7 +46,10 @@ export const apps = [
   },
 ] as const;
 export function supportsOfflineRoute(path: string) {
-  return path === "/" || /^\/(charts|slides)(?:\/|$)/.test(path);
+  return (
+    path === "/" ||
+    /^\/(charts|slides|plans|songs|media|people)(?:\/|$)/.test(path)
+  );
 }
 
 export function appLinkProps(path: string, offline: boolean) {

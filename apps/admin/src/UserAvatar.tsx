@@ -5,16 +5,18 @@ export type AvatarUser = { id: string; photoVersion?: string | null };
 export function UserAvatar({
   user,
   own = false,
+  thumbnail,
   directory = "people",
 }: {
   user?: AvatarUser | null;
   own?: boolean;
+  thumbnail?: string;
   directory?: "people" | "scheduling";
 }) {
   const [failed, setFailed] = useState("");
   const key = user?.photoVersion ? `${user.id}:${user.photoVersion}` : "";
   const src = own
-    ? `/api/auth/profile/photo?v=${user?.photoVersion}`
+    ? (thumbnail ?? `/api/auth/profile/photo?v=${user?.photoVersion}`)
     : `/api/${directory}/users/${user?.id}/photo?v=${user?.photoVersion}`;
   return (
     <span className="user-avatar" aria-hidden="true">

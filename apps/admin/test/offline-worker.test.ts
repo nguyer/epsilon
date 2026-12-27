@@ -217,6 +217,17 @@ test("cold Charts and Slides navigation and renderer assets work offline without
   assert.equal(w.claims(), 1);
   assert.equal(
     await (await w.fetchRequest(
+      "/songs/example?arrangement=a",
+      "navigate",
+    ))!.text(),
+    "app shell",
+  );
+  assert.equal(
+    await (await w.fetchRequest("/plans/services/example", "navigate"))!.text(),
+    "app shell",
+  );
+  assert.equal(
+    await (await w.fetchRequest(
       "/charts/services/example?page=2",
       "navigate",
     ))!.text(),
@@ -282,39 +293,32 @@ test("failed installations remove only the incomplete new cache; updates activat
   assert.ok(!source.includes(".navigate("));
 });
 
-test("online homepage uses the current shell while Charts retains its complete offline version", async () => {
+test("cached home starts without a network probe even when the device reports online", async () => {
   const w = worker();
   await w.lifecycle("install");
+  w.serve(() => new Promise(() => {}));
+  for (const path of ["/", "/index.html", "/charts"])
+    assert.equal(
+      await (await w.fetchRequest(path, "navigate"))!.text(),
+      "app shell",
+    );
+  assert.equal(w.requests.length, 0);
+  assert.equal((await w.verify()).ready, true);
+});
+
+test("a missing shell can recover online but rejects a proxy login page", async () => {
+  const w = worker();
   assert.equal(
     await (await w.fetchRequest("/", "navigate"))!.text(),
     w.shellHtml,
   );
-  assert.equal(
-    await (await w.fetchRequest("/charts", "navigate"))!.text(),
-    "app shell",
-  );
-  assert.equal(w.requests.length, 1);
-  assert.equal((await w.verify()).ready, true);
-});
-
-test("a slow or unrelated proxy response does not prevent the cached home from opening", async () => {
-  const w = worker();
-  await w.lifecycle("install");
   w.serve(
     async () =>
       new Response("<p>Gateway sign-in</p>", {
         headers: { "Content-Type": "text/html" },
       }),
   );
-  assert.equal(
-    await (await w.fetchRequest("/", "navigate"))!.text(),
-    "app shell",
-  );
-  w.serve(() => new Promise(() => {}));
-  assert.equal(
-    await (await w.fetchRequest("/", "navigate"))!.text(),
-    "app shell",
-  );
+  assert.equal((await w.fetchRequest("/", "navigate")!).status, 503);
 });
 
 test("reopening online repairs evicted app files before an offline cold start", async () => {

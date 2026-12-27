@@ -114,3 +114,13 @@ Lower the monitoring volume and mute any live feeds. Tap a numbered output to se
 Rebuild the native app and update the web frontend. Pause a WAV multitrack in Charts, seek to an audible passage and open **Settings → Audio → USB audio diagnostics**. Tap **Preview WAV mix from playhead (3 s)**. Lower your interface volume first. Music can be much louder than the test tone.
 
 This preview uses the shared native mixer and the current Charts mix, including preferred routes, master volume, arrangement trim, mute and solo. Use **Default audio outputs** to assign channels beyond the browser's stereo pair. The preview refuses unavailable routes. It supports mono and stereo WAV stems and USB devices reporting 8–96 kHz, up to 32 outputs. Stop the preview or leave Audio settings to cancel. Stop regular playback and pads before running diagnostics.
+
+## Background sync
+
+Use a matching Epsilon web build and native app. Sign in, open **Settings → Storage**, and check **Background sync**. It defaults to on. The timestamp shows the last completed background pass for this account. Check the service’s sync menu for outstanding conflicts and actual offline readiness.
+
+Only the selected profile participates. A scheduled pass uses that profile’s HTTPS session, checks the signed-in user against the saved identity, and processes queued assignments, service edits, slide edits and chart changes. It applies the same upcoming-service filters, pins and audio settings as the foreground app. A missing or expired session requires opening the app to sign in again. Automatic audio remains opt-in. Switching off background sync leaves foreground sync enabled.
+
+Epsilon requests a network-connected [BGProcessingTask](https://developer.apple.com/documentation/backgroundtasks/bgprocessingtask) with an earliest start one hour after scheduling. iPadOS decides when to run it and may interrupt it. The task uses an isolated, offscreen WebKit view with the selected account’s website data store. The app stops this task when a scene returns to the foreground.
+
+Regenerate the project with `configure.py` and XcodeGen when building manually. The deployment script does this automatically. Sign in, return to the Home Screen and leave the app in the background. Check **Settings → Storage** for a completed background pass before testing offline. Use **Download everything** in the service sync menu for a time-sensitive download.

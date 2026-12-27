@@ -212,7 +212,10 @@ self.addEventListener("fetch", (event) => {
   const home = url.pathname === "/" || url.pathname === "/index.html";
   const navigation =
     (request.mode === "navigate" || request.destination === "document") &&
-    (home || /^\/(?:charts|slides|music-stand)(?:\/|$)/.test(url.pathname));
+    (home ||
+      /^\/(?:charts|slides|plans|songs|people|media|music-stand)(?:\/|$)/.test(
+        url.pathname,
+      ));
   const appAsset = url.pathname.startsWith("/assets/");
   if (!navigation && !urls.has(url.href) && !appAsset) return;
   event.respondWith(
@@ -228,11 +231,14 @@ self.addEventListener("fetch", (event) => {
         // Storage can be temporarily unavailable when a Home Screen app wakes up.
       }
       if (navigation) {
-        if ((home || !cached) && self.navigator?.onLine !== false) {
+        // The installed worker owns a complete versioned shell. Registration
+        // checks for a newer build in the background after startup.
+        if (cached) return cached;
+        if (self.navigator?.onLine !== false) {
           const latest = await freshHome(request);
           if (latest) return latest;
         }
-        return cached ?? offlinePage();
+        return offlinePage();
       }
       return cached ?? fetch(request);
     })(),

@@ -81,6 +81,10 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
               (origin.port == 0 ? 443 : origin.port) == (server.url.port ?? 443),
               let body = message.body as? [String: Any] else { replyHandler(nil, "Invalid origin"); return }
         if message.name == "epsilonStorageV1" {
+            if body["action"] as? String == "network" {
+                replyHandler(OfflineSync.shared.network, nil)
+                return
+            }
             files.execute(body, reply: replyHandler)
             return
         }

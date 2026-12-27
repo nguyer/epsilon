@@ -346,3 +346,27 @@
 .staffing-indicator svg {
   display: block;
 }
+
+.assignment-links .app-icon {
+  width: 18px;
+  height: 18px;
+}
+.assignment-links a,
+.assignment-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.assignment-links {
+  justify-content: start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.assignment-links a {
+  color: var(--ink);
+  text-decoration: none;
+  padding-block: 6px;
+}
+.assignment-links a:hover {
+  text-decoration: underline;
+}

@@ -175,6 +175,77 @@ test(
         );
         return response.json<ServiceDetail>();
       }
+      const offline = await mutate(
+        await createService("Offline fixture"),
+        "/items",
+        "POST",
+        { item: { kind: "prayer", title: "Opening" } },
+      );
+      const original = offline.items[0].id;
+      const draft = {
+        revision: offline.revision,
+        heading: { title: "Updated", serviceDate: "2026-11-22" },
+        items: [
+          { id: original, item: { kind: "reading", title: "Read" } },
+          {
+            item: {
+              kind: "song",
+              arrangementId: arrangements[0],
+              scheduledKey: "Ab",
+            },
+          },
+          { copyFrom: original, item: { kind: "prayer", title: "Copy" } },
+        ],
+        removed: [],
+      };
+      const apply = (payload: object) =>
+        app.inject({
+          method: "PUT",
+          url: "/api/services/" + offline.id + "/offline",
+          payload,
+        });
+      assert.equal((await apply({ ...draft, items: [] })).statusCode, 409);
+      assert.equal(
+        (
+          await apply({
+            ...draft,
+            items: [
+              draft.items[0],
+              {
+                item: {
+                  kind: "song",
+                  arrangementId: "00000000-0000-4000-8000-000000000002",
+                },
+              },
+            ],
+          })
+        ).statusCode,
+        404,
+      );
+      assert.equal(
+        (await app.inject("/api/services/" + offline.id)).json().items[0].title,
+        "Opening",
+      );
+      const success = await apply(draft);
+      assert.equal(success.statusCode, 200, success.body);
+      const published = success.json<ServiceDetail>();
+      assert.equal(published.revision, offline.revision + 1);
+      assert.deepEqual(
+        published.items.map((item) => item.title),
+        ["Read", "", "Copy"],
+      );
+      assert.equal(published.items[1].scheduledKey, "Ab");
+      assert.equal((await apply(draft)).statusCode, 409);
+      const catalog = await app.inject("/api/songs?planning=true");
+      assert.equal(catalog.statusCode, 200);
+      assert.ok(
+        catalog
+          .json()
+          .find((song: { id: string }) => song.id === songIds[0])
+          .arrangements.some(
+            (arr: { id: string }) => arr.id === arrangements[0],
+          ),
+      );
       plan = await mutate(plan, "/items", "POST", {
         item: {
           kind: "prayer",

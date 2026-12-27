@@ -46,6 +46,9 @@ final class LocalFiles {
             try dir.setResourceValues(flags)
         }
         if action == "list" { return try fm.contentsOfDirectory(atPath: dir.path).filter(valid) }
+        if action == "available" {
+            return try dir.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity ?? 0
+        }
         if action == "usage" {
             let files = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])
             return try files.reduce(0) { try $0 + ($1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }

@@ -1,3 +1,4 @@
+import { ensureSpace } from "../offline/capacity";
 import { nativeFiles } from "../platform/files";
 import { NativeAudioStore } from "./native-store";
 import { t as tr } from "../i18n";
@@ -238,7 +239,9 @@ export class AudioRangeCache {
     if (!entry) {
       const controller = new AbortController();
       const promise = (async () => {
-        const stored = user ? await this.store.get(key) : null;
+        const stored = user
+          ? await this.store.get(key).catch(() => null)
+          : null;
         const data =
           stored?.byteLength === bounds.end - bounds.start + 1
             ? stored
@@ -333,6 +336,18 @@ export class AudioRangeCache {
       end >= resource.bytes
     )
       throw new Error(tr("Invalid audio byte range."));
+    if (resource.local) {
+      signal.throwIfAborted();
+      try {
+        return await (
+          await (
+            await import("../offline/transfers")
+          ).localBytes(resource.id, start, end + 1, resource.mime)
+        ).arrayBuffer();
+      } catch (e) {
+        if (cacheOnly) throw e;
+      }
+    }
     const output = new Uint8Array(end - start + 1);
     for (
       let index = audioBlockIndex(start);
@@ -352,11 +367,78 @@ export class AudioRangeCache {
     }
     return output.buffer;
   }
+  // Bypass the playback memory cache. Repair only failed byte ranges and
+  // never discard the other blocks (or the explicit download flag).
+  async verify(
+    resources: Resource[],
+    signal: AbortSignal,
+    repair = false,
+    progress?: (v: number) => void,
+  ) {
+    const user = this.user,
+      epoch = this.epoch;
+    const saved = new Map(
+      (await this.store.files(user))
+        .filter((f) => f.downloaded !== false)
+        .map((f) => [f.key, f]),
+    );
+    const unique = [
+      ...new Map(resources.map((r) => [r.id, r])).values(),
+    ].filter((r) => saved.has(this.file(r).key));
+    const issues: string[] = [];
+    let done = 0;
+    const total = unique.reduce((n, r) => n + r.bytes, 0);
+    for (const resource of unique) {
+      const file = this.file(resource, user);
+      const check = () => {
+        signal.throwIfAborted();
+        if (epoch !== this.epoch)
+          throw new DOMException("Cancelled", "AbortError");
+      };
+      for (let i = 0; i < file.blocks; i++) {
+        check();
+        const key = file.key + ":" + i;
+        const { start, end } = audioBlock(i, file.bytes);
+        const data = await this.store.get(key).catch(() => null);
+        check();
+        if (data?.byteLength !== end - start + 1) {
+          if (!repair) {
+            issues.push(resource.name);
+            break;
+          }
+          try {
+            const fresh = await this.queue.run("background", signal, () =>
+              this.fetcher(resource, start, end, signal, "background"),
+            );
+            check();
+            if (
+              fresh.byteLength !== end - start + 1 ||
+              !(await this.store.put(
+                { key, file: file.key, data: fresh },
+                file,
+              ))
+            )
+              throw new Error();
+            check();
+            this.remember(key, fresh);
+          } catch {
+            check();
+            issues.push(resource.name);
+            break;
+          }
+        }
+        done += end - start + 1;
+        progress?.(done / total);
+      }
+    }
+    return issues;
+  }
   async save(
     resources: Resource[],
     signal: AbortSignal,
     progress: (done: number, total: number, name: string) => void,
     reportTiming?: (timing: AudioDownloadTiming) => void,
+    automatic = false,
   ) {
     if (!this.user)
       throw new Error(tr("Sign in before saving audio on this device."));
@@ -413,6 +495,16 @@ export class AudioRangeCache {
       this.store.files(this.user),
     );
     const saved = new Map(diskFiles.map((file) => [file.key, file]));
+    await ensureSpace(
+      this.user,
+      unique.reduce(
+        (n, r) =>
+          n +
+          Math.max(0, r.bytes - (saved.get(this.file(r).key)?.savedBytes ?? 0)),
+        0,
+      ),
+    );
+    check();
     const download = new AbortController();
     const downloadSignal = AbortSignal.any([signal, download.signal]);
     let writing: Promise<void> | undefined;
@@ -521,7 +613,7 @@ export class AudioRangeCache {
         check();
         if (
           !(await measure("storageMs", () =>
-            this.store.markDownloaded(file.key),
+            this.store.markDownloaded(file.key, automatic),
           ))
         )
           throw new Error(
@@ -543,6 +635,11 @@ export class AudioRangeCache {
       bytes: files.reduce((sum, file) => sum + file.savedBytes, 0),
       files,
     };
+  }
+  async expireAutomatic(user: string, ids: string[], before: number) {
+    if (user !== this.user || !ids.length) return;
+    await this.store.clear(user, ids, before);
+    this.changes.dispatchEvent(new Event("change"));
   }
   async clear(resources?: readonly Pick<Resource, "id">[]) {
     const user = this.user;

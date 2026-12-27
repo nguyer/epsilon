@@ -1,3 +1,5 @@
+import { useCurrentUser, useOfflineSession } from "./auth";
+import { readCatalog } from "./musician/pad-selection";
 import { useEffect, useState } from "react";
 import { musicalKeyLabel, type Pad } from "@church/music-model";
 import { api } from "./api";
@@ -24,6 +26,8 @@ export function PadsLibrary({
 }) {
   const params = new URL(route, location.origin).searchParams;
   const selected = params.get("pad");
+  const user = useCurrentUser()!.id,
+    offline = useOfflineSession();
   const creating = params.get("new") === "1" && !readOnly;
   const [pads, setPads] = useState<Pad[] | null>(null);
   const nameFilter = useState("");
@@ -32,6 +36,11 @@ export function PadsLibrary({
   const [error, setError] = useState("");
   const pad = pads?.find(({ id }) => id === selected);
   useEffect(() => {
+    if (offline) {
+      setPads(readCatalog("epsilon.charts.pads." + user + ".catalog"));
+      setBusy(false);
+      return;
+    }
     const controller = new AbortController();
     setBusy(true);
     void api<Pad[]>("/pads", "GET", undefined, controller.signal)
@@ -43,7 +52,7 @@ export function PadsLibrary({
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [offline, user]);
   useEffect(() => {
     setName(pad?.name ?? "");
     setError("");

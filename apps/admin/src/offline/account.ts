@@ -2,9 +2,14 @@ import { t as tr } from "../i18n";
 import { canAccess, type CurrentUser } from "../access";
 export const offlineAccountKey = "epsilon.offline.account.v1";
 export function rememberAccount(
-  storage: Pick<Storage, "setItem">,
+  storage: Pick<Storage, "getItem" | "setItem">,
   user: CurrentUser,
 ) {
+  const previous = user.photoVersion ? readOfflineAccount(storage) : null;
+  const photoThumbnail =
+    previous?.id === user.id && previous.photoVersion === user.photoVersion
+      ? previous.photoThumbnail
+      : undefined;
   // Never persist a session token or password as an offline credential.
   storage.setItem(
     offlineAccountKey,
@@ -13,9 +18,26 @@ export function rememberAccount(
       defaultLanguage: user.defaultLanguage,
       id: user.id,
       name: user.name,
+      photoVersion: user.photoVersion,
+      photoThumbnail,
       userType: user.userType,
       appAccess: user.appAccess,
     }),
+  );
+  return photoThumbnail;
+}
+export function rememberThumbnail(
+  storage: Pick<Storage, "getItem" | "setItem">,
+  id: string,
+  version: string,
+  thumbnail: string,
+) {
+  // A fetch may finish after a photo change, account switch or sign-out.
+  const account = readOfflineAccount(storage);
+  if (account?.id !== id || account.photoVersion !== version) return;
+  storage.setItem(
+    offlineAccountKey,
+    JSON.stringify({ ...account, photoThumbnail: thumbnail }),
   );
 }
 export function readOfflineAccount(
@@ -37,6 +59,14 @@ export function readOfflineAccount(
       defaultLanguage: u.defaultLanguage === "es" ? "es" : "en",
       id: u.id,
       name: u.name,
+      photoVersion:
+        typeof u.photoVersion === "string" ? u.photoVersion : undefined,
+      photoThumbnail:
+        u.photoVersion &&
+        typeof u.photoThumbnail === "string" &&
+        u.photoThumbnail.startsWith("data:image/jpeg;base64,")
+          ? u.photoThumbnail
+          : undefined,
       userType: u.userType,
       appAccess: u.appAccess,
     };

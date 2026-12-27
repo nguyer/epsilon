@@ -8,7 +8,7 @@ import {
   type DeckItem,
   type SlideAudio,
 } from "@church/slides-model";
-import { api } from "../api";
+import { incremental } from "../offline/delta";
 import { t as tr } from "../i18n";
 import { arrangementTracks } from "../musician/chart-music";
 import {
@@ -65,7 +65,20 @@ export const SlideAudioContext = createContext<{
 }>({ offline: false, available: () => true, select: () => {} });
 const sources = (item: DeckItem): (SlideAudio | undefined)[] =>
   item.kind === "song" ? [undefined] : audioActionsFor(item).playlist;
-function choices(item: DeckItem, catalog: AudioCatalog) {
+export function audioCatalogReady(items: DeckItem[], catalog?: AudioCatalog) {
+  return items.every((item) =>
+    sources(item).every((entry) => {
+      if (entry?.source === "media") return !!catalog?.media[entry.id];
+      const songId = entry?.songId ?? item.songId;
+      if (!songId) return true;
+      const song = catalog?.songs[songId];
+      if (!song) return false;
+      const { arrangement, tracks } = playbackSources(item, song, entry);
+      return entry ? tracks.length > 0 : !item.arrangementId || !!arrangement;
+    }),
+  );
+}
+export function choices(item: DeckItem, catalog: AudioCatalog) {
   return sources(item).flatMap((entry, index) => {
     if (entry?.source === "media") {
       const file = catalog.media[entry.id];
@@ -97,6 +110,56 @@ function choices(item: DeckItem, catalog: AudioCatalog) {
         : undefined,
     }));
   });
+}
+export async function collectCatalog(
+  user: string,
+  items: DeckItem[],
+  signal: AbortSignal,
+  catalog: AudioCatalog,
+  known: Record<string, Song> = {},
+  previous?: AudioCatalog,
+) {
+  const jobs = new Map<string, () => Promise<void>>();
+  for (const item of items)
+    for (const entry of sources(item)) {
+      if (entry?.source === "media") {
+        jobs.set("media:" + entry.id, async () => {
+          catalog.media[entry.id] = await mediaResource(entry.id, signal);
+        });
+      } else {
+        const songId = entry?.songId ?? item.songId;
+        if (songId)
+          jobs.set(songId, async () => {
+            const song =
+              known[songId] ??
+              (await incremental<Song>(
+                "/songs/" + songId,
+                previous?.songs[songId],
+                signal,
+              ));
+            audioCache.registerSong(user, song);
+            catalog.songs[songId] = {
+              ...song,
+              trashedArrangements: [],
+              arrangements: song.arrangements.map((a) => ({
+                ...a,
+                trashedResources: [],
+              })),
+            };
+          });
+      }
+    }
+  const pending = [...jobs.values()];
+  let failed = false;
+  async function drain() {
+    while (pending.length && !signal.aborted)
+      await pending.shift()!().catch(() => {
+        failed = true;
+      });
+  }
+  await Promise.all([drain(), drain()]);
+  signal.throwIfAborted();
+  if (failed) throw new Error();
 }
 export function useSlideDownloads(
   user: string,
@@ -138,46 +201,14 @@ export function useSlideDownloads(
     async function collect() {
       if (offline)
         return (await offlinePresentations.audio(user, serviceId)) ?? catalog;
-      const jobs = new Map<string, () => Promise<void>>();
-      for (const item of items)
-        for (const entry of sources(item)) {
-          if (entry?.source === "media") {
-            jobs.set("media:" + entry.id, async () => {
-              catalog.media[entry.id] = await mediaResource(entry.id, signal);
-            });
-          } else {
-            const songId = entry?.songId ?? item.songId;
-            if (songId)
-              jobs.set(songId, async () => {
-                const song = await api<Song>(
-                  "/songs/" + songId,
-                  "GET",
-                  undefined,
-                  signal,
-                );
-                audioCache.registerSong(user, song);
-                catalog.songs[songId] = {
-                  ...song,
-                  trashedArrangements: [],
-                  arrangements: song.arrangements.map((a) => ({
-                    ...a,
-                    trashedResources: [],
-                  })),
-                };
-              });
-          }
-        }
-      const pending = [...jobs.values()];
-      let failed = false;
-      async function drain() {
-        while (pending.length && !signal.aborted)
-          await pending.shift()!().catch(() => {
-            failed = true;
-          });
-      }
-      await Promise.all([drain(), drain()]);
-      signal.throwIfAborted();
-      if (failed) throw new Error();
+      await collectCatalog(
+        user,
+        items,
+        signal,
+        catalog,
+        {},
+        await offlinePresentations.audio(user, serviceId),
+      );
       await offlinePresentations.saveAudio(user, serviceId, catalog);
       return catalog;
     }

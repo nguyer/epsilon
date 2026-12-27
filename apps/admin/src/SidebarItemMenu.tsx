@@ -37,7 +37,12 @@ export function ActionPopover({
   actions?: PopoverAction[];
   children?: ReactNode;
   active?: boolean;
-  icon: "more" | "downloading" | "downloaded" | "download" | "add" | "filter";
+  icon:
+    | import("./offline/sync-state").SyncState
+    | "more"
+    | "download"
+    | "add"
+    | "filter";
   className: string;
   disabled?: boolean;
   text?: string;

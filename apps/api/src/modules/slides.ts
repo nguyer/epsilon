@@ -1,3 +1,4 @@
+import { projectionSource } from "@church/slides-model";
 import {
   defaultOutputs,
   outputsInput,
@@ -183,17 +184,7 @@ export async function loadPresentation(
             })),
           }))
         : parsed.lines;
-    const sourceHash = hash(
-      (parsed.lines.some(
-        (line) =>
-          !line.text ||
-          /^(?:verso|estrofa|coro|pre[- ]?coro|puente|interludio|refrain|refrán|estribillo|instrumental|final)(?:\s|$)/iu.test(
-            line.section,
-          ),
-      )
-        ? "projection-v2\n"
-        : "") + (chart ?? ""),
-    );
+    const sourceHash = hash(projectionSource(chart, parsed.lines));
     const config = saved.data as {
       theme?: ThemeBinding;
       sourceHash?: string;

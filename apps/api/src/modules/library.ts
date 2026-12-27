@@ -1,3 +1,5 @@
+import { transferRoutes } from "./file-transfers.js";
+import { isDeepStrictEqual } from "node:util";
 import { crc32 } from "node:zlib";
 import {
   stemZipLimit,
@@ -110,6 +112,7 @@ export async function library(
 ) {
   const storage = createMediaStorage(mediaDir);
   libraryTagRoutes(app, db);
+  transferRoutes(app, db, storage, auth);
   app.get("/api/pads", async (req) => {
     const user = await auth.requireApps(req, "songs", "charts", "slides");
     const includeTrash =
@@ -184,6 +187,59 @@ export async function library(
     if (owner) await auth.requireApps(req, "songs");
   }
   app.get("/api/songs/charts", async (req) => {
+    if ((req.query as { offline?: string }).offline === "true") {
+      await auth.requireApps(req, "charts");
+      // Only active ChordPro documents. PDFs, audio, and scheduling data
+      // remain in their own permission and download paths.
+      const rows = await db
+        .select({
+          song: getTableColumns(songs),
+          folderName: songFolders.name,
+          arrangement: arrangements,
+          albumArtVersion: arrangementArtwork.version,
+        })
+        .from(songs)
+        .innerJoin(arrangements, eq(songs.id, arrangements.songId))
+        .leftJoin(songFolders, eq(songs.folderId, songFolders.id))
+        .leftJoin(
+          arrangementArtwork,
+          eq(arrangements.id, arrangementArtwork.arrangementId),
+        )
+        .where(
+          and(
+            isNull(songs.deletedAt),
+            isNull(arrangements.deletedAt),
+            sql`${arrangements.chart} ~ '[^[:space:]]'`,
+          ),
+        )
+        .orderBy(asc(songs.title), asc(arrangements.name));
+      type Row = (typeof rows)[number];
+      const grouped = new Map<
+        string,
+        Row["song"] & {
+          folderName: string | null;
+          arrangements: (Row["arrangement"] & {
+            albumArtVersion?: string;
+            resources: never[];
+            trashedResources: never[];
+          })[];
+        }
+      >();
+      for (const { song, folderName, arrangement, albumArtVersion } of rows) {
+        let entry = grouped.get(song.id);
+        if (!entry) {
+          entry = { ...song, folderName, arrangements: [] };
+          grouped.set(song.id, entry);
+        }
+        entry.arrangements.push({
+          ...arrangement,
+          albumArtVersion: albumArtVersion ?? undefined,
+          resources: [],
+          trashedResources: [],
+        });
+      }
+      return [...grouped.values()];
+    }
     const { includeFolders } = z
       .object({ includeFolders: z.literal("true").optional() })
       .parse(req.query);
@@ -261,10 +317,12 @@ export async function library(
       : entries;
   });
   app.get("/api/songs", async (req) => {
-    const { trashed, summary } = z
+    const { trashed, summary, planning, offline } = z
       .object({
         trashed: z.enum(["true", "false"]).default("false"),
+        offline: z.literal("true").optional(),
         summary: z.literal("true").optional(),
+        planning: z.literal("true").optional(),
       })
       .parse(req.query);
     const viewer = summary ? await auth.requireApps(req, "songs") : undefined;
@@ -334,6 +392,35 @@ export async function library(
       tags: tags.get(song.id) ?? [],
       albumArt: artwork.get(song.id) ?? [],
     }));
+    if (planning) {
+      await auth.requireApps(req, "plans");
+      const options = await db
+        .select({
+          id: arrangements.id,
+          songId: arrangements.songId,
+          name: arrangements.name,
+          musicalKey: arrangements.musicalKey,
+          durationSeconds: arrangements.durationSeconds,
+          albumArtVersion: arrangementArtwork.version,
+        })
+        .from(arrangements)
+        .leftJoin(
+          arrangementArtwork,
+          eq(arrangementArtwork.arrangementId, arrangements.id),
+        )
+        .where(isNull(arrangements.deletedAt))
+        .orderBy(asc(arrangements.name));
+      const groups = new Map<string, typeof options>();
+      for (const option of options) {
+        const group = groups.get(option.songId) ?? [];
+        group.push(option);
+        groups.set(option.songId, group);
+      }
+      return list.map((song) => ({
+        ...song,
+        arrangements: groups.get(song.id) ?? [],
+      }));
+    }
     if (!viewer) return list;
     const songIds = rows.map(({ id }) => id);
     const [assets, schedule] = await Promise.all([
@@ -400,7 +487,7 @@ export async function library(
     const scheduleBySong = new Map(
       schedule.map(({ songId, ...entry }) => [songId, entry]),
     );
-    return list.map((song) => ({
+    const summaries = list.map((song) => ({
       ...song,
       shortestSeconds: null,
       longestSeconds: null,
@@ -412,7 +499,98 @@ export async function library(
       ...assetsBySong.get(song.id),
       ...scheduleBySong.get(song.id),
     }));
+    if (!offline || trashed === "true") return summaries;
+    // A constant number of queries even for a large library. No file bodies or
+    // media storage keys are included in the offline snapshot.
+    const parts = await db
+      .select()
+      .from(arrangements)
+      .where(
+        and(
+          isNull(arrangements.deletedAt),
+          inArray(arrangements.songId, songIds),
+        ),
+      )
+      .orderBy(asc(arrangements.name));
+    const bySong = new Map<string, typeof parts>();
+    for (const part of parts) {
+      const group = bySong.get(part.songId) ?? [];
+      group.push(part);
+      bySong.set(part.songId, group);
+    }
+    const versions = new Map(covers.map((c) => [c.arrangementId, c.version]));
+    return summaries.map((song) => ({
+      ...song,
+      arrangements: (bySong.get(song.id) ?? []).map((a) => ({
+        ...a,
+        albumArtVersion: versions.get(a.id),
+        resources: [],
+        trashedResources: [],
+      })),
+    }));
   });
+  // Compare under a row lock, so a change between the client's three-way
+  // merge and its write cannot silently overwrite another editor.
+  app.patch<{ Params: { id: string } }>(
+    "/api/songs/:id/offline",
+    async (req, reply) => {
+      await auth.requireApps(req, "songs");
+      const songId = id.parse(req.params.id);
+      const change = z
+        .discriminatedUnion("kind", [
+          z.object({
+            kind: z.literal("song"),
+            base: songInput,
+            value: songInput,
+          }),
+          z.object({
+            kind: z.literal("arrangement"),
+            id,
+            base: arrangementInput,
+            value: arrangementInput,
+          }),
+        ])
+        .parse(req.body);
+      const status = await db.transaction(async (tx) => {
+        const [song] = await tx
+          .select()
+          .from(songs)
+          .where(and(eq(songs.id, songId), isNull(songs.deletedAt)))
+          .for("update");
+        if (!song) return 404;
+        if (change.kind === "song") {
+          if (!isDeepStrictEqual(songInput.parse(song), change.base))
+            return 409;
+          await tx.update(songs).set(change.value).where(eq(songs.id, songId));
+        } else {
+          const [part] = await tx
+            .select()
+            .from(arrangements)
+            .where(
+              and(
+                eq(arrangements.id, change.id),
+                eq(arrangements.songId, songId),
+                isNull(arrangements.deletedAt),
+              ),
+            )
+            .for("update");
+          if (!part) return 404;
+          if (!isDeepStrictEqual(arrangementInput.parse(part), change.base))
+            return 409;
+          await tx
+            .update(arrangements)
+            .set(change.value)
+            .where(eq(arrangements.id, change.id));
+        }
+        return 200;
+      });
+      return status === 200
+        ? { ok: true }
+        : reply.code(status).send({
+            message: status === 409 ? "Review changes" : "Song not found",
+          });
+    },
+  );
   function listSongFolders() {
     return db.select().from(songFolders).orderBy(asc(songFolders.name));
   }
@@ -478,6 +656,96 @@ export async function library(
           : reply.code(404).send({ message: "Song not found" });
       },
     });
+  // Device-generated IDs survive a lost response. A retry can acknowledge
+  // the same creation but must never replace a newer edit or revive trash.
+  app.put<{ Params: { id: string } }>(
+    "/api/songs/:id/offline",
+    async (req, reply) => {
+      await auth.requireApps(req, "songs");
+      const songId = id.parse(req.params.id);
+      const create = z
+        .discriminatedUnion("kind", [
+          z.object({
+            kind: z.literal("song"),
+            folderId: folderIdInput,
+            defaultId: id,
+            value: songInput,
+          }),
+          z.object({
+            kind: z.literal("arrangement"),
+            id,
+            value: arrangementInput,
+          }),
+        ])
+        .parse(req.body);
+      const status = await db.transaction(async (tx) => {
+        if (create.kind === "song") {
+          // A removed folder has the same effect as deleting it after upload.
+          const [folder] = create.folderId
+            ? await tx
+                .select({ id: songFolders.id })
+                .from(songFolders)
+                .where(eq(songFolders.id, create.folderId))
+                .for("key share")
+            : [];
+          const [created] = await tx
+            .insert(songs)
+            .values({
+              id: songId,
+              ...create.value,
+              folderId: folder?.id ?? null,
+            })
+            .onConflictDoNothing()
+            .returning({ id: songs.id });
+          if (created) {
+            const [part] = await tx
+              .insert(arrangements)
+              .values({
+                id: create.defaultId,
+                songId,
+                name: "Default",
+                musicalKey: "G",
+              })
+              .onConflictDoNothing()
+              .returning({ id: arrangements.id });
+            if (!part) throw new RequestError(409, "Review changes");
+            return 201;
+          }
+        }
+        const [parent] = await tx
+          .select({ id: songs.id })
+          .from(songs)
+          .where(and(eq(songs.id, songId), isNull(songs.deletedAt)))
+          .for("update");
+        if (!parent) return 404;
+        if (create.kind === "arrangement") {
+          const [created] = await tx
+            .insert(arrangements)
+            .values({ id: create.id, songId, ...create.value })
+            .onConflictDoNothing()
+            .returning({ id: arrangements.id });
+          if (created) return 201;
+        }
+        const [existing] = await tx
+          .select({ id: arrangements.id })
+          .from(arrangements)
+          .where(
+            and(
+              eq(
+                arrangements.id,
+                create.kind === "song" ? create.defaultId : create.id,
+              ),
+              eq(arrangements.songId, songId),
+              isNull(arrangements.deletedAt),
+            ),
+          );
+        return existing ? 200 : 404;
+      });
+      return status === 404
+        ? reply.code(404).send({ message: "Song not found" })
+        : reply.code(status).send({ ok: true });
+    },
+  );
   app.post("/api/songs", async (req, reply) => {
     const data = songInput
       .extend({ folderId: folderIdInput.default(null) })
@@ -1128,7 +1396,7 @@ type Kind = z.infer<typeof resourceKind>;
 export function resourceLimit(kind: Kind) {
   return kind === "pdf" ? 100 * 1024 * 1024 : audioLimit;
 }
-function resourceMimes(kind: Kind) {
+export function resourceMimes(kind: Kind) {
   return kind === "pdf"
     ? ["application/pdf"]
     : [
@@ -1166,6 +1434,7 @@ export async function saveResources(
   file: {
     pad: boolean;
     ownerId: string;
+    resourceId?: string;
     kind: Kind;
     key?: z.infer<typeof musicalKeyInput>;
     mime: string;
@@ -1248,6 +1517,7 @@ export async function saveResources(
         .insert(resources)
         .values(
           staged.map(({ filename, mime, bytes, storageKey }) => ({
+            id: file.resourceId,
             arrangementId: arrangement?.id,
             padId: pad ? ownerId : null,
             kind,

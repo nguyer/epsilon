@@ -1,3 +1,4 @@
+import { syncTranspose } from "../src/offline/chart-queue";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IDBFactory } from "fake-indexeddb";
@@ -7,6 +8,7 @@ import { downloadService } from "../src/offline/download";
 import {
   verifyOfflineAccount,
   rememberAccount,
+  rememberThumbnail,
   readOfflineAccount,
   forgetAccount,
   offlineAccountKey,
@@ -243,7 +245,7 @@ test("clearing one service preserves the other service and unavailable storage n
     /unavailable/,
   );
 });
-test("cache refresh reuses PDFs and synchronizes pending transpose preferences", async () => {
+test("cache refresh reuses PDFs and the shared queue synchronizes transpose without downloading a service", async () => {
   const store = new OfflineServiceStore(new IDBFactory(), "refresh-test");
   const signal = new AbortController().signal;
   await downloadService("alice", "service-a", signal, fixture().request, store);
@@ -251,6 +253,23 @@ test("cache refresh reuses PDFs and synchronizes pending transpose preferences",
   const { request, calls } = fixture();
   await downloadService("alice", "service-a", signal, request, store);
   assert.ok(!calls.includes("/api/resources/pdf-a"));
+  assert.equal(
+    (await store.get("alice", "service-a"))?.pendingPreferences?.["item-a"],
+    7,
+  );
+  calls.length = 0;
+  await syncTranspose(
+    "alice",
+    true,
+    () => {},
+    signal,
+    store,
+    async <T>(path: string, method?: string, body?: unknown) =>
+      (
+        await request("/api" + path, { method, body: JSON.stringify(body) })
+      ).json() as Promise<T>,
+  );
+  assert.equal(calls.length, 1);
   assert.ok(
     calls.includes("/api/chart-preferences/services/service-a/items/item-a"),
   );
@@ -315,7 +334,20 @@ test("offline identity restores the home screen without granting access to Chart
   assert.equal(readOfflineAccount(storage)?.id, "alice");
   assert.doesNotThrow(() => verifyOfflineAccount(storage, "alice"));
   assert.throws(() => verifyOfflineAccount(storage, "bob"), /not saved/);
+  const photo = "data:image/jpeg;base64,AAAA";
+  const profile = { ...user, photoVersion: "first" };
+  rememberAccount(storage, profile);
+  rememberThumbnail(storage, user.id, "first", photo);
+  assert.equal(rememberAccount(storage, profile), photo);
+  assert.equal(readOfflineAccount(storage)?.photoThumbnail, photo);
+  assert.ok(!values.get(offlineAccountKey)?.includes(user.token));
+  rememberAccount(storage, { ...profile, id: "bob" });
+  assert.equal(readOfflineAccount(storage)?.photoThumbnail, undefined);
+  rememberAccount(storage, { ...profile, photoVersion: "second" });
+  rememberThumbnail(storage, user.id, "first", photo);
+  assert.equal(readOfflineAccount(storage)?.photoThumbnail, undefined);
   forgetAccount(storage);
+  rememberThumbnail(storage, user.id, "second", photo);
   assert.equal(readOfflineAccount(storage), null);
   rememberAccount(storage, { ...user, appAccess: ["songs"] });
   assert.equal(readOfflineAccount(storage)?.id, "alice");
@@ -383,4 +415,98 @@ test("clearing an individual practice chart keeps sibling arrangements and their
   assert.deepEqual(Object.keys(remaining.pdfs), ["pdf-b"]);
   await store.removePractice("alice", "song-a", "arr-b");
   assert.deepEqual(await store.listPractice("alice"), []);
+});
+test("pending transpose survives restart, expiry, temporary failure and a newer edit during sync", async () => {
+  const factory = new IDBFactory(),
+    signal = new AbortController().signal;
+  let now = Date.now();
+  const reopen = () =>
+    new OfflineServiceStore(factory, "queue-restart", () => now);
+  const store = reopen();
+  await downloadService("alice", "service-a", signal, fixture().request, store);
+  await store.updatePreference("alice", "service-a", "item-a", 2, true);
+  now += 16 * 86400000;
+  const next = reopen();
+  assert.equal((await next.list("alice")).length, 1);
+  assert.equal(await next.remove("alice"), 1);
+  const read = () =>
+    next
+      .get("alice", "service-a", false)
+      .then((r) => r?.pendingPreferences?.["item-a"]);
+  await syncTranspose(
+    "bob",
+    true,
+    (rows) => assert.equal(rows.length, 0),
+    signal,
+    next,
+  );
+  await syncTranspose(
+    "alice",
+    false,
+    (rows) => assert.equal(rows[0].title, "Example"),
+    signal,
+    next,
+  );
+  const failure = await syncTranspose(
+    "alice",
+    true,
+    () => {},
+    signal,
+    next,
+    async () => {
+      throw new TypeError("offline");
+    },
+  );
+  assert.equal(failure.retry, true);
+  assert.equal(await read(), 2);
+  await syncTranspose(
+    "alice",
+    true,
+    () => {},
+    signal,
+    next,
+    async <T>() => {
+      await next.updatePreference("alice", "service-a", "item-a", 5, true);
+      return {} as T;
+    },
+  );
+  assert.equal(await read(), 5);
+  await syncTranspose(
+    "alice",
+    true,
+    () => {},
+    signal,
+    next,
+    async <T>() => ({}) as T,
+  );
+  assert.equal(await read(), undefined);
+  now += 16 * 86400000;
+  assert.equal((await next.list("alice")).length, 0);
+});
+
+test("a same-length corrupt PDF is downloaded again without replacing a valid copy on failure", async () => {
+  const store = new OfflineServiceStore(new IDBFactory(), "damage");
+  const signal = new AbortController().signal;
+  const { request, calls } = fixture();
+  const saved = await downloadService(
+    "alice",
+    "service-a",
+    signal,
+    request,
+    store,
+  );
+  new Uint8Array(saved.pdfs["pdf-a"] as ArrayBuffer)[12] ^= 1;
+  await store.put(saved);
+  const fixed = await downloadService(
+    "alice",
+    "service-a",
+    signal,
+    request,
+    store,
+  );
+  assert.equal(calls.filter((s) => s === "/api/resources/pdf-a").length, 2);
+  assert.equal(
+    new TextDecoder().decode(fixed.pdfs["pdf-a"] as ArrayBuffer),
+    await pdf.text(),
+  );
 });

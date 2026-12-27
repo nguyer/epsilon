@@ -1,3 +1,4 @@
+import { checksum } from "../offline/integrity";
 import {
   fileKey,
   listFiles,
@@ -9,7 +10,10 @@ import {
 } from "../platform/files";
 import type { AudioStore, SavedAudio } from "./device-store";
 import type { AudioGroup } from "./groups";
-type FileEntry = { info: SavedAudio; attachments: Record<string, Attachment> };
+type FileEntry = {
+  info: SavedAudio;
+  attachments: Record<string, Attachment & { checksum?: number }>;
+};
 // Each file has its own manifest. Streaming a block must never deserialize the entire audio library.
 const manifest = (digest: string) => collection<FileEntry>("audio", digest);
 const records = async (key: string) => manifest(await fileKey(key));
@@ -42,8 +46,10 @@ export class NativeAudioStore implements AudioStore {
       const block = rows.get(key.slice(0, key.lastIndexOf(":")))?.attachments[
         key
       ];
-      return block
-        ? (await readAttachment("audio", block)).arrayBuffer()
+      if (!block) return null;
+      const data = await (await readAttachment("audio", block)).arrayBuffer();
+      return block.checksum === undefined || checksum(data) === block.checksum
+        ? data
         : null;
     });
   }
@@ -67,13 +73,17 @@ export class NativeAudioStore implements AudioStore {
         for (const block of blocks) {
           const old = attachments[block.key];
           if (old && !replace) continue;
-          attachments[block.key] = await attach(new Blob([block.data]));
+          attachments[block.key] = {
+            ...(await attach(new Blob([block.data]))),
+            checksum: checksum(block.data),
+          };
           savedBytes += block.data.byteLength - (old?.size ?? 0);
         }
         rows.set(file.key, {
           attachments,
           info: {
             ...file,
+            automaticAt: previous?.info.automaticAt,
             group: file.group ?? previous?.info.group,
             downloaded: previous?.info.downloaded ?? false,
             savedBlocks: Object.keys(attachments).length,
@@ -84,7 +94,7 @@ export class NativeAudioStore implements AudioStore {
       }),
     ).catch(() => false);
   }
-  async markDownloaded(key: string) {
+  async markDownloaded(key: string, automatic = false) {
     return (await records(key))((rows) => {
       const file = rows.get(key)?.info;
       if (
@@ -93,6 +103,12 @@ export class NativeAudioStore implements AudioStore {
         file.savedBytes !== file.bytes
       )
         return false;
+      if (
+        !automatic ||
+        file.downloaded === false ||
+        file.automaticAt !== undefined
+      )
+        file.automaticAt = automatic ? Date.now() : undefined;
       file.downloaded = true;
       return true;
     });
@@ -114,10 +130,14 @@ export class NativeAudioStore implements AudioStore {
       }),
     );
   }
-  clear(user: string, ids?: readonly string[]) {
+  clear(user: string, ids?: readonly string[], olderThan?: number) {
     return exclusive("audio-edit", () =>
       eachFile(
-        ({ info }) => info.user === user && (!ids || ids.includes(info.id)),
+        ({ info }) =>
+          info.user === user &&
+          (olderThan === undefined ||
+            (info.automaticAt ?? Infinity) < olderThan) &&
+          (!ids || ids.includes(info.id)),
       ),
     );
   }

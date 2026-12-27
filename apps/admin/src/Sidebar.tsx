@@ -26,7 +26,7 @@ function useStateModel(app: string) {
   const [small, setSmall] = useState(
     () => window.matchMedia("(max-width: 767px)").matches,
   );
-  const [open, updateOpen] = useState(() => {
+  function initiallyOpen() {
     if (app === "slides" && /^\/slides\/?$/.test(location.pathname))
       return true;
     if (app === "charts") {
@@ -36,8 +36,16 @@ function useStateModel(app: string) {
       );
     }
     return app !== "" && !small;
-  });
+  }
+  const [open, updateOpen] = useState(initiallyOpen);
   const [animate, setAnimate] = useState(true);
+  // Changing the workspace must not remount the account's sync queues.
+  const [workspace, setWorkspace] = useState(app);
+  if (workspace !== app) {
+    setWorkspace(app);
+    updateOpen(initiallyOpen());
+    setAnimate(true);
+  }
   const setOpen = (next: boolean, animate = true) => {
     setAnimate(animate);
     updateOpen(next);

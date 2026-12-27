@@ -1,5 +1,13 @@
-import { cachedAssetRecord, prune, putAsset, useStoragePort } from "./assets";
+import {
+  budgetClient,
+  blobChecksum,
+  cachedAssetRecord,
+  prune,
+  putAsset,
+  useStoragePort,
+} from "./assets";
 
+let budget;
 let queue = [];
 let active;
 let running = false;
@@ -30,6 +38,14 @@ async function pump() {
         );
         controller.signal.throwIfAborted();
         if (!entry?.blob.size) return;
+        if (asset.verify && !entry.pending) {
+          try {
+            const sum = await blobChecksum(entry.blob);
+            if (entry.checksum !== undefined && sum !== entry.checksum) return;
+          } catch {
+            return;
+          }
+        }
         const video = entry.blob.type.startsWith("video/");
         return {
           blob: video && asset.rangePlayback ? undefined : entry.blob,
@@ -61,6 +77,10 @@ async function pump() {
         }
         video = type.startsWith("video/");
         const length = Number(response.headers.get("Content-Length"));
+        if (length > 0 && budget && !(await budget(length))) {
+          await response.body?.cancel();
+          return { space: true };
+        }
         let bytes = 0;
         let lastReport = 0;
         if (response.body && typeof TransformStream !== "undefined") {
@@ -98,6 +118,8 @@ async function pump() {
             Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
         // Quota or private browsing can prevent persistence. Playback can
         // still use the downloaded resource in this window.
+        if (!length && budget && !(await budget(blob.size)))
+          return { space: true };
         stored = !!(await putAsset(url, blob, version).catch(() => false));
         return {
           blob: stored && video && asset.rangePlayback ? undefined : blob,
@@ -161,6 +183,10 @@ async function pump() {
 }
 
 self.onmessage = ({ data }) => {
+  if (data?.budget) {
+    budget = budgetClient(data.budget);
+    return;
+  }
   if (data?.storage) return useStoragePort(data.storage);
   if (!Array.isArray(data)) return;
   const wasOffline = cacheOnly;

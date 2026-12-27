@@ -1,3 +1,9 @@
+import { usePreparation } from "./Preparation";
+import { GB, spaceError } from "./capacity";
+import { catalogEvents } from "./catalog";
+import { transferEvents } from "./transfers";
+import { OfflineDiagnostics } from "./OfflineDiagnostics";
+import { PreparationOptions, useBackgroundStatus } from "./Readiness";
 import { formatBytes } from "../format-bytes";
 import { useEffect, useState } from "react";
 import { useCurrentUser } from "../auth";
@@ -10,6 +16,7 @@ import { audioCache } from "../audio/range-cache";
 import { offlineChanges } from "./store";
 import {
   categories,
+  clearUnused,
   inventory,
   removeLocalItem,
   type Category,
@@ -20,7 +27,9 @@ import "./storage.css";
 
 export default function StorageSettings() {
   const user = useCurrentUser()!;
+  const { options, configure } = usePreparation();
   const locale = useLanguage();
+  const background = useBackgroundStatus();
   const confirm = useConfirmation();
   const [tab, setTab] = useState<Category>("charts");
   const [data, setData] = useState<Awaited<ReturnType<typeof inventory>>>();
@@ -52,13 +61,15 @@ export default function StorageSettings() {
           if (active) setError(tr("Could not read device storage."));
         });
     }
-    const events = [offlineChanges, audioCache.changes];
+    const events = [offlineChanges, audioCache.changes, transferEvents];
     reload();
+    catalogEvents.addEventListener("progress", schedule);
     for (const target of events) target.addEventListener("change", schedule);
     offlineChanges.addEventListener("removed", reload);
     window.addEventListener("focus", reload);
     return () => {
       active = false;
+      catalogEvents.removeEventListener("progress", schedule);
       window.clearTimeout(timer);
       offlineChanges.removeEventListener("removed", reload);
       for (const target of events)
@@ -70,6 +81,7 @@ export default function StorageSettings() {
   function title(row: StorageRow) {
     if (row.kind !== "other") return row.name;
     const types = {
+      upload: tr("Pending upload"),
       video: tr("Video"),
       image: tr("Image"),
       font: tr("Font"),
@@ -79,6 +91,7 @@ export default function StorageSettings() {
     return row.name || types[row.asset];
   }
   function detail(row: StorageRow) {
+    if (row.kind === "other" && row.asset === "upload") return row.detail;
     if (row.kind === "other")
       return new Date(row.accessed).toLocaleString(locale);
     if (row.date)
@@ -119,7 +132,11 @@ export default function StorageSettings() {
     <>
       <div className="app-settings-group storage-summary">
         <strong>{formatBytes(data.total, locale)}</strong>{" "}
-        {tr("used on this device")}
+        {options.limitGB
+          ? tr("of {v0} used on this device", {
+              v0: formatBytes(options.limitGB * GB, locale),
+            })
+          : tr("used on this device")}
         <div className="storage-bar" aria-hidden="true">
           {categories.map(
             (id) =>
@@ -131,6 +148,9 @@ export default function StorageSettings() {
                 />
               ),
           )}
+          {options.limitGB * GB > data.total && (
+            <div style={{ flex: options.limitGB * GB - data.total }} />
+          )}
         </div>
         <div className="storage-legend">
           {categories.map((id) => (
@@ -140,7 +160,82 @@ export default function StorageSettings() {
             </div>
           ))}
         </div>
+        <label>
+          {tr("Offline storage limit (GB)")}
+          <input
+            type="number"
+            min="0.1"
+            step="0.1"
+            placeholder={tr("No limit")}
+            defaultValue={options.limitGB || ""}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
+            onBlur={(e) => {
+              const field = e.currentTarget;
+              if (
+                (field.validity.valid &&
+                  Number.isSafeInteger(Math.round(field.valueAsNumber * GB))) ||
+                field.value === ""
+              ) {
+                if (Number(field.value) !== options.limitGB)
+                  configure({ limitGB: Number(field.value) });
+              } else field.value = String(options.limitGB || "");
+            }}
+          />
+        </label>
+        <small>
+          {tr(
+            "Leave blank for no limit. When space is needed, older automatic downloads are removed first.",
+          )}
+        </small>
+        {options.limitGB > 0 && data.total >= options.limitGB * GB * 0.9 && (
+          <small role="alert">
+            {data.total >= options.limitGB * GB
+              ? spaceError()
+              : tr("Offline storage is almost full.")}
+          </small>
+        )}
+        {data.missing.length > 0 && (
+          <p>
+            {tr("Missing slide resources: {v0}", {
+              v0: data.missing.join(", "),
+            })}
+          </p>
+        )}
+        {data.reclaimable > 0 && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={async () => {
+              if (
+                !(await confirm(
+                  tr(
+                    "Clear cached files unused for a week? Saved presentations and pending uploads will be kept.",
+                  ),
+                ))
+              )
+                return;
+              setBusy(true);
+              setError("");
+              try {
+                await clearUnused(user.id);
+              } catch {
+                setError(tr("Could not remove the offline copy."));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {tr("Clear unused files ({v0})", {
+              v0: formatBytes(data.reclaimable, locale),
+            })}
+          </button>
+        )}
       </div>
+      <OfflineDiagnostics {...background} />
+      <PreparationOptions native={background.native} />
       <section className="resource-type-panel storage-items">
         <div className="arrangement-tabs">
           <WorkspaceTabs
@@ -173,12 +268,16 @@ export default function StorageSettings() {
                 <div>
                   {title(row)}
                   {subtitle && <small>{subtitle}</small>}
-                  {row.pending && (
-                    <small>
-                      {tr(
-                        "Reconnect to sync pending changes before clearing this service.",
-                      )}
-                    </small>
+                  {row.kind === "other" && row.asset === "upload" ? (
+                    <small>{tr("Pending upload")}</small>
+                  ) : (
+                    row.pending && (
+                      <small>
+                        {tr(
+                          "Reconnect to sync pending changes before clearing this service.",
+                        )}
+                      </small>
+                    )
                   )}
                 </div>
               </div>

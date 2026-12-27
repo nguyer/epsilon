@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct EpsilonApp: App {
+    @UIApplicationDelegateAdaptor(SyncDelegate.self) private var syncDelegate
     var body: some Scene {
         WindowGroup { RootView() }
     }

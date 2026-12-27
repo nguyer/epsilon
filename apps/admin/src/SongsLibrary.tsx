@@ -1,3 +1,15 @@
+import { useSyncStatus } from "./offline/PlanSync";
+import { enqueue, withTransfers } from "./offline/transfers";
+import { useCurrentUser, useOfflineSession } from "./auth";
+import {
+  songEvents,
+  createLibrarySong,
+  createLibraryArrangement,
+  saveLibraryEdit,
+  loadSong,
+  loadSongs,
+  libraryFolders,
+} from "./offline/songs";
 import { useConfirmation } from "./Confirmation";
 import { getLanguage, t as tr } from "./i18n";
 import {
@@ -129,11 +141,14 @@ export const SongsLibrary = forwardRef<
   AppLeaveGuard,
   { readOnly: boolean; route: string; canOpenPlans: boolean }
 >(function SongsLibrary({ readOnly, route, canOpenPlans }, ref) {
+  const offline = useOfflineSession(),
+    user = useCurrentUser()!.id;
+  const manage = !readOnly && !offline;
   const confirmAction = useConfirmation();
   const url = new URL(route, location.origin);
   const libraryTab = url.searchParams.get("tab") === "pads" ? "pads" : "songs";
   const requestedArrangement = url.searchParams.get("arrangement");
-  const trashId = url.searchParams.get("trash");
+  const trashId = offline ? null : url.searchParams.get("trash");
   const showTrash = !!trashId;
   const songId = /^\/songs\/([0-9a-f-]{36})\/?$/.exec(url.pathname)?.[1];
   const requestingNew =
@@ -265,7 +280,13 @@ export const SongsLibrary = forwardRef<
     if (!input.success) return false;
     return run(async () => {
       if (song) {
-        const saved = await api<Song>(`/songs/${song.id}`, "PUT", input.data);
+        const saved = await saveLibraryEdit(
+          user,
+          song,
+          null,
+          input.data,
+          offline,
+        );
         const fields = songFields(saved);
         setDraft(fields);
         songEdit.saved(fields);
@@ -274,11 +295,14 @@ export const SongsLibrary = forwardRef<
         );
         setActiveSongField(null);
       } else {
-        const saved = await api<Song>("/songs", "POST", {
-          ...input.data,
-          folderId: url.searchParams.get("folder") || null,
-        });
-        accept(await api<Song>(`/songs/${saved.id}`));
+        accept(
+          await createLibrarySong(
+            user,
+            input.data,
+            url.searchParams.get("folder") || null,
+            offline,
+          ),
+        );
       }
     });
   }
@@ -435,7 +459,7 @@ export const SongsLibrary = forwardRef<
     );
   };
   async function reload(preferred: string | null = adding ? "new" : selected) {
-    if (song) accept(await api<Song>(`/songs/${song.id}`), preferred);
+    if (song) accept(await loadSong(user, song.id, offline), preferred);
   }
   useEffect(() => {
     if (!showEditor && route === location.pathname + location.search)
@@ -446,7 +470,7 @@ export const SongsLibrary = forwardRef<
     const controller = new AbortController();
     const { signal } = controller;
     setFolderError("");
-    void api<SongFolder[]>("/songs/folders", "GET", undefined, signal)
+    void libraryFolders(user, offline, signal)
       .then((folders) => {
         if (!signal.aborted) setFolderList(folders);
       })
@@ -454,7 +478,57 @@ export const SongsLibrary = forwardRef<
         if (!signal.aborted) setFolderError(error.message);
       });
     return () => controller.abort();
-  }, [libraryTab, showTrash]);
+  }, [libraryTab, showTrash, user, offline]);
+  useEffect(() => {
+    function changed(e: Event) {
+      const next = (e as CustomEvent<Song>).detail;
+      setSong((old) => (old?.id === next.id ? next : old));
+      setCatalog(
+        (old) =>
+          old && {
+            ...old,
+            songs: old.songs.map((r) =>
+              r.id === next.id ? { ...r, ...next } : r,
+            ),
+          },
+      );
+    }
+    songEvents.addEventListener("synced", changed);
+    return () => songEvents.removeEventListener("synced", changed);
+  }, [user]);
+  // Connectivity changes must never unmount an open editor. Refresh the
+  // resource lists separately, keeping the original text as the merge base.
+  const wasOffline = useRef(offline);
+  useEffect(() => {
+    const reconnect = wasOffline.current && !offline;
+    wasOffline.current = offline;
+    if (!reconnect || !songId) return;
+    const c = new AbortController();
+    void api<Song>("/songs/" + songId, "GET", undefined, c.signal)
+      .then((fresh) => {
+        if (c.signal.aborted) return;
+        setSong((old) =>
+          old?.id === songId
+            ? {
+                ...old,
+                tags: fresh.tags,
+                trashedArrangements: fresh.trashedArrangements,
+                arrangements: old.arrangements.map((part) => {
+                  const match = fresh.arrangements.find(
+                    (a) => a.id === part.id,
+                  );
+                  return match
+                    ? { ...match, ...arrangementInput.parse(part) }
+                    : part;
+                }),
+              }
+            : old,
+        );
+      })
+      .catch(() => {});
+    return () => c.abort();
+  }, [offline, songId]);
+  const refreshList = !songId && !requestingNew && !offline;
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -477,13 +551,18 @@ export const SongsLibrary = forwardRef<
     void (async () => {
       try {
         if (songId) {
-          const value = await read<Song>("/songs/" + songId);
+          const value = await loadSong(user, songId, offline, signal);
           if (!signal.aborted) accept(value, requestedArrangement);
           return;
         }
-        const rows = await read<SongLibraryEntry[]>(
-          "/songs?summary=true" + (trashId ? "&trashed=true" : ""),
-        );
+        const rows = !trashId
+          ? await loadSongs(user, offline, signal, () => {
+              if (!signal.aborted)
+                setError(tr("Could not save changes on this device."));
+            })
+          : await read<SongLibraryEntry[]>(
+              "/songs?summary=true" + (trashId ? "&trashed=true" : ""),
+            );
         if (signal.aborted) return;
         setCatalog({ trashed: !!trashId, songs: rows });
         if (trashId && trashId !== "1") {
@@ -498,8 +577,21 @@ export const SongsLibrary = forwardRef<
       }
     })();
     return () => controller.abort();
-  }, [libraryTab, requestingNew, requestedArrangement, songId, trashId]);
-  const arrangement = song?.arrangements.find((a) => a.id === selected);
+  }, [
+    libraryTab,
+    requestingNew,
+    requestedArrangement,
+    songId,
+    trashId,
+    user,
+    refreshList,
+  ]);
+  const { uploads } = useSyncStatus();
+  const arrangement =
+    song &&
+    withTransfers(song, uploads.items).arrangements.find(
+      (a) => a.id === selected,
+    );
   const folders =
     libraryTab === "songs" && !showTrash
       ? [...(folderList ?? [])].sort((a, b) =>
@@ -528,7 +620,7 @@ export const SongsLibrary = forwardRef<
                   : songLibraryHref("/songs", url.searchParams)
               : "/songs",
           icon: "music",
-          acceptsDrop: libraryTab === "songs" && !showTrash && !readOnly,
+          acceptsDrop: libraryTab === "songs" && !showTrash && manage,
         },
         ...folders.map(({ id, name }) => ({
           id,
@@ -536,13 +628,13 @@ export const SongsLibrary = forwardRef<
           href: songFolderHref(id, url.searchParams),
           icon: "folder",
           indented: true,
-          acceptsDrop: !readOnly,
+          acceptsDrop: manage,
         })),
         {
           id: "pads",
           label: tr("Pads"),
           href: "/songs?tab=pads",
-          icon: "pianoKeys",
+          icon: "pianoKeys" as const,
         },
       ]}
       active={activeFolder?.id ?? libraryTab}
@@ -554,7 +646,7 @@ export const SongsLibrary = forwardRef<
       <main className="people-page songs-workspace">
         <div className="people-layout">
           {sectionNavigation}
-          <PadsLibrary readOnly={readOnly} route={route} />
+          <PadsLibrary readOnly={readOnly || offline} route={route} />
         </div>
       </main>
     );
@@ -575,10 +667,36 @@ export const SongsLibrary = forwardRef<
               </p>
             )}
             <SongLibraryTable
-              songs={catalog?.trashed === showTrash ? catalog.songs : []}
+              songs={
+                catalog?.trashed === showTrash
+                  ? catalog.songs.map((s) => {
+                      const rows = uploads.items.filter(
+                        (t) => t.songId === s.id,
+                      );
+                      const art = rows.filter((t) => t.kind === "art").at(-1);
+                      return {
+                        ...s,
+                        albumArt: art
+                          ? [
+                              {
+                                arrangementId: art.arrangement,
+                                version: "upload:" + art.id + ":" + art.bytes,
+                              },
+                            ]
+                          : s.albumArt,
+                        hasTracks:
+                          s.hasTracks ||
+                          rows.some(
+                            (t) => t.kind === "practice" || t.kind === "stem",
+                          ),
+                        hasPdf: s.hasPdf || rows.some((t) => t.kind === "pdf"),
+                      };
+                    })
+                  : []
+              }
               folders={folders}
               hidden={showEditor}
-              editable={!readOnly && !showTrash}
+              editable={manage && !showTrash}
               createFolder={async (name) => {
                 const created = await api<SongFolder>(
                   "/songs/folders",
@@ -633,7 +751,7 @@ export const SongsLibrary = forwardRef<
                     beforeNavigate={beforeLeave}
                     disabled={busy}
                   />
-                  {!readOnly && !showTrash && (
+                  {manage && !showTrash && (
                     <input
                       ref={pdfInput}
                       type="file"
@@ -652,7 +770,7 @@ export const SongsLibrary = forwardRef<
                       }}
                     />
                   )}
-                  {requestingNew && !showTrash && (
+                  {manage && requestingNew && !showTrash && (
                     <button
                       type="button"
                       className="secondary song-import-button"
@@ -675,7 +793,7 @@ export const SongsLibrary = forwardRef<
                   <div className="song-trash-detail">
                     <h2>{trashedSong.title}</h2>
                     <p>{tr("This song is in the trash.")}</p>
-                    {!readOnly && (
+                    {manage && (
                       <button
                         type="button"
                         disabled={busy}
@@ -723,10 +841,10 @@ export const SongsLibrary = forwardRef<
                             label={tr("Add song tag")}
                             target={{}}
                             disabled={busy}
-                            change={readOnly ? undefined : changeTag}
+                            change={!manage ? undefined : changeTag}
                           />
                         </div>
-                        {!readOnly && (
+                        {manage && (
                           <ActionPopover
                             icon="more"
                             label={tr("Song options")}
@@ -900,12 +1018,14 @@ export const SongsLibrary = forwardRef<
                                 readOnly={readOnly}
                                 save={(data) =>
                                   run(async () => {
-                                    const a = await api<Arrangement>(
-                                      `/songs/${song.id}/arrangements`,
-                                      "POST",
-                                      data,
-                                    );
-                                    await reload(a.id);
+                                    const created =
+                                      await createLibraryArrangement(
+                                        user,
+                                        song,
+                                        data,
+                                        offline,
+                                      );
+                                    accept(created.song, created.id);
                                   })
                                 }
                               />
@@ -916,11 +1036,16 @@ export const SongsLibrary = forwardRef<
                                 value={arrangement}
                                 rename={(name) =>
                                   run(async () => {
-                                    const saved = await api<{ name: string }>(
-                                      `/arrangements/${arrangement.id}`,
-                                      "PATCH",
+                                    const updated = await saveLibraryEdit(
+                                      user,
+                                      song,
+                                      arrangement.id,
                                       { name },
+                                      offline,
                                     );
+                                    const saved = updated.arrangements.find(
+                                      (a) => a.id === arrangement.id,
+                                    )!;
                                     setSong((current) =>
                                       current?.id === song.id
                                         ? {
@@ -942,23 +1067,27 @@ export const SongsLibrary = forwardRef<
                                 }
                                 changeArtwork={(file) =>
                                   run(async () => {
-                                    const path =
-                                      "/arrangements/" +
-                                      arrangement.id +
-                                      "/album-art";
-                                    const body = file
-                                      ? new FormData()
-                                      : undefined;
-                                    if (file) body?.append("file", file);
+                                    if (file) {
+                                      await enqueue(
+                                        user,
+                                        song,
+                                        arrangement.id,
+                                        arrangement.musicalKey,
+                                        "art",
+                                        file,
+                                      );
+                                      return;
+                                    }
                                     await api(
-                                      path,
-                                      file ? "POST" : "DELETE",
-                                      body,
+                                      "/arrangements/" +
+                                        arrangement.id +
+                                        "/album-art",
+                                      "DELETE",
                                     );
                                     await reload();
                                   })
                                 }
-                                changeTag={readOnly ? undefined : changeTag}
+                                changeTag={!manage ? undefined : changeTag}
                                 busy={busy}
                                 readOnly={readOnly}
                                 trash={() =>
@@ -974,12 +1103,15 @@ export const SongsLibrary = forwardRef<
                                 }
                                 save={(data) =>
                                   run(async () => {
-                                    await api(
-                                      `/arrangements/${arrangement.id}`,
-                                      "PUT",
-                                      data,
+                                    setSong(
+                                      await saveLibraryEdit(
+                                        user,
+                                        song,
+                                        arrangement.id,
+                                        data,
+                                        offline,
+                                      ),
                                     );
-                                    await reload();
                                   })
                                 }
                                 resourceAction={(resource, action, name) =>
@@ -1010,27 +1142,18 @@ export const SongsLibrary = forwardRef<
                                   const result = await uploadResources(
                                     files,
                                     async (file) => {
-                                      const body = new FormData();
-                                      body.append("file", file);
-                                      await api(
-                                        `/arrangements/${arrangement.id}/resources?${new URLSearchParams({ kind, key: musicalKey })}`,
-                                        "POST",
-                                        body,
+                                      await enqueue(
+                                        user,
+                                        song,
+                                        arrangement.id,
+                                        musicalKey,
+                                        kind,
+                                        file,
                                       );
                                     },
                                     progress,
                                   );
-                                  try {
-                                    await reload();
-                                  } catch (e) {
-                                    result.errors.push(
-                                      tr("Could not refresh resources: {v0}", {
-                                        v0: (e as Error).message,
-                                      }),
-                                    );
-                                  } finally {
-                                    setBusy(false);
-                                  }
+                                  setBusy(false);
                                   setError(result.errors.join("\n"));
                                   return result.failed;
                                 }}
@@ -1049,7 +1172,7 @@ export const SongsLibrary = forwardRef<
                                 {song.trashedArrangements.map((a) => (
                                   <div className="row" key={a.id}>
                                     <span>{a.name}</span>
-                                    {!readOnly && (
+                                    {manage && (
                                       <button
                                         type="button"
                                         className="secondary"
@@ -1075,16 +1198,18 @@ export const SongsLibrary = forwardRef<
                             )}
                           </div>
                         </section>
-                        <SongHistory
-                          key={song.id}
-                          songId={song.id}
-                          openService={
-                            canOpenPlans
-                              ? (path) =>
-                                  void navigate(() => openAppRoute(path))
-                              : undefined
-                          }
-                        />
+                        {!offline && (
+                          <SongHistory
+                            key={song.id}
+                            songId={song.id}
+                            openService={
+                              canOpenPlans
+                                ? (path) =>
+                                    void navigate(() => openAppRoute(path))
+                                : undefined
+                            }
+                          />
+                        )}
                       </>
                     )}
                   </>
@@ -1095,7 +1220,7 @@ export const SongsLibrary = forwardRef<
         </div>
         <ModalPresence>
           {importingPdf &&
-            !readOnly &&
+            manage &&
             !showTrash &&
             (requestingNew
               ? importingPdf.songId === null
@@ -1216,6 +1341,7 @@ const ArrangementEditor = forwardRef<
   const savedName = value?.name ?? newName;
   const artworkInput = useRef<HTMLInputElement>(null);
   const [draggingArtwork, setDraggingArtwork] = useState(false);
+  const offline = useOfflineSession();
   const canDropArtwork = !readOnly && !busy && !!changeArtwork;
   async function saveCurrent() {
     if (!form.current?.reportValidity()) return false;
@@ -1293,7 +1419,12 @@ const ArrangementEditor = forwardRef<
                       type="button"
                       aria-label={tr("Remove album art")}
                       title={tr("Remove album art")}
-                      disabled={busy || !value.albumArtVersion}
+                      disabled={
+                        offline ||
+                        busy ||
+                        !value.albumArtVersion ||
+                        value.albumArtVersion.startsWith("upload:")
+                      }
                       onClick={() => void changeArtwork()}
                     >
                       <AppIcon name="close" />
@@ -1363,7 +1494,7 @@ const ArrangementEditor = forwardRef<
               <AppIcon name="save" />
               {tr("Save")}
             </button>
-            {value && trash && (
+            {!offline && value && trash && (
               <ActionPopover
                 icon="more"
                 label={tr("Arrangement options")}
@@ -1504,7 +1635,7 @@ const ArrangementEditor = forwardRef<
           )}
           changeTag={changeTag}
           busy={busy}
-          action={readOnly ? undefined : resourceAction}
+          action={offline || readOnly ? undefined : resourceAction}
           upload={readOnly ? undefined : upload}
         />
       )}

@@ -1,3 +1,11 @@
+import { useOfflineSession } from "./auth";
+import { cachedStaff } from "./offline/plans";
+import {
+  rememberTemplate,
+  changeStaffing,
+  readDirectory,
+  isNewPlan,
+} from "./offline/plans";
 import { useConfirmation } from "./Confirmation";
 import { useEffect, useState } from "react";
 import {
@@ -14,7 +22,7 @@ import { UserAvatar, type AvatarUser } from "./UserAvatar";
 import { StaffingIndicator } from "./StaffingIndicator";
 import { ActionPopover } from "./SidebarItemMenu";
 import "./staffing.css";
-type Directory = {
+export type Directory = {
   groups: { id: string; name: string }[];
   roles: { id: string; groupId: string; name: string }[];
   members: { userId: string; groupId: string; roleIds: string[] }[];
@@ -33,12 +41,17 @@ function personOption(id: string, user?: Directory["users"][number]) {
 export function ServiceStaffing({
   plan,
   changed,
+  account,
+  accept,
   readOnly,
 }: {
   plan: ServiceDetail;
+  account: string;
+  accept: (next: ServiceDetail) => void;
   changed: () => Promise<void>;
   readOnly: boolean;
 }) {
+  const offline = useOfflineSession();
   const confirmAction = useConfirmation();
   const [directory, setDirectory] = useState<Directory | null>(null),
     [staffing, setStaffing] = useState<StaffingDetail | null>(null),
@@ -48,6 +61,23 @@ export function ServiceStaffing({
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   useEffect(() => {
     const controller = new AbortController();
+    if (offline || isNewPlan(plan)) {
+      setStaffing(null);
+      void Promise.all([
+        readDirectory(account),
+        isNewPlan(plan)
+          ? plan.creation.staffing
+          : cachedStaff(account, plan.id),
+      ])
+        .then(([people, staff]) => {
+          if (!controller.signal.aborted) {
+            setDirectory(people ?? null);
+            setStaffing(staff ? { ...staff, notifications: undefined } : null);
+          }
+        })
+        .catch((e) => setError(e.message));
+      return () => controller.abort();
+    }
     void Promise.all([
       api<Directory>(
         "/scheduling/directory",
@@ -64,6 +94,7 @@ export function ServiceStaffing({
     ])
       .then(([people, current]) => {
         if (!controller.signal.aborted) {
+          void rememberTemplate(account, people, plan, current).catch(() => {});
           setDirectory(people);
           setStaffing(current);
         }
@@ -72,7 +103,7 @@ export function ServiceStaffing({
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [plan.id, plan.revision]);
+  }, [plan, account, offline]);
   async function change(
     path: string,
     method: string,
@@ -83,6 +114,13 @@ export function ServiceStaffing({
     setBusy(true);
     setError("");
     try {
+      if (offline || isNewPlan(plan)) {
+        const next = await changeStaffing(account, plan, path, method, values);
+
+        accept(next);
+        onSaved?.();
+        return;
+      }
       setStaffing(
         await api<StaffingDetail>(
           `/services/${plan.id}/staffing` + path,
@@ -174,6 +212,11 @@ export function ServiceStaffing({
           >
             {tr("Reload")}
           </button>
+        </p>
+      )}
+      {(offline || isNewPlan(plan)) && (!directory || !staffing) && (
+        <p>
+          {tr("Open Plans online to save groups and roles on this device.")}
         </p>
       )}
       {directory && staffing && (

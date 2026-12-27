@@ -88,6 +88,7 @@ export const resourceKind = z.enum(["pdf", "stem", "practice"]);
 export type SongInput = z.infer<typeof songInput>;
 export type ArrangementInput = z.infer<typeof arrangementInput>;
 export type Resource = {
+  local?: boolean;
   id: string;
   name: string;
   kind: "pdf" | "stem" | "practice";

@@ -12,7 +12,10 @@ export function clearPresentationMedia(
 export function cachedAssetRecord(
   url: string,
   touchInterval?: number,
-): Promise<{ blob: Blob; version?: string } | undefined>;
+): Promise<
+  | { blob: Blob; version?: string; checksum?: number; pending?: boolean }
+  | undefined
+>;
 export function storeGeneratedThumbnail(
   url: string,
   videoUrl: string,
@@ -23,4 +26,6 @@ export function putAsset(
   url: string,
   blob: Blob,
   version?: string,
+  pending?: boolean,
+  checksum?: number,
 ): Promise<boolean | undefined>;

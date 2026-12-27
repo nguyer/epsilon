@@ -1,4 +1,5 @@
 import {
+  bigint,
   pgTable,
   primaryKey,
   customType,
@@ -853,4 +854,17 @@ export const scriptureTranslations = pgTable("scripture_translations", {
   title: text().notNull(),
   storageKey: uuid("storage_key").notNull().unique(),
   bytes: integer().notNull(),
+});
+
+export const fileTransfers = pgTable("file_transfers", {
+  id: uuid().primaryKey(),
+  owner: uuid().notNull(),
+  spec: jsonb().notNull(),
+  received: bigint({ mode: "number" }).notNull().default(0),
+  parts: jsonb().$type<string[]>().notNull().default([]),
+  done: boolean().notNull().default(false),
+  cancelled: boolean().notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });

@@ -1,3 +1,5 @@
+import { useCurrentUser, useOfflineSession } from "./auth";
+import { typeRequest } from "./offline/catalog";
 import { churchDefaultThemeId } from "@church/slides-model";
 import { t as tr } from "./i18n";
 import { useEffect, useState } from "react";
@@ -35,6 +37,8 @@ export function ServiceTypeManager({
 }) {
   const params = new URL(route, location.origin).searchParams;
   const id = params.get("type");
+  const offline = useOfflineSession(),
+    user = useCurrentUser()?.id;
   const creating = params.get("new") === "1" && !readOnly;
   const selected = catalog.types.find((type) => type.id === id);
   const defaultTheme = creating ? newTheme : churchDefaultThemeId;
@@ -129,7 +133,15 @@ export function ServiceTypeManager({
               setError("");
               void (async () => {
                 try {
-                  const saved = await api<ServiceType>(
+                  const send =
+                    offline && user
+                      ? (
+                          path: string,
+                          method: string,
+                          data: Parameters<typeof typeRequest>[3],
+                        ) => typeRequest(user, path, method, data)
+                      : api<ServiceType>;
+                  const saved = await send(
                     selected
                       ? `/service-types/${selected.id}`
                       : "/service-types",

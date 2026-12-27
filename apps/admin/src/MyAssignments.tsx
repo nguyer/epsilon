@@ -1,85 +1,17 @@
-import { useEffect, useState, useCallback, useRef } from "react";
-import { api } from "./api";
+import { useEffect, useState } from "react";
+import { usePreparation } from "./offline/Preparation";
+import { useOfflineSession, useCurrentUser, canAccess } from "./auth";
 import { StaffingIndicator } from "./StaffingIndicator";
 import { AppIcon } from "./AppIcon";
 import { appHref, followAppLink } from "./routes";
 import { t as tr, getLanguage } from "./i18n";
-import type { AssignmentStatus } from "@church/planning-model";
+
 import "./staffing.css";
-type Assignment = {
-  id: string;
-  revision: number;
-  status: AssignmentStatus;
-  serviceId: string;
-  serviceTitle: string;
-  serviceDate: string;
-  startTime: string | null;
-  location: string;
-  groupName: string;
-  roleName: string;
-  endsAt: string;
-};
 export function MyAssignments() {
-  const [assignments, setAssignments] = useState<Assignment[]>([]),
-    [error, setError] = useState(""),
-    [response, setResponse] = useState<{
-      assignmentId: string;
-      status: AssignmentStatus;
-    }>();
-  const pending = useRef<AbortController | null>(null);
-  const responding = useRef(false);
-  const refresh = useCallback(async () => {
-    if (responding.current) return;
-    pending.current?.abort();
-    const controller = new AbortController();
-    pending.current = controller;
-    try {
-      const data = await api<Assignment[]>(
-        "/auth/assignments",
-        "GET",
-        undefined,
-        controller.signal,
-      );
-      if (!controller.signal.aborted) {
-        setAssignments(data);
-        setError("");
-      }
-    } catch (e) {
-      if (!controller.signal.aborted) setError((e as Error).message);
-    }
-  }, []);
-  useEffect(() => {
-    void refresh();
-    const visible = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
-    window.addEventListener("focus", visible);
-    window.addEventListener("pageshow", visible);
-    window.addEventListener("online", visible);
-    document.addEventListener("visibilitychange", visible);
-    return () => {
-      pending.current?.abort();
-      window.removeEventListener("focus", visible);
-      window.removeEventListener("pageshow", visible);
-      window.removeEventListener("online", visible);
-      document.removeEventListener("visibilitychange", visible);
-    };
-  }, [refresh]);
-  useEffect(() => {
-    const next = Math.min(
-      ...assignments.map((a) => new Date(a.endsAt).getTime()),
-    );
-    if (!Number.isFinite(next)) return;
-    const timer = setTimeout(
-      () => {
-        setAssignments((all) =>
-          all.filter((a) => new Date(a.endsAt).getTime() > Date.now()),
-        );
-      },
-      Math.min(Math.max(next - Date.now() + 100, 100), 2147483647),
-    );
-    return () => clearTimeout(timer);
-  }, [assignments]);
+  const user = useCurrentUser();
+  const { rows, assignments, reply, responseError, waiting } = usePreparation();
+  const [error, setError] = useState("");
+  const offline = useOfflineSession();
   useEffect(() => {
     const id = new URLSearchParams(location.search).get("assignment");
     if (!id || !assignments.some((assignment) => assignment.id === id)) return;
@@ -87,114 +19,141 @@ export function MyAssignments() {
       .getElementById(`assignment-${id}`)
       ?.scrollIntoView({ block: "nearest" });
   }, [assignments]);
-  if (!assignments.length && !error) return null;
+  if (!assignments.length && !error && !responseError) return null;
   return (
     <section
       className="dashboard-assignments"
       aria-label={tr("My assignments")}
     >
       <h2>{tr("My assignments")}</h2>
-      {error && (
+      {(error || responseError) && (
         <p role="alert" className="error">
-          {error}
+          {error || responseError}
         </p>
       )}
       <div className="dashboard-assignment-list">
-        {assignments.map((assignment) => (
-          <div
-            className="dashboard-assignment"
-            id={`assignment-${assignment.id}`}
-            key={assignment.id}
-          >
-            <div className="assignment-card-header">
-              <span
-                className={`assignment-card-status assignment-status assignment-${assignment.status.toLowerCase()}`}
-              >
-                <StaffingIndicator
-                  status={
-                    assignment.status === "Confirmed"
-                      ? "confirmed"
-                      : assignment.status === "Declined"
-                        ? "declined"
-                        : "unconfirmed"
-                  }
-                />
-                {assignment.status === "Confirmed"
-                  ? tr("Confirmed")
-                  : assignment.status === "Declined"
-                    ? tr("Declined")
-                    : tr("Unconfirmed")}
-              </span>
-              <h3>
-                <a
-                  className="assignment-service-link"
-                  href={appHref("/plans/services/" + assignment.serviceId)}
-                  onClick={(event) => followAppLink(event, false)}
+        {assignments.map((assignment) => {
+          const saved = rows.find((r) => r.id === assignment.serviceId);
+          const links = (["plans", "charts", "slides"] as const).filter(
+            (app) =>
+              canAccess(user, app) &&
+              (!offline || (app === "plans" ? saved?.plan : saved?.[app])),
+          );
+          return (
+            <div
+              className="dashboard-assignment"
+              id={`assignment-${assignment.id}`}
+              key={assignment.id}
+            >
+              <div className="assignment-card-header">
+                <span
+                  className={`assignment-card-status assignment-status assignment-${assignment.status.toLowerCase()}`}
                 >
-                  {assignment.serviceTitle}
-                </a>
-              </h3>
-            </div>
-            <div>
-              <p>
-                {new Date(
-                  assignment.serviceDate + "T12:00:00",
-                ).toLocaleDateString(getLanguage(), {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                })}
-                {assignment.startTime ? ` · ${assignment.startTime}` : ""}
-                {assignment.location ? ` · ${assignment.location}` : ""}
-              </p>
-              <p>
-                {assignment.groupName} · {assignment.roleName}
-              </p>
-            </div>
-            <div className="assignment-response">
-              {(["Confirmed", "Declined"] as const).map((status) => (
-                <button
-                  key={status}
-                  type="button"
-                  className={
-                    status === "Confirmed" ? "" : "secondary assignment-decline"
-                  }
-                  disabled={!!response || assignment.status === status}
-                  aria-busy={
-                    response?.assignmentId === assignment.id &&
-                    response.status === status
-                  }
-                  onClick={async () => {
-                    responding.current = true;
-                    pending.current?.abort();
-                    setResponse({ assignmentId: assignment.id, status });
-                    setError("");
-                    try {
-                      setAssignments(
-                        await api<Assignment[]>(
-                          `/auth/assignments/${assignment.id}`,
-                          "PUT",
-                          { revision: assignment.revision, status },
-                        ),
-                      );
-                    } catch (e) {
-                      setError((e as Error).message);
-                      responding.current = false;
-                      await refresh();
-                    } finally {
-                      responding.current = false;
-                      setResponse(undefined);
+                  <StaffingIndicator
+                    status={
+                      assignment.status === "Confirmed"
+                        ? "confirmed"
+                        : assignment.status === "Declined"
+                          ? "declined"
+                          : "unconfirmed"
                     }
-                  }}
-                >
-                  <AppIcon name={status === "Confirmed" ? "check" : "close"} />
-                  {status === "Confirmed" ? tr("Confirm") : tr("Decline")}
-                </button>
-              ))}
+                  />
+                  {assignment.status === "Confirmed"
+                    ? tr("Confirmed")
+                    : assignment.status === "Declined"
+                      ? tr("Declined")
+                      : tr("Unconfirmed")}
+                </span>
+                <h3>
+                  {links.includes("plans") ? (
+                    <a
+                      className="assignment-service-link"
+                      href={appHref("/plans/services/" + assignment.serviceId)}
+                      onClick={(event) => followAppLink(event, offline)}
+                    >
+                      {assignment.serviceTitle}
+                    </a>
+                  ) : (
+                    assignment.serviceTitle
+                  )}
+                </h3>
+              </div>
+              <div>
+                <p>
+                  {new Date(
+                    assignment.serviceDate + "T12:00:00",
+                  ).toLocaleDateString(getLanguage(), {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  })}
+                  {assignment.startTime ? ` · ${assignment.startTime}` : ""}
+                  {assignment.location ? ` · ${assignment.location}` : ""}
+                </p>
+                <p>
+                  {assignment.groupName} · {assignment.roleName}
+                </p>
+                {links.length > 0 && (
+                  <div className="assignment-links">
+                    {links.map((app) => (
+                      <a
+                        key={app}
+                        href={appHref(
+                          "/" + app + "/services/" + assignment.serviceId,
+                        )}
+                        onClick={(event) => followAppLink(event, offline)}
+                      >
+                        <AppIcon
+                          name={
+                            app === "plans"
+                              ? "calendar"
+                              : app === "charts"
+                                ? "book"
+                                : "slides"
+                          }
+                        />
+                        {app === "plans"
+                          ? tr("Plans")
+                          : app === "charts"
+                            ? tr("Charts")
+                            : tr("Slides")}
+                      </a>
+                    ))}
+                  </div>
+                )}
+                {waiting.some((w) => w.id === assignment.id) && (
+                  <small role="status">{tr("Waiting to sync")}</small>
+                )}
+              </div>
+              <div className="assignment-response">
+                {(["Confirmed", "Declined"] as const).map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    className={
+                      status === "Confirmed"
+                        ? ""
+                        : "secondary assignment-decline"
+                    }
+                    disabled={assignment.status === status}
+                    onClick={() => {
+                      setError("");
+                      void reply(assignment, status).catch((e: Error) =>
+                        setError(e.message),
+                      );
+                    }}
+                  >
+                    <AppIcon
+                      name={status === "Confirmed" ? "check" : "close"}
+                    />
+                    {status === "Confirmed" ? tr("Confirm") : tr("Decline")}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

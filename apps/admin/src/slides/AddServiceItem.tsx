@@ -6,6 +6,7 @@ import { api } from "../api";
 import { ItemForm } from "../ServiceItemForm";
 import { Modal } from "./Modal";
 export function AddServiceItem({
+  cachedSongs,
   revision,
   value,
   template = false,
@@ -14,6 +15,7 @@ export function AddServiceItem({
   reload,
   close,
 }: {
+  cachedSongs?: Song[];
   revision: number;
   value?: ServiceItem;
   template?: boolean;
@@ -28,6 +30,11 @@ export function AddServiceItem({
     [conflict, setConflict] = useState(false),
     [expected, setExpected] = useState(revision);
   useEffect(() => {
+    if (cachedSongs) {
+      setSongs(cachedSongs);
+      setLoading(false);
+      return;
+    }
     let active = true;
     void api<Song[]>("/songs")
       .then((s) => {
@@ -42,7 +49,7 @@ export function AddServiceItem({
     return () => {
       active = false;
     };
-  }, []);
+  }, [cachedSongs]);
   return (
     <Modal
       title={tr(value ? "Edit service item" : "Add service item")}
