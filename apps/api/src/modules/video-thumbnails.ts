@@ -4,7 +4,15 @@ import { mkdir, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 const execute = promisify(execFile);
-type Video = { id: string; mime: string };
+const inputFormats = new Map([
+  ["video/mp4", "mov"],
+  ["video/webm", "matroska"],
+  ["image/jpeg", "jpeg_pipe"],
+  ["image/png", "png_pipe"],
+  ["image/gif", "gif"],
+  ["image/webp", "webp_pipe"],
+]);
+type Visual = { id: string; mime: string };
 export function createVideoThumbnails(
   directory: string,
   publish: (
@@ -15,12 +23,12 @@ export function createVideoThumbnails(
     await rename(temporary, destination);
   },
   source: (
-    video: Video,
+    asset: Visual,
     signal: AbortSignal,
   ) => Promise<{ path: string; release: () => Promise<void> }> = async (
-    video,
+    asset,
   ) => ({
-    path: join(directory, "projection", video.id),
+    path: join(directory, "projection", asset.id),
     release: async () => {},
   }),
 ) {
@@ -29,16 +37,18 @@ export function createVideoThumbnails(
   const controllers = new Set<AbortController>();
   let stopping = false;
   let active = 0;
-  async function generate(video: Video, destination: string) {
+  async function generate(asset: Visual, destination: string) {
+    const format = inputFormats.get(asset.mime);
+    if (!format) throw new Error("Unsupported thumbnail format");
     const folder = join(directory, "thumbnails");
-    const temporary = join(folder, `${video.id}.${randomUUID()}.tmp`);
+    const temporary = join(folder, `${asset.id}.${randomUUID()}.tmp`);
     const controller = new AbortController();
     controllers.add(controller);
     let input: { path: string; release(): Promise<void> } | undefined;
     try {
       await mkdir(folder, { recursive: true });
       controller.signal.throwIfAborted();
-      input = await source(video, controller.signal);
+      input = await source(asset, controller.signal);
       await execute(
         "ffmpeg",
         [
@@ -52,9 +62,9 @@ export function createVideoThumbnails(
           "1",
           "-protocol_whitelist",
           "file,pipe",
-          // Only parse the two formats accepted by the media upload endpoint.
+          // Restrict the demuxer to the format recognized when uploading.
           "-f",
-          video.mime === "video/mp4" ? "mov" : "matroska",
+          format,
           "-i",
           input.path,
           "-map",
@@ -83,8 +93,8 @@ export function createVideoThumbnails(
         },
       );
       const file = await stat(temporary);
-      if (!file.size) throw new Error("Video thumbnail unavailable.");
-      await publish(video.id, temporary, destination);
+      if (!file.size) throw new Error("Thumbnail unavailable.");
+      await publish(asset.id, temporary, destination);
       return destination;
     } finally {
       await unlink(temporary).catch(() => {});
@@ -106,12 +116,12 @@ export function createVideoThumbnails(
       for (const controller of controllers) controller.abort();
       await Promise.allSettled([...running.values()]);
     },
-    get(video: Video): Promise<string> {
+    get(asset: Visual): Promise<string> {
       if (stopping)
         return Promise.reject(new Error("Thumbnail service is stopping"));
-      const existing = running.get(video.id);
+      const existing = running.get(asset.id);
       if (existing) return existing;
-      const destination = join(directory, "thumbnails", `${video.id}.jpg`);
+      const destination = join(directory, "thumbnails", `${asset.id}.jpg`);
       const promise = (async () => {
         const cached = await stat(destination).catch(() => null);
         if (stopping) throw new Error("Thumbnail service is stopping");
@@ -120,7 +130,7 @@ export function createVideoThumbnails(
           waiting.push({
             reject,
             run: () => {
-              void generate(video, destination)
+              void generate(asset, destination)
                 .then(resolve, reject)
                 .finally(() => {
                   active--;
@@ -131,10 +141,10 @@ export function createVideoThumbnails(
           pump();
         });
       })();
-      running.set(video.id, promise);
+      running.set(asset.id, promise);
       void promise
         .finally(() => {
-          if (running.get(video.id) === promise) running.delete(video.id);
+          if (running.get(asset.id) === promise) running.delete(asset.id);
         })
         .catch(() => {});
       return promise;

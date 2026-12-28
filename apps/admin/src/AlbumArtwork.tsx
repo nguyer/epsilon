@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCurrentUser, useOfflineSession } from "./auth";
+import { albumImage, coverUrl } from "./offline/album-art";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AlbumArt } from "@church/music-model";
 import "./album-artwork.css";
 
@@ -12,45 +14,91 @@ export function AlbumArtwork({
   size?: "song" | "item" | "editor";
 }) {
   const [unavailable, setUnavailable] = useState<string[]>([]);
-  const [local, setLocal] = useState<Record<string, string>>({});
-  const versions = covers
-    .map((c) => c.version)
-    .filter((v) => v.startsWith("upload:"))
-    .join(",");
+  const account = useCurrentUser()?.id;
+  const offline = useOfflineSession();
+  const target = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(
+    size !== "song" || typeof IntersectionObserver === "undefined",
+  );
   useEffect(() => {
-    if (!versions) return;
-    let live = true;
-    const urls: Record<string, string> = {};
-    void Promise.all(
-      versions.split(",").map(async (version) => {
-        const [, id, size] = version.split(":");
-        const data = await (
-          await import("./offline/transfers")
-        ).localBytes(id, 0, Number(size), "");
-        if (live) urls[version] = URL.createObjectURL(data);
-      }),
+    if (
+      size !== "song" ||
+      !target.current ||
+      typeof IntersectionObserver === "undefined"
     )
-      .then(() => {
-        if (live) setLocal(urls);
-      })
-      .catch(() => {});
+      return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setVisible(entry.isIntersecting),
+      { rootMargin: "400px" },
+    );
+    observer.observe(target.current);
+    return () => observer.disconnect();
+  }, [size]);
+  const [local, setLocal] = useState<{
+    key: string;
+    urls: Record<string, string>;
+  }>();
+  const versions = JSON.stringify(
+    covers.map(({ arrangementId, version }) => ({ arrangementId, version })),
+  );
+  const source = JSON.stringify([account, versions, offline, visible]);
+  useEffect(() => {
+    if (!visible) {
+      setLocal(undefined);
+      return;
+    }
+    let live = true;
+    const urls: string[] = [];
+    for (const cover of JSON.parse(versions) as AlbumArt[]) {
+      const { version } = cover;
+      const id = account + ":" + version;
+      void (async () => {
+        if (version.startsWith("upload:")) {
+          const [, upload, size] = version.split(":");
+          return (await import("./offline/transfers")).localBytes(
+            upload,
+            0,
+            Number(size),
+            "",
+          );
+        }
+        if (account) return albumImage(account, cover, offline);
+      })()
+        .catch(() => undefined)
+        .then((blob) => {
+          if (!live) return;
+          const url = blob
+            ? URL.createObjectURL(blob)
+            : !offline && !version.startsWith("upload:")
+              ? coverUrl(cover)
+              : undefined;
+          if (!url) return;
+          if (blob) urls.push(url);
+          setLocal((old) => ({
+            key: source,
+            urls: { ...(old?.key === source ? old.urls : {}), [id]: url },
+          }));
+        });
+    }
     return () => {
       live = false;
-      Object.values(urls).forEach((url) => URL.revokeObjectURL(url));
+      urls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [versions]);
+  }, [account, offline, versions, visible, source]);
   const images = covers
-    .map(({ arrangementId, version }) =>
-      version.startsWith("upload:")
-        ? local[version]
-        : "/api/arrangements/" + arrangementId + "/album-art/" + version,
+    .map((c) =>
+      local?.key === source ? local.urls[account + ":" + c.version] : undefined,
     )
-    .filter((src) => src && !unavailable.includes(src));
+    .filter((src): src is string => !!src && !unavailable.includes(src));
 
   if (!images.length && fallback) return fallback;
 
   return (
-    <span className={"album-artwork album-artwork-" + size} aria-hidden="true">
+    <span
+      ref={target}
+      className={"album-artwork album-artwork-" + size}
+      aria-hidden="true"
+    >
       {images.length ? (
         images.map((src) => (
           <img

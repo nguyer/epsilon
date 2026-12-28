@@ -1732,5 +1732,6 @@
   "Verify and repair": "Verify and repair",
   "Downloading": "Downloading",
   "Repair pending": "Repair pending",
-  "This service is unavailable for repair.": "This service is unavailable for repair."
+  "This service is unavailable for repair.": "This service is unavailable for repair.",
+  "Preview only": "Preview only"
 }

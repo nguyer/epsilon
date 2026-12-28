@@ -1,3 +1,4 @@
+import { offlinePickerAssets } from "../offline/media-previews";
 import { assetSizes } from "../offline/storage";
 import { useCurrentUser, useOfflineSession } from "../auth";
 import { mediaRequest } from "../offline/catalog";
@@ -29,6 +30,7 @@ type Asset = MediaAssetReference & {
   name: string;
   bytes: number;
   mime: string;
+  previewOnly?: boolean;
 };
 type Listing = { folders: Folder[]; assets: Asset[]; breadcrumbs: Folder[] };
 type PickerProps = {
@@ -115,9 +117,10 @@ export function MediaPicker(props: PickerProps) {
       );
       if (local) {
         const urls = new Set((await assetSizes()).map((a) => a.url));
-        next.assets = next.assets.filter(
-          (asset: Asset) =>
-            urls.has(mediaUrl(asset)) || prepared?.ready.has(mediaUrl(asset)),
+        next.assets = offlinePickerAssets(
+          next.assets,
+          urls,
+          (url) => !!prepared?.ready.has(url),
         );
       }
       if (requestId.current === id) setListing(next);
@@ -213,8 +216,10 @@ export function MediaPicker(props: PickerProps) {
     ...listing.assets,
     ...existing.filter((a) => !listing.assets.some((row) => row.id === a.id)),
   ];
-  const assetIds = assets.map(({ id }) => id);
-  const selection = assets.filter(({ id }) => selected.has(id));
+  const assetIds = assets.filter((a) => !a.previewOnly).map(({ id }) => id);
+  const selection = assets.filter(
+    ({ id, previewOnly }) => !previewOnly && selected.has(id),
+  );
   const overLimit = props.multiple && selection.length > props.maxSelection;
   function select(id: string, shift: boolean) {
     const extend = Boolean(props.multiple && shift);
@@ -225,10 +230,12 @@ export function MediaPicker(props: PickerProps) {
     if (!extend || !from) anchor.current = id;
   }
   async function confirm(clicked?: Asset) {
-    if (busy || loading) return;
+    if (busy || loading || clicked?.previewOnly) return;
     const chosen = clicked
       ? assets.filter(
-          ({ id }) => id === clicked.id || (props.multiple && selected.has(id)),
+          ({ id, previewOnly }) =>
+            !previewOnly &&
+            (id === clicked.id || (props.multiple && selected.has(id))),
         )
       : selection;
     if (!chosen.length) return;
@@ -390,7 +397,7 @@ export function MediaPicker(props: PickerProps) {
                 key={asset.id}
                 className={`media-asset ${selected.has(asset.id) ? "selected" : ""}`}
                 aria-pressed={selected.has(asset.id)}
-                disabled={busy}
+                disabled={busy || asset.previewOnly}
                 onClick={(event) => {
                   if (event.detail < 2) select(asset.id, event.shiftKey);
                 }}
@@ -399,7 +406,7 @@ export function MediaPicker(props: PickerProps) {
                 <MediaThumbnail
                   media={asset}
                   preview={
-                    cachedMedia
+                    local
                       ? (prepared?.ready.get(
                           asset.kind === "video"
                             ? mediaThumbnailUrl(asset)
@@ -409,17 +416,21 @@ export function MediaPicker(props: PickerProps) {
                   }
                 />
                 <strong>{asset.name}</strong>
-                {!cachedMedia && (
-                  <small>
-                    {asset.kind === "video"
-                      ? tr("Video")
-                      : asset.kind === "pdf"
-                        ? tr("PDF")
-                        : asset.kind === "audio"
-                          ? tr("Audio")
-                          : tr("Image")}{" "}
-                    · {(asset.bytes / 1024 / 1024).toFixed(1)} {tr("MB")}
-                  </small>
+                {asset.previewOnly ? (
+                  <small>{tr("Preview only")}</small>
+                ) : (
+                  !cachedMedia && (
+                    <small>
+                      {asset.kind === "video"
+                        ? tr("Video")
+                        : asset.kind === "pdf"
+                          ? tr("PDF")
+                          : asset.kind === "audio"
+                            ? tr("Audio")
+                            : tr("Image")}{" "}
+                      · {(asset.bytes / 1024 / 1024).toFixed(1)} {tr("MB")}
+                    </small>
+                  )
                 )}
               </button>
             ))}

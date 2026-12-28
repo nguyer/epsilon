@@ -171,6 +171,7 @@ export async function readAttachment(store: Area, ref: Attachment) {
 // Only then can the old binaries be unlinked. Interrupted writes are collected
 // on the first access after restart.
 // Plans share the native services directory. Attachment keys have 32 digits.
+export const photoIndex = "70686f746f73".padEnd(64, "0");
 export const catalogIndex = "636174616c6f67".padEnd(64, "0");
 export const songsIndex = "736f6e6773".padEnd(64, "0");
 export const planIndex = "706c616e73".padEnd(64, "0");
@@ -202,6 +203,7 @@ export function collection<
               (key === planIndex ||
                 key === songsIndex ||
                 key === catalogIndex ||
+                key === photoIndex ||
                 (key.length === 64 && key.startsWith("75706c64")))
             ) &&
             !previous.has(key)

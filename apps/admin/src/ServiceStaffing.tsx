@@ -18,7 +18,7 @@ import { getLanguage, t as tr } from "./i18n";
 import { AppIcon } from "./AppIcon";
 import { AnimatedDetails } from "./AnimatedDetails";
 import { TaggedPicker } from "./TaggedPicker";
-import { UserAvatar, type AvatarUser } from "./UserAvatar";
+import { UserAvatar, useDirectoryPhotos, type AvatarUser } from "./UserAvatar";
 import { StaffingIndicator } from "./StaffingIndicator";
 import { ActionPopover } from "./SidebarItemMenu";
 import "./staffing.css";
@@ -29,13 +29,19 @@ export type Directory = {
   users: (AvatarUser & { name: string; firstName: string; lastName: string })[];
 };
 
-function personOption(id: string, user?: Directory["users"][number]) {
+function personOption(
+  id: string,
+  user: Directory["users"][number] | undefined,
+  thumbnail: string | null | undefined,
+) {
   return {
     id,
     label: user
       ? [user.firstName, user.lastName].filter(Boolean).join(" ") || user.name
       : tr("Unavailable user"),
-    leading: <UserAvatar user={user} directory="scheduling" />,
+    leading: (
+      <UserAvatar user={user} thumbnail={thumbnail} directory="scheduling" />
+    ),
   };
 }
 export function ServiceStaffing({
@@ -57,6 +63,12 @@ export function ServiceStaffing({
     [staffing, setStaffing] = useState<StaffingDetail | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const photo = useDirectoryPhotos(
+    account,
+    directory?.users,
+    "scheduling",
+    offline,
+  );
   const [notice, setNotice] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   useEffect(() => {
@@ -377,10 +389,16 @@ export function ServiceStaffing({
                             { id: "", label: tr("Unassigned") },
                             ...(slot.userId &&
                             !eligible.some((u) => u.id === slot.userId)
-                              ? [personOption(slot.userId, assigned)]
+                              ? [
+                                  personOption(
+                                    slot.userId,
+                                    assigned,
+                                    photo(assigned),
+                                  ),
+                                ]
                               : []),
                             ...eligible.map((user) =>
-                              personOption(user.id, user),
+                              personOption(user.id, user, photo(user)),
                             ),
                           ]}
                         />

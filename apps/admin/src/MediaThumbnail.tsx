@@ -1,7 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useOfflineSession } from "./auth";
-import { cachedAsset, putAsset } from "./slides/assets";
-import { useState } from "react";
+import { mediaPreview } from "./offline/media-previews";
+import { cachedAsset } from "./slides/assets";
 import {
   mediaUrl,
   mediaThumbnailUrl,
@@ -15,38 +15,47 @@ export function MediaThumbnail({
   className = "",
 }: {
   preview?: string | null;
-  media: MediaAssetReference;
+  media: MediaAssetReference & { mime?: string };
   className?: string;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
-  const offline = useOfflineSession();
-  const url =
-    media.kind === "video" ? mediaThumbnailUrl(media) : mediaUrl(media);
-  const [local, setLocal] = useState<string>();
+  const sessionOffline = useOfflineSession();
+  const offline = sessionOffline || preview === null;
+  const { id, kind, mime } = media;
+  const [local, setLocal] = useState<{ id: string; url: string }>();
   useEffect(() => {
-    if (!offline || preview || media.kind === "pdf" || media.kind === "audio")
-      return;
+    if (preview || kind === "pdf" || kind === "audio") return;
     let active = true,
       source: string | undefined;
-    setLocal(undefined);
-    void cachedAsset(url)
-      .then((blob) => {
-        if (active && blob) {
-          source = URL.createObjectURL(blob);
-          setLocal(source);
-        }
-      })
-      .catch(() => {});
+    const asset = { id, kind, mime };
+    void (async () => {
+      const blob = await mediaPreview(asset, offline);
+      if (!active) return;
+      if (blob) {
+        source = URL.createObjectURL(blob);
+        setLocal({ id, url: source });
+      } else if (!offline) {
+        setLocal({
+          id,
+          url: kind === "image" ? mediaUrl(asset) : mediaThumbnailUrl(asset),
+        });
+      } else if (kind === "video") {
+        const video = await cachedAsset(mediaUrl(asset), 60000);
+        if (!active || !video) return;
+        source = URL.createObjectURL(video);
+        const { videoStills } = await import("./slides/media-cache");
+        if (!active) return;
+        const url = await videoStills.get({ kind: "video", id, source });
+        if (active) setLocal({ id, url });
+      }
+    })().catch(() => {});
     return () => {
       active = false;
       if (source) URL.revokeObjectURL(source);
     };
-  }, [offline, url, preview, media.kind]);
-  return (offline && !local && !preview) ||
-    (!offline && preview === null) ||
-    media.kind === "pdf" ||
-    media.kind === "audio" ||
-    failed === media.id ? (
+  }, [offline, preview, id, kind, mime]);
+  const src = preview ?? (local?.id === id ? local.url : undefined);
+  return !src || failed === src ? (
     <span
       className={`media-thumbnail-fallback ${className}`}
       aria-hidden="true"
@@ -64,26 +73,11 @@ export function MediaThumbnail({
   ) : (
     <img
       className={className}
-      src={preview ?? (offline ? local : url)}
-      onLoad={() => {
-        if (
-          !offline &&
-          !preview &&
-          (media.kind === "video" || media.kind === "image")
-        )
-          void cachedAsset(url)
-            .then(async (old) => {
-              if (!old) {
-                const r = await fetch(url, { cache: "force-cache" });
-                if (r.ok) await putAsset(url, await r.blob());
-              }
-            })
-            .catch(() => {});
-      }}
+      src={src}
       alt=""
       loading="lazy"
       draggable={false}
-      onError={() => setFailed(media.id)}
+      onError={() => setFailed(src)}
     />
   );
 }

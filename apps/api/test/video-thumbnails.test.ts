@@ -46,7 +46,7 @@ async function sampleVideo(path: string, webm = false) {
     { timeout: 20000 },
   );
 }
-test("MP4/WebM thumbnails are real persisted JPEGs; concurrent requests share work and failures leave no partial files", async () => {
+test("Image and video thumbnails are real persisted JPEGs; concurrent requests share work and failures leave no partial files", async () => {
   const directory = await mkdtemp(join(tmpdir(), "epsilon-thumbnails-"));
   try {
     await mkdir(join(directory, "projection"));
@@ -72,6 +72,49 @@ test("MP4/WebM thumbnails are real persisted JPEGs; concurrent requests share wo
         before.mtimeMs,
         "cached thumbnail is not rewritten",
       );
+    }
+    for (const [extension, mime] of [
+      ["png", "image/png"],
+      ["jpg", "image/jpeg"],
+      ["gif", "image/gif"],
+      ["webp", "image/webp"],
+    ]) {
+      const id = randomUUID();
+      const source = join(directory, "source." + extension);
+      await execute("ffmpeg", [
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=blue:s=960x540",
+        "-frames:v",
+        "1",
+        "-threads",
+        "1",
+        "-y",
+        source,
+      ]);
+      await writeFile(
+        join(directory, "projection", id),
+        await readFile(source),
+      );
+      const thumb = await store.get({ id, mime });
+      assert.deepEqual(
+        (await readFile(thumb)).subarray(0, 2),
+        Buffer.from([255, 216]),
+      );
+      const { stdout } = await execute("ffprobe", [
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=width,height",
+        "-of",
+        "csv=p=0",
+        thumb,
+      ]);
+      assert.equal(stdout.trim(), "480,270");
     }
     const invalid = { id: randomUUID(), mime: "video/mp4" };
     await writeFile(join(directory, "projection", invalid.id), "invalid video");
@@ -159,6 +202,46 @@ test(
         assert.equal(result.statusCode, 200);
         assert.deepEqual(result.rawPayload, saved);
       }
+      const png = join(directory, "still.png");
+      await execute("ffmpeg", [
+        "-loglevel",
+        "error",
+        "-i",
+        source,
+        "-frames:v",
+        "1",
+        "-threads",
+        "1",
+        png,
+      ]);
+      const image = await app.inject({
+        method: "POST",
+        url: "/api/media/assets",
+        headers: {
+          ...headers,
+          "content-type": "multipart/form-data; boundary=" + boundary,
+        },
+        payload: Buffer.concat([
+          Buffer.from(
+            "--" +
+              boundary +
+              '\r\nContent-Disposition: form-data; name="file"; filename="still.png"\r\nContent-Type: image/png\r\n\r\n',
+          ),
+          await readFile(png),
+          Buffer.from("\r\n--" + boundary + "--\r\n"),
+        ]),
+      });
+      assert.equal(image.statusCode, 201, image.body);
+      ids.push(image.json().id);
+      const preview = await app.inject(
+        "/api/media/assets/" + image.json().id + "/thumbnail",
+      );
+      assert.equal(preview.statusCode, 200);
+      assert.equal(preview.headers["content-type"], "image/jpeg");
+      assert.deepEqual(
+        preview.rawPayload.subarray(0, 2),
+        Buffer.from([255, 216]),
+      );
       const rename = await app.inject({
         method: "PATCH",
         url: `/api/media/assets/${asset.id}`,

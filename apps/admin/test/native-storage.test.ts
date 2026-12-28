@@ -1,3 +1,5 @@
+import { albumImage, warmArtwork } from "../src/offline/album-art";
+import { refreshPhotos, readPhotos } from "../src/offline/directory-photos";
 import { enqueue, localBytes, transfers } from "../src/offline/transfers";
 import { songInput } from "@church/music-model";
 import {
@@ -94,6 +96,14 @@ test("native storage survives reopening, isolates users and commits complete res
     port1.postMessage({ id: data.id, value });
   };
   useStoragePort(port2);
+  await refreshPhotos(
+    "alice",
+    "people",
+    [{ id: "bob", photoVersion: "one" }],
+    true,
+    new AbortController().signal,
+    async () => "thumbnail",
+  );
   const prefs = appStorage();
   prefs.setItem("annotation:1", "título");
   prefs.setItem(
@@ -189,6 +199,7 @@ test("native storage survives reopening, isolates users and commits complete res
     song: { id: "song", arrangements: [{ id: "a", resources: [] }] },
     pdfs,
   } as unknown as SavedPractice);
+  assert.deepEqual(await readPhotos("alice"), { "bob:one": "thumbnail" });
   assert.equal((await charts.listPractice("alice")).length, 1);
   await charts.removePractice("alice", "song", "a");
   assert.equal((await charts.listPractice("alice")).length, 0);
@@ -234,4 +245,17 @@ test("native storage survives reopening, isolates users and commits complete res
   await clearPresentationMedia(new Set(["still"]), new Set(["still", "v"]));
   assert.equal(await cachedAsset("v"), undefined);
   assert.equal(await (await cachedAsset("still"))!.text(), "image");
+  const art = { arrangementId: "a", version: "one" };
+  const download = t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response("art", { headers: { "Content-Type": "image/jpeg" } }),
+  );
+  await warmArtwork("alice", [art], new AbortController().signal);
+  await clearPresentationMedia(new Set());
+  await warmArtwork("alice", [art], new AbortController().signal);
+  assert.equal(await (await albumImage("alice", art, true))?.text(), "art");
+  assert.equal(await albumImage("bob", art, true), undefined);
+  assert.equal(download.mock.callCount(), 1);
 });

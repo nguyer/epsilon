@@ -1,5 +1,10 @@
 import { refreshServices } from "./plans";
-import { catalogTasks, preloadCatalogs } from "./preload";
+import {
+  catalogTasks,
+  preloadCatalogs,
+  preloadPhotos,
+  preloadArtwork,
+} from "./preload";
 import { nativeFiles } from "../platform/files";
 import { networkType } from "./native-policy";
 import {
@@ -110,7 +115,7 @@ function useCoordinator() {
     if (!enabled || offline || !navigator.onLine) return;
     const controller = new AbortController();
     let attempt = 0;
-    let jobs = catalogTasks(user);
+    let jobs = catalogTasks(user, controller.signal);
     const total = jobs.length;
     let done = 0;
     setCatalogs({ total, done, status: "loading" });
@@ -122,12 +127,16 @@ function useCoordinator() {
       if (jobs.length && attempt < 2) {
         setCatalogs({ total, done, status: "retrying" });
         timer = window.setTimeout(run, retryDelay(attempt++));
-      } else
+      } else {
         setCatalogs({
           total,
           done,
           status: done === total ? "ready" : "failed",
         });
+        // Optional thumbnails never delay the catalogs or their sync indicator.
+        void preloadPhotos(user, controller.signal).catch(() => {});
+        void preloadArtwork(user, controller.signal).catch(() => {});
+      }
     }
     let timer = window.setTimeout(run, 350);
     return () => {

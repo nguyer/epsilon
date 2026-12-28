@@ -1,9 +1,12 @@
 // Cache a small raster image for the toolbar and native account switcher, never an authenticated URL.
 export async function profileThumbnail(version: string, signal: AbortSignal) {
-  const response = await fetch(
+  return photoThumbnail(
     "/api/auth/profile/photo?v=" + encodeURIComponent(version),
-    { signal },
+    signal,
   );
+}
+export async function photoThumbnail(url: string, signal: AbortSignal) {
+  const response = await fetch(url, { signal, priority: "low" });
   if (!response.ok) throw new Error("Photo unavailable");
   const bitmap = await createImageBitmap(await response.blob());
   try {

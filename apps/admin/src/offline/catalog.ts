@@ -1,3 +1,4 @@
+import { warmMediaPreviews } from "./media-previews";
 import { incremental } from "./delta";
 import { equal as same } from "./merge";
 import {
@@ -81,6 +82,7 @@ export async function refreshCatalog<K extends Area>(
   user: string,
   key: K,
   signal?: AbortSignal,
+  previewSignal = signal,
 ) {
   const value = await incremental<Tables[K]>(
     endpoints[key],
@@ -88,7 +90,12 @@ export async function refreshCatalog<K extends Area>(
     signal,
   );
   signal?.throwIfAborted();
-  return rememberCatalog(user, key, value);
+  const saved = await rememberCatalog(user, key, value);
+  if (key === "media")
+    void warmMediaPreviews((saved as Media).assets, previewSignal).catch(
+      () => {},
+    );
+  return saved;
 }
 function unavailable(): never {
   throw new Error(tr("Open this page online first."));

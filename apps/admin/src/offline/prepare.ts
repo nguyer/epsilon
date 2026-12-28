@@ -1,3 +1,4 @@
+import { serviceCovers, warmArtwork } from "./album-art";
 import { cachedAssetRecord } from "../slides/assets";
 import { blobChecksum, checksum } from "./integrity";
 import { readCatalog } from "./catalog";
@@ -403,6 +404,7 @@ export async function prepare(
   const plan = await refreshPlan(account, id, signal);
   signal.throwIfAborted();
   await rememberPlan(account, plan, automatic);
+  void warmArtwork(account, serviceCovers(plan.items), signal).catch(() => {});
   const lastAudit = await plans(account, (a) => a.plans[id]?.verifiedAt ?? 0);
   const audit = forceVerify || !automatic || Date.now() - lastAudit > 86400000;
   if (hasAppGrant(user, "plans")) {

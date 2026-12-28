@@ -1,3 +1,4 @@
+import { artPrefix } from "./album-art";
 import { mediaUrl } from "@church/slides-model";
 import { readCatalog as library } from "./catalog";
 import { transfers } from "./transfers";
@@ -113,6 +114,8 @@ export function slideRows(
       owners.set(url, list);
     }
   for (const { url, bytes, mime, accessed, pending, retained } of assets) {
+    // Count library covers as app overhead like directory thumbnails.
+    if (url.startsWith(artPrefix)) continue;
     const indices = owners.get(url);
     if (indices) {
       // Split shared backgrounds across their decks without counting any byte twice.

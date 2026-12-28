@@ -5,8 +5,11 @@ import type { ServicePlan } from "@church/planning-model";
 import { hasAppGrant, type CurrentUser } from "../access";
 
 import { appStorage } from "../platform/preferences";
-import { refreshCatalog } from "./catalog";
+import { serviceCovers, songCovers, warmArtwork } from "./album-art";
+import { refreshPhotos } from "./directory-photos";
+import { readCatalog, refreshCatalog } from "./catalog";
 import {
+  readDirectory,
   planningSongs,
   store as plans,
   cacheLibrary,
@@ -20,8 +23,41 @@ import {
 } from "./songs";
 import { retryable } from "./sync-state";
 
+export async function preloadArtwork(user: CurrentUser, signal: AbortSignal) {
+  if (user.mustChangePassword) return;
+  const full = hasAppGrant(user, "songs");
+  const planning = hasAppGrant(user, "plans");
+  const library =
+    full || (!planning && hasAppGrant(user, "charts"))
+      ? await practiceSongs(user.id, full)
+      : [];
+  const covers = await plans(user.id, (a) => [
+    ...(planning && !full ? songCovers(a.library?.songs ?? []) : []),
+    ...Object.values(a.plans).flatMap((p) =>
+      serviceCovers((p.local ?? p.base).items),
+    ),
+    ...(a.templates?.flatMap((t) => serviceCovers(t.plan.items)) ?? []),
+  ]);
+  await warmArtwork(user.id, [...songCovers(library), ...covers], signal);
+}
+export async function preloadPhotos(user: CurrentUser, signal: AbortSignal) {
+  if (user.mustChangePassword) return;
+  const people = hasAppGrant(user, "people");
+  if (!people && !hasAppGrant(user, "plans")) return;
+  const directory = people
+    ? await readCatalog(user.id, "people")
+    : await readDirectory(user.id);
+  if (directory)
+    await refreshPhotos(
+      user.id,
+      people ? "people" : "scheduling",
+      directory.users,
+      true,
+      signal,
+    );
+}
 type Task = (signal: AbortSignal) => Promise<unknown>;
-export function catalogTasks(user: CurrentUser): Task[] {
+export function catalogTasks(user: CurrentUser, session?: AbortSignal): Task[] {
   if (user.mustChangePassword) return [];
   const { id } = user;
   const can = (app: string) => hasAppGrant(user, app);
@@ -32,7 +68,7 @@ export function catalogTasks(user: CurrentUser): Task[] {
   if (can("slides"))
     tasks.push((signal) => refreshCatalog(id, "themes", signal));
   if (can("media") || can("slides"))
-    tasks.push((signal) => refreshCatalog(id, "media", signal));
+    tasks.push((signal) => refreshCatalog(id, "media", signal, session));
   if (can("songs")) {
     tasks.push(
       (signal) => refreshFolders(id, signal),

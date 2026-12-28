@@ -3,7 +3,7 @@ import { peopleRequest, rememberCatalog } from "./offline/catalog";
 import { AppSyncMenu } from "./DownloadMenu";
 import { useConfirmation } from "./Confirmation";
 import { t as tr } from "./i18n";
-import { UserAvatar } from "./UserAvatar";
+import { UserAvatar, useDirectoryPhotos } from "./UserAvatar";
 import { WorkspaceSidebar } from "./WorkspaceNavigation";
 import {
   matchesWorkspaceName,
@@ -144,6 +144,12 @@ export function People({
     offline || (current?.userType !== "Admin" && draft?.userType === "Admin");
   const canManagePeople = canAccess(current, "people");
   const actorId = current?.id;
+  const photo = useDirectoryPhotos(
+    actorId ?? "",
+    data?.users,
+    "people",
+    offline,
+  );
   const savedUser = data?.users.find(({ id }) => id === selected);
   const savedMembers =
     data?.members.filter(({ userId }) => userId === selected) ?? [];
@@ -350,7 +356,10 @@ export function People({
                           <tr key={user.id}>
                             <td>
                               <WorkspaceRecordLink href={userRoute(user.id)}>
-                                <UserAvatar user={user} />
+                                <UserAvatar
+                                  user={user}
+                                  thumbnail={photo(user)}
+                                />
                                 {displayName(user)}
                               </WorkspaceRecordLink>
                             </td>
@@ -460,7 +469,7 @@ export function People({
                       />
                       <div className="people-detail-heading">
                         <div className="people-user-heading">
-                          <UserAvatar user={draft} />
+                          <UserAvatar user={draft} thumbnail={photo(draft)} />
                           <h2>
                             {draft.id
                               ? [draft.firstName, draft.lastName]

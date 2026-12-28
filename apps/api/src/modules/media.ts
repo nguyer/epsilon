@@ -140,16 +140,16 @@ export async function mediaLibrary(
         .select()
         .from(mediaAssets)
         .where(eq(mediaAssets.id, id));
-      if (!asset || asset.kind !== "video")
-        throw fail(404, "Video thumbnail unavailable.");
+      if (!asset || (asset.kind !== "video" && asset.kind !== "image"))
+        throw fail(404, "Thumbnail unavailable.");
       let path: string;
       try {
         path = await thumbnails.get(asset);
       } catch {
-        throw fail(404, "Video thumbnail unavailable.");
+        throw fail(404, "Thumbnail unavailable.");
       }
       const file = await stat(path).catch(() => null);
-      if (!file) throw fail(404, "Video thumbnail unavailable.");
+      if (!file) throw fail(404, "Thumbnail unavailable.");
       return reply
         .header("Cache-Control", "public, max-age=31536000, immutable")
         .header("X-Content-Type-Options", "nosniff")
