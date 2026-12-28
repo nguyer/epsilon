@@ -12,6 +12,9 @@ export type CurrentUser = {
   userType: "User" | "Admin";
   appAccess: string[];
 };
+export const accountDisplayName = (user: CurrentUser) =>
+  [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.name;
+
 export const hasAppGrant = (u: CurrentUser | null, app: string) =>
   !!u &&
   (u.userType === "Admin" || (app !== "settings" && u.appAccess.includes(app)));

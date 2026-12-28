@@ -43,7 +43,7 @@ import { api } from "./api";
 import { SidebarProvider } from "./Sidebar";
 import { LoadingShell } from "./LoadingShell";
 import { AccountToolbar, AppBrand } from "./AppHeader";
-import { canAccess, type CurrentUser } from "./access";
+import { accountDisplayName, canAccess, type CurrentUser } from "./access";
 export { canAccess } from "./access";
 const Auth = createContext<CurrentUser | null>(null);
 const OfflineSession = createContext(false);
@@ -196,10 +196,7 @@ export function AuthGate({
     const bridge = platform.accounts;
     if (!loaded || publicOutput || (!user && error)) return;
     const controller = new AbortController();
-    const name = user
-      ? [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
-        user.name
-      : null;
+    const name = user ? accountDisplayName(user) : null;
     const publish = (photo?: string | null) => {
       if (bridge && !controller.signal.aborted)
         void bridge

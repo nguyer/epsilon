@@ -1,3 +1,4 @@
+import { accountDisplayName } from "../src/access";
 import { syncTranspose } from "../src/offline/chart-queue";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -335,11 +336,21 @@ test("offline identity restores the home screen without granting access to Chart
   assert.doesNotThrow(() => verifyOfflineAccount(storage, "alice"));
   assert.throws(() => verifyOfflineAccount(storage, "bob"), /not saved/);
   const photo = "data:image/jpeg;base64,AAAA";
-  const profile = { ...user, photoVersion: "first" };
+  assert.equal(accountDisplayName(readOfflineAccount(storage)!), "Alice");
+  const profile = {
+    ...user,
+    firstName: "Alice",
+    lastName: "Rivera",
+    churchName: "Central",
+    photoVersion: "first",
+  };
   rememberAccount(storage, profile);
   rememberThumbnail(storage, user.id, "first", photo);
   assert.equal(rememberAccount(storage, profile), photo);
   assert.equal(readOfflineAccount(storage)?.photoThumbnail, photo);
+  const saved = readOfflineAccount(storage)!;
+  assert.equal(accountDisplayName(saved), "Alice Rivera");
+  assert.equal(saved.churchName, "Central");
   assert.ok(!values.get(offlineAccountKey)?.includes(user.token));
   rememberAccount(storage, { ...profile, id: "bob" });
   assert.equal(readOfflineAccount(storage)?.photoThumbnail, undefined);

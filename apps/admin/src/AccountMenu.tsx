@@ -1,3 +1,4 @@
+import { accountDisplayName } from "./access";
 import { platform } from "./platform";
 import { t as tr, useLanguage } from "./i18n";
 import { useId, useState, type MouseEvent } from "react";
@@ -69,6 +70,12 @@ export function AccountMenu({
         aria-label={tr("Account")}
         id={id}
       >
+        {user && (
+          <div className="account-menu-identity">
+            <strong>{accountDisplayName(user)}</strong>
+            {user.churchName && <span>{user.churchName}</span>}
+          </div>
+        )}
         <a
           className="menu-item"
           href="/account"

@@ -86,6 +86,23 @@
   display: grid;
   margin: 0;
 }
+.account-menu-identity {
+  display: grid;
+  gap: 3px;
+  max-width: 280px;
+  padding: 8px 10px 10px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  font-size: 14px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.account-menu-identity > span {
+  color: var(--muted);
+  font-size: 13px;
+}
 .account-menu-panel > p {
   margin: 8px;
   font-size: 13px;

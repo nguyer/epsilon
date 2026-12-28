@@ -19,6 +19,8 @@ export function rememberAccount(
       defaultLanguage: user.defaultLanguage,
       id: user.id,
       name: user.name,
+      firstName: user.firstName,
+      lastName: user.lastName,
       photoVersion: user.photoVersion,
       photoThumbnail,
       userType: user.userType,
@@ -61,6 +63,8 @@ export function readOfflineAccount(
       defaultLanguage: u.defaultLanguage === "es" ? "es" : "en",
       id: u.id,
       name: u.name,
+      firstName: typeof u.firstName === "string" ? u.firstName : undefined,
+      lastName: typeof u.lastName === "string" ? u.lastName : undefined,
       photoVersion:
         typeof u.photoVersion === "string" ? u.photoVersion : undefined,
       photoThumbnail:
