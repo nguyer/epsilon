@@ -84,6 +84,11 @@
     padding-top: 28px;
   }
 }
+@media (max-width: 767px) {
+  .epsilon-shell > header .church-name {
+    display: none;
+  }
+}
 @media (max-width: 600px) {
   .platform-app[data-appearance] main.epsilon-home {
     padding-top: 12px;
