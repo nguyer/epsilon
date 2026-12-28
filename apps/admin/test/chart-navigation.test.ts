@@ -93,19 +93,22 @@ test("app settings preserve the workspace and push a separate phone detail entry
   assert.deepEqual(history.state.globalSettings, { workspace, depth: 2 });
 });
 
-test("phone system settings keep the menu behind the default data page", (t) => {
-  const { history, entries, workspace, url } = setupHistory(t);
+test("phone system settings open on the menu until a section is chosen", (t) => {
+  const { history, entries, workspace } = setupHistory(t);
   openAppRoute("/settings");
   ensureSettingsHistory("settings", undefined, true);
   assert.deepEqual(
     entries.map((entry) => entry.url),
-    [workspace, "/settings?menu", "/settings?section=data-management"],
+    [workspace, "/settings"],
+  );
+  assert.deepEqual(history.state.globalSettings, { workspace, depth: 1 });
+  openAppRoute("/settings?section=data-management");
+  ensureSettingsHistory("settings", "data-management", true);
+  assert.deepEqual(
+    entries.map((entry) => entry.url),
+    [workspace, "/settings", "/settings?section=data-management"],
   );
   assert.deepEqual(history.state.globalSettings, { workspace, depth: 2 });
-  entries.pop();
-  url.href = new URL(entries.at(-1)!.url, url).href;
-  ensureSettingsHistory("settings", undefined, true);
-  assert.equal(entries.length, 2);
 });
 test("a bookmarked phone settings page preserves the selected section", (t) => {
   const { entries, url } = setupHistory(t);
@@ -113,6 +116,6 @@ test("a bookmarked phone settings page preserves the selected section", (t) => {
   ensureSettingsHistory("settings", "appearance", true);
   assert.deepEqual(
     entries.map((entry) => entry.url),
-    ["/", "/settings?menu", "/settings?section=appearance"],
+    ["/", "/settings", "/settings?section=appearance"],
   );
 });

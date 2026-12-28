@@ -69,7 +69,7 @@
 }
 .people-list {
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   min-height: 0;
   flex: 1;
   padding: 0 12px 16px;
@@ -92,7 +92,7 @@
 }
 .people-detail {
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   min-height: 0;
   min-width: 0;
   padding: 24px 32px;

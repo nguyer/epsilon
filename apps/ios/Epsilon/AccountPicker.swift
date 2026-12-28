@@ -17,6 +17,7 @@ struct AccountPicker: UIViewRepresentable {
         config.limitsNavigationsToAppBoundDomains = Server.boundHost != nil
         config.userContentController.add(context.coordinator, name: "switcher")
         let page = WKWebView(frame: .zero, configuration: config)
+        page.scrollView.bounces = false
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             page.scrollView.topEdgeEffect.isHidden = true

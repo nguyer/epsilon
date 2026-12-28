@@ -1,5 +1,33 @@
 @import "./popouts.css";
 
+/* Stop vertical rubber-banding at the viewport and workspace boundaries.
+   Leave horizontal navigation and scrolling within long pages intact. */
+html,
+body,
+main,
+nav,
+.generic-workspace > .content,
+.dashboard-assignment-list,
+.workspace-navigation,
+.people-list,
+.people-detail,
+.media-file-list,
+.song-library-table-scroll,
+.people-signin,
+.picker-screen,
+.app-settings-scroll,
+.charts-items,
+.charts-song-list,
+.slides-service-selector,
+.slides-order,
+.slides-work,
+.slides-live,
+.editor-slide-list,
+.theme-list-rows,
+.theme-format {
+  overscroll-behavior-y: none;
+}
+
 :root {
   --ui-font-size: 14px;
   --press-shade: rgb(0 0 0 / 16%);

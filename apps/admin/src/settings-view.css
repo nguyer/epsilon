@@ -45,7 +45,7 @@
 .app-settings-menu,
 .app-settings-scroll {
   min-height: 0;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
 }
 .app-settings-menu {
   display: flex;

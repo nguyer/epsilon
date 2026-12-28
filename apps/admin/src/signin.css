@@ -34,7 +34,7 @@
 }
 .signin-page > .native-account-toolbar + .people-signin {
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
 }
 @media (prefers-reduced-motion: no-preference) {
   .signin-page:has(> .native-account-toolbar) {

@@ -520,7 +520,7 @@
 .slides-console .slides-work {
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   scrollbar-gutter: stable;
   -webkit-overflow-scrolling: touch;
 }
@@ -536,7 +536,7 @@
 .slides-console .slides-live:has(.editor-format) {
   max-height: none;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
 }
 @media (max-height: 650px) {
   .slides-console .slides-live {

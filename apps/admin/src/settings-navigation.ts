@@ -30,26 +30,15 @@ export function useWorkspaceSettings(app: WorkspaceSettingsApp) {
   return slot?.app === app ? slot : null;
 }
 
-// A phone needs a menu entry behind its initial detail page. Mark that entry
-// explicitly so Back never redirects the admin straight into Data Management.
+// Direct links need a workspace behind settings and, on phones, a menu behind the selected section.
 export function ensureSettingsHistory(
   app: SettingsApp,
   chosen: SettingsSection | undefined,
   small: boolean,
 ) {
-  const systemPhone = small && app === "settings";
-  const menu = systemPhone ? "/settings?menu" : "/" + app;
-  if (!history.state?.globalSettings) {
-    const showMenu =
-      systemPhone && new URLSearchParams(location.search).has("menu");
-    writeRoute("/");
-    openAppRoute(menu + (!small && chosen ? "?section=" + chosen : ""));
-    const detail =
-      chosen ??
-      (systemPhone && !showMenu ? settingsSections.settings[0] : undefined);
-    if (small && detail) openAppRoute("/" + app + "?section=" + detail);
-  } else if (systemPhone && !location.search) {
-    openAppRoute(menu, "replace");
-    openAppRoute("/settings?section=" + settingsSections.settings[0]);
-  }
+  if (history.state?.globalSettings) return;
+  const menu = "/" + app;
+  writeRoute("/");
+  openAppRoute(menu + (!small && chosen ? "?section=" + chosen : ""));
+  if (small && chosen) openAppRoute(menu + "?section=" + chosen);
 }

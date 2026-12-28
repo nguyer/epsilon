@@ -38,6 +38,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: accountsHandler)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "epsilonStorageV1")
         web = WKWebView(frame: .zero, configuration: config)
+        web.scrollView.bounces = false
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             web.scrollView.topEdgeEffect.isHidden = true
