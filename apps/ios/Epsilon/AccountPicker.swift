@@ -50,6 +50,7 @@ struct AccountPicker: UIViewRepresentable {
             let accounts = owner.accounts
             let rows = accounts.entries.filter { $0.name != "" }.map { entry in
                 ["id": entry.id, "address": String(entry.address.dropLast()),
+                 "churchName": accounts.churchName(for: entry.address),
                  "name": entry.name ?? "", "photo": entry.photo ?? ""]
             }
             var state: [String: Any] = ["accounts": rows]

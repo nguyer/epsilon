@@ -698,6 +698,7 @@ export const systemSettings = pgTable(
   "system_settings",
   {
     id: text().primaryKey().default("church"),
+    churchName: text("church_name"),
     defaultLanguage: text("default_language")
       .$type<"en" | "es">()
       .notNull()

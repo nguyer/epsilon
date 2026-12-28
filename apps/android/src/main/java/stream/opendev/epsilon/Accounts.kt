@@ -77,6 +77,9 @@ class Accounts(private val activity: Activity, private val prefs: SharedPreferen
                     val name = body.opt("name") as? String
                     val key = account.key
                     val edit = prefs.edit().putString("user:$key", name?.take(180).orEmpty())
+                    (body.opt("churchName") as? String)?.let {
+                        edit.putString("church:$origin", it.trim().take(120).ifBlank { null })
+                    }
                     if (name == null || body.has("photo") || name != prefs.getString("user:$key", null)) {
                         val photo = body.optString("photo")
                         edit.putString("photo:$key", photo.takeIf {
@@ -160,6 +163,7 @@ class Accounts(private val activity: Activity, private val prefs: SharedPreferen
                 val name = prefs.getString("user:${account.key}", null)
                 if (name == "") continue
                 rows.put(JSONObject().put("address", account.origin).put("id", account.key)
+                    .put("churchName", prefs.getString("church:" + account.origin, null))
                     .put("name", name).put("photo", prefs.getString("photo:${account.key}", null)))
             }
             val state = JSONObject().put("accounts", rows).put("current", current?.key)

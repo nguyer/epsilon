@@ -131,9 +131,11 @@ test("offline accounts retain language preferences without storing authenticatio
     appAccess: ["charts"],
     language: "es" as const,
     defaultLanguage: "en" as const,
+    churchName: "Iglesia central",
     token: "never-store-this",
   };
   rememberAccount(storage, user);
+  assert.equal(readOfflineAccount(storage)?.churchName, user.churchName);
   assert.equal(readOfflineAccount(storage)?.language, "es");
   assert.equal(readOfflineAccount(storage)?.defaultLanguage, "en");
   assert.ok(![...data.values()].some((v) => v.includes(user.token)));

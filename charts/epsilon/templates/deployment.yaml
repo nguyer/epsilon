@@ -101,6 +101,8 @@ spec:
               value: /app/data/media
             - name: COOKIE_SECURE
               value: {{ .Values.security.cookieSecure | quote }}
+            - name: EPSILON_CHURCH_NAME
+              value: {{ .Values.churchName | quote }}
             - name: TRUSTED_PROXIES
               value: {{ .Values.security.trustedProxies | quote }}
             - name: DISABLE_PUBLIC_REGISTRATION

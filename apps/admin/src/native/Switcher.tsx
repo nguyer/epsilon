@@ -6,7 +6,13 @@ import "../page-slide-over.css";
 import "./switcher.css";
 import { NativeAccountToolbar } from "./NativeAccountToolbar";
 
-type Entry = { id: string; name?: string; address: string; photo?: string };
+type Entry = {
+  id: string;
+  name?: string;
+  address: string;
+  churchName?: string;
+  photo?: string;
+};
 type State = {
   accounts: Entry[];
   current?: string;
@@ -114,7 +120,9 @@ function Switcher({ model }: { model: State }) {
                 </span>
                 <span className="identity">
                   <strong>{entry.name || tr("Sign in")}</strong>
-                  <span>{entry.address}</span>
+                  <span title={entry.address}>
+                    {entry.churchName || entry.address}
+                  </span>
                 </span>
               </button>
               <button
@@ -201,7 +209,7 @@ function Switcher({ model }: { model: State }) {
         >
           <h2>{tr("Sign out?")}</h2>
           <strong>{confirm.name}</strong>
-          <p>{confirm.address}</p>
+          <p>{confirm.churchName || confirm.address}</p>
           <div>
             <button
               type="button"

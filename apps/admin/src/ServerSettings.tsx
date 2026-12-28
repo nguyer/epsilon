@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useCurrentUser } from "./auth";
+import { reconnectEvent } from "./offline/account";
 import { api } from "./api";
 import { t } from "./i18n";
 
@@ -70,9 +72,63 @@ export function ServiceVisibilitySettings({ system }: { system: boolean }) {
   );
 }
 
+function ChurchNameSettings() {
+  const user = useCurrentUser();
+  const [draft, setDraft] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const name = user?.churchName ?? "";
+  return (
+    <form
+      className="account-section"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy || draft === undefined) return;
+        setBusy(true);
+        setError("");
+        try {
+          const saved = await api<{ churchName: string }>(
+            "/settings/church-name",
+            "PUT",
+            { churchName: draft },
+          );
+          setDraft(saved.churchName);
+          window.dispatchEvent(new Event(reconnectEvent));
+        } catch (e) {
+          setError((e as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <h3>
+        <label htmlFor="church-name">{t("Church name")}</label>
+      </h3>
+      <input
+        id="church-name"
+        maxLength={120}
+        disabled={busy}
+        value={draft ?? name}
+        onChange={(e) => setDraft(e.target.value)}
+      />
+      <div className="row">
+        <button disabled={busy || (draft ?? name).trim() === name}>
+          {busy ? t("Saving…") : t("Save")}
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 export function LoginLogoSettings() {
   return (
     <>
+      <ChurchNameSettings />
       <LogoForm />
       <LogoForm dark />
     </>

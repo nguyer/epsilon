@@ -11,6 +11,8 @@ serviceAccount:
   annotations: {}
 podAnnotations: {}
 replicaCount: 1
+# Initial value only. Administrators can rename or clear it in System settings.
+churchName: ""
 # Optional initial HTTPS origin for MCP (read-only by default) (see docs/mcp.md).
 mcpPublicOrigin: ""
 push:

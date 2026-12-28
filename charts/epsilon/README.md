@@ -3,6 +3,8 @@
 One independent church instance, one application replica, external PostgreSQL,
 and persistent media. No PostgreSQL subchart, cloud control plane, or operator is required.
 
+Set the optional `churchName` value to initialize the church name on startup. An administrator can rename or clear it in System settings → Appearance. Subsequent deployments preserve that choice.
+
 ## Install
 
 Build/publish the image from this branch before deploying these features. Pin its

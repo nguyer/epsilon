@@ -14,6 +14,7 @@ export function rememberAccount(
   storage.setItem(
     offlineAccountKey,
     JSON.stringify({
+      churchName: user.churchName,
       language: user.language,
       defaultLanguage: user.defaultLanguage,
       id: user.id,
@@ -55,6 +56,7 @@ export function readOfflineAccount(
     )
       return null;
     return {
+      churchName: typeof u.churchName === "string" ? u.churchName : undefined,
       language: u.language === "en" || u.language === "es" ? u.language : null,
       defaultLanguage: u.defaultLanguage === "es" ? "es" : "en",
       id: u.id,

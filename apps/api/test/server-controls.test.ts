@@ -15,6 +15,7 @@ import {
   systemSettings,
 } from "@church/database";
 import { eq, inArray } from "drizzle-orm";
+import { initializeChurchName } from "../src/modules/server-controls.js";
 import { buildApp } from "./auth-fixture.js";
 
 test(
@@ -83,6 +84,35 @@ test(
         return { authorization: "Bearer " + response.json().token };
       }
       const initial = await login(input.password);
+      const setName = (headers: typeof admin, churchName: string) =>
+        app.inject({
+          method: "PUT",
+          url: "/api/settings/church-name",
+          headers,
+          payload: { churchName },
+        });
+      const readName = async () =>
+        (
+          await app.inject({
+            method: "GET",
+            url: "/api/auth/me",
+            headers: initial,
+          })
+        ).json().churchName;
+      await db
+        .update(systemSettings)
+        .set({ churchName: null })
+        .where(eq(systemSettings.id, "church"));
+      await initializeChurchName(db, " First church ");
+      assert.equal(await readName(), "First church");
+      assert.equal((await setName(initial, "Other")).statusCode, 403);
+      assert.equal((await setName(admin, "a".repeat(121))).statusCode, 400);
+      assert.equal((await setName(admin, " Iglesia central ")).statusCode, 200);
+      await initializeChurchName(db, "First church");
+      assert.equal(await readName(), "Iglesia central");
+      assert.equal((await setName(admin, "  ")).statusCode, 200);
+      await initializeChurchName(db, "First church");
+      assert.equal(await readName(), "");
       const reset = await app.inject({
         method: "PUT",
         url: "/api/people/users/" + userId,

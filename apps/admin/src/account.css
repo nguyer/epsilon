@@ -32,6 +32,9 @@
 .account-section h3 {
   margin: 0 0 16px;
 }
+.account-section > input + .row {
+  margin-block-start: 12px;
+}
 .account-section fieldset {
   border: 0;
   margin: 0;

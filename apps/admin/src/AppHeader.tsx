@@ -7,11 +7,13 @@ import { AccountMenu } from "./AccountMenu";
 import { apps } from "./routes";
 export function AppBrand({
   app,
+  churchName,
   title,
   leading,
   showSidebar = true,
 }: {
   app: string;
+  churchName?: string | null;
   title?: string;
   leading?: ReactNode;
   showSidebar?: boolean;
@@ -37,6 +39,11 @@ export function AppBrand({
           }
         />
         <span>{title ?? name}</span>
+        {churchName && (
+          <span className="church-name" title={churchName}>
+            {churchName}
+          </span>
+        )}
       </h1>
     </div>
   );

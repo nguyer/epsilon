@@ -183,13 +183,17 @@ export async function people(
       fail(403, "Only Admins can manage people and system settings.");
     return u;
   };
-  const defaultLanguage = async () =>
+  const serverIdentity = async () =>
     (
       await db
-        .select({ defaultLanguage: systemSettings.defaultLanguage })
+        .select({
+          defaultLanguage: systemSettings.defaultLanguage,
+          churchName: systemSettings.churchName,
+        })
         .from(systemSettings)
         .where(eq(systemSettings.id, "church"))
-    )[0]?.defaultLanguage ?? "en";
+    )[0] ?? { defaultLanguage: "en", churchName: null };
+  const defaultLanguage = async () => (await serverIdentity()).defaultLanguage;
   app.get("/api/auth/status", async () => {
     const [settings] = await db
       .select({
@@ -212,7 +216,7 @@ export async function people(
     const u = await auth.operator(req, true);
     const token = auth.token(req)!;
     reply.header("Set-Cookie", sessionCookie(token, u.expiresAt));
-    return { ...u, token, defaultLanguage: await defaultLanguage() };
+    return { ...u, token, ...(await serverIdentity()) };
   });
   const languageChoice = z.enum(["en", "es"]);
   app.get("/api/auth/language", async (req) => {

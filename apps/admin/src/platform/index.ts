@@ -3,6 +3,7 @@ export type AccountCommand =
   | {
       action: "identity";
       name: string | null;
+      churchName?: string;
       photo?: string | null;
       language?: string;
       appearance?: string;

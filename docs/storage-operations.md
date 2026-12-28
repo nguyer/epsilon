@@ -6,23 +6,24 @@ Compose and local development continue using filesystem storage and interactive
 first-account setup by default. Existing media keys and directories are unchanged.
 These settings are also available directly as environment variables:
 
-| Setting                                    | Default                 | Meaning                                                                       |
-| ------------------------------------------ | ----------------------- | ----------------------------------------------------------------------------- |
-| `DATABASE_POOL_MAX`                        | `10`                    | Positive integer maximum connections per process                              |
-| `COOKIE_SECURE`                            | `false`                 | Require HTTPS cookies; set true for hosted deployments                        |
-| `TRUSTED_PROXIES`                          | empty                   | Explicit comma-separated proxy IPs/CIDRs; forwarded headers otherwise ignored |
-| `DISABLE_PUBLIC_REGISTRATION`              | `false`                 | Disable both first-account registration routes                                |
-| `MEDIA_STORAGE_DRIVER`                     | `filesystem`            | `filesystem` or `s3`                                                          |
-| `MEDIA_DIR`                                | existing server default | Canonical filesystem media and local thumbnail cache                          |
-| `MEDIA_QUOTA_BYTES`                        | unset                   | Positive safe integer logical quota for all original media, including Trash   |
-| `S3_BUCKET`, `S3_REGION`                   | required for S3         | Existing private bucket and region                                            |
-| `S3_ENDPOINT`                              | AWS SDK default         | Optional S3-compatible HTTPS endpoint                                         |
-| `S3_PREFIX`                                | empty                   | Optional safe prefix ending in `/`, e.g. `church-a/`                          |
-| `S3_FORCE_PATH_STYLE`                      | `false`                 | Enable path-style addressing for compatible providers                         |
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | SDK credential chain    | Supply together; use scoped credentials                                       |
-| `S3_SESSION_TOKEN`                         | unset                   | Optional session token with explicit temporary credentials                    |
-| `SHUTDOWN_DELAY_MS`                        | `0`                     | Drain window before closing connections; Helm defaults to 5000                |
-| `SHUTDOWN_TIMEOUT_MS`                      | `25000`                 | Maximum close duration after drain                                            |
+| Setting                                    | Default                 | Meaning                                                                                                                                                                                  |
+| ------------------------------------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EPSILON_CHURCH_NAME`                      | empty                   | Initial church name (up to 120 characters). Set Helm value `churchName` or pass this variable to the app. Startup preserves any name changed or cleared in System settings → Appearance. |
+| `DATABASE_POOL_MAX`                        | `10`                    | Positive integer maximum connections per process                                                                                                                                         |
+| `COOKIE_SECURE`                            | `false`                 | Require HTTPS cookies; set true for hosted deployments                                                                                                                                   |
+| `TRUSTED_PROXIES`                          | empty                   | Explicit comma-separated proxy IPs/CIDRs; forwarded headers otherwise ignored                                                                                                            |
+| `DISABLE_PUBLIC_REGISTRATION`              | `false`                 | Disable both first-account registration routes                                                                                                                                           |
+| `MEDIA_STORAGE_DRIVER`                     | `filesystem`            | `filesystem` or `s3`                                                                                                                                                                     |
+| `MEDIA_DIR`                                | existing server default | Canonical filesystem media and local thumbnail cache                                                                                                                                     |
+| `MEDIA_QUOTA_BYTES`                        | unset                   | Positive safe integer logical quota for all original media, including Trash                                                                                                              |
+| `S3_BUCKET`, `S3_REGION`                   | required for S3         | Existing private bucket and region                                                                                                                                                       |
+| `S3_ENDPOINT`                              | AWS SDK default         | Optional S3-compatible HTTPS endpoint                                                                                                                                                    |
+| `S3_PREFIX`                                | empty                   | Optional safe prefix ending in `/`, e.g. `church-a/`                                                                                                                                     |
+| `S3_FORCE_PATH_STYLE`                      | `false`                 | Enable path-style addressing for compatible providers                                                                                                                                    |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | SDK credential chain    | Supply together; use scoped credentials                                                                                                                                                  |
+| `S3_SESSION_TOKEN`                         | unset                   | Optional session token with explicit temporary credentials                                                                                                                               |
+| `SHUTDOWN_DELAY_MS`                        | `0`                     | Drain window before closing connections; Helm defaults to 5000                                                                                                                           |
+| `SHUTDOWN_TIMEOUT_MS`                      | `25000`                 | Maximum close duration after drain                                                                                                                                                       |
 
 Boolean settings accept only `true` or `false`. S3 objects remain private; application
 authorization and existing public presentation routes continue handling access. Range

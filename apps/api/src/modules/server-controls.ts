@@ -10,13 +10,31 @@ import {
   systemSettings,
   type Database,
 } from "@church/database";
-import { eq, isNotNull } from "drizzle-orm";
+import { eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { peopleAuth } from "./people.js";
 import { looksLikeSvg, prepareSvg, svgPolicy, svgMaxBytes } from "./svg.js";
 
 const fail = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
+
+const churchNameInput = z.string().trim().max(120);
+export async function initializeChurchName(
+  db: Database,
+  initial: string | undefined,
+) {
+  if (!initial?.trim()) return;
+  const churchName = churchNameInput.parse(initial);
+  // NULL means never configured. An explicitly cleared name stays empty on restart.
+  await db
+    .insert(systemSettings)
+    .values({ id: "church", churchName })
+    .onConflictDoUpdate({
+      target: systemSettings.id,
+      set: { churchName },
+      setWhere: isNull(systemSettings.churchName),
+    });
+}
 
 export function serverControls(
   app: FastifyInstance,
@@ -36,6 +54,15 @@ export function serverControls(
       .values({ ...values, id: "church" })
       .onConflictDoUpdate({ target: systemSettings.id, set: values });
   }
+  app.put("/api/settings/church-name", async (req) => {
+    await admin(req);
+    const settings = z
+      .object({ churchName: churchNameInput })
+      .strict()
+      .parse(req.body);
+    await saveSettings(settings);
+    return settings;
+  });
   app.get("/api/settings/location", async (req) => {
     await admin(req);
     return getServerLocation(db);

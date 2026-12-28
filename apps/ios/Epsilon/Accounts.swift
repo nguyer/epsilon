@@ -88,12 +88,19 @@ final class Accounts: NSObject, ObservableObject, WKNavigationDelegate {
         open(account)
     }
 
+    func churchName(for address: String) -> String {
+        defaults.string(forKey: "church:" + address) ?? ""
+    }
+
     func update(_ data: [String: Any], for id: String) {
         guard let i = entries.firstIndex(where: { $0.id == id }) else { return }
         let name = String((data["name"] as? String ?? "").prefix(180))
         if name.isEmpty || entries[i].name != name || data["photo"] != nil {
             let image = data["photo"] as? String ?? ""
             entries[i].photo = !name.isEmpty && image.hasPrefix("data:image/jpeg;base64,") && image.utf8.count < 64000 ? image : nil
+        }
+        if let church = data["churchName"] as? String {
+            defaults.set(String(church.prefix(120)), forKey: "church:" + entries[i].address)
         }
         entries[i].name = name
         if pendingID == id && !name.isEmpty { select(entries[i]) }

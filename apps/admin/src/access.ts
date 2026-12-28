@@ -1,5 +1,6 @@
 export type CurrentUser = {
   language?: "en" | "es" | null;
+  churchName?: string | null;
   defaultLanguage?: "en" | "es";
   id: string;
   mustChangePassword?: boolean;

@@ -18,7 +18,7 @@ export function Home() {
   return (
     <div className="epsilon-shell">
       <header>
-        <AppBrand app="home" />
+        <AppBrand app="home" churchName={user?.churchName} />
         <AccountToolbar>
           <AppSyncMenu />
         </AccountToolbar>

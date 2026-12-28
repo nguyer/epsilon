@@ -205,6 +205,7 @@ export function AuthGate({
         void bridge
           .postMessage({
             action: "identity",
+            churchName: user ? (user.churchName ?? "") : undefined,
             name,
             photo,
             language,
@@ -236,6 +237,7 @@ export function AuthGate({
   }, [
     offline,
     user?.id,
+    user?.churchName,
     user?.photoThumbnail,
     user?.mustChangePassword,
     loaded,
