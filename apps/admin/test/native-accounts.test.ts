@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { sortedAccounts } from "../src/native/account-order";
 import { detectPlatform } from "../src/platform";
 
 test("only native main frames can open the account picker", async () => {
@@ -35,4 +36,19 @@ test("only native main frames can open the account picker", async () => {
   assert.equal(detectPlatform(host).accounts, ios);
   Object.assign(page, { top: {} });
   assert.equal(detectPlatform(host).accounts, undefined);
+});
+
+test("the switcher sorts by church or host, then groups accounts on each server", () => {
+  const entries = [
+    { address: "https://z.example", churchName: "Central", name: "Zoe" },
+    { address: "https://beta.example" },
+    { address: "https://a.example", churchName: "central", name: "Tom" },
+    { address: "https://z.example", churchName: "Central", name: "Ana" },
+    { address: "https://x.example", churchName: "Ágape" },
+    { address: "https://delta.example", churchName: "" },
+  ];
+  assert.deepEqual(
+    sortedAccounts(entries, "es"),
+    [4, 1, 2, 3, 0, 5].map((i) => entries[i]),
+  );
 });

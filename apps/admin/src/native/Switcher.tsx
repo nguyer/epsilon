@@ -4,6 +4,7 @@ import { translate } from "@church/i18n";
 import { AppIcon } from "../AppIcon";
 import "../page-slide-over.css";
 import "./switcher.css";
+import { sortedAccounts } from "./account-order";
 import { NativeAccountToolbar } from "./NativeAccountToolbar";
 
 type Entry = {
@@ -102,7 +103,7 @@ function Switcher({ model }: { model: State }) {
           back={model.current ? back : undefined}
         />
         <section aria-label={listTitle}>
-          {model.accounts.map((entry) => (
+          {sortedAccounts(model.accounts, language).map((entry) => (
             <div className="profile-row" key={entry.id}>
               <button
                 type="button"
