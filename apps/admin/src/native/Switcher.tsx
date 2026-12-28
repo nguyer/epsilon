@@ -46,9 +46,8 @@ function Switcher({ model }: { model: State }) {
   useEffect(() => {
     if (adding) input.current?.focus({ preventScroll: true });
   }, [adding]);
-  const [address, setAddress] = useState(
-    model.loginAddress ?? model.boundHost ?? "",
-  );
+  const defaultAddress = model.boundHost ?? "https://";
+  const [address, setAddress] = useState(model.loginAddress ?? defaultAddress);
   const [confirm, setConfirm] = useState<Entry>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(model.error);
@@ -144,7 +143,7 @@ function Switcher({ model }: { model: State }) {
             className="secondary profile-add"
             onClick={() => {
               setError(undefined);
-              setAddress(model.boundHost ?? "");
+              setAddress(defaultAddress);
               setAdding(true);
             }}
           >
@@ -183,7 +182,10 @@ function Switcher({ model }: { model: State }) {
                 readOnly={!!model.boundHost}
                 value={address}
                 onChange={(e) => {
-                  setAddress(e.target.value);
+                  // A pasted full URL can include the prefix already in the field.
+                  setAddress(
+                    e.target.value.replace(/^https:\/\/(?=https?:\/\/)/i, ""),
+                  );
                   setError(undefined);
                 }}
               />
