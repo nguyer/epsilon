@@ -89,7 +89,7 @@ If SSH reports that a hardware key is unavailable, connect it to WSL or configur
 
 For a single-server build, set the optional repository Actions variable `IOS_BOUND_HOST` (or export it before running configure.py) to one public hostname without scheme, port or path. It is embedded in the build and restricts setup to that host on HTTPS port 443. Leave it unset for a configurable server. Avoid exposing private hostnames in public artifacts.
 
-Both configurable and bound builds include an offline copy of the interface. If the server cannot be reached, WebKit loads this copy at the selected server's HTTPS origin using the same account profile. The normal sign-in checks still apply. The fallback interface updates with the native build. Online launches continue to use the server's interface.
+Both configurable and bound builds include an offline copy of the interface. For a saved account, WebKit loads this copy if the server cannot be reached, returns a gateway or server error, or fails to start the interface within four seconds. It uses the selected server's HTTPS origin and the same account profile. If the bundled interface cannot start, use **Retry** or **Change server**. The normal sign-in checks still apply. The fallback interface updates with the native build. Online launches continue to use the server's interface.
 
 Sign in online first, open a service and let the downloads finish. Save audio separately if needed. Disable Wi-Fi, fully quit the app and reopen it. Check the home page, Charts, PDFs and playback before relying on them live. Downloaded content and preferences use [native offline storage](../../docs/native-storage.md).
 

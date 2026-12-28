@@ -18,3 +18,11 @@ for code in [NSURLErrorCancelled, NSURLErrorServerCertificateUntrusted, NSURLErr
 }
 precondition(!server.canRecoverOffline(NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost,
     userInfo: [NSURLErrorFailingURLErrorKey: URL(string: "https://other.example/")!])))
+
+func policy(_ status: Int, url: URL = server.url) -> Server.StartupPolicy {
+    server.startupPolicy(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+}
+precondition(policy(200) == .allow)
+for status in [204, 408, 500, 502, 503, 504] { precondition(policy(status) == .offline) }
+for status in [401, 403, 404] { precondition(policy(status) == .reject) }
+precondition(policy(502, url: URL(string: "https://other.example/")!) == .reject)

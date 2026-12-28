@@ -22,7 +22,19 @@ struct Server: Equatable {
         url = root
     }
 
-    // Never substitute a local document for a certificate failure or an HTTP response.
+    enum StartupPolicy { case allow, offline, reject }
+
+    // Only the selected server's main document can trigger offline startup.
+    // An explicit access denial must never be treated as an outage.
+    func startupPolicy(_ response: HTTPURLResponse) -> StartupPolicy {
+        guard contains(response.url) else { return .reject }
+        switch response.statusCode {
+        case 204, 205, 408, 500...599: return .offline
+        case 400...499: return .reject
+        default: return .allow
+        }
+    }
+
     func canRecoverOffline(_ error: NSError) -> Bool {
         guard error.domain == NSURLErrorDomain else { return false }
         if let url = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL, !contains(url) { return false }

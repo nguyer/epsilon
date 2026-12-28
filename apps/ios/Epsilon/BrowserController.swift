@@ -14,6 +14,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private let midi = PedalInput()
     private let handler = "epsilonMidiV1"
     private var web: WKWebView!
+    private var startup: Task<Void, Never>?
     private var fallbackNavigation: WKNavigation?
     private var detached = false
 
@@ -61,12 +62,13 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
         NotificationCenter.default.addObserver(self, selector: #selector(active),
             name: UIApplication.didBecomeActiveNotification, object: nil)
-        web.load(URLRequest(url: server.url))
+        start()
     }
 
     @objc private func active() { midi.refresh(force: true) }
     func detach() {
         detached = true
+        finishStartup()
         NotificationCenter.default.removeObserver(self)
         audio.close()
         midi.stop()
@@ -95,9 +97,11 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         if message.name == accountsHandler {
             switch body["action"] as? String {
             case "open":
+                finishStartup()
                 replyHandler(true, nil)
                 change()
             case "identity":
+                finishStartup()
                 identity(body)
                 replyHandler(true, nil)
             default: replyHandler(nil, "Unsupported command")
@@ -153,7 +157,6 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         midi.stop()
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        fallbackNavigation = nil
         active()
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -165,31 +168,88 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         audio.close()
         midi.stop()
-        webView.load(URLRequest(url: server.url))
+        start()
+    }
+
+    // didFinish also fires for an empty document or a proxy error page. The
+    // account bridge signals when Epsilon has actually rendered its interface.
+    private func start() {
+        finishStartup()
+        web.load(URLRequest(url: server.url))
+        watchStartup(seconds: files.hasSavedIdentity ? 4 : 12)
+    }
+
+    private func finishStartup() {
+        startup?.cancel()
+        startup = nil
+        fallbackNavigation = nil
+    }
+
+    private func watchStartup(seconds: Int) {
+        startup?.cancel()
+        startup = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard let self, !Task.isCancelled, !self.detached else { return }
+            self.recover(URLError(.timedOut))
+        }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        guard startup != nil, fallbackNavigation == nil, navigationResponse.isForMainFrame,
+              let response = navigationResponse.response as? HTTPURLResponse else {
+            decisionHandler(.allow)
+            return
+        }
+        switch server.startupPolicy(response) {
+        case .allow:
+            decisionHandler(.allow)
+        case .offline:
+            decisionHandler(.cancel)
+            recover(URLError(.cannotConnectToHost))
+        case .reject:
+            decisionHandler(.cancel)
+            showFailure(URLError(.badServerResponse))
+        }
     }
 
     private func failed(_ error: Error, _ navigation: WKNavigation?) {
-        guard !detached, (error as NSError).code != NSURLErrorCancelled,
-              presentedViewController == nil else { return }
-        // Preserve the HTTPS origin, account-specific cookies and normal bridge validation.
-        // AuthGate still checks the saved identity and pending sign-out before showing data.
-        if fallbackNavigation == nil, server.canRecoverOffline(error as NSError),
-           files.hasSavedIdentity,
+        guard !detached, (error as NSError).code != NSURLErrorCancelled else { return }
+        if let fallbackNavigation, navigation !== fallbackNavigation { return }
+        if server.canRecoverOffline(error as NSError) {
+            recover(error)
+        } else {
+            showFailure(error)
+        }
+    }
+
+    private func recover(_ error: Error) {
+        guard !detached else { return }
+        web.stopLoading()
+        // Keep the HTTPS origin and account-specific storage. AuthGate still
+        // checks the saved identity, pending sign-out and server session.
+        if fallbackNavigation == nil, files.hasSavedIdentity,
            let url = Bundle.main.url(forResource: "offline", withExtension: "html"),
            let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
             let response = URLResponse(url: server.url, mimeType: "text/html",
                                        expectedContentLength: data.count, textEncodingName: "utf-8")
             fallbackNavigation = web.loadSimulatedRequest(URLRequest(url: server.url),
                                                          response: response, responseData: data)
-            if fallbackNavigation != nil { return }
-        } else if let fallbackNavigation, navigation !== fallbackNavigation {
-            return
+            if fallbackNavigation != nil {
+                watchStartup(seconds: 12)
+                return
+            }
         }
-        fallbackNavigation = nil
+        showFailure(error)
+    }
+
+    private func showFailure(_ error: Error) {
+        finishStartup()
+        guard !detached, presentedViewController == nil else { return }
         let alert = UIAlertController(title: server.url.host, message: error.localizedDescription, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: String(localized: "Retry"), style: .default) { [weak self] _ in
             guard let self else { return }
-            self.web.load(URLRequest(url: self.server.url))
+            self.start()
         })
         alert.addAction(UIAlertAction(title: String(localized: "Change server"), style: .cancel) { [weak self] _ in self?.change() })
         present(alert, animated: true)

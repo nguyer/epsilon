@@ -76,6 +76,7 @@ jobs:
         run: |
           swiftc Tests/OfflineStartup.swift -o "$RUNNER_TEMP/offline-startup"
           "$RUNNER_TEMP/offline-startup"
+          "$RUNNER_TEMP/offline-startup" --stalled
       - name: Generate Xcode project
         run: |
           brew install xcodegen
