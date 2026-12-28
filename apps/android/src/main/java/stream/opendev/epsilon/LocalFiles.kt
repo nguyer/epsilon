@@ -21,6 +21,8 @@ class LocalFiles(context: Context, account: Account) {
         private const val CHUNK = 384 * 1024
     }
 
+    fun hasSavedIdentity() = File(root, "prefs/identity").isFile
+
     fun forget() {
         queue.execute { File(root, "prefs/identity").delete() }
     }

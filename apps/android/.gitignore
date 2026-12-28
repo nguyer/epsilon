@@ -7,5 +7,6 @@ local.properties
 *.jks
 
 /src/main/assets/switcher.html
+/src/main/assets/offline.html
 /src/main/assets/Inter-LICENSE.txt
 .cxx/

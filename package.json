@@ -17,7 +17,7 @@
     "format:check": "prettier --check .",
     "test:helm": "node scripts/test-helm.mjs",
     "build:runtime": "node scripts/build-runtime.mjs",
-    "build:switcher": "node apps/admin/build-switcher.mjs",
+    "build:switcher": "node apps/admin/build-switcher.mjs && node apps/admin/build-native-shell.mjs",
     "ios:deploy": "node scripts/ios-deploy.mjs",
     "build:web": "pnpm --filter @church/admin exec vite build",
     "docs:build": "node scripts/docs.mjs",

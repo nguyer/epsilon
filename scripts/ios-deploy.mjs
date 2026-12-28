@@ -57,7 +57,7 @@ function run(command, argv, options = {}) {
 let input;
 if (!check) {
   run(process.execPath, ["apps/admin/build-switcher.mjs"]);
-  run(process.execPath, ["apps/admin/build-ios-shell.mjs"]);
+  run(process.execPath, ["apps/admin/build-native-shell.mjs"]);
   const files = run(
     "git",
     [

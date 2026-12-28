@@ -1,3 +1,4 @@
+import { pendingLyrics, withLocalLyrics } from "./local-lyrics";
 import { pinned } from "../offline/upcoming";
 import { queued } from "../offline/sync-state";
 import {
@@ -357,9 +358,10 @@ export class OfflinePresentations {
     });
   }
   async edit(user: string, id: string, source: DeckItem, change: SlideChange) {
+    const project = await pendingLyrics(user, [source]);
     const entry = await this.modify(user, id, (e) => ({
       ...e,
-      ...editRoom(e.room, e.draft, source, change),
+      ...editRoom(project(e.room), e.draft, source, change),
       accessed: this.now(),
     }));
     if (!entry?.draft) throw new Error("Presentation unavailable");
@@ -367,7 +369,10 @@ export class OfflinePresentations {
       ...entry.room.service,
       count: entry.draft.changes.length,
     });
-    return { draft: entry.draft, room: entry.room };
+    return {
+      draft: entry.draft,
+      room: await withLocalLyrics(user, entry.room),
+    };
   }
   async stageResolution(user: string, version: string, next: Pending) {
     const updated = await this.modify(user, next.room.service.id, (e) =>

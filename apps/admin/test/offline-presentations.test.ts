@@ -1,3 +1,14 @@
+import "fake-indexeddb/auto";
+import { arrangementInput, songInput } from "@church/music-model";
+import { chartChangedWarning } from "@church/slides-model";
+import {
+  saveLibraryEdit,
+  pendingSongs,
+  discardSong,
+} from "../src/offline/songs";
+import { withLocalLyrics } from "../src/slides/local-lyrics";
+import { localRoom } from "../src/slides/local-room";
+import type { ServiceDetail } from "@church/planning-model";
 import { restoreSlideOrder } from "../src/offline/plans";
 import {
   syncDraft,
@@ -10,7 +21,6 @@ import { initialFrame, payload } from "../src/slides/editor-state";
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import {
   defaultStyle,
@@ -622,4 +632,113 @@ test("a deleted slide conflicts with an edit, while unrelated removals merge", (
     reconcileDraft(other, remote).room.items[0].slides.map((s) => s.text),
     ["New", "C"],
   );
+});
+
+test("reopening a downloaded presentation uses offline ChordPro edits for each scheduled key", async () => {
+  const user = "lyrics";
+  const storage = new OfflinePresentations(new IDBFactory());
+  const part = {
+    ...arrangementInput.parse({
+      name: "Original",
+      musicalKey: "G",
+      chart: "[G]Original",
+    }),
+    id: "arr",
+    songId: "song",
+    resources: [],
+    trashedResources: [],
+  };
+  const song = {
+    ...songInput.parse({ title: "Song" }),
+    id: "song",
+    arrangements: [part],
+  };
+  const item = {
+    ...room.items[0],
+    kind: "song",
+    songId: song.id,
+    arrangementId: part.id,
+    scheduledKey: "A",
+    sourceHash: "original",
+    record: {
+      ...room.items[0].record,
+      key: "song:arr",
+      data: { sourceHash: "original" },
+    },
+    style: { ...defaultStyle, breaks: [1], fontSize: 54 },
+    slides: [{ id: "first", text: "Original", section: "" }],
+  };
+  const saved = {
+    ...room,
+    live: {
+      ...room.live,
+      data: {
+        ...emptyOutput,
+        blank: false,
+        itemId: item.id,
+        slideId: "first",
+        text: "Original",
+      },
+    },
+    items: [
+      item,
+      { ...item, id: "repeat", scheduledKey: "C" },
+      { ...room.items[0], id: "welcome" },
+    ],
+  };
+  await storage.put(user, plan, saved);
+  const edited = await saveLibraryEdit(
+    user,
+    song,
+    part.id,
+    { chart: "[G]Updated lyrics\nNew line" },
+    true,
+  );
+  const original = (await storage.get(user, plan.id))!;
+  const details = {
+    ...plan,
+    revision: 1,
+    items: saved.items,
+  } as unknown as ServiceDetail;
+  const updated = await localRoom(user, details, true, original);
+  assert.deepEqual(
+    updated.items[0].slides.map((s) => s.text),
+    ["Updated lyrics\nNew line"],
+  );
+  assert.equal(updated.items[0].lines[0].chords?.[0].chord, "A");
+  assert.equal(updated.items[1].lines[0].chords?.[0].chord, "C");
+  assert.equal(updated.items[0].style.fontSize, 54);
+  assert.deepEqual(updated.items[0].style.breaks, []);
+  assert.ok(updated.items[0].warnings.includes(chartChangedWarning));
+  assert.deepEqual(updated.items[2], original.items[2]);
+  assert.match(
+    (updated.live.data as typeof emptyOutput).text,
+    /Updated lyrics/,
+  );
+  assert.equal(await withLocalLyrics("another-user", original), original);
+  assert.equal(
+    (await withLocalLyrics(user, original)).items[0].sourceHash,
+    updated.items[0].sourceHash,
+  );
+  assert.equal(
+    (await storage.get(user, plan.id))!.items[0].slides[0].text,
+    "Original",
+  );
+  await discardSong(user, (await pendingSongs(user))[0]);
+  assert.equal(await withLocalLyrics(user, original), original);
+  await saveLibraryEdit(
+    user,
+    song,
+    part.id,
+    { chart: edited.arrangements[0].chart },
+    true,
+  );
+  const result = await storage.edit(user, plan.id, updated.items[0], {
+    kind: "slides",
+    revision: 1,
+    sourceHash: updated.items[0].sourceHash,
+    data: { ...updated.items[0].style, fontSize: 64 },
+  });
+  assert.equal(result.room.items[1].style.fontSize, 64);
+  assert.match(result.room.items[0].slides[0].text, /Updated lyrics/);
 });

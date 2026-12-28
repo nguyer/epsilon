@@ -11,5 +11,6 @@ charts/epsilon/templates/
 
 # Generated native interface bundles
 apps/android/src/main/assets/switcher.html
+apps/android/src/main/assets/offline.html
 apps/ios/Epsilon/switcher.html
 apps/ios/Epsilon/offline.html

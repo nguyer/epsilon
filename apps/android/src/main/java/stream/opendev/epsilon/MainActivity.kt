@@ -9,6 +9,7 @@ import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.graphics.Bitmap
 import android.graphics.Insets
 import android.media.midi.MidiManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowInsets
@@ -94,7 +95,22 @@ class MainActivity : Activity() {
                 return true
             }
         }
+        val storage = if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+            LocalFiles(this, account) else null
         page.webViewClient = object : WebViewClient() {
+            private var recovering = false
+            private var loadingBundle = false
+
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                // The failed request can commit its own error page while we read the asset.
+                if (loadingBundle && url == "$origin/") {
+                    loadingBundle = false
+                    // Back should leave the app rather than revisit Chromium's error page.
+                    view.clearHistory()
+                    recovering = false
+                }
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 if (!request.isForMainFrame || serverOrigin("${uri.scheme}://${uri.encodedAuthority}") == origin) return false
@@ -111,14 +127,41 @@ class MainActivity : Activity() {
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame || web !== view || isFinishing) return
+                if (!recovering && storage != null && request.method == "GET" &&
+                    canRecoverOffline(origin, request.url.toString(), error.errorCode,
+                        getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) &&
+                    storage.hasSavedIdentity()) {
+                    recovering = true
+                    // Read the bundled app off the UI thread. Keep the existing WebView
+                    // profile and HTTPS origin so the same bridge and sign-out rules apply.
+                    kotlin.concurrent.thread(name = "Offline shell") {
+                        val html = runCatching {
+                            assets.open("offline.html").bufferedReader().use { it.readText() }
+                        }.getOrNull()
+                        runOnUiThread {
+                            if (web !== view || isFinishing || !recovering) return@runOnUiThread
+                            if (html != null && storage.hasSavedIdentity()) {
+                                loadingBundle = true
+                                view.loadDataWithBaseURL("$origin/", html, "text/html", "utf-8", "$origin/")
+                            } else showError(view, error)
+                        }
+                    }
+                    return
+                }
+                showError(view, error)
+            }
+
+            private fun showError(view: WebView, error: WebResourceError) {
+                recovering = false
+                loadingBundle = false
                 AlertDialog.Builder(this@MainActivity).setTitle(R.string.error)
                     .setMessage(error.description)
                     .setPositiveButton(R.string.retry) { _, _ -> view.loadUrl("$origin/") }
                     .setNegativeButton(R.string.change) { _, _ -> switchAccounts() }.show()
             }
         }
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            val files = LocalFiles(this, account)
+        if (storage != null) {
+            val files = storage
             WebViewCompat.addWebMessageListener(page, "epsilonStorageV1", setOf(origin)) { view, message, source, main, reply ->
                 if (!main || view !== web || serverOrigin(source.toString()) != origin) return@addWebMessageListener
                 val body = runCatching { JSONObject(message.data!!) }.getOrNull() ?: return@addWebMessageListener

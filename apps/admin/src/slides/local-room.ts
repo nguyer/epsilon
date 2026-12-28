@@ -1,11 +1,9 @@
 import type { ServiceDetail, ServicePlan } from "@church/planning-model";
-import { transposeFromKey } from "@church/music-model";
+import { parseSong, withLocalLyrics } from "./local-lyrics";
 import {
   churchDefaultThemeId,
   defaultStyle,
-  lyricLines,
   lyricSlides,
-  projectionSource,
   resolveThemeStyle,
   songRecordKey,
   type Room,
@@ -104,10 +102,19 @@ export async function localRoom(
   canReadSongs: boolean,
   existing?: Room | null,
 ): Promise<Room> {
+  const priorItems = new Map(existing?.items.map((item) => [item.id, item]));
+  function priorItem(item: ServiceDetail["items"][number]) {
+    const prior = priorItems.get(item.id);
+    return prior &&
+      prior.kind === item.kind &&
+      prior.arrangementId === item.arrangementId
+      ? prior
+      : undefined;
+  }
   const [types, catalog, songs] = await Promise.all([
     readCatalog(user, "types"),
     readCatalog(user, "themes"),
-    plan.items.some((i) => i.arrangementId)
+    plan.items.some((i) => i.arrangementId && !priorItem(i))
       ? canReadSongs
         ? cachedSongs(user)
         : slidePlanSongs(user, false)
@@ -133,12 +140,7 @@ export async function localRoom(
   const items: DeckItem[] = [];
   for (const item of plan.items) {
     const title = item.title || item.songTitle || "";
-    const prior = existing?.items.find(
-      (d) =>
-        d.id === item.id &&
-        d.kind === item.kind &&
-        d.arrangementId === item.arrangementId,
-    );
+    const prior = priorItem(item);
     if (prior) {
       items.push({ ...prior, title: title || prior.title });
       continue;
@@ -146,18 +148,10 @@ export async function localRoom(
     const part = item.arrangementId ? parts.get(item.arrangementId) : undefined;
     if (item.arrangementId && (!part || part.chart === undefined)) continue;
     const chart = part?.chart ?? null;
-    const parsed = lyricLines(chart ?? "");
     const target = item.scheduledKey;
-    const lines =
-      part && target && target !== part.musicalKey
-        ? parsed.lines.map((line) => ({
-            ...line,
-            chords: line.chords?.map((c) => ({
-              ...c,
-              chord: transposeFromKey(c.chord, part.musicalKey, target),
-            })),
-          }))
-        : parsed.lines;
+    const { lines, warnings, sourceHash } = (
+      await parseSong(chart, part?.musicalKey)
+    )(target);
     items.push({
       id: item.id,
       title,
@@ -166,7 +160,7 @@ export async function localRoom(
       albumArtVersion: item.albumArtVersion,
       songId: item.songId,
       scheduledKey: target,
-      sourceHash: await fileKey(projectionSource(chart, parsed.lines)),
+      sourceHash,
       serviceDefaultThemeId: plan.serviceTypeId ? themeId : undefined,
       theme,
       themeBase: base?.style,
@@ -178,7 +172,7 @@ export async function localRoom(
       ),
       style,
       lines,
-      warnings: parsed.warnings,
+      warnings,
       slides: item.kind === "song" ? lyricSlides(lines, style) : [],
     });
   }
@@ -197,5 +191,5 @@ export async function localRoom(
   };
   if (!existing) await offlinePresentations.put(user, summary(plan), room);
   else await offlinePresentations.addMissing(user, room);
-  return room;
+  return existing && canReadSongs ? withLocalLyrics(user, room) : room;
 }

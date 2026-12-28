@@ -1,5 +1,6 @@
 package stream.opendev.epsilon
 
+import android.webkit.WebViewClient
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -17,6 +18,21 @@ class BridgeTest {
         listOf("", "http://example.org", "https://example.org/path", "a@b", "a:70000",
             "https://*.example.org", "a?x", "a#x", "file:///tmp").forEach {
             assertNull(it, serverOrigin(it))
+        }
+    }
+
+    @Test fun offlineRecoveryIsLimitedToHomeAndConnectionErrors() {
+        val origin = "https://example.org:3002"
+        val home = "$origin/"
+        assertTrue(canRecoverOffline(origin, home, WebViewClient.ERROR_HOST_LOOKUP, false))
+        assertTrue(canRecoverOffline(origin, home, WebViewClient.ERROR_CONNECT, true))
+        assertTrue(canRecoverOffline(origin, home, WebViewClient.ERROR_TIMEOUT, false))
+        assertTrue(canRecoverOffline(origin, home, WebViewClient.ERROR_UNKNOWN, true))
+        assertFalse(canRecoverOffline(origin, home, WebViewClient.ERROR_UNKNOWN, false))
+        assertFalse(canRecoverOffline(origin, home, WebViewClient.ERROR_FAILED_SSL_HANDSHAKE, true))
+        assertFalse(canRecoverOffline(origin, home, WebViewClient.ERROR_AUTHENTICATION, true))
+        for (url in listOf("https://example.org/", "https://other.example:3002/", home + "api")) {
+            assertFalse(canRecoverOffline(origin, url, WebViewClient.ERROR_IO, true))
         }
     }
 

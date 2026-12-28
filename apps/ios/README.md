@@ -51,7 +51,6 @@ On a Mac with Xcode, from the repository root run
 brew install xcodegen
 pnpm install --frozen-lockfile
 pnpm build:switcher
-node apps/admin/build-ios-shell.mjs
 cd apps/ios
 python3 configure.py
 xcodegen generate

@@ -1,3 +1,4 @@
+import { withLocalLyrics } from "./local-lyrics";
 import {
   applyLocalThemes,
   localRoom,
@@ -748,7 +749,9 @@ export function SlidesApp({
             ? plan.revision >= original.service.revision
             : isNewPlan(plan))
             ? await localRoom(userId, plan, canReadSongs, original)
-            : original;
+            : original && canReadSongs
+              ? await withLocalLyrics(userId, original)
+              : original;
         if (!active) return;
         setSavedServices([...list.values()]);
         setSavedRoom(cached);

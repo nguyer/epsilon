@@ -4,7 +4,7 @@ The Kotlin host loads the server’s React interface at the Epsilon home page (`
 
 ## Try it on a phone
 
-From the repository root, run `pnpm install --frozen-lockfile` and `pnpm build:switcher` before building. This generates the local React screen and its font license in the native assets directory. Repeat after changing the shared switcher.
+From the repository root, run `pnpm install --frozen-lockfile` and `pnpm build:switcher` before building. This generates the account switcher, font license and shared offline interface in the native assets directory. Repeat after changing the web interface.
 
 1. Open this folder as a project in Android Studio, or use the included Gradle wrapper with JDK 17 or 21 and Android SDK 35. For a WSL checkout and Windows Android Studio, copy both `apps/android` and `apps/native-audio` onto a local Windows drive as sibling folders. Install NDK 28.2.13676358 in SDK Manager.
 2. Enable Developer options and USB debugging on the phone. Unlock it, connect a data cable, and accept the authorization prompt. Run the debug configuration in Android Studio or use the commands below.
@@ -51,6 +51,10 @@ Lower the monitoring volume and mute any live feeds. Tap a numbered output to se
 Rebuild the native app and update the web frontend. Pause a WAV multitrack in Charts, seek to an audible passage and open **Settings → Audio → USB audio diagnostics**. Tap **Preview WAV mix from playhead (3 s)**. Lower your interface volume first. Music can be much louder than the test tone.
 
 This preview uses the shared native mixer and the current Charts mix, including preferred routes, master volume, arrangement trim, mute and solo. Use **Default audio outputs** to assign channels beyond the browser's stereo pair. The preview refuses unavailable routes. It supports mono and stereo WAV stems and USB devices reporting 8–96 kHz, up to 32 outputs. Stop the preview or leave Audio settings to cancel. Stop regular playback and pads before running diagnostics.
+
+## Offline startup
+
+After signing in online, fully close the app and reopen it in airplane mode. If WebView cannot reach the selected server at startup, Epsilon can load the bundled interface using the same HTTPS origin and account profile. The normal offline sign-in checks still apply. Online launches use the server interface. The fallback updates with the APK.
 
 ## Offline storage
 

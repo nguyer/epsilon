@@ -8,7 +8,7 @@ on:
       - "apps/admin/src/platform/**"
       - "apps/admin/src/native/**"
       - "apps/admin/build-switcher.mjs"
-      - "apps/admin/build-ios-shell.mjs"
+      - "apps/admin/build-native-shell.mjs"
       - "apps/admin/src/AppIcon.tsx"
       - "apps/admin/src/platform.css"
       - "apps/admin/src/account.css"
@@ -54,12 +54,11 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Bundle the native account switcher
+      - name: Bundle the account switcher and offline interface
         working-directory: .
         run: |
           pnpm install --frozen-lockfile
           pnpm build:switcher
-          node apps/admin/build-ios-shell.mjs
       - name: Test iPad audio buffers
         run: |
           clang -c ../native-audio/src/mixer.c -o "$RUNNER_TEMP/mixer.o"
@@ -116,12 +115,11 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Bundle the native account switcher
+      - name: Bundle the account switcher and offline interface
         working-directory: .
         run: |
           pnpm install --frozen-lockfile
           pnpm build:switcher
-          node apps/admin/build-ios-shell.mjs
       - name: Generate Xcode project
         env:
           IOS_BOUND_HOST: ${{ vars.IOS_BOUND_HOST }}
