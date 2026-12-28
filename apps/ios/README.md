@@ -51,6 +51,7 @@ On a Mac with Xcode, from the repository root run
 brew install xcodegen
 pnpm install --frozen-lockfile
 pnpm build:switcher
+node apps/admin/build-ios-shell.mjs
 cd apps/ios
 python3 configure.py
 xcodegen generate
@@ -79,7 +80,7 @@ pnpm ios:deploy --check
 pnpm ios:deploy
 ```
 
-The check lists devices and reads the Debug signing settings without installing anything. Deployment builds the account switcher locally and transfers the working iPad sources, including uncommitted edits, over SSH. It generates and signs a temporary Debug project on the Mac, installs over the existing app using its bundle ID, and relaunches it. This interrupts playback. The Mac checkout is only used to look up signing settings. Deploy changes to the server-hosted web interface separately.
+The check lists devices and reads the Debug signing settings without installing anything. Deployment builds the account switcher and offline interface locally and transfers the working iPad sources, including uncommitted edits, over SSH. It generates and signs a temporary Debug project on the Mac, installs over the existing app using its bundle ID, and relaunches it. This interrupts playback. The Mac checkout is only used to look up signing settings. Deploy changes to the server-hosted web interface separately.
 
 If Xcode reports `User interaction is not allowed` or `errSecInternalComponent`, run `pnpm ios:deploy --unlock` in an interactive terminal. This stages the archive over SSH, then runs macOS’s `security unlock-keychain` in the same terminal session as the build. Enter the Mac login keychain password at the system prompt. To request this on every deploy, set `IOS_UNLOCK_KEYCHAIN=true` in the local file. Never put passwords in that file. If signing still fails, run the project on the Mac in Xcode to check for signing prompts.
 
@@ -89,7 +90,9 @@ If SSH reports that a hardware key is unavailable, connect it to WSL or configur
 
 For a single-server build, set the optional repository Actions variable `IOS_BOUND_HOST` (or export it before running configure.py) to one public hostname without scheme, port or path. It is embedded in the build and restricts setup to that host on HTTPS port 443. Leave it unset for a configurable server. Avoid exposing private hostnames in public artifacts.
 
-Use a bound build to test the existing service worker with [WebKit app-bound domains](https://webkit.org/blog/10882/app-bound-domains/). Open a service online in the app, download audio there, then disable Wi-Fi while keeping Bluetooth on and reopen Charts. Verify PDFs, page turns and playback on the device before relying on them live. Offline cold starts on arbitrary hosts are not guaranteed. Matching native and server builds use [native offline storage](../../docs/native-storage.md) for downloaded content and preferences. The web shell still requires WebKit to load the frontend.
+Both configurable and bound builds include an offline copy of the interface. If the server cannot be reached, WebKit loads this copy at the selected server's HTTPS origin using the same account profile. The normal sign-in checks still apply. The fallback interface updates with the native build. Online launches continue to use the server's interface.
+
+Sign in online first, open a service and let the downloads finish. Save audio separately if needed. Disable Wi-Fi, fully quit the app and reopen it. Check the home page, Charts, PDFs and playback before relying on them live. Downloaded content and preferences use [native offline storage](../../docs/native-storage.md).
 
 ## Saved accounts
 

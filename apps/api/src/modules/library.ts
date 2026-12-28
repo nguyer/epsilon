@@ -393,9 +393,15 @@ export async function library(
       albumArt: artwork.get(song.id) ?? [],
     }));
     if (planning) {
-      await auth.requireApps(req, "plans");
+      const planner = await auth.requireApps(req, "plans");
+      // Slides needs lyrics for offline additions. Songs already caches the full charts.
+      const includeChart =
+        planner.userType !== "Admin" &&
+        planner.appAccess.includes("slides") &&
+        !planner.appAccess.includes("songs");
       const options = await db
         .select({
+          ...(includeChart ? { chart: arrangements.chart } : {}),
           id: arrangements.id,
           songId: arrangements.songId,
           name: arrangements.name,

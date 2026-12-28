@@ -14,6 +14,7 @@ import {
 } from "@church/slides-model";
 import { fileKey } from "../platform/files";
 import { readCatalog } from "../offline/catalog";
+import { planLibrary } from "../offline/plans";
 import { cachedSongs } from "../offline/songs";
 import { offlinePresentations } from "./offline-presentation";
 
@@ -78,6 +79,25 @@ const record = (key: string) => ({
   updatedAt: "",
   updatedBy: "",
 });
+export async function slidePlanSongs(user: string, canReadSongs: boolean) {
+  const { songs } = await planLibrary(user, canReadSongs);
+  // A partial download can leave the planning index ahead of the lyric cache.
+  // Only offer arrangements we can turn into a deck on this device.
+  const available = canReadSongs
+    ? new Set(
+        (await cachedSongs(user)).flatMap((s) =>
+          s.arrangements.map((a) => a.id),
+        ),
+      )
+    : undefined;
+  return songs.flatMap((song) => {
+    const arrangements = song.arrangements.filter((a) =>
+      available ? available.has(a.id) : a.chart !== undefined,
+    );
+    return arrangements.length ? [{ ...song, arrangements }] : [];
+  });
+}
+
 export async function localRoom(
   user: string,
   plan: ServiceDetail,
@@ -87,8 +107,10 @@ export async function localRoom(
   const [types, catalog, songs] = await Promise.all([
     readCatalog(user, "types"),
     readCatalog(user, "themes"),
-    canReadSongs && plan.items.some((i) => i.arrangementId)
-      ? cachedSongs(user)
+    plan.items.some((i) => i.arrangementId)
+      ? canReadSongs
+        ? cachedSongs(user)
+        : slidePlanSongs(user, false)
       : [],
   ]);
   const type = types?.types.find((t) => t.id === plan.serviceTypeId);
@@ -122,7 +144,7 @@ export async function localRoom(
       continue;
     }
     const part = item.arrangementId ? parts.get(item.arrangementId) : undefined;
-    if (item.arrangementId && !part) continue;
+    if (item.arrangementId && (!part || part.chart === undefined)) continue;
     const chart = part?.chart ?? null;
     const parsed = lyricLines(chart ?? "");
     const target = item.scheduledKey;

@@ -14,6 +14,8 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private let midi = PedalInput()
     private let handler = "epsilonMidiV1"
     private var web: WKWebView!
+    private var fallbackNavigation: WKNavigation?
+    private var detached = false
 
     init(server: Server, account: SavedAccount, identity: @escaping ([String: Any]) -> Void, change: @escaping () -> Void) {
         self.store = account.store
@@ -64,6 +66,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     @objc private func active() { midi.refresh(force: true) }
     func detach() {
+        detached = true
         NotificationCenter.default.removeObserver(self)
         audio.close()
         midi.stop()
@@ -149,21 +152,40 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         audio.close()
         midi.stop()
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { active() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        fallbackNavigation = nil
+        active()
+    }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        failed(error)
+        failed(error, navigation)
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        failed(error)
+        failed(error, navigation)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         audio.close()
         midi.stop()
-        webView.reload()
+        webView.load(URLRequest(url: server.url))
     }
 
-    private func failed(_ error: Error) {
-        guard (error as NSError).code != NSURLErrorCancelled, presentedViewController == nil else { return }
+    private func failed(_ error: Error, _ navigation: WKNavigation?) {
+        guard !detached, (error as NSError).code != NSURLErrorCancelled,
+              presentedViewController == nil else { return }
+        // Preserve the HTTPS origin, account-specific cookies and normal bridge validation.
+        // AuthGate still checks the saved identity and pending sign-out before showing data.
+        if fallbackNavigation == nil, server.canRecoverOffline(error as NSError),
+           files.hasSavedIdentity,
+           let url = Bundle.main.url(forResource: "offline", withExtension: "html"),
+           let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
+            let response = URLResponse(url: server.url, mimeType: "text/html",
+                                       expectedContentLength: data.count, textEncodingName: "utf-8")
+            fallbackNavigation = web.loadSimulatedRequest(URLRequest(url: server.url),
+                                                         response: response, responseData: data)
+            if fallbackNavigation != nil { return }
+        } else if let fallbackNavigation, navigation !== fallbackNavigation {
+            return
+        }
+        fallbackNavigation = nil
         let alert = UIAlertController(title: server.url.host, message: error.localizedDescription, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: String(localized: "Retry"), style: .default) { [weak self] _ in
             guard let self else { return }

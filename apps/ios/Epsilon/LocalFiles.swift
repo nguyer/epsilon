@@ -13,6 +13,10 @@ final class LocalFiles {
             .appendingPathComponent("offline-v1").appendingPathComponent(key)
     }
 
+    var hasSavedIdentity: Bool {
+        FileManager.default.fileExists(atPath: root.appendingPathComponent("prefs/identity").path)
+    }
+
     func forget() {
         Self.queue.async { try? FileManager.default.removeItem(at: self.root.appendingPathComponent("prefs/identity")) }
     }

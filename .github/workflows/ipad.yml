@@ -8,6 +8,7 @@ on:
       - "apps/admin/src/platform/**"
       - "apps/admin/src/native/**"
       - "apps/admin/build-switcher.mjs"
+      - "apps/admin/build-ios-shell.mjs"
       - "apps/admin/src/AppIcon.tsx"
       - "apps/admin/src/platform.css"
       - "apps/admin/src/account.css"
@@ -58,6 +59,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build:switcher
+          node apps/admin/build-ios-shell.mjs
       - name: Test iPad audio buffers
         run: |
           clang -c ../native-audio/src/mixer.c -o "$RUNNER_TEMP/mixer.o"
@@ -71,6 +73,10 @@ jobs:
           "$RUNNER_TEMP/messages"
           swiftc Epsilon/Server.swift Tests/main.swift -o "$RUNNER_TEMP/server"
           "$RUNNER_TEMP/server"
+      - name: Test offline startup in WebKit
+        run: |
+          swiftc Tests/OfflineStartup.swift -o "$RUNNER_TEMP/offline-startup"
+          "$RUNNER_TEMP/offline-startup"
       - name: Generate Xcode project
         run: |
           brew install xcodegen
@@ -115,6 +121,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build:switcher
+          node apps/admin/build-ios-shell.mjs
       - name: Generate Xcode project
         env:
           IOS_BOUND_HOST: ${{ vars.IOS_BOUND_HOST }}

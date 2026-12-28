@@ -477,11 +477,6 @@ export function ServicePlanner({
           {tr("Saving or loading service…")}
         </p>
       )}
-      {offline && (
-        <p className="device-banner">
-          {tr("Offline · Changes are saved on this device.")}
-        </p>
-      )}
       {readOnly && (
         <p className="device-banner">
           {canEdit

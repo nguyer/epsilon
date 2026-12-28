@@ -57,6 +57,7 @@ function run(command, argv, options = {}) {
 let input;
 if (!check) {
   run(process.execPath, ["apps/admin/build-switcher.mjs"]);
+  run(process.execPath, ["apps/admin/build-ios-shell.mjs"]);
   const files = run(
     "git",
     [
@@ -74,6 +75,7 @@ if (!check) {
     .filter((name) => name && existsSync(ios + name));
   files.push(
     "Epsilon/switcher.html",
+    "Epsilon/offline.html",
     "Epsilon/Inter-LICENSE.txt",
     "project.yml",
     "configure.py",
@@ -105,7 +107,7 @@ const remote = readFileSync("scripts/ios-deploy.py", "utf8");
 console.log(
   check
     ? "Checking Mac and iPad…"
-    : "Sending iPad sources and account switcher…",
+    : "Sending iPad sources and bundled interfaces…",
 );
 let archive = "";
 if (unlock) {

@@ -136,7 +136,7 @@ export function OfflineDiagnostics({
               disabled={!!p.active || !p.rows.length}
               onClick={() => void p.verify()}
             >
-              {tr("Verify and repair")}
+              {tr("Verify downloads")}
             </button>
             {p.active ? (
               <span role="status">

@@ -14,6 +14,7 @@ import {
   serviceItems,
   serviceTypes,
   slideThemes,
+  slideOperators,
   songFolders,
   songs,
 } from "@church/database";
@@ -152,6 +153,42 @@ test(
         .json()
         .find((row: { id: string }) => row.id === songId);
       assert.equal(cached.arrangements[0].chart, "[G]Amazing grace");
+      const plannerName = "offline-" + randomUUID().slice(0, 12);
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/slides/auth/register",
+        payload: { name: plannerName, password: "fixture-password-long" },
+      });
+      const planner = eq(slideOperators.name, plannerName);
+      try {
+        for (const access of [
+          ["plans"],
+          ["plans", "slides"],
+          ["plans", "slides", "songs"],
+        ]) {
+          await c.db
+            .update(slideOperators)
+            .set({ userType: "User", appAccess: access })
+            .where(planner);
+          const response = await app.inject({
+            method: "GET",
+            url: "/api/songs?planning=true",
+            headers: { authorization: "Bearer " + login.json().token },
+          });
+          assert.equal(response.statusCode, 200, response.body);
+          const part = response
+            .json()
+            .find((s: { id: string }) => s.id === songId).arrangements[0];
+          assert.equal(
+            part.chart,
+            access.includes("slides") && !access.includes("songs")
+              ? "[G]Amazing grace"
+              : undefined,
+          );
+        }
+      } finally {
+        await c.db.delete(slideOperators).where(planner);
+      }
       for (const [kind, base, value] of [
         [
           "song",

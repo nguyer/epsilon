@@ -135,3 +135,70 @@ test("space pressure preserves manual service downloads, local edits and the act
     "pending",
   ]);
 });
+
+import {
+  day,
+  verificationHistory,
+  fingerprint,
+  setPerforming,
+  performanceActive,
+  watchPerformance,
+  pendingRepairs,
+  saveRepairs,
+} from "../src/offline/verification";
+
+test("download verification survives reloads, respects drafts and runs after changes or a day", () => {
+  const data = new Map<string, string>();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (k: string) => data.get(k),
+      setItem: (k: string, v: string) => data.set(k, v),
+    },
+  });
+  try {
+    const row = {
+      id: "service",
+      title: "Sunday",
+      date: "",
+      plan: true,
+      tracks: 1,
+      saved: 0,
+      signature: fingerprint([1, []]),
+    };
+    const history = verificationHistory("a");
+    assert.ok(history.due(row));
+    history.record(row, 100);
+    const next = verificationHistory("a");
+    assert.equal(next.due(row, 100 + day - 1), false);
+    assert.ok(next.due(row, 100 + day));
+    assert.equal(next.due({ ...row, pending: true }, 100 + day), false);
+    assert.ok(next.due({ ...row, signature: fingerprint([1, ["bass"]]) }, 101));
+    assert.ok(verificationHistory("b").due(row, 101));
+    saveRepairs("a", new Set([row.id]));
+    assert.ok(pendingRepairs("a").has(row.id));
+    assert.equal(pendingRepairs("b").size, 0);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
+test("automatic checks wait for all overlapping playback to end", () => {
+  const a = {},
+    b = {},
+    states: boolean[] = [];
+  const off = watchPerformance(() => states.push(performanceActive()));
+  setPerforming(a, true);
+  setPerforming(b, true);
+  setPerforming(a, false);
+  assert.equal(performanceActive(), true);
+  setPerforming(b, false);
+  off();
+  assert.deepEqual(states, [true, false]);
+});
+test("large media verification can be interrupted", async () => {
+  await assert.rejects(blobChecksum(new Blob(["asset"]), AbortSignal.abort()), {
+    name: "AbortError",
+  });
+});

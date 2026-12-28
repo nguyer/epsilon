@@ -6,10 +6,12 @@ export function checksum(buffer: ArrayBuffer, hash = 2166136261) {
     hash = Math.imul(hash ^ data[i], 16777619);
   return hash >>> 0;
 }
-export async function blobChecksum(blob: Blob) {
+export async function blobChecksum(blob: Blob, signal?: AbortSignal) {
   const chunk = 4 * 1024 * 1024;
   let sum = 2166136261;
-  for (let i = 0; i < blob.size; i += chunk)
+  for (let i = 0; i < blob.size; i += chunk) {
+    signal?.throwIfAborted();
     sum = checksum(await blob.slice(i, i + chunk).arrayBuffer(), sum);
+  }
   return sum;
 }

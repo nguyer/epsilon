@@ -80,34 +80,12 @@ function Details({ row: r }: { row: Ready }) {
       {r.issues?.map((name, i) => (
         <small key={i}>{name}</small>
       ))}
-      {!!r.missingTracks?.length && (
-        <details>
-          <summary>
-            {tr("Missing audio files ({v0})", { v0: r.missingTracks.length })}
-          </summary>
-          {r.missingTracks.map((name, i) => (
-            <div key={i}>{name}</div>
-          ))}
-        </details>
-      )}
     </div>
   );
 }
 export function ServiceReadiness() {
-  const {
-    details,
-    verified,
-    verify,
-    auditing,
-    auditPercent,
-    rows,
-    errors,
-    download,
-    cancel,
-    active,
-    offline,
-    scan,
-  } = usePreparation();
+  const { auditing, rows, errors, download, cancel, active, offline, scan } =
+    usePreparation();
   const section = useRef<HTMLElement>(null);
   const id = currentService();
   const row = rows.find((r) => r.id === id);
@@ -148,28 +126,9 @@ export function ServiceReadiness() {
       )}
       {errors.includes(id) && (
         <small role="alert">
-          {details[id] || tr("Some resources could not be downloaded.")}
+          {tr("Some resources could not be downloaded.")}
         </small>
       )}
-      {id && row && !active && (
-        <button
-          className="secondary"
-          disabled={!!auditing}
-          onClick={() => void verify(id)}
-        >
-          <AppIcon name="synced" />
-          {auditing === id
-            ? tr("Verifying downloads…") +
-              (auditPercent ? " " + auditPercent + "%" : "")
-            : tr("Verify downloads")}
-        </button>
-      )}
-      {verified[id] &&
-        !errors.includes(id) &&
-        row &&
-        !row.issues?.length &&
-        !row.stale &&
-        !active && <small role="status">{tr("Saved files verified")}</small>}
       {!offline &&
         (job || (!id && active) ? (
           <button className="secondary" onClick={() => cancel(active!.id)}>
@@ -249,21 +208,19 @@ export function PreparationOptions({ native }: { native: boolean }) {
           </label>
           {toggle("assigned", tr("Only services I’m scheduled for"))}
           {toggle("audio", tr("Automatically download tracks and pads"))}
-          {options.audio &&
-            toggle("wifi", tr("Download audio over Wi-Fi only"))}
-          {options.audio &&
-            options.wifi &&
-            !native &&
-            !(navigator as Navigator & { connection?: { type?: string } })
-              .connection?.type && (
-              <small>
-                {tr(
-                  "Wi-Fi detection is unavailable. Use Download everything to save audio manually.",
-                )}
-              </small>
-            )}
         </>
       )}
+      {toggle("wifi", tr("Download audio over Wi-Fi only"))}
+      {options.wifi &&
+        !native &&
+        !(navigator as Navigator & { connection?: { type?: string } })
+          .connection?.type && (
+          <small>
+            {tr(
+              "Wi-Fi detection is unavailable. Use Download everything to save audio manually.",
+            )}
+          </small>
+        )}
       {errors.length > 0 && (
         <p role="alert">{tr("Some resources could not be downloaded.")}</p>
       )}

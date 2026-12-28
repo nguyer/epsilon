@@ -125,6 +125,7 @@ export function ServiceOrder({
   room,
   selected,
   canEdit,
+  canAdd = canEdit,
   canReorder = canEdit,
   choose,
   add,
@@ -139,6 +140,7 @@ export function ServiceOrder({
   room: Room | null;
   selected: string | undefined;
   canEdit: boolean;
+  canAdd?: boolean;
   canReorder?: boolean;
   sidebarToggle: ReactNode;
   loading?: boolean;
@@ -215,7 +217,7 @@ export function ServiceOrder({
       {room && (
         <button
           className="secondary order-add-item"
-          disabled={!canEdit || room.items.length >= 200}
+          disabled={!canAdd || room.items.length >= 200}
           onClick={add}
         >
           <SlidesIcon name="add" />

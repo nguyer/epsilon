@@ -84,6 +84,7 @@ export function AddServiceItem({
           value={value}
           template={template}
           songs={songs}
+          useCachedSongs={!!cachedSongs}
           busy={busy || conflict}
           save={async (item) => {
             setError("");

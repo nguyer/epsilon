@@ -94,6 +94,10 @@ function SyncMenu({
   const info = useSyncStatus();
   const preparation = usePreparation();
   const id = currentService();
+  const { scan } = preparation;
+  useEffect(() => {
+    if (id) scan.current();
+  }, [id, scan]);
   const readiness = preparation.rows.find((r) => r.id === id);
   if (readiness?.stale || readiness?.issues?.length) missing = true;
   const preparing = useSustainedActivity(!!preparation.active);
@@ -117,7 +121,6 @@ function SyncMenu({
       (checking ||
         catalogs.status === "loading" ||
         catalogs.status === "retrying")) ||
-    !!preparation.auditing ||
     info.busy ||
     connecting;
   const problem =
@@ -211,9 +214,7 @@ function SyncMenu({
                   <small key={key}>
                     {preparation.rows.find((row) => row.id === key)?.title ??
                       tr("Service")}{" "}
-                    ·{" "}
-                    {preparation.details[key] ||
-                      tr("Some resources could not be downloaded.")}
+                    · {tr("Some resources could not be downloaded.")}
                   </small>
                 ))}
             </>

@@ -23,15 +23,17 @@ export function ItemForm({
   songs,
   busy,
   save,
+  useCachedSongs = false,
   template = false,
 }: {
   value?: ServiceItem;
   template?: boolean;
   songs: Song[];
+  useCachedSongs?: boolean;
   busy: boolean;
   save: (data: ServiceItemInput) => Promise<boolean>;
 }) {
-  const offline = useOfflineSession();
+  const offline = useOfflineSession() || useCachedSongs;
   const [kind, setKind] = useState<ServiceItemInput["kind"]>(
       value?.kind ?? "song",
     ),

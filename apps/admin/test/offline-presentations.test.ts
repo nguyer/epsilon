@@ -72,6 +72,8 @@ test("saved Slides decks survive reopening, are private to the account and expir
   now += 13 * day;
   assert.equal(await reopened.get("user-b", plan.id), null);
   assert.deepEqual(await reopened.get("user-a", plan.id), room);
+  // An automatic check must not extend the lifetime of an unused deck.
+  assert.ok(await reopened.get("user-a", "other", false));
   now += 2 * day;
   assert.deepEqual(await reopened.list("user-a"), [plan]);
   now += 12 * day;

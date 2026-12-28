@@ -128,7 +128,8 @@
   gap: 8px;
   min-width: 0;
 }
-.sync-status:not(:last-child) {
+/* Offline readiness already draws its own top divider. */
+.sync-status:not(:last-child):not(:has(+ .service-readiness)) {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }

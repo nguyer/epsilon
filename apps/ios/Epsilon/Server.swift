@@ -22,6 +22,19 @@ struct Server: Equatable {
         url = root
     }
 
+    // Never substitute a local document for a certificate failure or an HTTP response.
+    func canRecoverOffline(_ error: NSError) -> Bool {
+        guard error.domain == NSURLErrorDomain else { return false }
+        if let url = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL, !contains(url) { return false }
+        switch error.code {
+        case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost,
+             NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost,
+             NSURLErrorDNSLookupFailed, NSURLErrorDataNotAllowed:
+            return true
+        default: return false
+        }
+    }
+
     func contains(_ other: URL?) -> Bool {
         guard let other else { return false }
         return other.scheme?.lowercased() == "https" &&

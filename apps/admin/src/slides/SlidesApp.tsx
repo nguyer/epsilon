@@ -1,4 +1,9 @@
-import { applyLocalThemes, localRoom, summary } from "./local-room";
+import {
+  applyLocalThemes,
+  localRoom,
+  slidePlanSongs,
+  summary,
+} from "./local-room";
 import { draftsForPlanner, isNewPlan } from "../offline/plans";
 import {
   readCatalog,
@@ -6,6 +11,7 @@ import {
   rememberCatalog,
 } from "../offline/catalog";
 import {
+  editPlan,
   refreshPlan,
   saveOrder,
   projectItems,
@@ -17,7 +23,8 @@ import { useSyncStatus, slideSyncEvents } from "../offline/PlanSync";
 import { SlideConflict, writeChange, type SlideChange } from "./slide-drafts";
 import { createPortal } from "react-dom";
 import { useAudioOptions } from "../audio/options";
-import { onOfflineRemoval } from "../offline/store";
+import { setPerforming } from "../offline/verification";
+import { offlineChanged, onOfflineRemoval } from "../offline/store";
 import { DownloadMenu } from "../DownloadMenu";
 import { SlideAudioContext, useSlideDownloads } from "./SlideDownloads";
 import { api } from "../api";
@@ -534,6 +541,7 @@ export function SlidesApp({
     id: string;
     revision: number;
     value?: ServiceItem;
+    cachedSongs?: Awaited<ReturnType<typeof slidePlanSongs>>;
   } | null>(null);
   const [deleting, setDeleting] = useState<{
     id: string;
@@ -1144,9 +1152,29 @@ export function SlidesApp({
     return next.service.revision;
   }
   async function openAdd() {
-    if (!room || !(await leaveDraft())) return;
-    setAdding({ id: room.service.id, revision: room.service.revision });
-    setPlanDialog(true);
+    if (
+      !room ||
+      !canPlan ||
+      busy ||
+      room.service.archivedAt ||
+      !(await leaveDraft())
+    )
+      return;
+    const { id, revision } = room.service;
+    setBusy(true);
+    setError("");
+    try {
+      const cachedSongs = localMode
+        ? await slidePlanSongs(userId, canReadSongs)
+        : undefined;
+      if (selectedService.current !== id) return;
+      setAdding({ id, revision, cachedSongs });
+      setPlanDialog(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
   async function openEditPlanItem(itemId: string) {
     if (!room || !canPlan || busy || !(await leaveDraft())) return;
@@ -1189,6 +1217,45 @@ export function SlidesApp({
   }
   async function addItem(value: ServiceItemInput, revision: number) {
     if (!adding) return;
+    if (localMode) {
+      const { id } = adding;
+      if (
+        !room ||
+        room.service.id !== id ||
+        !canPlan ||
+        room.service.isTemplate ||
+        room.service.archivedAt
+      )
+        throw new Error(tr("Service item list changed."));
+      setBusy(true);
+      try {
+        const plan = await editPlan(
+          userId,
+          id,
+          "/services/" + id + "/items",
+          "POST",
+          { revision, item: value },
+        );
+        // The plan is already queued. A preview failure must not prompt a second submission.
+        setAdding(null);
+        setPlanDialog(false);
+        try {
+          const next = await localRoom(userId, plan, canReadSongs, room);
+          if (selectedService.current !== id) return;
+          setSavedRoom(next);
+          const added = plan.items.at(-1);
+          if (added && next.items.some((i) => i.id === added.id)) {
+            setItemId(added.id);
+            setPreview(0);
+          }
+        } catch (e) {
+          setError((e as Error).message);
+        }
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const prior = new Set(room?.items.map((i) => i.id));
     const next = await changePlan(adding.id, "plan-items", "POST", {
       revision,
@@ -1287,6 +1354,13 @@ export function SlidesApp({
       ? { style: firstItem.style, media: firstSlide.media }
       : undefined;
   const hasLiveFrame = !!live.itemId && !!live.slideId;
+  const presenting = canPresent && hasLiveFrame && !live.blank && !editing;
+  useEffect(() => {
+    if (!presenting) return;
+    const owner = {};
+    setPerforming(owner, true);
+    return () => setPerforming(owner, false);
+  }, [presenting]);
   const preparation = usePresentationMedia(
     presentationResources,
     hasLiveFrame ? live : firstPresentationFrame,
@@ -1367,6 +1441,11 @@ export function SlidesApp({
     (localMode
       ? !!savedRoom && savedRoom.service.id === room.service.id
       : savedRevision === room.service.id + ":" + room.service.revision);
+  const downloaded =
+    storedRoom && !localMode && preparation.stored === preparation.total;
+  useEffect(() => {
+    if (downloaded) offlineChanged();
+  }, [downloaded, savedRevision]);
   const contentProgress = manuallyCleared
     ? 0
     : (Number(storedRoom) + preparation.stored + preparation.partial) /
@@ -1811,6 +1890,7 @@ export function SlidesApp({
             <AddServiceItem
               template={!!room?.service.isTemplate}
               revision={adding.revision}
+              cachedSongs={adding.cachedSongs}
               value={adding.value}
               busy={busy}
               save={savePlanItem}
@@ -1926,6 +2006,15 @@ export function SlidesApp({
                     !editing &&
                     !room.service.archivedAt &&
                     (connected || localMode)
+                  }
+                  canAdd={
+                    canPlan &&
+                    !!room &&
+                    !busy &&
+                    !room.service.archivedAt &&
+                    (localMode
+                      ? cacheReady && storedRoom
+                      : connected && !draftMode)
                   }
                   canEdit={
                     canPlan &&

@@ -178,7 +178,7 @@ export class OfflinePresentations {
     });
   }
 
-  get(user: string, id: string): Promise<Room | null> {
+  get(user: string, id: string, touch = true): Promise<Room | null> {
     if (nativeFiles)
       return records((rows) => {
         const key = user + ":" + id,
@@ -192,7 +192,7 @@ export class OfflinePresentations {
           rows.delete(key);
           return null;
         }
-        entry.accessed = this.now();
+        if (touch) entry.accessed = this.now();
         return entry.room;
       });
     return this.run((store) => {
@@ -210,7 +210,7 @@ export class OfflinePresentations {
           return;
         }
         room = entry.room;
-        store.put({ ...entry, accessed: this.now() });
+        if (touch) store.put({ ...entry, accessed: this.now() });
       };
       return () => room;
     });

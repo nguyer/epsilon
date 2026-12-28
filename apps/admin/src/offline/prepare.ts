@@ -1,3 +1,4 @@
+import { fingerprint } from "./verification";
 import { serviceCovers, warmArtwork } from "./album-art";
 import { cachedAssetRecord } from "../slides/assets";
 import { blobChecksum, checksum } from "./integrity";
@@ -12,7 +13,7 @@ import type { StaffingDetail } from "@church/planning-model";
 import type { Directory } from "../ServiceStaffing";
 import { networkType } from "./native-policy";
 import { preferences } from "./upcoming";
-import { nativeFiles } from "../platform/files";
+
 import type { ServiceDetail } from "@church/planning-model";
 import type { Resource, Pad, Song } from "@church/music-model";
 import type { Room } from "@church/slides-model";
@@ -41,7 +42,7 @@ import { appStorage } from "../platform/preferences";
 import { offlineServices, offlineChanged, verifyService } from "./store";
 import { assetSizes } from "./storage";
 import { downloadService } from "./download";
-import { store as plans, planLibrary, rememberPlan } from "./plans";
+import { store as plans, planReadiness, rememberPlan } from "./plans";
 import { pinned } from "./upcoming";
 
 function chartTracks(plan: ServiceDetail, songs: Record<string, Song>) {
@@ -79,7 +80,8 @@ export type Ready = {
   plan: boolean;
   stale?: boolean;
   issues?: string[];
-  missingTracks?: string[];
+  signature?: number;
+  pending?: boolean;
   hasChartCopy?: boolean;
   charts?: boolean;
   slides?: boolean;
@@ -104,16 +106,13 @@ export async function inspect(user: CurrentUser) {
   const id = user.id,
     charts = hasAppGrant(user, "charts"),
     slides = hasAppGrant(user, "slides");
-  const [library, services, presentations, files] = await Promise.all([
-    planLibrary(id, false),
-    charts ? offlineServices.list(id) : [],
-    slides ? offlinePresentations.list(id) : [],
-    audioCache.status(),
-  ]);
-  const latest = await plans(id, (a) => a.serviceList ?? []);
-  const revisions = new Map(latest.map((p) => [p.id, p.revision]));
-  for (const p of library.plans)
-    revisions.set(p.id, Math.max(p.revision, revisions.get(p.id) ?? 0));
+  const [{ plans: savedPlans, revisions }, services, presentations, files] =
+    await Promise.all([
+      planReadiness(id),
+      charts ? offlineServices.list(id) : [],
+      slides ? offlinePresentations.list(id) : [],
+      audioCache.status(),
+    ]);
   const result = new Map<string, Ready>();
   const resources = new Map<string, Map<string, Resource[]>>();
   function row(p: Pick<ServiceDetail, "id" | "title" | "serviceDate">) {
@@ -146,13 +145,21 @@ export async function inspect(user: CurrentUser) {
         );
     resources.set(service, all);
   }
-  for (const plan of library.plans) {
+  for (const plan of savedPlans) {
     row(plan).plan = true;
+    row(plan).pending = plan.pending;
+    row(plan).signature = fingerprint([plan.revision, revisions.get(plan.id)]);
     if (plan.revision < (revisions.get(plan.id) ?? 0)) row(plan).stale = true;
   }
   for (const entry of services) {
     const r = row(entry.service);
     r.hasChartCopy = true;
+    r.signature = fingerprint([
+      r.signature,
+      entry.service.revision,
+      entry.pdfChecksums,
+      Object.keys(entry.pdfs ?? {}),
+    ]);
     try {
       verifyService(entry);
     } catch (error) {
@@ -191,6 +198,8 @@ export async function inspect(user: CurrentUser) {
       if (!presentations.some((p) => p.id === plan.id)) continue;
       const r = row(plan);
       r.slides = true;
+      r.pending ||= pending;
+      r.signature = fingerprint([r.signature, plan.revision, [...urls].sort()]);
       if (!pending && plan.revision < (revisions.get(r.id) ?? 0))
         r.stale = true;
       for (const url of urls)
@@ -203,14 +212,23 @@ export async function inspect(user: CurrentUser) {
     }
     await retainAssets(id, keep);
   }
+  const downloaded = new Set(
+    files.files.filter((f) => f.downloaded !== false).map((f) => f.id),
+  );
   for (const [key, r] of result) {
     const sets = [...(resources.get(key)?.values() ?? [])];
     r.tracks = sets.length;
     r.saved = sets.filter((set) => trackDownloaded(set, files.files)).length;
-    r.missingTracks = sets
-      .flat()
-      .filter((res) => !trackDownloaded([res], files.files))
-      .map((res) => res.name);
+    r.signature = fingerprint([
+      r.signature,
+      r.stale,
+      r.issues?.length,
+      r.missingAudio,
+      sets
+        .flat()
+        .filter((res) => downloaded.has(res.id))
+        .map((res) => [res.id, res.bytes]),
+    ]);
   }
   const referenced = new Set(
     [...resources.values()].flatMap((sets) =>
@@ -298,7 +316,7 @@ export async function verifyLocal(
     }
   }
   if ((!stored || stored.slides) && hasAppGrant(user, "slides")) {
-    const room = await offlinePresentations.get(user.id, id);
+    const room = await offlinePresentations.get(user.id, id, false);
     if (!room) issues.push(tr("Slides"));
     else {
       if (plan && room.service.revision < plan.revision)
@@ -307,9 +325,9 @@ export async function verifyLocal(
       for (const url of presentationAssets(room)) {
         signal.throwIfAborted();
         try {
-          const entry = await cachedAssetRecord(url);
+          const entry = await cachedAssetRecord(url, Infinity);
           if (!entry?.blob.size) throw new Error();
-          const sum = await blobChecksum(entry.blob);
+          const sum = await blobChecksum(entry.blob, signal);
           if (entry.checksum !== undefined && entry.checksum !== sum)
             throw new Error();
         } catch {
@@ -394,10 +412,11 @@ export async function prepare(
   progress: (phase: Phase, value: number) => void,
   pdfs: Map<string, ArrayBuffer>,
   automatic: boolean,
-  forceVerify = false,
+  repair = false,
+  scope?: Ready,
 ) {
-  const charts = hasAppGrant(user, "charts"),
-    slides = hasAppGrant(user, "slides");
+  const charts = hasAppGrant(user, "charts") && (!scope || scope.hasChartCopy),
+    slides = hasAppGrant(user, "slides") && (!scope || scope.slides);
   const account = user.id;
   signal.throwIfAborted();
   progress("plan", 0);
@@ -405,8 +424,9 @@ export async function prepare(
   signal.throwIfAborted();
   await rememberPlan(account, plan, automatic);
   void warmArtwork(account, serviceCovers(plan.items), signal).catch(() => {});
-  const lastAudit = await plans(account, (a) => a.plans[id]?.verifiedAt ?? 0);
-  const audit = forceVerify || !automatic || Date.now() - lastAudit > 86400000;
+  // New downloads are verified after storage. Re-read cached content here
+  // only when repairing a previously detected problem.
+  const audit = repair;
   if (hasAppGrant(user, "plans")) {
     try {
       const [directory, staff] = await Promise.all([
@@ -565,15 +585,20 @@ export async function prepare(
       true,
     );
     if (audio.length) {
-      const wifiOnly = nativeFiles && automatic && preferences(account).wifi;
-      if (wifiOnly && (await networkType()) !== "wifi") {
+      const wifiOnly = automatic && preferences(account).wifi;
+      const connection = () =>
+        networkType(
+          (navigator as Navigator & { connection?: { type?: string } })
+            .connection?.type,
+        );
+      if (wifiOnly && (await connection()) !== "wifi") {
         if (failures.length) throw new Error(failures.join(" · "));
         return;
       }
       const network = new AbortController();
       const timer = wifiOnly
         ? setInterval(() => {
-            void networkType().then((value) => {
+            void connection().then((value) => {
               if (value !== "wifi") network.abort();
             });
           }, 2000)
@@ -583,7 +608,7 @@ export async function prepare(
           const damaged = await audioCache.verify(
             audio,
             AbortSignal.any([signal, network.signal]),
-            withAudio || forceVerify || !preferences(account).wifi || wifiOnly,
+            true,
             (v) => progress("audio", v),
           );
           if (damaged.length) fail(damaged.join(", "));
@@ -602,14 +627,5 @@ export async function prepare(
     }
   }
   if (failures.length) throw new Error(failures.join(" · "));
-  if (audit)
-    await plans(
-      account,
-      (a) => {
-        if (a.plans[id]?.base.revision === plan.revision)
-          a.plans[id].verifiedAt = Date.now();
-      },
-      true,
-    );
 }
 export { prune };

@@ -1,3 +1,10 @@
+import {
+  watchPerformance,
+  performanceActive,
+  verificationHistory,
+  pendingRepairs,
+  saveRepairs,
+} from "./verification";
 import { refreshServices } from "./plans";
 import {
   catalogTasks,
@@ -8,6 +15,7 @@ import {
 import { nativeFiles } from "../platform/files";
 import { networkType } from "./native-policy";
 import {
+  useSyncExternalStore,
   createContext,
   useContext,
   useState,
@@ -75,28 +83,23 @@ function useCoordinator() {
   const [errors, setErrors] = useState<string[]>([]);
   const [now, tick] = useState(Date.now);
   const [version, retry] = useState(0);
-  const repairKey = "epsilon.offline.repairs." + id;
+  const history = useMemo(() => verificationHistory(id), [id]);
+  const performing = useSyncExternalStore(watchPerformance, performanceActive);
+  const automaticAudit = useRef<AbortController | null>(null);
+  const pausedUntil = useRef(0);
+  const scheduled = useRef(new Set<string>());
   const repairs = useRef(new Set<string>());
   useEffect(() => {
-    try {
-      const entries: unknown = JSON.parse(
-        appStorage().getItem(repairKey) ?? "[]",
-      );
-      if (Array.isArray(entries)) {
-        repairs.current = new Set(entries.filter((v) => typeof v === "string"));
-        setErrors([...repairs.current]);
-        setDetails(
-          Object.fromEntries(
-            [...repairs.current].map((key) => [key, tr("Repair pending")]),
-          ),
-        );
-      }
-    } catch {}
-  }, [repairKey]);
+    repairs.current = pendingRepairs(id);
+    setErrors([...repairs.current]);
+    setDetails(
+      Object.fromEntries(
+        [...repairs.current].map((key) => [key, tr("Repair pending")]),
+      ),
+    );
+  }, [id]);
   function rememberRepairs() {
-    try {
-      appStorage().setItem(repairKey, JSON.stringify([...repairs.current]));
-    } catch {}
+    saveRepairs(id, repairs.current);
   }
   const [manual, setManual] = useState("");
   const outputs = /\/(audience|confidence)\/?$/.test(location.pathname);
@@ -184,13 +187,7 @@ function useCoordinator() {
       refresh((n) => n + 1);
     };
     const change = () => {
-      if (
-        !nativeFiles &&
-        options.audio &&
-        options.wifi &&
-        network()?.type !== "wifi" &&
-        !manual
-      )
+      if (!nativeFiles && options.wifi && network()?.type !== "wifi" && !manual)
         current.current?.abort();
       resume();
     };
@@ -265,6 +262,7 @@ function useCoordinator() {
       // Foreground and reconnect events always recheck documents. During idle
       // polling, skip recently verified services unless the plan revision changed.
       const selected = selectUpcoming(plans, assigned, options);
+      scheduled.current = new Set(selected.map((p) => p.id));
       for (const p of plans)
         if (repairs.current.has(p.id) && !selected.some((s) => s.id === p.id))
           selected.push(p);
@@ -333,6 +331,7 @@ function useCoordinator() {
       clearTimeout(timer);
     };
   }, [id, enabled, offline, wake, version, options]);
+  const pauseQueue = performing && !manual;
   useEffect(() => {
     if (!enabled || offline) {
       queue.current = [];
@@ -341,16 +340,32 @@ function useCoordinator() {
       setManual("");
       return;
     }
+    if (pauseQueue) {
+      setActive(undefined);
+      return;
+    }
     if (auditController.current) return;
     if (manual)
       queue.current = [manual, ...queue.current.filter((s) => s !== manual)];
     const session = new AbortController();
     const { signal } = session;
+    let interrupted: string | undefined;
     async function run() {
       const pdfs = new Map<string, ArrayBuffer>();
       while (queue.current.length && !signal.aborted && navigator.onLine) {
         const service = queue.current.shift()!;
-        if (!manual && skipped.current.has(service)) continue;
+        const stored = rows.find((r) => r.id === service);
+        const repair = repairs.current.has(service);
+        const scoped =
+          repair && !scheduled.current.has(service) && manual !== service;
+        if (
+          manual !== service &&
+          (skipped.current.has(service) ||
+            (repair && stored?.pending) ||
+            (scoped && !stored))
+        )
+          continue;
+        interrupted = service;
         const job = new AbortController();
         current.current = job;
         const jobSignal = AbortSignal.any([
@@ -367,12 +382,13 @@ function useCoordinator() {
             service,
             jobSignal,
             all ||
-              allowAudio(
-                options,
-                options.audio && options.wifi
-                  ? await networkType(network()?.type)
-                  : undefined,
-              ),
+              (!scoped &&
+                allowAudio(
+                  options,
+                  options.audio && options.wifi
+                    ? await networkType(network()?.type)
+                    : undefined,
+                )),
             (phase, value) => {
               if (!jobSignal.aborted)
                 setActive((old) =>
@@ -385,7 +401,8 @@ function useCoordinator() {
             },
             pdfs,
             !all,
-            repairs.current.has(service),
+            repair,
+            scoped ? stored : undefined,
           );
           if (repairs.current.has(service) && !jobSignal.aborted) {
             const remaining = await verifyLocal(
@@ -393,12 +410,14 @@ function useCoordinator() {
               service,
               jobSignal,
               () => {},
+              scoped ? stored : undefined,
             );
             if (remaining.length) throw new Error(remaining.join(" · "));
           }
           if (!jobSignal.aborted) {
             if (repairs.current.delete(service)) {
               rememberRepairs();
+              if (stored) history.record(stored);
               setVerified((old) => ({ ...old, [service]: true }));
             }
             setDetails((old) => ({ ...old, [service]: "" }));
@@ -419,6 +438,7 @@ function useCoordinator() {
             setErrors((old) => [...new Set([...old, service])]);
           }
         } finally {
+          interrupted = undefined;
           if (current.current === job) current.current = null;
           if (!signal.aborted) {
             setActive(undefined);
@@ -439,10 +459,17 @@ function useCoordinator() {
     }
     void run();
     return () => {
+      if (
+        !manual &&
+        interrupted &&
+        performanceActive() &&
+        !queue.current.includes(interrupted)
+      )
+        queue.current.unshift(interrupted);
       session.abort();
       current.current = null;
     };
-  }, [id, enabled, offline, manual, batch, options]);
+  }, [id, enabled, offline, manual, batch, options, pauseQueue]);
   function configure(patch: Partial<Options>) {
     const next = { ...options, ...patch };
     appStorage().setItem(preferenceKey(id), JSON.stringify(next));
@@ -457,32 +484,71 @@ function useCoordinator() {
     retry((n) => n + 1);
   }
   const [auditResult, setAuditResult] = useState<string[]>([]);
-  async function verify(single?: string) {
+  useEffect(() => {
+    const interrupt = () => {
+      if (performanceActive() || document.hidden || manual || !enabled)
+        automaticAudit.current?.abort();
+    };
+    interrupt();
+    document.addEventListener("visibilitychange", interrupt);
+    const unwatch = watchPerformance(interrupt);
+    return () => {
+      unwatch();
+      document.removeEventListener("visibilitychange", interrupt);
+    };
+  }, [manual, enabled]);
+  useEffect(() => {
+    if (
+      !enabled ||
+      performing ||
+      active ||
+      manual ||
+      document.hidden ||
+      Date.now() < pausedUntil.current
+    )
+      return;
+    const timer = window.setTimeout(() => {
+      if (!performanceActive() && !document.hidden && !queue.current.length)
+        void verify(true);
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [enabled, performing, active, manual, rows, now, grants, offline]);
+  async function verify(automatic = false) {
     if (active || current.current || auditController.current) return;
-    const targets = single
-      ? [{ id: single, row: undefined }]
-      : rows.map((row) => ({ id: row.id, row }));
+    const targets = rows.filter(
+      (row) =>
+        !automatic ||
+        (!repairs.current.has(row.id) &&
+          !skipped.current.has(row.id) &&
+          history.due(row)),
+    );
     if (!targets.length) return;
     const controller = new AbortController();
     auditController.current = controller;
+    if (automatic) automaticAudit.current = controller;
     let needsRepair = false;
     showAuditPercent(0);
     setAuditResult([]);
     try {
-      for (const [index, { id: service, row }] of targets.entries()) {
+      for (const [index, row] of targets.entries()) {
+        const service = row.id;
         if (controller.signal.aborted) return;
         setAuditing(service);
-        showAuditPercent(Math.floor((index * 100) / targets.length));
+        let lastPercent = Math.floor((index * 100) / targets.length);
+        showAuditPercent(lastPercent);
         setVerified((old) => ({ ...old, [service]: false }));
         try {
           const issues = await verifyLocal(
             user,
             service,
             controller.signal,
-            (v) =>
-              showAuditPercent(
-                Math.floor(((index + v) * 100) / targets.length),
-              ),
+            (v) => {
+              const percent = Math.floor(((index + v) * 100) / targets.length);
+              if (percent !== lastPercent) {
+                lastPercent = percent;
+                showAuditPercent(percent);
+              }
+            },
             row,
           );
           controller.signal.throwIfAborted();
@@ -495,6 +561,7 @@ function useCoordinator() {
             refreshed.current.delete(service);
             needsRepair = true;
           } else {
+            history.record(row);
             if (repairs.current.delete(service)) {
               rememberRepairs();
               setErrors((old) => old.filter((k) => k !== service));
@@ -503,6 +570,7 @@ function useCoordinator() {
           }
         } catch {
           if (!controller.signal.aborted) {
+            if (automatic) pausedUntil.current = Date.now() + 300000;
             setErrors((old) => [...new Set([...old, service])]);
             setDetails((old) => ({
               ...old,
@@ -514,10 +582,12 @@ function useCoordinator() {
       if (!controller.signal.aborted) setAuditResult(targets.map((t) => t.id));
     } finally {
       auditController.current = null;
+      automaticAudit.current = null;
       setAuditing(undefined);
-      scan.current();
+      if (!automatic) scan.current();
       if (needsRepair) retry((n) => n + 1);
-      else if (queue.current.length || manual) start((n) => n + 1);
+      if (queue.current.length || manual || controller.signal.aborted)
+        start((n) => n + 1);
     }
   }
   function download(service: string) {
@@ -546,7 +616,10 @@ function useCoordinator() {
     details,
     verify,
     auditResult,
-    cancelAudit: () => auditController.current?.abort(),
+    cancelAudit: () => {
+      pausedUntil.current = Date.now() + 300000;
+      auditController.current?.abort();
+    },
     verified,
     auditing,
     auditPercent,

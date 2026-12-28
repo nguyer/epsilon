@@ -13,7 +13,12 @@ import { syncTranspose } from "./chart-queue";
 import { syncDraft, SlideConflict } from "../slides/slide-drafts";
 import { offlinePresentations } from "../slides/offline-presentation";
 import { refreshAssignments } from "./responses";
-import { inspect, prepare, prune } from "./prepare";
+import {
+  pendingRepairs,
+  saveRepairs,
+  verificationHistory,
+} from "./verification";
+import { inspect, prepare, prune, verifyLocal } from "./prepare";
 import { preferences, selectUpcoming, allowAudio } from "./upcoming";
 import {
   restoreNotes,
@@ -169,7 +174,35 @@ export async function runBackground() {
         pdfs.clear();
     }
   }
-  await inspect(session);
+  const history = verificationHistory(id);
+  const repairs = pendingRepairs(id);
+  for (const row of await inspect(session)) {
+    if (row.pending || (!repairs.has(row.id) && !history.due(row))) continue;
+    await attempt(async () => {
+      const check = () => verifyLocal(session, row.id, signal, () => {}, row);
+      if ((await check()).length) {
+        repairs.add(row.id);
+        saveRepairs(id, repairs);
+        await prepare(
+          session,
+          row.id,
+          signal,
+          false,
+          () => {},
+          new Map(),
+          true,
+          true,
+          row,
+        );
+        if ((await check()).length) {
+          clean = false;
+          return;
+        }
+      }
+      if (repairs.delete(row.id)) saveRepairs(id, repairs);
+      history.record(row);
+    });
+  }
   await prune();
   if (success && clean)
     storage.setItem(backgroundStatusKey(id), String(Date.now()));

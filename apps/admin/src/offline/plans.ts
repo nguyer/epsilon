@@ -38,7 +38,6 @@ export function isNewPlan(plan: ServiceDetail): plan is NewPlan {
   return "creation" in plan;
 }
 type Entry = {
-  verifiedAt?: number;
   automatic?: boolean;
   audioIds?: string[];
   base: ServiceDetail;
@@ -121,7 +120,6 @@ export function rememberPlan(
       )
         a.plans[plan.id] = {
           base: plan,
-          verifiedAt: previous?.verifiedAt,
           automatic: automatic && (!previous || previous.automatic === true),
           audioIds: previous?.audioIds,
           staffing:
@@ -468,19 +466,43 @@ async function localSongs(user: string) {
 function combined(songs: Song[] = [], local: Song[]) {
   return [...new Map([...songs, ...local].map((s) => [s.id, s])).values()];
 }
+function pruneExpiredPlans(user: string, a: Account) {
+  for (const [id, p] of Object.entries(a.plans))
+    if (!p.local && !pinned(user, id) && p.accessed < Date.now() - retention)
+      delete a.plans[id];
+}
+
+// Local edits increment the draft revision for concurrency checks. Only the
+// server catalog and downloaded base can tell us a copy is out of date.
+export function planReadiness(user: string) {
+  return store(
+    user,
+    (a) => {
+      pruneExpiredPlans(user, a);
+      const revisions = new Map(
+        (a.serviceList ?? []).map((p) => [p.id, p.revision]),
+      );
+      const plans = Object.values(a.plans)
+        .filter((p) => !p.base.isTemplate)
+        .map(({ base, local }) => {
+          const { id, revision } = base;
+          const { title, serviceDate } = local ?? base;
+          revisions.set(id, Math.max(revision, revisions.get(id) ?? 0));
+          return { id, title, serviceDate, revision, pending: !!local };
+        });
+      return { plans, revisions };
+    },
+    true,
+  );
+}
+
 export async function planLibrary(user: string, includeLocalSongs = true) {
   const local = includeLocalSongs ? await localSongs(user) : [];
 
   return store(
     user,
     (a) => {
-      for (const [id, p] of Object.entries(a.plans))
-        if (
-          !p.local &&
-          !pinned(user, id) &&
-          p.accessed < Date.now() - retention
-        )
-          delete a.plans[id];
+      pruneExpiredPlans(user, a);
       return {
         ...a.library,
         songs: combined(a.library?.songs, local),

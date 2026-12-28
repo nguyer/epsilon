@@ -1,3 +1,4 @@
+import { setPerforming } from "../offline/verification";
 import {
   NativeDecoder,
   compressedKind,
@@ -101,9 +102,23 @@ export class RehearsalEngine {
   private loopEnvelope?: PadEnvelope;
   private cancelLoopRelease?: () => void;
   private streamCacheOnly = false;
-  playing = false;
+  private running = false;
+  private starting = false;
+  get playing() {
+    return this.running;
+  }
+  set playing(value: boolean) {
+    this.running = value;
+    setPerforming(this, value || this.starting);
+  }
   duration = 0;
-  buffering = false;
+  get buffering() {
+    return this.starting;
+  }
+  set buffering(value: boolean) {
+    this.starting = value;
+    setPerforming(this, value || this.running);
+  }
   runtimeError = "";
   private streamAbort: AbortController | null = null;
   private streamTimer: ReturnType<typeof setInterval> | null = null;

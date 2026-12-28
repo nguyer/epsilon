@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { mediaUrl, defaultStyle, themeAppearance } from "@church/slides-model";
+import { songInput, arrangementInput } from "@church/music-model";
 import { serviceInput } from "@church/planning-model";
 import {
   rememberCatalog,
@@ -18,12 +19,19 @@ import {
 } from "../src/offline/catalog";
 import { cachedAsset, clearPresentationMedia } from "../src/slides/assets";
 import {
+  cacheLibrary,
+  pendingPlans,
+  cachedPlan,
   createPlan,
   editPlan,
   changeStaffing,
   isNewPlan,
 } from "../src/offline/plans";
-import { applyLocalThemes, localRoom } from "../src/slides/local-room";
+import {
+  applyLocalThemes,
+  localRoom,
+  slidePlanSongs,
+} from "../src/slides/local-room";
 import { offlinePresentations } from "../src/slides/offline-presentation";
 test("pending media survives clearing saved presentations and a lost upload response", async () => {
   const user = "catalog-files";
@@ -172,6 +180,66 @@ test("create a service type, theme, group, role and staffed template before open
   );
 });
 
+test("offline Slides additions update the cached presentation and queue the plan, without Songs access", async () => {
+  const user = "slides-plan-add";
+  const plan = await createPlan(
+    user,
+    serviceInput.parse({ title: "Service", serviceDate: "2030-05-05" }),
+  );
+  const path = "/services/" + plan.id + "/items";
+  const empty = await localRoom(user, plan, false);
+  const intro = await editPlan(user, plan.id, path, "POST", {
+    revision: plan.revision,
+    item: { kind: "reading", title: "Welcome" },
+  });
+  const room = await localRoom(user, intro, false, empty);
+  const songId = crypto.randomUUID();
+  const arrangement = {
+    ...arrangementInput.parse({
+      name: "Acoustic",
+      musicalKey: "G",
+      chart: "[G]Sing together",
+    }),
+    id: crypto.randomUUID(),
+    songId,
+    resources: [],
+    trashedResources: [],
+  };
+  await cacheLibrary(user, {
+    songs: [
+      {
+        ...songInput.parse({ title: "Song" }),
+        id: songId,
+        arrangements: [arrangement],
+      },
+    ],
+  });
+  const [song] = await slidePlanSongs(user, false);
+  const added = await editPlan(user, plan.id, path, "POST", {
+    revision: intro.revision,
+    item: {
+      kind: "song",
+      arrangementId: song.arrangements[0].id,
+      scheduledKey: "A",
+    },
+  });
+  const next = await localRoom(user, added, false, room);
+  assert.deepEqual(
+    next.items.map((i) => i.title),
+    ["Welcome", "Song"],
+  );
+  assert.ok(next.items[1].slides.length);
+  assert.equal(next.items[1].lines[0].chords?.[0].chord, "A");
+  assert.equal(
+    (await cachedPlan(user, plan.id))?.revision,
+    next.service.revision,
+  );
+  assert.equal(
+    (await offlinePresentations.get(user, plan.id))?.items[1].id,
+    added.items[1].id,
+  );
+  assert.equal((await pendingPlans(user)).length, 1);
+});
 test("storage cleanup removes only old loose files and retains uploads and pinned assets", async () => {
   const old = Date.now() - 8 * 86400000;
   await transaction((store) => {

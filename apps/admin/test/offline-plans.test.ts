@@ -17,6 +17,8 @@ import {
   cachedPlan,
   editPlan,
   planLibrary,
+  planReadiness,
+  store,
   rememberPlan,
   saveOrder,
   syncPlans,
@@ -49,6 +51,27 @@ const plan: ServiceDetail = {
     durationMinutes: 1,
   })),
 };
+test("readiness compares downloads to server revisions even with a newer local draft", async () => {
+  const user = "readiness-draft";
+  await rememberPlan(user, plan);
+  const first = await saveOrder(user, plan.id, 4, ["c", "b", "a"]);
+  const draft = await saveOrder(user, plan.id, first.revision, ["b", "a", "c"]);
+  assert.equal(draft.revision, 6);
+  const pending = await planReadiness(user);
+  assert.equal(pending.revisions.get(plan.id), 4);
+  assert.equal(pending.plans[0].revision, 4);
+  await store(
+    user,
+    (a) => {
+      a.serviceList = [{ ...plan, revision: 5 }];
+    },
+    true,
+  );
+  const updated = await planReadiness(user);
+  assert.equal(updated.revisions.get(plan.id), 5);
+  assert.ok(updated.plans[0].revision < updated.revisions.get(plan.id)!);
+  assert.deepEqual(await cachedPlan(user, plan.id), draft);
+});
 test("offline Plans, Slides and Charts share order, preserve hidden items and reject stale drags", async () => {
   const user = "order";
   await rememberPlan(user, plan);
