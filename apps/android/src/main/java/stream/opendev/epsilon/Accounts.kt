@@ -64,7 +64,7 @@ class Accounts(private val activity: Activity, private val prefs: SharedPreferen
         return runCatching { WebViewCompat.setProfile(page, id) }.isSuccess
     }
 
-    fun attach(page: WebView, account: Account, show: () -> Unit): Boolean {
+    fun attach(page: WebView, account: Account, ready: () -> Unit, show: () -> Unit): Boolean {
         if (!configure(page, account)) return false
         val origin = account.origin
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return true
@@ -74,6 +74,7 @@ class Accounts(private val activity: Activity, private val prefs: SharedPreferen
             val result = JSONObject().put("reply", body.optString("id"))
             when (body.optString("action")) {
                 "identity" -> {
+                    ready()
                     val name = body.opt("name") as? String
                     val key = account.key
                     val edit = prefs.edit().putString("user:$key", name?.take(180).orEmpty())
@@ -91,7 +92,10 @@ class Accounts(private val activity: Activity, private val prefs: SharedPreferen
                     edit.apply()
                     if (pending == account && !name.isNullOrBlank()) select(account)
                 }
-                "open" -> handler.post { if (view.isAttachedToWindow) show() }
+                "open" -> {
+                    ready()
+                    handler.post { if (view.isAttachedToWindow) show() }
+                }
                 else -> result.put("error", "Unsupported command")
             }
             reply.postMessage(result.toString())

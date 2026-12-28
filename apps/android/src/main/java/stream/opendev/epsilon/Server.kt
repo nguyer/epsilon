@@ -12,6 +12,8 @@ fun serverOrigin(address: String): String? = runCatching {
     "https://" + uri.host.lowercase() + if (uri.port in listOf(-1,443)) "" else ":${uri.port}"
 }.getOrNull()
 
+fun isServerUnavailable(status: Int) = status == 408 || status in 500..599
+
 // Only replace a failed navigation to this account's home page, never an
 // authentication response, certificate error or navigation to a different server.
 fun canRecoverOffline(origin: String, url: String, code: Int, disconnected: Boolean): Boolean {

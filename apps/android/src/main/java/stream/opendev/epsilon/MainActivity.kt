@@ -66,7 +66,10 @@ class MainActivity : Activity() {
         dispose()
         val origin = account.origin
         val page = WebView(this)
-        if (!accounts.attach(page, account, ::switchAccounts)) {
+        val storage = if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+            LocalFiles(this, account) else null
+        val client = BrowserClient(page, origin, storage)
+        if (!accounts.attach(page, account, client::ready, ::switchAccounts)) {
             page.destroy()
             accounts.dismiss()
             toast(R.string.profile_unavailable)
@@ -95,71 +98,7 @@ class MainActivity : Activity() {
                 return true
             }
         }
-        val storage = if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
-            LocalFiles(this, account) else null
-        page.webViewClient = object : WebViewClient() {
-            private var recovering = false
-            private var loadingBundle = false
-
-            override fun onPageCommitVisible(view: WebView, url: String) {
-                // The failed request can commit its own error page while we read the asset.
-                if (loadingBundle && url == "$origin/") {
-                    loadingBundle = false
-                    // Back should leave the app rather than revisit Chromium's error page.
-                    view.clearHistory()
-                    recovering = false
-                }
-            }
-
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val uri = request.url
-                if (!request.isForMainFrame || serverOrigin("${uri.scheme}://${uri.encodedAuthority}") == origin) return false
-                if (request.hasGesture() && uri.scheme == "https")
-                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                return true
-            }
-
-            override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
-                decoders.clear()
-                diagnostics.close()
-                stopMidi()
-            }
-
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (!request.isForMainFrame || web !== view || isFinishing) return
-                if (!recovering && storage != null && request.method == "GET" &&
-                    canRecoverOffline(origin, request.url.toString(), error.errorCode,
-                        getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) &&
-                    storage.hasSavedIdentity()) {
-                    recovering = true
-                    // Read the bundled app off the UI thread. Keep the existing WebView
-                    // profile and HTTPS origin so the same bridge and sign-out rules apply.
-                    kotlin.concurrent.thread(name = "Offline shell") {
-                        val html = runCatching {
-                            assets.open("offline.html").bufferedReader().use { it.readText() }
-                        }.getOrNull()
-                        runOnUiThread {
-                            if (web !== view || isFinishing || !recovering) return@runOnUiThread
-                            if (html != null && storage.hasSavedIdentity()) {
-                                loadingBundle = true
-                                view.loadDataWithBaseURL("$origin/", html, "text/html", "utf-8", "$origin/")
-                            } else showError(view, error)
-                        }
-                    }
-                    return
-                }
-                showError(view, error)
-            }
-
-            private fun showError(view: WebView, error: WebResourceError) {
-                recovering = false
-                loadingBundle = false
-                AlertDialog.Builder(this@MainActivity).setTitle(R.string.error)
-                    .setMessage(error.description)
-                    .setPositiveButton(R.string.retry) { _, _ -> view.loadUrl("$origin/") }
-                    .setNegativeButton(R.string.change) { _, _ -> switchAccounts() }.show()
-            }
-        }
+        page.webViewClient = client
         if (storage != null) {
             val files = storage
             WebViewCompat.addWebMessageListener(page, "epsilonStorageV1", setOf(origin)) { view, message, source, main, reply ->
@@ -260,7 +199,113 @@ class MainActivity : Activity() {
         } else if (manager != null) toast(R.string.outdated)
         findViewById<FrameLayout>(android.R.id.content).addView(page, 0)
         if (accounts.showing) accounts.hide(forward)
-        page.loadUrl("$origin/")
+        client.start()
+    }
+
+    private enum class Startup { SERVER, READING, BUNDLE, READY, FAILED }
+
+    private inner class BrowserClient(
+        private val page: WebView,
+        private val origin: String,
+        private val storage: LocalFiles?
+    ) : WebViewClient() {
+        private val home = "$origin/"
+        private var state = Startup.SERVER
+        private val timeout = Runnable {
+            if (web === page && !isFinishing) {
+                val message = getString(R.string.startup_timeout)
+                when (state) {
+                    Startup.SERVER -> recover(message)
+                    Startup.READING, Startup.BUNDLE -> showError(message)
+                    else -> Unit
+                }
+            }
+        }
+
+        fun start() {
+            state = Startup.SERVER
+            page.loadUrl(home)
+            if (storage != null) page.postDelayed(timeout, if (storage.hasSavedIdentity()) 4000L else 12000L)
+        }
+
+        // A proxy error page or an empty shell can finish loading successfully.
+        // Wait for the app's origin-checked account message instead.
+        fun ready() {
+            if (state == Startup.READING || state == Startup.FAILED) return
+            page.removeCallbacks(timeout)
+            if (state == Startup.BUNDLE) page.clearHistory()
+            state = Startup.READY
+        }
+
+        fun detach() {
+            state = Startup.FAILED
+            page.removeCallbacks(timeout)
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val uri = request.url
+            if (!request.isForMainFrame || serverOrigin("${uri.scheme}://${uri.encodedAuthority}") == origin) return false
+            if (request.hasGesture() && uri.scheme == "https")
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+            decoders.clear()
+            diagnostics.close()
+            stopMidi()
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (state != Startup.SERVER || web !== view || isFinishing || !request.isForMainFrame) return
+            val message = "HTTP " + response.statusCode
+            if (request.method == "GET" && request.url.toString() == home && isServerUnavailable(response.statusCode))
+                recover(message)
+            else showError(message)
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame || web !== view || isFinishing ||
+                state == Startup.READING || state == Startup.BUNDLE || state == Startup.FAILED) return
+            if (request.method == "GET" && canRecoverOffline(origin, request.url.toString(), error.errorCode,
+                    getSystemService(ConnectivityManager::class.java)?.activeNetwork == null))
+                recover(error.description)
+            else showError(error.description)
+        }
+
+        private fun recover(message: CharSequence) {
+            if (storage == null || !storage.hasSavedIdentity()) {
+                showError(message)
+                return
+            }
+            state = Startup.READING
+            page.removeCallbacks(timeout)
+            page.stopLoading()
+            page.postDelayed(timeout, 12000L)
+            // Retain the selected profile and HTTPS origin for the storage bridge.
+            kotlin.concurrent.thread(name = "Offline shell") {
+                val html = runCatching {
+                    assets.open("offline.html").bufferedReader().use { it.readText() }
+                }.getOrNull()
+                runOnUiThread {
+                    if (web !== page || isFinishing || state != Startup.READING) return@runOnUiThread
+                    if (html != null && storage.hasSavedIdentity()) {
+                        state = Startup.BUNDLE
+                        page.loadDataWithBaseURL(home, html, "text/html", "utf-8", home)
+                    } else showError(message)
+                }
+            }
+        }
+
+        private fun showError(message: CharSequence) {
+            detach()
+            page.stopLoading()
+            AlertDialog.Builder(this@MainActivity).setTitle(R.string.error)
+                .setMessage(message)
+                .setPositiveButton(R.string.retry) { _, _ -> if (web === page) start() }
+                .setNegativeButton(R.string.change) { _, _ -> switchAccounts() }
+                .setCancelable(false).show()
+        }
     }
 
     private fun toast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
@@ -343,6 +388,7 @@ class MainActivity : Activity() {
         files?.onReceiveValue(null)
         files = null
         web?.let {
+            (it.webViewClient as? BrowserClient)?.detach()
             (it.parent as? android.view.ViewGroup)?.removeView(it)
             it.destroy()
         }

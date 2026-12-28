@@ -22,4 +22,5 @@
     <string name="login">Iniciar sesión</string>
     <string name="add_account">Agregar cuenta</string>
     <string name="profile_unavailable">Actualiza Android System WebView para abrir esta cuenta.</string>
+    <string name="startup_timeout">Epsilon tardó demasiado en abrirse.</string>
 </resources>

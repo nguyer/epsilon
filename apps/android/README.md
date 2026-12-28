@@ -54,7 +54,7 @@ This preview uses the shared native mixer and the current Charts mix, including 
 
 ## Offline startup
 
-After signing in online, fully close the app and reopen it in airplane mode. If WebView cannot reach the selected server at startup, Epsilon can load the bundled interface using the same HTTPS origin and account profile. The normal offline sign-in checks still apply. Online launches use the server interface. The fallback updates with the APK.
+After signing in online, fully close the app and reopen it in airplane mode. For a saved account, Epsilon loads the bundled interface if the selected server is unreachable, returns a gateway or server error, or fails to start the interface within four seconds. The bundled interface uses the same HTTPS origin and account profile. If it cannot start, select **Retry** or **Change server**. The normal offline sign-in checks still apply. Online launches use the server interface. The fallback updates with the APK.
 
 ## Offline storage
 

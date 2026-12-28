@@ -36,6 +36,11 @@ class BridgeTest {
         }
     }
 
+    @Test fun serverOutagesAllowRecoveryButAccessDenialsDoNot() {
+        for (code in listOf(408, 500, 502, 503, 504)) assertTrue(isServerUnavailable(code))
+        for (code in listOf(200, 401, 403, 404, 429)) assertFalse(isServerUnavailable(code))
+    }
+
     @Test fun splitPacketsRunningStatusAndRealtime() {
         val messages = mutableListOf<List<Int>>()
         val stream = MidiStream { status, a, b -> messages.add(listOf(status,a,b)) }

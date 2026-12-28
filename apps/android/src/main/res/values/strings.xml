@@ -24,4 +24,5 @@
     <string name="login">Sign in</string>
     <string name="add_account">Add account</string>
     <string name="profile_unavailable">Update Android System WebView to open this account.</string>
+    <string name="startup_timeout">Epsilon took too long to open.</string>
 </resources>
