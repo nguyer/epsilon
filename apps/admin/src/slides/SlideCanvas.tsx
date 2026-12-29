@@ -1,3 +1,5 @@
+import { useClockNow } from "./Clock";
+import { elapsedTransition } from "./presentation-clock";
 import { t as tr } from "../i18n";
 import "./cmg-fonts.css";
 import {
@@ -39,9 +41,12 @@ import { SlideBoxEditor } from "./SlideBoxEditor";
 import { boxPosition, fitSlideMedia, adjustSlideBox } from "./slide-box";
 import "./media.css";
 type SlideCanvasProps = {
+  timing?: OutputState["timing"];
   media?: SlideMedia;
   playMedia?: boolean;
   mutedMedia?: boolean;
+  videoStartedAt?: number;
+  automation?: OutputState["automation"];
   text: string;
   reference?: string;
   bounds?: SlideBox;
@@ -66,25 +71,9 @@ type ContentFrame = Pick<
   "media" | "text" | "reference" | "bounds" | "style" | "countdown"
 > & {
   key: string;
+  countdownAt?: number | null;
   blank: boolean;
 };
-
-function useCountdownClock(deadline?: number | null) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (deadline == null) return;
-    let timer: ReturnType<typeof setTimeout>;
-    function update() {
-      const time = Date.now();
-      setNow(time);
-      const left = deadline! - time;
-      if (left > 0) timer = setTimeout(update, (left % 1000 || 1000) + 5);
-    }
-    update();
-    return () => clearTimeout(timer);
-  }, [deadline]);
-  return now;
-}
 
 export function SlideCanvas(props: SlideCanvasProps) {
   const {
@@ -101,13 +90,14 @@ export function SlideCanvas(props: SlideCanvasProps) {
   } = props;
   const editing =
     editable || !!props.onCountdownTextChange || !!props.onBoundsChange;
-  const now = useCountdownClock(props.countdownAt);
+  const now = useClockNow(props.countdownAt, props.countdownAt != null);
   const key = blank ? "blackout" : (cueKey ?? "current");
   const transitions = blackoutTransition ?? style;
   const frame = {
     key,
     style,
     countdown: props.countdown,
+    countdownAt: props.countdownAt,
     reference: props.reference,
     bounds: props.bounds,
     text:
@@ -124,6 +114,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
     duration: number;
     sequential: boolean;
     ready: boolean;
+    elapsed: number;
   } | null>(null);
   const contentTransition =
     transitions.contentTransition ?? defaultStyle.contentTransition;
@@ -146,12 +137,22 @@ export function SlideCanvas(props: SlideCanvasProps) {
     setFade(
       animate
         ? {
-            from,
+            from:
+              from.countdownAt != null
+                ? {
+                    ...from,
+                    text: countdownText(
+                      from.countdownAt,
+                      props.timing?.at ?? Date.now(),
+                    ),
+                  }
+                : from,
             to: key,
             duration,
             sequential:
               contentTransition === "fade-through" && !from.blank && !blank,
             ready: blank || !media,
+            elapsed: elapsedTransition(props.timing?.at),
           }
         : null,
     );
@@ -161,15 +162,19 @@ export function SlideCanvas(props: SlideCanvasProps) {
     previous.reference !== frame.reference ||
     previous.bounds !== frame.bounds ||
     previous.countdown !== frame.countdown ||
+    previous.countdownAt !== frame.countdownAt ||
     previous.media !== media
   ) {
     setPrevious(frame);
   }
   useEffect(() => {
     if (!fade?.ready) return;
-    const timer = setTimeout(() => {
-      setFade((current) => (current === fade ? null : current));
-    }, fade.duration + 50);
+    const timer = setTimeout(
+      () => {
+        setFade((current) => (current === fade ? null : current));
+      },
+      Math.max(0, fade.duration - fade.elapsed) + 50,
+    );
     return () => clearTimeout(timer);
   }, [fade]);
 
@@ -202,6 +207,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
       }}
     >
       <SlideBackground
+        timing={props.timing}
         media={
           blank || media?.kind === "video" ? undefined : style.backgroundMedia
         }
@@ -247,14 +253,29 @@ export function SlideCanvas(props: SlideCanvasProps) {
                       : undefined
               }
               duration={phaseDuration}
-              delay={outgoing ? undefined : delay}
+              delay={
+                activeFade?.ready
+                  ? (outgoing ? 0 : delay) - activeFade.elapsed
+                  : undefined
+              }
+              videoStartedAt={
+                outgoing
+                  ? undefined
+                  : (props.timing?.at ??
+                    props.videoStartedAt ??
+                    props.automation?.videoStartedAt)
+              }
               ready={
                 outgoing
                   ? undefined
                   : () => {
                       setFade((current) =>
                         current?.to === key && !current.ready
-                          ? { ...current, ready: true }
+                          ? {
+                              ...current,
+                              ready: true,
+                              elapsed: elapsedTransition(props.timing?.at),
+                            }
                           : current,
                       );
                     }
@@ -263,6 +284,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
           );
         })}
       <SlideWatermark
+        startedAt={props.timing?.at}
         watermark={blank ? undefined : props.watermark}
         transition={
           props.watermarkTransition
@@ -287,6 +309,7 @@ function SlideContent({
   media,
   playMedia = false,
   mutedMedia = false,
+  videoStartedAt,
   onVideoEnded,
   cueKey,
   outgoing = false,
@@ -475,6 +498,7 @@ function SlideContent({
               background={false}
               playing={playMedia}
               silent={mutedMedia}
+              startedAt={videoStartedAt}
               onReady={ready}
               onAspectRatio={reportAspect}
               onEnded={outgoing ? undefined : onVideoEnded}

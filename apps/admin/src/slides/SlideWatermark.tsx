@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { elapsedTransition } from "./presentation-clock";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type Watermark,
   type BackgroundTransition,
@@ -15,9 +16,11 @@ type WatermarkLayer = BackgroundLayer & { watermark?: Watermark };
 
 export function SlideWatermark({
   watermark,
+  startedAt,
   transition,
 }: {
   watermark?: Watermark;
+  startedAt?: number;
   transition?: BackgroundTransition;
 }) {
   const key = watermark
@@ -61,12 +64,16 @@ export function SlideWatermark({
     );
   }, [key, duration, sequential, live]);
   const incoming = layers.at(-1);
+  const elapsed = useMemo(
+    () => elapsedTransition(startedAt),
+    [incoming?.key, incoming?.visible],
+  );
   const fading = layers.length > 1 && incoming?.visible;
   useEffect(() => {
     if (!fading || !incoming) return;
     const timer = setTimeout(
       () => setLayers((current) => finishBackground(current, incoming.key)),
-      (incoming.fadeMs ?? 0) + 50,
+      Math.max(0, (incoming.fadeMs ?? 0) - elapsed) + 50,
     );
     return () => clearTimeout(timer);
   }, [fading, incoming]);
@@ -95,7 +102,9 @@ export function SlideWatermark({
               opacity: layer.visible ? 1 : 0,
               animationDuration:
                 (fading ? (incoming.fadeMs ?? 0) - half : 0) + "ms",
-              animationDelay: entering && half ? half + "ms" : undefined,
+              animationDelay: fading
+                ? String((entering ? half : 0) - elapsed) + "ms"
+                : undefined,
             }}
           >
             <div

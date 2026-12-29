@@ -1,3 +1,4 @@
+import { elapsedTransition, videoCorrection } from "./presentation-clock";
 import { t as tr } from "../i18n";
 import {
   requestBackground,
@@ -9,6 +10,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -122,6 +124,7 @@ export function MediaLayer({
   background,
   playing,
   silent = false,
+  startedAt,
   onReady,
   onEnded,
   onAspectRatio,
@@ -130,6 +133,7 @@ export function MediaLayer({
   background: boolean;
   playing: boolean;
   silent?: boolean;
+  startedAt?: number;
   onReady?: () => void;
   onEnded?: () => void;
   onAspectRatio?: (ratio: number) => void;
@@ -197,6 +201,8 @@ export function MediaLayer({
   const videoHost = useRef<HTMLSpanElement>(null);
   const ready = useRef(onReady);
   ready.current = onReady;
+  const start = useRef(startedAt);
+  start.current = startedAt;
   const ended = useRef(onEnded);
   ended.current = onEnded;
   const aspect = useRef(onAspectRatio);
@@ -216,14 +222,37 @@ export function MediaLayer({
       setVideoFrame(source);
       ready.current?.();
     };
+    // Recheck after buffering and waking without replacing the playing node.
+    const sync = () => {
+      if (!active || start.current === undefined || node.seeking || node.ended)
+        return;
+      const correction = videoCorrection(
+        (Date.now() - start.current) / 1000,
+        node.duration,
+        node.currentTime,
+        background,
+      );
+      if (!correction) return;
+      if (node.playbackRate !== correction.rate)
+        node.playbackRate = correction.rate;
+      if (correction.seek !== undefined) node.currentTime = correction.seek;
+    };
+    const interval =
+      startedAt === undefined ? undefined : window.setInterval(sync, 1000);
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("pageshow", sync);
     const dimensionsReady = () => {
+      sync();
       if (node.videoWidth && node.videoHeight)
         aspect.current?.(node.videoWidth / node.videoHeight);
     };
     node.onloadedmetadata = dimensionsReady;
     dimensionsReady();
     node.onloadeddata = frameReady;
-    node.onplaying = frameReady;
+    node.onplaying = () => {
+      sync();
+      frameReady();
+    };
     node.onerror = failed;
     node.onended = () => ended.current?.();
     videoHost.current.appendChild(node);
@@ -244,6 +273,10 @@ export function MediaLayer({
     return () => {
       active = false;
       window.clearTimeout(retryLocal);
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("pageshow", sync);
+      node.playbackRate = 1;
       node.onloadedmetadata = null;
       node.onloadeddata = null;
       node.onplaying = null;
@@ -354,6 +387,7 @@ export function MediaLayer({
   );
 }
 export function SlideBackground({
+  timing,
   media,
   color,
   playing,
@@ -361,6 +395,7 @@ export function SlideBackground({
   sequential,
   blackout,
 }: {
+  timing?: import("@church/slides-model").OutputState["timing"];
   media?: MediaReference;
   color: string;
   playing: boolean;
@@ -396,6 +431,10 @@ export function SlideBackground({
     );
   }, [key, color, playing, fadeMs, sequential, blackout]);
   const incoming = layers.at(-1);
+  const elapsed = useMemo(
+    () => elapsedTransition(timing?.at),
+    [incoming?.key, incoming?.visible],
+  );
   useEffect(() => {
     if (layers.length < 2 || !incoming?.visible) return;
     const duration = window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -404,7 +443,7 @@ export function SlideBackground({
       : (incoming.fadeMs ?? 0);
     const timeout = setTimeout(
       () => setLayers((current) => finishBackground(current, incoming.key)),
-      duration ? duration + 50 : 0,
+      duration ? Math.max(0, duration - elapsed) + 50 : 0,
     );
     return () => clearTimeout(timeout);
   }, [incoming?.key, incoming?.visible, incoming?.fadeMs, layers.length]);
@@ -432,12 +471,15 @@ export function SlideBackground({
               background: layer.media?.kind === "video" ? "#000" : layer.color,
               opacity: layer.visible ? 1 : 0,
               animationDuration: `${duration - delay}ms`,
-              animationDelay: entering && delay ? `${delay}ms` : undefined,
+              animationDelay: fading
+                ? String((entering ? delay : 0) - elapsed) + "ms"
+                : undefined,
             }}
           >
             {layer.media && (
               <MediaLayer
                 media={layer.media}
+                startedAt={timing?.backgrounds[layer.media.id]}
                 background
                 playing={playing}
                 silent

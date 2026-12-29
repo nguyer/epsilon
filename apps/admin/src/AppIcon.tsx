@@ -42,6 +42,13 @@ const cloudIcons: Record<
   downloading: { ...downloadMark, animation: "download-arrow" },
 };
 const paths: Record<string, string> = {
+  phone:
+    "M8 2h8a1.5 1.5 0 0 1 1.5 1.5v17A1.5 1.5 0 0 1 16 22H8a1.5 1.5 0 0 1-1.5-1.5v-17A1.5 1.5 0 0 1 8 2ZM10.5 19h3",
+  tablet:
+    "M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM10 19h4",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6",
+  disconnect:
+    "M21 10V5.5A1.5 1.5 0 0 0 19.5 4h-16A1.5 1.5 0 0 0 2 5.5v10A1.5 1.5 0 0 0 3.5 17H11M10 17v3M6.5 20h6M15.5 14l6 6m0-6-6 6",
   switchAccounts: "M3 7h17l-4-4m4 4-4 4M21 17H4l4-4m-4 4 4 4",
   help: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9.5 9a2.5 2.5 0 1 1 4.1 1.92C12.5 11.8 12 12.1 12 13.5M12 17h.01",
   link: "M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2",
@@ -110,6 +117,8 @@ const paths: Record<string, string> = {
     "M9 18V5l11-2v13M9 8l11-2M3 18a3 3 0 1 0 6 0 3 3 0 0 0-6 0M14 16a3 3 0 1 0 6 0 3 3 0 0 0-6 0",
   book: "M12 5C8 3 5 3 2 4v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-3-1-6-1-10 1v15",
   slides: "M3 4h18v13H3ZM12 17v5M7 22h10M7 8h10M7 12h7",
+  cast: "M3 10V5h18v14h-8M3 14a5 5 0 0 1 5 5M3 10a9 9 0 0 1 9 9M3 19h.2",
+  bookmark: "M6 3h12v18l-6-4-6 4z",
   group:
     "M10.5 7.5a3.5 3.5 0 1 0-7 0 3.5 3.5 0 0 0 7 0ZM20.5 7.5a3 3 0 1 0-6 0 3 3 0 0 0 6 0ZM1.5 20v-1a5.5 5.5 0 0 1 11 0v1h-11ZM11.3 15.6A6 6 0 0 1 22.5 19v1h-10",
   user: "M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0M4 21v-2a8 8 0 0 1 16 0v2",

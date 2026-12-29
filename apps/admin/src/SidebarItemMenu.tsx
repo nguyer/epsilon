@@ -32,6 +32,7 @@ export function ActionPopover({
   text,
   primary = false,
   align = "end",
+  triggerRef,
 }: {
   label: string;
   actions?: PopoverAction[];
@@ -42,12 +43,14 @@ export function ActionPopover({
     | "more"
     | "download"
     | "add"
-    | "filter";
+    | "filter"
+    | import("react").ReactElement;
   className: string;
   disabled?: boolean;
   text?: string;
   primary?: boolean;
   align?: "start" | "end";
+  triggerRef?: import("react").Ref<HTMLButtonElement>;
 }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
@@ -61,6 +64,7 @@ export function ActionPopover({
         aria-label={label}
         aria-pressed={active}
         disabled={disabled}
+        ref={triggerRef}
         popoverTarget={id}
         onClick={(event) => {
           const panel = menu.current;
@@ -85,7 +89,7 @@ export function ActionPopover({
           panel.style.maxHeight = `${Math.max(0, openAbove ? above : below)}px`;
         }}
       >
-        <AppIcon name={icon} />
+        {typeof icon === "string" ? <AppIcon name={icon} /> : icon}
         {text}
       </button>
       <div

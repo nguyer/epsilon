@@ -18,6 +18,7 @@ export function OutputPreviews({
   output,
   assets,
   serviceId,
+  shared,
   controlKey,
   ready,
   videoEnded,
@@ -27,6 +28,7 @@ export function OutputPreviews({
   output: OutputState;
   assets: ReturnType<typeof usePresentationMedia>["assets"];
   serviceId: string;
+  shared?: boolean;
   controlKey: string;
   ready: boolean;
   videoEnded: (startedAt: number) => void;
@@ -36,7 +38,7 @@ export function OutputPreviews({
   const primaryAudience = outputs.find(({ kind }) => kind === "audience");
   const reportEnd =
     videoStartedAt === undefined ? undefined : () => videoEnded(videoStartedAt);
-  const cueKey = `${output.itemId}:${output.slideId}:${videoStartedAt ?? ""}`;
+  const cueKey = `${output.itemId}:${output.slideId}:${output.media?.kind === "video" ? (output.timing?.id ?? videoStartedAt ?? "") : ""}`;
 
   return (
     <PresentationAssets.Provider value={assets}>
@@ -80,10 +82,13 @@ export function OutputPreviews({
                   ) : (
                     <SlideCanvas {...emptyOutput} label={name} />
                   )}
-                  {ready && (
+                  {ready && serviceId && (
                     <a
                       className="audience-popout"
-                      href={outputLink(serviceId, config, controlKey, theme)}
+                      href={
+                        outputLink(serviceId, config, controlKey, theme) +
+                        (shared ? "&shared=1" : "")
+                      }
                       target="_blank"
                       rel="noreferrer"
                       aria-label={tr("Open {v0}", { v0: name })}

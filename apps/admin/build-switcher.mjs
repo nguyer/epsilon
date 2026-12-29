@@ -31,7 +31,11 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; form-action 'none'; base-uri 'none'">
 <title>Epsilon</title><style>@font-face{font-family:"Epsilon UI";src:url(data:font/woff2;base64,${font});font-weight:100 900;}${css}</style>
 </head><body><div id="root"></div><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
-for (const dest of ["../android/src/main/assets", "../ios/Epsilon"]) {
+for (const dest of [
+  "../android/src/main/assets",
+  "../ios/Epsilon",
+  "../desktop/assets",
+]) {
   const dir = resolve(root, dest);
   await mkdir(dir, { recursive: true });
   await writeFile(resolve(dir, "switcher.html"), html);

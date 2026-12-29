@@ -97,7 +97,11 @@ const page = (await readFile(resolve(root, "index.html"), "utf8"))
   );
 if (!page.includes(js.slice(0, 100)) || !css || !workers.size)
   throw new Error("Incomplete native offline shell");
-for (const target of ["../ios/Epsilon", "../android/src/main/assets"]) {
+for (const target of [
+  "../ios/Epsilon",
+  "../desktop/assets",
+  "../android/src/main/assets",
+]) {
   const dir = resolve(root, target);
   await mkdir(dir, { recursive: true });
   await writeFile(resolve(dir, "offline.html"), page);

@@ -1,0 +1,62 @@
+dialog.remote-output {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  border: none;
+  padding: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: white;
+}
+.remote-output::backdrop {
+  background: black;
+}
+.remote-output [data-controls] {
+  outline: none;
+}
+.remote-output [data-controls="false"] {
+  cursor: none;
+}
+.remote-output .remote-output-actions {
+  position: absolute;
+  z-index: 5;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease-out;
+}
+.remote-output [data-controls="true"] .remote-output-actions,
+.remote-output .remote-output-actions:has(:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.remote-output-actions button {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: white;
+  border: 1px solid #777;
+  background: #111e;
+  border-radius: var(--ui-radius);
+}
+.remote-output-actions svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.remote-output :fullscreen .remote-output-actions button[title] {
+  display: none;
+}
+.remote-output .audience-screen .slide-canvas {
+  width: min(100vw, 177.7778dvh);
+}

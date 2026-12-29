@@ -1,13 +1,13 @@
 import { countdownText } from "@church/slides-model";
 import { t as tr } from "../i18n";
 import { useKeepAwake } from "../useKeepAwake";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { type ConfidenceState } from "@church/slides-model";
 import { confidenceLayout } from "./confidence-layout";
 import { SlidesIcon } from "./SlidesIcon";
-import { openSlidesChannel } from "./channel";
+
 import { useLocalScreen } from "./local-outputs";
-import type { ConfidenceOptions, SlideOutput } from "./output-settings";
+import type { ConfidenceOptions } from "./output-settings";
 import { useOutputFromLink } from "./useOutputSettings";
 import { useOutputKeyboard } from "./output-keyboard";
 import { useClockNow, formatClock, elapsedTime } from "./Clock";
@@ -27,7 +27,7 @@ export function ConfidenceCanvas({
 }) {
   const host = useRef<HTMLDivElement>(null),
     content = useRef<HTMLDivElement>(null),
-    now = useClockNow();
+    now = useClockNow(output.countdownAt);
   useLayoutEffect(() => {
     if (content.current) content.current.scrollTop = 0;
   }, [
@@ -126,32 +126,15 @@ export function ConfidenceCanvas({
 }
 export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
   useKeepAwake("slides");
-  const [outputs, setOutputs] = useState<SlideOutput[]>();
-  const options = useOutputFromLink("confidence", outputs);
-  const [output, setOutput] = useState(emptyConfidence),
-    [connected, setConnected] = useState(false),
-    [screenError, setScreenError] = useState("");
+  const { frame: local } = useLocalScreen(serviceId, "confidence");
+  const options = useOutputFromLink("confidence", local?.config?.outputs);
+  const [screenError, setScreenError] = useState("");
   const host = useRef<HTMLDivElement>(null);
   useOutputKeyboard(serviceId, host);
-  useEffect(() => {
-    const channel = openSlidesChannel({
-      subscription: { role: "confidence", serviceId },
-      event: (event) => {
-        if (event.type === "confidence") {
-          setOutput(event.output);
-          if (event.outputs) setOutputs(event.outputs);
-        }
-      },
-      status: setConnected,
-      error: () => {},
-    });
-    return () => channel.close();
-  }, [serviceId]);
-  const { frame: local } = useLocalScreen(serviceId, "confidence");
   return (
     <div className="confidence-screen" ref={host} tabIndex={-1}>
       <ConfidenceCanvas
-        output={local && (local.active || !connected) ? local.output : output}
+        output={local?.output ?? emptyConfidence}
         options={options}
       />
       <div className="screen-actions">
@@ -174,7 +157,7 @@ export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
           <SlidesIcon name="fullscreen" />
         </button>
         {screenError && <span role="status">{screenError}</span>}
-        {!connected && !local?.active && (
+        {!local?.active && (
           <span>{tr("Connection lost · holding last slide")}</span>
         )}
       </div>

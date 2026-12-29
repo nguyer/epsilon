@@ -75,3 +75,7 @@ adb shell cmd jobscheduler run -f stream.opendev.epsilon.debug 2701
 ```
 
 Give the job time to complete before reopening Epsilon. Opening the app ends the background session. Check **Settings → Storage** for the timestamp. Turn off networking and open a downloaded service to check the cached content.
+
+## Local slide control
+
+After building the current app and web interface, open Slides and use **Presentation control** to host or join a nearby presentation. The presenting device needs the service downloaded before going offline. Native devices can discover each other on the LAN. Browser controllers use the same Epsilon server for discovery and need a direct network path to the presenter. See the [pairing and test steps](../../docs/development.md#local-slide-control).

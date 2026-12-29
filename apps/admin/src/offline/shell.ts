@@ -1,3 +1,4 @@
+import { platform } from "../platform";
 import { t as tr } from "../i18n";
 let watchingController = false;
 function prepareShellFiles() {
@@ -35,6 +36,7 @@ let registration: Promise<ServiceWorkerRegistration> | undefined;
 let checkedUpdateAt = 0;
 export function registerOfflineShell() {
   if (
+    platform.host === "desktop" ||
     !window.isSecureContext ||
     !("serviceWorker" in navigator) ||
     import.meta.env.DEV ||

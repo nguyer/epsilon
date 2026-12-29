@@ -37,12 +37,20 @@ export function localCue(
   previous: OutputState,
   cue:
     { blank: boolean; itemId?: string } | { itemId: string; slideId: string },
+  scheduledAt?: number,
 ): OutputState | null {
   if (room.service.isTemplate) return null;
   if ("blank" in cue) return blackoutOutput(room, previous, cue);
   const item = room.items.find(({ id }) => id === cue.itemId);
   const slide = item?.slides.find(({ id }) => id === cue.slideId);
-  return item && slide ? outputForSlide(room, item, slide, previous) : null;
+  // Anchor normal timer ticks to their scheduled boundary. After a long
+  // suspension start the next cue fresh rather than flashing missed slides.
+  const now = Date.now();
+  const at =
+    scheduledAt !== undefined && scheduledAt <= now && now - scheduledAt < 1000
+      ? scheduledAt
+      : now;
+  return item && slide ? outputForSlide(room, item, slide, previous, at) : null;
 }
 
 export type AudioCatalog = {

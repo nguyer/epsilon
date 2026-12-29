@@ -6,10 +6,13 @@ import "./album-artwork.css";
 
 export function AlbumArtwork({
   covers,
+  sharedSource,
   fallback,
   size = "item",
 }: {
   covers: AlbumArt[];
+  // A paired controller uses the session's image lease, including its loading state.
+  sharedSource?: string | null;
   fallback?: ReactNode;
   size?: "song" | "item" | "editor";
 }) {
@@ -43,7 +46,7 @@ export function AlbumArtwork({
   );
   const source = JSON.stringify([account, versions, offline, visible]);
   useEffect(() => {
-    if (!visible) {
+    if (!visible || sharedSource !== undefined) {
       setLocal(undefined);
       return;
     }
@@ -84,12 +87,16 @@ export function AlbumArtwork({
       live = false;
       urls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [account, offline, versions, visible, source]);
-  const images = covers
-    .map((c) =>
-      local?.key === source ? local.urls[account + ":" + c.version] : undefined,
-    )
-    .filter((src): src is string => !!src && !unavailable.includes(src));
+  }, [account, offline, versions, visible, source, sharedSource]);
+  const images = (
+    sharedSource === undefined
+      ? covers.map((c) =>
+          local?.key === source
+            ? local.urls[account + ":" + c.version]
+            : undefined,
+        )
+      : [sharedSource]
+  ).filter((src): src is string => !!src && !unavailable.includes(src));
 
   if (!images.length && fallback) return fallback;
 

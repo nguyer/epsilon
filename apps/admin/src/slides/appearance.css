@@ -926,3 +926,7 @@ html:has(.slides-console[data-appearance="light"]) {
   margin-inline-start: auto;
   justify-content: flex-end;
 }
+
+.slides-console .slides-live:has(.editor-format) > .slide-output-previews {
+  display: none;
+}

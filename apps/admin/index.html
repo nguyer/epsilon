@@ -55,6 +55,7 @@
         let theme = app === "charts" || app === "slides" ? "dark" : system;
         try {
           const localStorage =
+            globalThis.epsilonDesktop ||
             globalThis.epsilonStorageV1 ||
             globalThis.webkit?.messageHandlers?.epsilonStorageV1
               ? { getItem: () => null }

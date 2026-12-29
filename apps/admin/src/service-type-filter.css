@@ -44,13 +44,6 @@
   font-weight: 400;
   overflow-wrap: anywhere;
 }
-.platform-app[data-appearance]
-  .workspace-filters
-  > .workspace-filter-toggle[aria-pressed="true"] {
-  background: var(--cue-fill);
-  border-color: var(--cue);
-  color: var(--cue);
-}
 
 .workspace-filters .workspace-filter-toggle[aria-pressed="true"]::after {
   position: absolute;

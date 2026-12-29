@@ -869,3 +869,8 @@ export const fileTransfers = pgTable("file_transfers", {
     .notNull()
     .defaultNow(),
 });
+
+export const collaborationSigners = pgTable("collaboration_signers", {
+  id: text().primaryKey(),
+  privateKey: text("private_key").notNull(),
+});

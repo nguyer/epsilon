@@ -14,17 +14,9 @@ function controlChannel(serviceId: string, key: string) {
 }
 
 export function outputControlKey() {
-  const storageKey = "slides-output-control-key";
   const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
-  try {
-    const saved = sessionStorage.getItem(storageKey);
-    if (saved && keyPattern.test(saved)) return saved;
-    sessionStorage.setItem(storageKey, key);
-  } catch {
-    // The controller's in-memory key still works when storage is blocked.
-  }
   return key;
 }
 
@@ -175,11 +167,18 @@ export function useAudienceVideoRelay(
   serviceId: string,
   key: string,
   ended: (startedAt: number) => void,
+  promoted = false,
 ) {
   const screens = useRef(new Set<string>());
   const previewFinished = useRef<number | undefined>(undefined);
   const finish = useRef(ended);
   finish.current = ended;
+  // The preview may already have reached the final frame while the backup
+  // was waiting for the operator. The caller verifies the current cue.
+  useEffect(() => {
+    if (promoted && previewFinished.current !== undefined)
+      finish.current(previewFinished.current);
+  }, [promoted]);
   useEffect(() => {
     if (!serviceId || typeof BroadcastChannel === "undefined") return;
     const channel = controlChannel(serviceId, key);

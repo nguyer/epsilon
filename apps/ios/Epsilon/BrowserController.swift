@@ -3,6 +3,12 @@ import WebKit
 import CoreAudioKit
 
 final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
+    private lazy var slides = LocalSlides { [weak self] event in
+        guard let self, !self.detached, self.server.contains(self.web.url) else { return }
+        self.web.callAsyncJavaScript(
+            "window.dispatchEvent(new CustomEvent('epsilon-slides-v2', {detail: payload}))",
+            arguments: ["payload": event], in: nil, in: .page, completionHandler: nil)
+    }
     private let files: LocalFiles
     private let server: Server
     private let accountsHandler = "epsilonAccountsV1"
@@ -36,6 +42,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         if let hosts = Bundle.main.object(forInfoDictionaryKey: "WKAppBoundDomains") as? [String] {
             config.limitsNavigationsToAppBoundDomains = hosts.contains(server.url.host?.lowercased() ?? "")
         }
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "epsilonSlidesV2")
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: handler)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: audioHandler)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: accountsHandler)
@@ -68,6 +75,8 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     @objc private func active() { midi.refresh(force: true) }
     func detach() {
         detached = true
+        slides.stop()
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "epsilonSlidesV2", contentWorld: .page)
         finishStartup()
         NotificationCenter.default.removeObserver(self)
         audio.close()
@@ -86,6 +95,26 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
               origin.protocol == "https", origin.host.lowercased() == server.url.host?.lowercased(),
               (origin.port == 0 ? 443 : origin.port) == (server.url.port ?? 443),
               let body = message.body as? [String: Any] else { replyHandler(nil, "Invalid origin"); return }
+        if message.name == "epsilonSlidesV2" {
+            if body["action"] as? String == "deviceName" {
+                replyHandler(UIDevice.current.name, nil)
+                return
+            }
+            if let action = body["action"] as? String, action == "host" || action == "search" {
+                web.evaluateJavaScript("location.pathname === '/slides' || location.pathname.startsWith('/slides/')") { [weak self] result, _ in
+                    guard let self, !self.detached, self.server.contains(self.web.url), result as? Bool == true else {
+                        replyHandler(nil, "Invalid page")
+                        return
+                    }
+                    self.slides.handle(body)
+                    replyHandler(true, nil)
+                }
+                return
+            }
+            slides.handle(body)
+            replyHandler(true, nil)
+            return
+        }
         if message.name == "epsilonStorageV1" {
             if body["action"] as? String == "network" {
                 replyHandler(OfflineSync.shared.network, nil)
@@ -97,6 +126,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         if message.name == accountsHandler {
             switch body["action"] as? String {
             case "open":
+                slides.stop()
                 finishStartup()
                 replyHandler(true, nil)
                 change()
@@ -153,6 +183,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        slides.stop()
         audio.close()
         midi.stop()
     }

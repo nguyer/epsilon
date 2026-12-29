@@ -1,0 +1,1346 @@
+import { retainAssets, clearRestartFiles } from "./restart-files";
+import { useSessionJournal } from "./useSessionRestart";
+import type { Restart, RecoveredShare } from "./session-restart";
+import { type AudioDesk, useAudioHost } from "./audio-desk";
+import { albumImage, coverUrl, serviceCovers } from "../offline/album-art";
+import { useEditorHost, type SaveEdit, type SavePlan } from "./remote-editor";
+import {
+  useActivity,
+  EditingNow,
+  ReviewCollisions,
+} from "./CollaborationActivity";
+import { useServiceSession } from "./ServiceCollaboration";
+import type { Readiness } from "./preflight";
+import { createPortal } from "react-dom";
+import { PanelToolbar } from "../SettingsView";
+import { useSidebar } from "../Sidebar";
+import { useLayoutEffect, useEffect, useState, useRef, useMemo } from "react";
+import { t as tr } from "../i18n";
+import { defaultOutputs } from "./output-settings";
+import { outputName } from "./OutputSettings";
+import { DeviceMotion } from "./DeviceMotion";
+import { AnimatedDetails } from "../AnimatedDetails";
+import { ActionPopover, type PopoverAction } from "../SidebarItemMenu";
+import {
+  sharedDeck,
+  type LocalShare,
+  type Selection,
+  type Presentation,
+  type Frame,
+} from "./local-share";
+import { presentationAssets } from "./offline-presentation";
+import { cachedAsset } from "./assets";
+import type { Room } from "@church/slides-model";
+import { AppIcon } from "../AppIcon";
+import { deviceName, currentDeviceKind } from "../DeviceName";
+import type { ControllerRoster } from "./controller-roster";
+import type { HostDetails } from "./local-link";
+import { DeviceTrust, type DeviceLabel, type Remembered } from "./local-trust";
+import { appStorage } from "../platform/preferences";
+import "./local-control.css";
+
+export type Remote = Presentation & {
+  share: LocalShare | RecoveredShare;
+  presenter?: boolean;
+  armed?: import("./navigation").Direction | null;
+};
+async function readResource(url: string, cached: boolean) {
+  const blob = cached
+    ? await cachedAsset(url, 60000).catch(() => undefined)
+    : undefined;
+  if (blob?.size) return blob;
+  if (
+    !navigator.onLine ||
+    !/^\/api\/(?:media\/assets\/[\w-]+\/(?:content|thumbnail)|slides\/fonts\/face\?[^#]+)$/.test(
+      url,
+    )
+  )
+    return;
+  const response = await fetch(url, {
+    redirect: "error",
+    signal: AbortSignal.timeout(30000),
+  });
+  if (
+    response.ok &&
+    /^(image\/|video\/|font\/|application\/pdf)/.test(
+      response.headers.get("content-type") ?? "",
+    )
+  )
+    return response.blob();
+}
+
+export type Command =
+  "next" | "previous" | "blank" | "restore" | "exit-loop" | Selection;
+export type State = {
+  mode:
+    | "idle"
+    | "search"
+    | "starting"
+    | "hosting"
+    | "request"
+    | "paired"
+    | "connecting"
+    | "waiting"
+    | "remote"
+    | "failed";
+  hosts: string[];
+  details?: HostDetails;
+  title?: string;
+  request?: string;
+  rememberRequest?: string;
+  asking?: boolean;
+  device?: Remembered;
+  roster?: ControllerRoster;
+  automatic?: boolean;
+  recovering?: boolean;
+  backup?: string;
+  handoffId?: string;
+  standby?: string;
+  offered?: boolean;
+  automaticTakeover?: boolean;
+  takingOver?: boolean;
+  transferFailed?: boolean;
+  promoted?: boolean;
+  reconnecting?: ControllerRoster["reconnecting"];
+  controllers?: {
+    slot: number;
+    progress?: Readiness;
+    handoff?: boolean;
+    id: string;
+    device: Remembered;
+    share: LocalShare;
+    outputId?: string;
+  }[];
+  code?: string;
+  peer?: string;
+  share?: LocalShare;
+};
+export type SlidesBridge = {
+  snapshot?: (
+    now: number,
+  ) => import("./session-restart").ConnectionSnapshot | undefined;
+  restore?: (row: import("./session-restart").Restart) => Promise<void>;
+  send: (message: {
+    action: string;
+    value?: unknown;
+    remember?: boolean;
+    output?: string | null;
+  }) => Promise<void>;
+  subscribe: (
+    listener: (
+      event: State | { command: Command } | { assignOutput: string | null },
+    ) => void,
+    devices?: DeviceTrust,
+  ) => () => void;
+};
+const idle: State = { mode: "idle", hosts: [] };
+function SearchRadar() {
+  return (
+    <svg
+      className="local-radar"
+      aria-hidden="true"
+      viewBox="0 0 28 28"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      fill="none"
+      strokeLinecap="round"
+    >
+      <circle cx="14" cy="14" r="12" opacity=".7" />
+      <circle cx="14" cy="14" r="7" opacity=".38" />
+      <g>
+        <path
+          d="M14 14 3.61 8A12 12 0 0 1 14 2Z"
+          fill="currentColor"
+          stroke="none"
+          opacity=".13"
+        />
+        <path
+          d="M14 14 8 3.61A12 12 0 0 1 14 2Z"
+          fill="currentColor"
+          stroke="none"
+          opacity=".19"
+        />
+        <path d="M14 14V2" strokeWidth="1.7" />
+      </g>
+      <circle cx="14" cy="14" r="1.15" fill="currentColor" />
+      <circle className="local-echo" cx="14" cy="5.5" r="1.6" />
+      <circle className="local-echo" cx="10" cy="20.8" r="1.6" />
+    </svg>
+  );
+}
+function DeviceRow({
+  name,
+  kind,
+  displayName,
+  self,
+  backup,
+  service,
+}: DeviceLabel & { self?: boolean; backup?: boolean; service?: string }) {
+  const icon =
+    kind ??
+    (/ipad|tablet/i.test(name)
+      ? "tablet"
+      : /iphone|phone|android/i.test(name)
+        ? "phone"
+        : "desktop");
+  return (
+    <span className="local-host">
+      <AppIcon
+        name={
+          icon === "phone" ? "phone" : icon === "tablet" ? "tablet" : "display"
+        }
+      />
+      <span className="local-session">
+        <strong>
+          <bdi>{service || name}</bdi>
+          {self && <span className="local-self">{tr("This device")}</span>}
+          {backup && <span className="local-self">{tr("Backup host")}</span>}
+        </strong>
+        {(service || displayName) && (
+          <small dir="auto">
+            {service && <bdi>{name}</bdi>}
+            {service && displayName && " · "}
+            {displayName && <bdi>{displayName}</bdi>}
+          </small>
+        )}
+      </span>
+    </span>
+  );
+}
+function DeviceStatus({ status }: { status: Readiness }) {
+  const downloading = typeof status === "number" && status < 100;
+  const label =
+    status === "reconnecting"
+      ? tr("Reconnecting")
+      : status === "attention"
+        ? tr("Needs attention")
+        : downloading
+          ? tr("Preparing · {v0}%", { v0: status })
+          : tr("Ready");
+  return (
+    <span
+      className="local-readiness"
+      data-state={downloading ? "downloading" : status}
+    >
+      <span>{label}</span>
+      {downloading && <progress aria-label={label} max={100} value={status} />}
+    </span>
+  );
+}
+function Participant({
+  status,
+  device,
+  self,
+  backup,
+  saved,
+  toggle,
+  disconnect,
+  assignments,
+  transfer,
+  asking,
+}: {
+  device: DeviceLabel;
+  status?: Readiness;
+  self?: boolean;
+  backup?: boolean;
+  saved?: boolean;
+  toggle?: () => void;
+  disconnect?: () => void;
+  assignments?: PopoverAction[];
+  transfer?: PopoverAction[];
+  asking?: boolean;
+}) {
+  return (
+    <div className="local-participant">
+      <div className="local-device">
+        <DeviceRow
+          backup={backup}
+          name={device.name}
+          displayName={device.displayName}
+          kind={device.kind}
+          self={self}
+        />
+        {status !== undefined && <DeviceStatus status={status} />}
+        {toggle && (
+          <ActionPopover
+            label={tr("Options for {v0}", { v0: device.name })}
+            icon="more"
+            className="toolbar-icon-button local-more"
+            actions={[
+              ...(assignments?.length
+                ? [
+                    {
+                      id: "output",
+                      label: tr("Assign output"),
+                      icon: "outputs",
+                      submenu: assignments,
+                    },
+                  ]
+                : []),
+              ...(transfer ?? []),
+              ...(disconnect
+                ? [
+                    {
+                      id: "disconnect",
+                      label: tr("Disconnect"),
+                      icon: "disconnect",
+                      choose: disconnect,
+                    },
+                  ]
+                : []),
+              {
+                id: "remember",
+                label: asking
+                  ? tr("Waiting for approval")
+                  : saved
+                    ? tr("Forget")
+                    : tr("Remember"),
+                disabled: asking,
+                icon: saved ? "trash" : "bookmark",
+                choose: toggle,
+              },
+            ]}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function LocalControl({
+  desk,
+  restart,
+  outputId,
+  saveEdit,
+  savePlan,
+  onSession,
+  onHosting,
+  bridge,
+  userId,
+  displayName,
+  autoJoin,
+  check,
+  status,
+  available,
+  room,
+  frame,
+  remote,
+  onRemote,
+  retry,
+  canJoin,
+  showOutput,
+  control,
+}: {
+  onSession?: (active: boolean) => void;
+  onHosting: (value: boolean) => void;
+  desk: AudioDesk;
+  restart?: Restart;
+  outputId?: string;
+  saveEdit?: SaveEdit;
+  savePlan?: SavePlan;
+  bridge: SlidesBridge;
+  userId: string;
+  displayName: string;
+  autoJoin: boolean;
+  check: (url: string) => boolean | undefined;
+  status: Readiness;
+  available: boolean;
+  room: Room | null;
+  frame: Frame;
+  remote: Remote | null;
+  onRemote: React.Dispatch<React.SetStateAction<Remote | null>>;
+
+  retry?: () => void;
+  canJoin: boolean;
+  showOutput: (id?: string) => void;
+  control: (command: Command) => void;
+}) {
+  const ready = status === 100;
+  const checked = useRef(check);
+  useLayoutEffect(() => {
+    checked.current = check;
+  }, [check]);
+  const trust = useMemo(
+    () =>
+      new DeviceTrust(
+        appStorage(),
+        userId,
+        deviceName,
+        displayName,
+        currentDeviceKind(),
+      ),
+    [userId, displayName],
+  );
+  const [assignment, setAssignment] = useState<string | null>();
+  const [remember, setRemember] = useState(false);
+  const [saved, setSaved] = useState(() => trust.devices);
+  const phone = useSidebar()?.small ?? false;
+  const trigger = useRef<HTMLButtonElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const [layer, setLayer] = useState<HTMLElement | null>(null);
+  function panel() {
+    return trigger.current?.popoverTargetElement as HTMLElement | null;
+  }
+  const [state, setState] = useState<State>(idle);
+  const [open, setOpen] = useState(false);
+
+  const [confirm, setConfirm] = useState(false);
+  function closePanel() {
+    if (!phone) {
+      panel()?.hidePopover();
+      return;
+    }
+    if (history.state?.slidesDevices) history.back();
+    else setOpen(false);
+  }
+  function openPhone() {
+    if (!history.state?.slidesDevices)
+      history.pushState({ ...history.state, slidesDevices: true }, "");
+    setOpen(true);
+  }
+  useLayoutEffect(() => {
+    if (!phone) {
+      if (history.state?.slidesDevices) history.back();
+      return;
+    }
+    setLayer(trigger.current?.closest<HTMLElement>(".slides-console") ?? null);
+    const sync = () => setOpen(!!history.state?.slidesDevices);
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [phone]);
+  useLayoutEffect(() => {
+    if (!phone || !open || !layer) return;
+    const controller =
+      trigger.current?.closest<HTMLElement>(".slides-controller");
+    if (!controller) return;
+    const container = scroll.current;
+    controller.inert = true;
+    back.current?.focus({ preventScroll: true });
+    function escape(e: KeyboardEvent) {
+      if (
+        e.key === "Escape" &&
+        !document.querySelector("[popover]:popover-open")
+      ) {
+        e.preventDefault();
+        closePanel();
+      }
+    }
+    window.addEventListener("keydown", escape);
+    return () => {
+      container
+        ?.querySelectorAll<HTMLElement>("[popover]:popover-open")
+        .forEach((menu) => menu.hidePopover());
+      controller.inert = false;
+      window.removeEventListener("keydown", escape);
+      trigger.current?.focus({ preventScroll: true });
+    };
+  }, [phone, open, layer]);
+  useEffect(() => {
+    if (phone) return;
+    const menu = panel();
+    const reset = () => {
+      setOpen(!!menu?.matches(":popover-open"));
+      setConfirm(false);
+    };
+    reset();
+    menu?.addEventListener("toggle", reset);
+    return () => menu?.removeEventListener("toggle", reset);
+  }, [phone]);
+  useEffect(() => {
+    if (!open) setConfirm(false);
+  }, [open]);
+  const latest = useRef(control);
+  latest.current = control;
+  const { mode, hosts, code, share } = state;
+  const projecting = useRef(outputId);
+  projecting.current = outputId;
+  const hosting =
+    mode === "starting" ||
+    mode === "hosting" ||
+    mode === "request" ||
+    mode === "paired";
+  function send(
+    action: string,
+    value?: unknown,
+    save = false,
+    output?: string | null,
+  ) {
+    void bridge
+      .send({ action, value, remember: save, output })
+      .catch(() => setState({ mode: "failed", hosts: [] }));
+  }
+  function stop() {
+    send("stop");
+    setState(idle);
+  }
+  useEffect(() => {
+    const off = bridge.subscribe((event) => {
+      if ("command" in event) latest.current(event.command);
+      else if ("assignOutput" in event) setAssignment(event.assignOutput);
+      else {
+        setState(event);
+        if (event.mode === "remote" || event.controllers)
+          setSaved(trust.devices);
+        if (event.promoted)
+          onRemote((prev) =>
+            prev && !prev.presenter
+              ? {
+                  ...prev,
+                  presenter: true,
+                  frame: { ...prev.frame, paused: false },
+                }
+              : prev,
+          );
+        else if (event.mode === "failed" && projecting.current)
+          onRemote((prev) =>
+            prev ? { ...prev, frame: { ...prev.frame, paused: true } } : prev,
+          );
+        else if (event.mode !== "remote") onRemote(null);
+        else if (event.recovering)
+          onRemote((prev) =>
+            prev?.presenter ? { ...prev, presenter: false } : prev,
+          );
+      }
+    }, trust);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (restart && bridge.restore) void bridge.restore(restart);
+      else if (autoJoin && trust.devices.some((d) => d.host)) send("auto");
+    });
+    return () => {
+      cancelled = true;
+      off();
+    };
+  }, [bridge, onRemote, trust]);
+  useEffect(() => {
+    if (
+      mode !== "request" &&
+      mode !== "failed" &&
+      !state.rememberRequest &&
+      !state.offered &&
+      !(state.standby && state.recovering && !state.automaticTakeover)
+    )
+      return;
+    if (document.querySelector("dialog.remote-output[open]")) return;
+    setConfirm(false);
+    (phone ? scroll.current : panel())?.scrollTo(0, 0);
+    if (!open) trigger.current?.click();
+  }, [
+    mode,
+    state.request,
+    state.rememberRequest,
+    state.offered,
+    state.automaticTakeover,
+    state.standby,
+    state.recovering,
+  ]);
+  useEffect(() => {
+    if (open && mode === "idle") send("search");
+    else if (!open && mode === "search" && !state.automatic) send("dismiss");
+  }, [open, mode, state.automatic, bridge]);
+  useEffect(() => setRemember(false), [state.request]);
+  useEffect(() => {
+    if (mode !== "remote" || !share) return;
+    return share.subscribe((data) => onRemote({ ...data, share }));
+  }, [mode, share, onRemote]);
+  useEffect(() => {
+    if (mode === "failed" && !outputId && remote) onRemote(null);
+    if (mode === "idle" && outputId && !remote) showOutput(undefined);
+  }, [mode, outputId, remote, onRemote]);
+  useEffect(() => {
+    if (mode !== "remote" || remote || state.recovering) return;
+    const timeout = setTimeout(() => {
+      void bridge.send({ action: "stop" });
+      setState({ mode: "failed", hosts: [] });
+    }, 30000);
+    return () => clearTimeout(timeout);
+  }, [mode, remote, bridge, state.recovering]);
+  useEffect(() => {
+    if (state.recovering && remote && !remote.frame.paused)
+      onRemote((prev) =>
+        prev === remote
+          ? { ...remote, frame: { ...remote.frame, paused: true } }
+          : prev,
+      );
+  }, [state.recovering, remote, onRemote]);
+  const { itemId, preview, paused, live } = frame;
+  const deck = useMemo(
+    () => (hosting && room ? sharedDeck(room) : null),
+    [hosting, room?.service, room?.items, room?.outputs, room?.outputThemes],
+  );
+  const manifestId = useMemo(
+    () => (deck ? crypto.randomUUID() : undefined),
+    [deck],
+  );
+  const lastReport = useRef(0);
+  const revision = hosting ? manifestId : remote?.frame.manifestId;
+  useEffect(() => {
+    if (
+      !revision ||
+      state.recovering ||
+      mode === "starting" ||
+      (!hosting && (!share || remote?.share !== share))
+    )
+      return;
+    function report() {
+      lastReport.current = Date.now();
+      void bridge.send({
+        action: "report",
+        value: { revision, progress: status },
+      });
+    }
+    // Coalesce progress updates without delaying completion or failures.
+    const delay = lastReport.current + 200 - Date.now();
+    if (typeof status === "number" && status > 0 && status < 100 && delay > 0) {
+      const timer = setTimeout(report, delay);
+      return () => clearTimeout(timer);
+    }
+    report();
+  }, [
+    bridge,
+    revision,
+    status,
+    hosting,
+    mode,
+    state.recovering,
+    share,
+    remote?.share,
+  ]);
+  useEffect(() => {
+    if (!state.controllers?.length || !deck) return;
+    const assets = presentationAssets({
+      ...deck,
+      live: { ...deck.live, data: live },
+    });
+    const covers = new Map(
+      serviceCovers(deck.items).map((cover) => [coverUrl(cover), cover]),
+    );
+    for (const url of covers.keys()) assets.add(url);
+    for (const client of state.controllers)
+      client.share.publish(
+        deck,
+        {
+          itemId,
+          preview,
+          paused,
+          live,
+          canPlan:
+            !!savePlan &&
+            !remote &&
+            !!client.share.collaboration.permissions?.plans,
+          handoffId: state.handoffId,
+          manifestId,
+        },
+        assets,
+        remote?.presenter
+          ? async (url) => remote.share.resources.get(url)
+          : async (url) => {
+              const cover = covers.get(url);
+              if (cover) return albumImage(userId, cover, !navigator.onLine);
+              const cached = checked.current(url);
+              if (cached === undefined) return;
+              return readResource(url, cached);
+            },
+      );
+  }, [
+    deck,
+    !!savePlan,
+    userId,
+    manifestId,
+    state.controllers,
+    itemId,
+    preview,
+    paused,
+    live,
+    state.handoffId,
+    remote?.presenter,
+    remote?.share,
+  ]);
+  const label = state.recovering
+    ? tr("Reconnecting - Live controls paused")
+    : tr("Presentation control");
+  useLayoutEffect(() => {
+    onHosting(hosting);
+    return () => onHosting(false);
+  }, [hosting, onHosting]);
+  const inSession = hosting || mode === "remote";
+  const journal = useSessionJournal(
+    userId,
+    bridge,
+    inSession,
+    state.promoted ? deck : room,
+    frame,
+    outputId,
+  );
+  useLayoutEffect(() => {
+    journal.current();
+  }, [state]);
+  const successor = state.promoted ? state.peer : state.standby;
+  const source = remote?.share;
+  useEffect(() => {
+    if (!successor || !source || "recovered" in source || !ready) return;
+    const controller = new AbortController();
+    void retainAssets(
+      userId,
+      successor,
+      source.resources,
+      controller.signal,
+    ).catch(() => {});
+    return () => controller.abort();
+  }, [userId, successor, source, ready, remote?.frame.manifestId]);
+  useEffect(() => {
+    if (!successor) return;
+    return () => {
+      void clearRestartFiles();
+    };
+  }, [successor]);
+  const collisions = useServiceSession(state, room, hosting);
+  useAudioHost(desk, hosting && !remote ? state.controllers : undefined);
+  useEditorHost({
+    room,
+    clients: state.controllers,
+    plan: hosting && !remote && !paused ? savePlan : undefined,
+    save: hosting && !remote ? saveEdit : undefined,
+  });
+  useActivity(state, room, hosting, displayName);
+  useEffect(() => {
+    onSession?.(inSession);
+    return () => onSession?.(false);
+  }, [inSession, onSession]);
+  const me = { name: deviceName(), kind: trust.kind, displayName };
+  const reconnecting = mode === "connecting" && hosts.length > 0;
+  const browsing = mode === "idle" || mode === "search" || reconnecting;
+  const title = hosting
+    ? room?.service.title
+    : remote?.room.service.title || state.title;
+  const connected = hosting
+    ? (state.controllers ?? []).map((c) => c.device)
+    : state.device
+      ? [state.device]
+      : [];
+  const other = saved.filter((d) => !connected.some((c) => c.key === d.key));
+  const outputs = (hosting ? room : remote?.room)?.outputs ?? defaultOutputs;
+  const asking = state.controllers?.find((c) => c.id === state.rememberRequest);
+  useEffect(() => {
+    if (assignment === undefined) return;
+    if (mode === "remote" && (!remote || state.recovering)) return;
+    if (
+      mode === "remote" &&
+      (assignment === null || outputs.some((o) => o.id === assignment))
+    ) {
+      closePanel();
+      showOutput(assignment ?? undefined);
+    }
+    setAssignment(undefined);
+  }, [assignment, mode, remote, state.recovering, outputs]);
+  const participants = hosting
+    ? (state.controllers ?? []).map((c) => ({
+        outputId: c.outputId,
+        node: (
+          <Participant
+            key={c.slot}
+            device={c.device}
+            status={c.progress}
+            backup={!state.handoffId && state.backup === c.id}
+            {...controls(c.device, c.id)}
+            transfer={
+              !c.outputId && state.controllers?.every((d) => d.handoff)
+                ? [
+                    {
+                      id: "backup",
+                      label:
+                        state.backup === c.id
+                          ? tr("Remove backup")
+                          : tr("Set as backup"),
+                      icon: "bookmark",
+                      disabled: !!state.handoffId,
+                      choose: () =>
+                        state.backup === c.id
+                          ? send("cancelTransfer")
+                          : send("backup", c.id),
+                    },
+                    {
+                      id: "handoff",
+                      label: tr("Hand off presentation"),
+                      icon: "outputs",
+                      disabled: !available || !!state.handoffId,
+                      choose: () => send("offer", c.id),
+                    },
+                  ]
+                : undefined
+            }
+            assignments={
+              outputs.length || c.outputId
+                ? [
+                    {
+                      id: "controller",
+                      label: tr("Controller"),
+                      icon: "slides",
+                      selected: !c.outputId,
+                      choose: () => send("assign", c.id, false, null),
+                    },
+                    ...outputs.map((o) => ({
+                      id: "output:" + o.id,
+                      label: outputName(o),
+                      icon: o.kind === "confidence" ? "outputs" : "display",
+                      selected: c.outputId === o.id,
+                      choose: () => send("assign", c.id, false, o.id),
+                    })),
+                  ]
+                : undefined
+            }
+            disconnect={() => send("reject", c.id)}
+          />
+        ),
+      }))
+    : (state.roster?.controllers ?? [me]).map((device, i) => {
+        const self = i === (state.roster?.self ?? 0);
+        const key = self ? "self" : (state.roster?.controllers[i].slot ?? i);
+        return {
+          outputId: state.roster?.controllers[i].outputId,
+          node: (
+            <Participant
+              key={key}
+              device={self ? me : device}
+              self={self}
+              status={
+                state.recovering
+                  ? "reconnecting"
+                  : self
+                    ? status
+                    : (state.roster?.controllers[i].progress ?? 0)
+              }
+              backup={state.roster?.controllers[i].backup}
+            />
+          ),
+        };
+      });
+  for (const device of (hosting
+    ? state.reconnecting
+    : state.roster?.reconnecting) ?? []) {
+    participants.push({
+      outputId: device.outputId,
+      node: (
+        <Participant key={device.slot} device={device} status="reconnecting" />
+      ),
+    });
+  }
+  const count =
+    1 +
+    (hosting
+      ? (state.controllers?.length ?? 0)
+      : (state.roster?.controllers.length ?? 1));
+  const step = browsing ? 0 : mode === "request" ? 3 : inSession ? 2 : 1;
+  const designated = state.controllers?.find((c) => c.id === state.backup);
+  const endLabel = hosting ? tr("Stop sharing") : tr("Disconnect");
+  function controls(device: Remembered, peer?: string) {
+    const match = saved.find(
+      (d) => d.key === device.key && d.host === device.host,
+    );
+    return {
+      saved: !!match,
+      asking: !!peer && !hosting && state.asking,
+      toggle: () => {
+        if (peer) {
+          send(match ? "forget" : "remember", peer);
+          return;
+        }
+        if (match) trust.forget(match);
+        else trust.remember(device);
+        setSaved(trust.devices);
+        if (state.automatic && !trust.devices.some((x) => x.host)) stop();
+      },
+    };
+  }
+
+  const buttonClass =
+    "toolbar-icon-button local-control-toggle" +
+    (collisions.length ? " has-collisions" : "") +
+    (state.recovering ? " local-recovering" : "");
+  const active = inSession && mode !== "starting";
+  const icon = state.recovering ? (
+    <SearchRadar />
+  ) : (
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path d="M15 16H3.5A1.5 1.5 0 0 1 2 14.5v-9A1.5 1.5 0 0 1 3.5 4h13A1.5 1.5 0 0 1 18 5.5V9" />
+      <path d="M9 16v4M5 20h8" />
+      <rect x="15" y="9" width="7" height="12" rx="1.5" />
+      <path d="M17.5 18.5h2" />
+    </svg>
+  );
+  const content = (
+    <div className="local-control-body">
+      <DeviceMotion step={step} active={open}>
+        <div key={step} className="local-page">
+          <div>
+            <div className="local-session-heading">
+              {(!phone || state.recovering) && <strong>{label}</strong>}
+              {browsing && hosts.length > 0 && (
+                <span className="local-scanning">
+                  <SearchRadar />
+                  {tr("Searching")}
+                </span>
+              )}
+              {inSession && !state.recovering && (
+                <span className="local-count" aria-live="polite">
+                  {tr("{v0} connected", { v0: count })}
+                </span>
+              )}
+            </div>
+            {!browsing && title && (
+              <div className="local-session-title">
+                <AppIcon name="display" />
+                <bdi>{title}</bdi>
+              </div>
+            )}
+          </div>
+          {inSession && (
+            <>
+              <EditingNow room={room} />
+              <ReviewCollisions items={collisions} room={room} />
+            </>
+          )}
+          {browsing && (
+            <section className="local-section">
+              <strong>
+                {tr("Available sessions")}
+                {hosts.length > 0 && " (" + hosts.length + ")"}
+              </strong>
+              <div className="local-group local-results">
+                <DeviceMotion>
+                  {hosts.length === 0 && (
+                    <div key="search" className="local-looking" role="status">
+                      <SearchRadar />
+                      {tr("Looking for presentations\u2026")}
+                    </div>
+                  )}
+                  {hosts.map((id) => (
+                    <button
+                      key={id}
+                      disabled={reconnecting || !canJoin}
+                      className="secondary local-result"
+                      onClick={() => send("join", id)}
+                    >
+                      <DeviceRow
+                        name={
+                          state.details?.[id]?.device || tr("Unknown device")
+                        }
+                        kind={state.details?.[id]?.kind}
+                        displayName={state.details?.[id]?.username}
+                        service={state.details?.[id]?.title}
+                      />
+                      {reconnecting && id === state.peer ? (
+                        <span
+                          role="status"
+                          aria-label={tr("Connecting to the presenter\u2026")}
+                        >
+                          <SearchRadar />
+                        </span>
+                      ) : (
+                        <AppIcon name="chevronRight" />
+                      )}
+                    </button>
+                  ))}
+                </DeviceMotion>
+              </div>
+            </section>
+          )}
+          {mode === "connecting" && !reconnecting && (
+            <p>{tr("Connecting to the presenter\u2026")}</p>
+          )}
+          {mode === "request" && <strong>{tr("Connection request")}</strong>}
+          {(mode === "request" || mode === "waiting") && state.device && (
+            <Participant device={state.device} />
+          )}
+          {code && (
+            <>
+              <strong className="local-control-code">
+                {code.slice(0, 3)} {code.slice(3)}
+              </strong>
+              <p>
+                {tr(
+                  "Compare this code on both screens. Approve only if they match.",
+                )}
+              </p>
+              {mode === "request" && (
+                <>
+                  <small>
+                    {tr(
+                      "Approval shares this presentation and its media with the controller.",
+                    )}
+                  </small>
+                  <label className="app-setting-check">
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      onChange={(e) => setRemember(e.currentTarget.checked)}
+                    />
+                    {tr("Remember this device")}
+                  </label>
+                  <div className="local-control-buttons">
+                    <button
+                      className="secondary"
+                      onClick={() => send("reject", state.request)}
+                    >
+                      <AppIcon name="close" />
+                      {tr("Decline")}
+                    </button>
+                    <button
+                      onClick={() => {
+                        send("approve", state.request, remember);
+                      }}
+                    >
+                      <AppIcon name="check" />
+                      {tr("Approve")}
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+          {asking && !code && (
+            <section className="local-section">
+              <strong>
+                {tr("Remember {v0}?", { v0: asking.device.name })}
+              </strong>
+              <Participant device={asking.device} />
+              <div className="local-control-buttons">
+                <button
+                  className="secondary"
+                  onClick={() => send("declineRemember", asking.id)}
+                >
+                  {tr("Not now")}
+                </button>
+                <button onClick={() => send("remember", asking.id)}>
+                  {tr("Remember")}
+                </button>
+              </div>
+            </section>
+          )}
+          {inSession && (
+            <>
+              {designated && state.handoffId && (
+                <section className="local-section" role="status">
+                  <strong>
+                    {tr("Waiting for {v0} to accept", {
+                      v0: designated.device.name,
+                    })}
+                  </strong>
+                  <button
+                    className="secondary"
+                    onClick={() => send("cancelTransfer")}
+                  >
+                    {tr("Cancel")}
+                  </button>
+                </section>
+              )}
+              {state.standby &&
+                remote &&
+                (state.recovering || state.offered) && (
+                  <section className="local-section" role="status">
+                    <strong>
+                      {state.recovering
+                        ? state.automaticTakeover
+                          ? tr(
+                              "Taking over automatically if the host stays disconnected…",
+                            )
+                          : tr("Host disconnected")
+                        : tr("Take over this presentation?")}
+                    </strong>
+                    {state.transferFailed && (
+                      <small>{tr("Could not start sharing. Try again.")}</small>
+                    )}
+                    {!ready && (
+                      <small>
+                        {state.recovering
+                          ? tr(
+                              "Some media is missing. Take over with the available files?",
+                            )
+                          : tr("Waiting for presentation resources")}
+                      </small>
+                    )}
+                    <div className="local-row-actions">
+                      {!state.recovering && (
+                        <button
+                          className="secondary"
+                          disabled={state.takingOver}
+                          onClick={() => send("cancelTransfer")}
+                        >
+                          {tr("Decline")}
+                        </button>
+                      )}
+                      <button
+                        disabled={
+                          state.takingOver ||
+                          (!state.recovering &&
+                            (!ready ||
+                              remote.frame.paused ||
+                              remote.frame.handoffId !== state.standby))
+                        }
+                        onClick={() =>
+                          send("takeOver", remote.room.service.title)
+                        }
+                      >
+                        {tr("Take over")}
+                      </button>
+                    </div>
+                  </section>
+                )}
+              <section className="local-section">
+                <strong>{tr("Host")}</strong>
+                <div className="local-group">
+                  {hosting ? (
+                    <Participant device={me} self status={status} />
+                  ) : (
+                    state.device && (
+                      <Participant
+                        device={state.device}
+                        status={
+                          state.recovering
+                            ? "reconnecting"
+                            : state.roster?.hostProgress
+                        }
+                        {...controls(state.device, "host")}
+                      />
+                    )
+                  )}
+                </div>
+              </section>
+              {[undefined, ...outputs].map((config) => {
+                const rows = participants.filter((p) =>
+                  config
+                    ? p.outputId === config.id
+                    : !outputs.some((o) => o.id === p.outputId),
+                );
+                if (config && !rows.length) return null;
+                return (
+                  <section
+                    className="local-section"
+                    key={config ? "output:" + config.id : "controllers"}
+                  >
+                    <strong>
+                      {config ? outputName(config) : tr("Controllers")}
+                    </strong>
+                    <div className="local-group">
+                      <DeviceMotion>
+                        {rows.length ? (
+                          rows.map((row) => row.node)
+                        ) : (
+                          <small key="empty" className="local-empty">
+                            {tr("No controllers connected")}
+                          </small>
+                        )}
+                      </DeviceMotion>
+                    </div>
+                  </section>
+                );
+              })}
+            </>
+          )}
+          {mode === "remote" &&
+            !state.recovering &&
+            (remote ? (
+              <>
+                {outputs.length > 0 && (
+                  <section className="local-section">
+                    <strong>{tr("Show on this device")}</strong>
+                    <div className="local-group local-results local-outputs">
+                      {outputs.map((o) => (
+                        <button
+                          className="secondary local-result"
+                          key={o.id}
+                          onClick={() => {
+                            closePanel();
+                            showOutput(o.id);
+                          }}
+                        >
+                          <AppIcon
+                            name={
+                              o.kind === "confidence" ? "outputs" : "display"
+                            }
+                          />
+                          <span>{outputName(o)}</span>
+                          <AppIcon name="chevronRight" />
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {remote.frame.paused && (
+                  <p>{tr("Controls paused on the presenter")}</p>
+                )}
+                {retry && (
+                  <button className="secondary" onClick={retry}>
+                    <AppIcon name="reload" />
+                    {tr("Retry missing resources")}
+                  </button>
+                )}
+              </>
+            ) : (
+              <p>{tr("Connecting to the presenter\u2026")}</p>
+            ))}
+          {mode === "failed" && (
+            <p role="alert">
+              {tr(
+                "Local connection unavailable. Check the network and try again.",
+              )}
+            </p>
+          )}
+          {(inSession || other.length > 0) && (
+            <AnimatedDetails
+              className="local-remembered"
+              heading={
+                <>
+                  <AppIcon name="bookmark" />
+                  {inSession
+                    ? tr("Other remembered devices ({v0})", {
+                        v0: other.length,
+                      })
+                    : tr("Remembered devices ({v0})", { v0: other.length })}
+                </>
+              }
+            >
+              <DeviceMotion>
+                {other.length ? (
+                  other.map((d) => (
+                    <Participant
+                      key={d.key + (d.host ?? "")}
+                      device={d}
+                      {...controls(d)}
+                    />
+                  ))
+                ) : (
+                  <small>{tr("No other remembered devices")}</small>
+                )}
+              </DeviceMotion>
+            </AnimatedDetails>
+          )}
+          {browsing && (
+            <>
+              <button
+                className="local-start"
+                disabled={reconnecting || !available || !room}
+                onClick={() => send("host", room?.service.title)}
+              >
+                <AppIcon name="cast" />
+                {tr("Share this presentation")}
+              </button>
+              {(!available || !room) && (
+                <small>{tr("Open a service to host a presentation.")}</small>
+              )}
+            </>
+          )}
+          {inSession && confirm ? (
+            <div className="local-end">
+              <p>
+                {hosting
+                  ? tr("Stop sharing for all devices?")
+                  : tr("Leave this presentation?")}
+              </p>
+              <div className="local-row-actions">
+                <button className="secondary" onClick={() => setConfirm(false)}>
+                  {tr("Cancel")}
+                </button>
+                <button
+                  onClick={() => {
+                    setConfirm(false);
+                    stop();
+                  }}
+                >
+                  {endLabel}
+                </button>
+              </div>
+            </div>
+          ) : (
+            !browsing && (
+              <button
+                className="secondary local-leave"
+                onClick={() => (inSession ? setConfirm(true) : stop())}
+              >
+                <AppIcon
+                  name={
+                    hosting
+                      ? "stop"
+                      : mode === "remote"
+                        ? "disconnect"
+                        : mode === "failed"
+                          ? "back"
+                          : "close"
+                  }
+                />
+                {inSession
+                  ? endLabel
+                  : mode === "failed"
+                    ? tr("Back")
+                    : tr("Cancel")}
+              </button>
+            )
+          )}
+        </div>
+      </DeviceMotion>
+    </div>
+  );
+  if (!phone)
+    return (
+      <ActionPopover
+        label={label}
+        triggerRef={trigger}
+        active={active}
+        className={buttonClass}
+        icon={icon}
+      >
+        {content}
+      </ActionPopover>
+    );
+  return (
+    <>
+      <button
+        type="button"
+        className={"secondary " + buttonClass}
+        ref={trigger}
+        aria-label={label}
+        title={label}
+        aria-pressed={active}
+        aria-expanded={open}
+        onClick={openPhone}
+      >
+        {icon}
+      </button>
+      {layer &&
+        createPortal(
+          <div className="app-settings-layer">
+            <section
+              className="app-settings-view local-devices-screen"
+              data-open={open}
+              inert={!open}
+              aria-hidden={!open}
+              aria-label={tr("Devices")}
+            >
+              <PanelToolbar
+                app="slides"
+                title={tr("Devices")}
+                label={tr("Back to Slides")}
+                back={closePanel}
+                buttonRef={back}
+              />
+              <div ref={scroll} className="app-settings-scroll">
+                {content}
+              </div>
+            </section>
+          </div>,
+          layer,
+        )}
+    </>
+  );
+}

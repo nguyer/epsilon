@@ -1,3 +1,4 @@
+import { useDeskPart } from "./slides/audio-desk";
 import { useAudioOptions } from "./audio/options";
 import { nativeDevice } from "./audio/native-stream";
 import { multitrackGainDb } from "./musician/chart-music";
@@ -587,6 +588,63 @@ export function RehearsalPlayer({
       setError((e as Error).message);
     }
   }
+  function muteMaster() {
+    setMasterMuted(!masterMuted);
+    engine.current?.setMaster(masterMuted ? master : 0);
+    saveMix({ masterMuted: !masterMuted });
+  }
+  function volumeMaster(volume: number) {
+    setMaster(volume);
+    engine.current?.setMaster(masterMuted ? 0 : volume);
+    saveMix({ master: volume });
+  }
+  useDeskPart("track", () =>
+    !ready
+      ? undefined
+      : {
+          outputs: outputChannels,
+          locked: (playing && !engine.current?.nativeOutput) || working,
+          reconnect: () => reconnectLatest.current(),
+          channels: [
+            ...orderedMixerChannels(stems).map(({ stem, name }) => {
+              const track = mix[stem.id] ?? { volume: 1, muted: false };
+              const route = routes[stem.id] ?? "default";
+              const actual = playbackRoute(
+                route === "default" ? defaultRoute(stem) : parseRoute(route),
+                outputChannels,
+              );
+              return {
+                id: stem.id,
+                name,
+                volume: track.volume,
+                muted: track.muted,
+                solo: soloTracks.has(stem.id),
+                silent: engine.current?.isTrackMuted(stem.id),
+                level: engine.current?.meterPeak(stem.id) ?? 0,
+                route,
+                output:
+                  actual.kind === "mono"
+                    ? String(actual.channel + 1)
+                    : actual.firstChannel + 1 + "/" + (actual.firstChannel + 2),
+                setVolume: (v: number) => changeTrack(stem.id, v, track.muted),
+                toggleMute: () =>
+                  changeTrack(stem.id, track.volume, !track.muted),
+                toggleSolo: () => toggleSolo(stem.id),
+                routeTo: (v: string) => routeStem(stem.id, v),
+              };
+            }),
+            {
+              id: "master",
+              name: "Master",
+              volume: master,
+              muted: masterMuted,
+              level: engine.current?.meterPeak() ?? 0,
+              setVolume: volumeMaster,
+              toggleMute: muteMaster,
+            },
+          ],
+        },
+  );
   return (
     <section
       className={`player ${dock ? "musician-player" : ""} ${expanded ? "expanded" : ""}`}
@@ -728,11 +786,7 @@ export function RehearsalPlayer({
                   gain={master}
                   active={ready && (!dock || expanded)}
                   getLevel={() => engine.current?.meterPeak() ?? 0}
-                  onChange={(volume) => {
-                    setMaster(volume);
-                    engine.current?.setMaster(masterMuted ? 0 : volume);
-                    saveMix({ master: volume });
-                  }}
+                  onChange={volumeMaster}
                 />
                 <button
                   className="mixer-master-output mixer-reconnect secondary"
@@ -748,11 +802,7 @@ export function RehearsalPlayer({
                   className="mixer-mute"
                   aria-label={tr("Mute master")}
                   aria-pressed={masterMuted}
-                  onClick={() => {
-                    setMasterMuted(!masterMuted);
-                    engine.current?.setMaster(masterMuted ? master : 0);
-                    saveMix({ masterMuted: !masterMuted });
-                  }}
+                  onClick={muteMaster}
                 >
                   {tr("MUTE")}
                 </button>

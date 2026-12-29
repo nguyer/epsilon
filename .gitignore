@@ -10,3 +10,6 @@ work/
 
 # Local wireless iPad deployment
 .env.ios.local
+
+apps/desktop/assets/
+apps/desktop/dist/

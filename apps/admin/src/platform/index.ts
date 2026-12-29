@@ -1,3 +1,5 @@
+import { discovery } from "../slides/discovery";
+import { localSlides, type Link, type Signal } from "../slides/local-link";
 export type AccountCommand =
   | { action: "open" }
   | {
@@ -79,8 +81,15 @@ export type StorageBridge = {
 };
 type AndroidEndpoint = EventTarget & { postMessage(message: string): void };
 type Host = Window & {
+  epsilonDesktop?: {
+    storage: StorageBridge;
+    accounts: AccountsBridge;
+    slidesV2?: Link;
+  };
+  epsilonSlidesV2?: AndroidEndpoint;
   webkit?: {
     messageHandlers?: {
+      epsilonSlidesV2?: { postMessage: (message: Signal) => Promise<unknown> };
       epsilonStorageV1?: StorageBridge;
       epsilonAccountsV1?: AccountsBridge;
       epsilonMidiV1?: MidiBridge;
@@ -146,6 +155,53 @@ function androidBridge<T extends { action: string }>(
 
 export function detectPlatform(host?: Host) {
   const main = host && host.top === host ? host : undefined;
+  const apple = main?.webkit?.messageHandlers?.epsilonSlidesV2;
+  const port = main?.epsilonSlidesV2;
+  const link: Link | undefined =
+    main?.epsilonDesktop?.slidesV2 ??
+    (main && (apple || port)
+      ? {
+          async send(message) {
+            if (apple) return apple.postMessage(message);
+            port!.postMessage(JSON.stringify(message));
+          },
+          subscribe(callback) {
+            if (port) {
+              const receive = (event: Event) =>
+                callback(JSON.parse((event as MessageEvent).data));
+              port.addEventListener("message", receive);
+              return () => port.removeEventListener("message", receive);
+            }
+            const receive = (event: Event) =>
+              callback((event as CustomEvent).detail);
+            main.addEventListener("epsilon-slides-v2", receive);
+            return () => main.removeEventListener("epsilon-slides-v2", receive);
+          },
+        }
+      : undefined);
+  let deviceName = "";
+  let nativeKind: "phone" | "tablet" | undefined;
+  if (link) {
+    const receive = (value: unknown) => {
+      if (typeof value === "string") deviceName = value.trim().slice(0, 48);
+    };
+    // Android replies by event, Electron and iOS return the name directly.
+    if (port) {
+      const off = link.subscribe((event) => {
+        if (event.action === "deviceName") {
+          receive(event.value);
+          if (event.kind === "tablet" || event.kind === "phone")
+            nativeKind = event.kind;
+          off();
+        }
+      });
+      setTimeout(off, 3000);
+    }
+    void link
+      .send({ action: "deviceName" })
+      .then(receive)
+      .catch(() => {});
+  }
   const ios = main?.webkit?.messageHandlers?.epsilonMidiV1;
   const android = main?.epsilonMidiV1;
   const midi =
@@ -159,20 +215,32 @@ export function detectPlatform(host?: Host) {
       : undefined);
   const iosAccounts = main?.webkit?.messageHandlers?.epsilonAccountsV1;
   const accounts: AccountsBridge | undefined =
+    main?.epsilonDesktop?.accounts ??
     iosAccounts ??
     (main?.epsilonAccountsV1
       ? androidBridge<AccountCommand>(main.epsilonAccountsV1)
       : undefined);
   return {
     storage:
+      main?.epsilonDesktop?.storage ??
       main?.webkit?.messageHandlers?.epsilonStorageV1 ??
       (main?.epsilonStorageV1
         ? androidBridge<StorageCommand>(main.epsilonStorageV1)
         : undefined),
     accounts,
+    deviceName: () => deviceName,
+    nativeKind: () => nativeKind,
+    localSlides:
+      link ||
+      (main &&
+        typeof RTCPeerConnection !== "undefined" &&
+        globalThis.crypto?.subtle)
+        ? localSlides(discovery(link))
+        : undefined,
     audio,
-    host:
-      ios || iosAudio || iosAccounts
+    host: main?.epsilonDesktop
+      ? "desktop"
+      : ios || iosAudio || iosAccounts
         ? "ios"
         : android || audio || accounts
           ? "android"

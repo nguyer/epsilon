@@ -23,7 +23,8 @@ info = {
         for orientation in ("Portrait", "PortraitUpsideDown", "LandscapeLeft", "LandscapeRight")
     ],
     "NSBluetoothAlwaysUsageDescription": "Connect MIDI foot pedals to control Charts.",
-    "NSLocalNetworkUsageDescription": "Reach your church’s Epsilon server on the local network.",
+    "NSBonjourServices": ["_epsilon-slides._tcp"],
+    "NSLocalNetworkUsageDescription": "Connect to your Epsilon server and control nearby slide presentations.",
 }
 host = os.environ.get("IOS_BOUND_HOST", "").strip().lower()
 if host:

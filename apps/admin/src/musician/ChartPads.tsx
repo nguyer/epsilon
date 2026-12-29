@@ -1,3 +1,4 @@
+import { useDeskPart } from "../slides/audio-desk";
 import { flushSync } from "react-dom";
 import { audioOptions, useAudioOptions } from "../audio/options";
 import { appStorage } from "../platform/preferences";
@@ -671,6 +672,90 @@ export function useChartPads({
   const canStop =
     !!current.current && (current.current.song === song || !resourceKey);
   const toggleDisabled = loading || (!canStop && (!resourceKey || preparing));
+  useDeskPart("pad", () =>
+    !settings.enabled && !active
+      ? undefined
+      : {
+          ready: !toggleDisabled,
+          active,
+          toggle: () => void toggle(),
+          selector: {
+            selected: pad?.id ?? "",
+            choices: arrangementId
+              ? [
+                  { id: "", name: tr("No pad") },
+                  ...catalog.map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    disabled: !padParts(p, musicalKey).length,
+                  })),
+                ]
+              : [],
+          },
+          choose: (id) => {
+            if (arrangementId)
+              change({ choices: { ...settings.choices, [arrangementId]: id } });
+          },
+          bank: {
+            outputs: channels,
+            channels: [
+              ...parts
+                .map((stem) => {
+                  const name = padChannelName(stem.name);
+                  const mix = settings.mix.tracks[stem.id];
+                  const route = playbackRoute(
+                    preferredRoute(stem, defaultRoutes, settings.mix),
+                    channels,
+                  );
+                  return {
+                    id: stem.id,
+                    name,
+                    volume: mix?.volume ?? 1,
+                    muted: !!mix?.muted,
+                    solo: !!mix?.solo,
+                    level: peak(stem.id),
+                    silent: current.current?.player.isTrackMuted(stem.id),
+                    route: routeValue(route),
+                    output:
+                      route.kind === "mono"
+                        ? String(route.channel + 1)
+                        : route.firstChannel +
+                          1 +
+                          "/" +
+                          (route.firstChannel + 2),
+                    setVolume: (volume: number) =>
+                      editPart(stem.id, { volume }),
+                    toggleMute: () => editPart(stem.id, { muted: !mix?.muted }),
+                    toggleSolo: () => editPart(stem.id, { solo: !mix?.solo }),
+                    routeTo: (value: string) =>
+                      editPart(stem.id, { route: parseRoute(value) }),
+                  };
+                })
+                .sort((a, b) =>
+                  a.name.localeCompare(b.name, getLanguage(), {
+                    numeric: true,
+                  }),
+                ),
+              {
+                id: "master",
+                name: tr("Pad master"),
+                level: peak(),
+                volume: settings.mix.master,
+                muted: settings.mix.masterMuted,
+                setVolume: (master) =>
+                  change({ mix: { ...newest.current.mix, master } }),
+                toggleMute: () =>
+                  change({
+                    mix: {
+                      ...newest.current.mix,
+                      masterMuted: !settings.mix.masterMuted,
+                    },
+                  }),
+              },
+            ],
+          },
+        },
+  );
   useChartAction("toggle-pad", () => {
     if (playbackEnabled && !toggleDisabled) void toggle();
   });

@@ -1,13 +1,5 @@
-import type { Room, OutputState } from "@church/slides-model";
+import type { Room } from "@church/slides-model";
+// Live position belongs to the presenter, never to a shared or cached room.
 export function serviceEntry(room: Room) {
-  const live = room.live.data as OutputState | null;
-  const item =
-    room.items.find((item) => item.id === live?.itemId) ?? room.items[0];
-  return {
-    itemId: item?.id ?? "",
-    preview: Math.max(
-      0,
-      item?.slides.findIndex((slide) => slide.id === live?.slideId) ?? 0,
-    ),
-  };
+  return { itemId: room.items[0]?.id ?? "", preview: 0 };
 }

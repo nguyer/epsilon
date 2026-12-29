@@ -1,3 +1,11 @@
+import { useEditing, EditingNow } from "./slides/CollaborationActivity";
+import { mergeChart } from "./offline/merge-chart";
+import {
+  projectedSong,
+  useChanges,
+  savedChange,
+} from "./slides/service-workspace";
+import { useMemo } from "react";
 import { useSyncStatus } from "./offline/PlanSync";
 import { enqueue, withTransfers } from "./offline/transfers";
 import { useCurrentUser, useOfflineSession } from "./auth";
@@ -161,13 +169,18 @@ export const SongsLibrary = forwardRef<
     }>(),
     [folderList, setFolderList] = useState<SongFolder[]>(),
     [folderError, setFolderError] = useState(""),
-    [song, setSong] = useState<Song | null>(null),
+    [loadedSong, setSong] = useState<Song | null>(null),
     [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
     [creating, setCreating] = useState(false),
     [trashedSong, setTrashedSong] = useState<SongLibraryEntry | null>(null),
     [selected, setSelected] = useState<string | null>(null),
     [adding, setAdding] = useState(false);
+  const shared = useChanges();
+  const song = useMemo(
+    () => projectedSong(loadedSong, shared),
+    [loadedSong, shared],
+  );
   const songEdit = useEditorDraft(
     song?.id ?? (creating ? "new" : "none"),
     song ? songFields(song) : emptySong,
@@ -1103,15 +1116,39 @@ export const SongsLibrary = forwardRef<
                                 }
                                 save={(data) =>
                                   run(async () => {
-                                    setSong(
-                                      await saveLibraryEdit(
-                                        user,
-                                        song,
-                                        arrangement.id,
-                                        data,
-                                        offline,
-                                      ),
+                                    const saved = await saveLibraryEdit(
+                                      user,
+                                      loadedSong ?? song,
+                                      arrangement.id,
+                                      data,
+                                      offline,
                                     );
+                                    setSong(saved);
+                                    const part = saved.arrangements.find(
+                                      (a) => a.id === arrangement.id,
+                                    );
+                                    if (
+                                      part &&
+                                      (part.chart !== arrangement.chart ||
+                                        part.musicalKey !==
+                                          arrangement.musicalKey)
+                                    )
+                                      savedChange(
+                                        user,
+                                        undefined,
+                                        {
+                                          kind: "lyrics",
+                                          arrangement: part.id,
+                                          key: part.musicalKey,
+                                          chart: part.chart,
+                                        },
+                                        {
+                                          kind: "lyrics",
+                                          arrangement: arrangement.id,
+                                          key: arrangement.musicalKey,
+                                          chart: arrangement.chart,
+                                        },
+                                      );
                                   })
                                 }
                                 resourceAction={(resource, action, name) =>
@@ -1342,8 +1379,39 @@ const ArrangementEditor = forwardRef<
   const artworkInput = useRef<HTMLInputElement>(null);
   const [draggingArtwork, setDraggingArtwork] = useState(false);
   const offline = useOfflineSession();
+  useEditing("songs", !!value && !readOnly, value?.id);
+  const baseline = useRef(value?.chart);
+  const keyBase = useRef(value?.musicalKey);
+  const [keyOverlap, setKeyOverlap] = useState(false);
+  const [overlap, setOverlap] = useState(false);
+  useEffect(() => {
+    const previous = baseline.current;
+    if (previous === value?.chart || !value) return;
+    baseline.current = value.chart;
+    if (
+      previous === undefined ||
+      !edit.changed() ||
+      draft.chart === previous ||
+      draft.chart === value.chart
+    ) {
+      setOverlap(false);
+      return;
+    }
+    const merged = mergeChart(previous, draft.chart, value.chart);
+    if (merged === undefined) setOverlap(true);
+    else if (merged !== draft.chart) setDraft({ ...draft, chart: merged });
+  }, [value?.chart]);
+  useEffect(() => {
+    const prior = keyBase.current;
+    keyBase.current = value?.musicalKey;
+    if (!value || !prior || prior === value.musicalKey) return;
+    setKeyOverlap(
+      prior !== draft.musicalKey && value.musicalKey !== draft.musicalKey,
+    );
+  }, [value?.musicalKey]);
   const canDropArtwork = !readOnly && !busy && !!changeArtwork;
   async function saveCurrent() {
+    if (overlap || keyOverlap) return false;
     if (!form.current?.reportValidity()) return false;
     if (draft.durationText && !/^\d{1,3}:[0-5]\d$/.test(draft.durationText))
       return false;
@@ -1361,11 +1429,62 @@ const ArrangementEditor = forwardRef<
     save: saveCurrent,
     discard: () => {
       edit.discard();
+      setKeyOverlap(false);
+      setOverlap(false);
       setNameOpen(false);
     },
   }));
   return (
     <div className="arrangement-editor">
+      {value && <EditingNow area="songs" id={value.id} />}
+      {keyOverlap && value && (
+        <div role="alert" className="session-draft">
+          <strong>
+            {tr("Another editor changed this arrangement or key.")} ·{" "}
+            {value.musicalKey}
+          </strong>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setDraft({ ...draft, musicalKey: value.musicalKey });
+                setKeyOverlap(false);
+              }}
+            >
+              {tr("Use incoming")}
+            </button>
+            <button type="button" onClick={() => setKeyOverlap(false)}>
+              {tr("Keep my draft")}
+            </button>
+          </div>
+        </div>
+      )}
+      {overlap && value && (
+        <div className="session-draft" role="alert">
+          <strong>
+            {tr(
+              "Another editor changed the same lines. Review their version before saving.",
+            )}
+          </strong>
+          <pre>{value.chart}</pre>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setDraft({ ...draft, chart: value.chart });
+                setOverlap(false);
+              }}
+            >
+              {tr("Use incoming")}
+            </button>
+            <button type="button" onClick={() => setOverlap(false)}>
+              {tr("Keep my draft")}
+            </button>
+          </div>
+        </div>
+      )}
       <div className="arrangement-heading">
         {value && (
           <div className="arrangement-artwork">

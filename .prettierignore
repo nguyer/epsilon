@@ -14,3 +14,6 @@ apps/android/src/main/assets/switcher.html
 apps/android/src/main/assets/offline.html
 apps/ios/Epsilon/switcher.html
 apps/ios/Epsilon/offline.html
+
+apps/desktop/assets/
+apps/desktop/dist/

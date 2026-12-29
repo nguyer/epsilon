@@ -357,7 +357,7 @@ body {
 .platform-app[data-appearance]
   :is(
     button.secondary:not(:where(.slides-app *)),
-    header button.toolbar-icon-button
+    :is(header, :where(.local-devices-screen)) button.toolbar-icon-button
   ):not(:disabled):is(:hover, [data-pointer-hover]):not(
     :where([data-input-modality="touch"] *)
   ) {
@@ -368,8 +368,12 @@ body {
     var(--secondary-ink)
   );
 }
-.platform-app[data-appearance] header button.toolbar-icon-button {
+.platform-app[data-appearance] {
   --toolbar-icon-size: 36px;
+}
+.platform-app[data-appearance]
+  :is(header, :where(.local-devices-screen))
+  button.toolbar-icon-button {
   display: inline-grid;
   place-items: center;
   flex: 0 0 var(--toolbar-icon-size);
@@ -385,6 +389,29 @@ body {
 .toolbar-icon-button > :is(.app-icon, .slides-icon) {
   width: 22px;
   height: 22px;
+}
+
+/* Keep active actions distinct from selected menu rows and mixer mute/solo colors. */
+.platform-app[data-appearance]
+  button:is(
+    .toolbar-icon-button[aria-pressed="true"],
+    .charts-tool-toggle[data-active="true"],
+    .download-toggle.downloads-complete,
+    .workspace-filter-toggle[aria-pressed="true"],
+    .charts-annotation-tools button[aria-pressed="true"],
+    .text-style-toggles button[aria-pressed="true"],
+    .watermark-corners button[aria-pressed="true"],
+    .sync-review button[aria-pressed="true"],
+    .pedal-mapping button[aria-pressed="true"],
+    .charts-playback-bar > .audio-fade[data-fading="true"],
+    .charts-playback-bar > .chart-pad-toggle[aria-pressed="true"]
+  ) {
+  &,
+  &:enabled:is(:hover, [data-pointer-hover], :active) {
+    background: var(--highlight-fill, var(--cue-fill));
+    color: var(--highlight-ink, var(--cue));
+    border-color: var(--highlight-border, currentColor);
+  }
 }
 
 .type-buttons {

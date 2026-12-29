@@ -52,11 +52,12 @@ function wait<T>(
 async function imageAsset(
   media: SlideMedia,
   signal: AbortSignal,
+  resources?: ReadonlyMap<string, Blob>,
 ): Promise<PowerPointImage> {
   if (media.kind === "pdf") {
     const { renderSlidePdf } = await import("./pdf-slide");
     const canvas = await renderSlidePdf(
-      mediaUrl(media),
+      resources?.get(mediaUrl(media)) ?? mediaUrl(media),
       media.page,
       1920,
       signal,
@@ -67,10 +68,13 @@ async function imageAsset(
       height: canvas.height,
     };
   }
-  const response = await fetch(mediaUrl(media), {
-    signal,
-    credentials: "same-origin",
-  });
+  const local = resources?.get(mediaUrl(media));
+  const response = local
+    ? new Response(local)
+    : await fetch(mediaUrl(media), {
+        signal,
+        credentials: "same-origin",
+      });
   if (!response.ok)
     throw new Error(
       tr("An image could not be downloaded for the PowerPoint export."),
@@ -121,6 +125,7 @@ export async function exportPowerPoint(
   room: Room,
   signal: AbortSignal,
   progress: (done: number, total: number, title: string) => void,
+  resources?: ReadonlyMap<string, Blob>,
 ) {
   const slides = powerPointSlides(room);
   if (!slides.length)
@@ -146,7 +151,7 @@ export async function exportPowerPoint(
     const key = media.kind === "pdf" ? media.id + ":" + media.page : media.id;
     let promise = assets.get(key);
     if (!promise) {
-      promise = imageAsset(media, signal);
+      promise = imageAsset(media, signal, resources);
       assets.set(key, promise);
     }
     return promise;
@@ -158,7 +163,9 @@ export async function exportPowerPoint(
       const font = slideFont(slide.style);
       if (slide.text && font && !fonts.has(font)) {
         const blob = await wait(
-          readSlideFont(font),
+          resources?.has(font)
+            ? Promise.resolve(resources.get(font))
+            : readSlideFont(font),
           signal,
           tr("Font loading"),
         );

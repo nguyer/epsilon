@@ -129,6 +129,7 @@ type Props = {
   toolbarActions?: ReactNode;
   removeItem?: () => void;
   removeDisabled?: boolean;
+  reload?: () => void;
   discard: () => void;
   presence: (draft: string) => void;
 };
@@ -149,6 +150,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       saveAudioActions,
       previewAudioRemoval,
       done,
+      reload,
       discard,
       presence,
       toolbarActions,
@@ -1857,7 +1859,9 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                       )}
                 </p>
                 <button
-                  onClick={() => (confirm === "reload" ? reset() : discard())}
+                  onClick={() =>
+                    confirm === "reload" ? (reload ?? reset)() : discard()
+                  }
                 >
                   {confirm === "reload"
                     ? tr("Reload saved version")

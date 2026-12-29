@@ -1,3 +1,10 @@
+import { useEditing, EditingNow } from "./slides/CollaborationActivity";
+import {
+  projectedPlan,
+  useChanges,
+  savedChange,
+} from "./slides/service-workspace";
+import { useMemo } from "react";
 import { rememberCatalog, readCatalog } from "./offline/catalog";
 import { reportOffline } from "./offline/account";
 import { useCurrentUser, useOfflineSession } from "./auth";
@@ -129,7 +136,16 @@ export function ServicePlanner({
   const [plans, setPlans] = useState<ServicePlan[]>([]),
     [songs, setSongs] = useState<Song[]>([]),
     [loadedPlan, setPlan] = useState<ServiceDetail | null>(null);
-  const plan = loadedPlan?.id === serviceId ? loadedPlan : null;
+  const shared = useChanges();
+  const plan = useMemo(
+    () =>
+      projectedPlan(
+        loadedPlan?.id === serviceId ? loadedPlan : null,
+        shared,
+        songs,
+      ),
+    [loadedPlan, serviceId, shared, songs],
+  );
   const localPlan = offline || !!(plan && isNewPlan(plan));
   const viewTemplates = plan ? !!plan.isTemplate : tab === "templates";
   const listRoute = viewTemplates ? "/plans?tab=templates" : "/plans";
@@ -159,6 +175,12 @@ export function ServicePlanner({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [editing, setEditing] = useState<string | null>(null);
+  useEditing(
+    "plans",
+    !!plan && !readOnly && !plan.isTemplate && !plan.archivedAt,
+    editing ?? undefined,
+    serviceId,
+  );
   const [adding, setAdding] = useState<{
     id: string;
     revision: number;
@@ -463,6 +485,13 @@ export function ServicePlanner({
       revision,
       itemIds: ids,
     });
+    if (ok)
+      savedChange(
+        user,
+        before.id,
+        { kind: "order", ids },
+        { kind: "order", ids: before.items.map((i) => i.id) },
+      );
     if (!ok)
       setPlan((current) =>
         current?.id === before.id && current.revision === before.revision
@@ -766,6 +795,7 @@ export function ServicePlanner({
                     </p>
                   </div>
                 )}
+                <EditingNow area="plans" room={null} />
                 <SortableServiceItems
                   key={plan.id}
                   ids={plan.items.map((i) => i.id)}
@@ -941,6 +971,40 @@ export function ServicePlanner({
                                   "PUT",
                                   { revision: plan.revision, item: data },
                                 );
+                                if (
+                                  ok &&
+                                  item.songId &&
+                                  data.arrangementId &&
+                                  (data.arrangementId !== item.arrangementId ||
+                                    data.scheduledKey !== item.scheduledKey) &&
+                                  songs.some(
+                                    (s) =>
+                                      s.id === item.songId &&
+                                      s.arrangements.some(
+                                        (a) => a.id === data.arrangementId,
+                                      ),
+                                  )
+                                )
+                                  savedChange(
+                                    user,
+                                    plan.id,
+                                    {
+                                      kind: "song",
+                                      item: item.id,
+                                      song: item.songId,
+                                      arrangement: data.arrangementId,
+                                      key: data.scheduledKey ?? null,
+                                    },
+                                    item.arrangementId
+                                      ? {
+                                          kind: "song",
+                                          item: item.id,
+                                          song: item.songId,
+                                          arrangement: item.arrangementId,
+                                          key: item.scheduledKey ?? null,
+                                        }
+                                      : undefined,
+                                  );
                                 if (ok) setEditing(null);
                                 return ok;
                               }}

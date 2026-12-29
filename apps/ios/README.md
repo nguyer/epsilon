@@ -126,3 +126,7 @@ Only the selected profile participates. A scheduled pass uses that profile’s H
 Epsilon requests a network-connected [BGProcessingTask](https://developer.apple.com/documentation/backgroundtasks/bgprocessingtask) with an earliest start one hour after scheduling. iPadOS decides when to run it and may interrupt it. The task uses an isolated, offscreen WebKit view with the selected account’s website data store. The app stops this task when a scene returns to the foreground.
 
 Regenerate the project with `configure.py` and XcodeGen when building manually. The deployment script does this automatically. Sign in, return to the Home Screen and leave the app in the background. Check **Settings → Storage** for a completed background pass before testing offline. Use **Download everything** in the service sync menu for a time-sensitive download.
+
+## Local slide control
+
+After building the current app and web interface, open Slides and use **Presentation control** to host or join a nearby presentation. The presenting device needs the service downloaded before going offline. Native devices can discover each other on the LAN. Browser controllers use the same Epsilon server for discovery and need a direct network path to the presenter. See the [pairing and test steps](../../docs/development.md#local-slide-control).

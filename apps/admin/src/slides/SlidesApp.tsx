@@ -1,3 +1,17 @@
+import { matchesFrame, type Restart } from "./session-restart";
+import { AudioDesk, DeskContext } from "./audio-desk";
+import { RemoteAudio } from "./RemoteAudio";
+import { screenAssets, useScreenPublisher } from "./screen-assets";
+import { useConfirmation } from "../Confirmation";
+import { serviceCovers } from "../offline/album-art";
+import { remoteEditor, remotePlan, type PlanMutation } from "./remote-editor";
+import { useEditing } from "./CollaborationActivity";
+import { savedChange } from "./service-workspace";
+import { useServiceProjection } from "./ServiceCollaboration";
+import { readiness } from "./preflight";
+import { advanceShared, continueTimeline } from "./shared-presenter";
+import { LocalControl, type Remote, type Command } from "./LocalControl";
+import { platform } from "../platform";
 import { withLocalLyrics } from "./local-lyrics";
 import {
   applyLocalThemes,
@@ -35,7 +49,7 @@ import { chartChangedWarning } from "@church/slides-model";
 import { AppBrand, AccountToolbar } from "../AppHeader";
 import { AppIcon } from "../AppIcon";
 import { useCurrentUser, useOfflineSession } from "../auth";
-import { hasAppGrant } from "../access";
+import { accountDisplayName, hasAppGrant } from "../access";
 import {
   emptyOutput,
   localCue,
@@ -59,6 +73,7 @@ import {
 import { SlideThemes, mergeThemeCatalog } from "./SlideThemes";
 import { itemThemeId } from "./theme-catalog";
 import type { ThemeCatalog } from "@church/slides-model";
+import { RemoteOutput } from "./RemoteOutput";
 import { OutputPreviews } from "./OutputPreviews";
 import {
   audienceFrame,
@@ -97,7 +112,8 @@ import type {
   ServiceItem,
   ServicePlan,
 } from "@church/planning-model";
-import { openSlidesChannel, applyLive, applySnapshot } from "./channel";
+import { serviceEntry } from "./service-entry";
+import { openSlidesChannel, applySnapshot } from "./channel";
 import "./slides.css";
 import "./appearance.css";
 import {
@@ -124,7 +140,7 @@ import { ServiceSelector } from "./ServiceSelector";
 import { SlideAudioDock, SlideAudioToggle } from "./SlidePlayback";
 import { SlideActionBadges, SlideLoopTiles } from "./SlideActionBadges";
 import { audioActionOnSlide } from "@church/slides-model";
-import { serviceEntry } from "./service-entry";
+
 import { ServiceOrder } from "./ServiceOrder";
 import { AddServiceItem } from "./AddServiceItem";
 import { Modal, ModalPresence } from "./Modal";
@@ -195,7 +211,7 @@ function SlidePlaceholders({ grid = false }: { grid?: boolean }) {
   );
 }
 function LiveTiming({ frame, exit }: { frame: OutputState; exit: () => void }) {
-  const now = useClockNow();
+  const now = useClockNow(frame.automation?.at);
   const action = frame.automation;
   if (!action || frame.blank) return null;
   return (
@@ -225,39 +241,18 @@ function LiveTiming({ frame, exit }: { frame: OutputState; exit: () => void }) {
 }
 export function AudienceScreen({ serviceId }: { serviceId: string }) {
   useKeepAwake("slides");
-  const [outputs, setOutputs] = useState<SlideOutput[]>();
-  const options = useOutputFromLink("audience", outputs);
-  const [outputThemes, setOutputThemes] = useState<Room["outputThemes"]>();
+  const { frame: local } = useLocalScreen(serviceId, "audience");
+  const options = useOutputFromLink("audience", local?.config?.outputs);
+  const outputThemes = local?.config?.outputThemes;
   const hash = location.hash;
   const theme = useMemo(
     () => popoutTheme(hash, options, outputThemes),
     [hash, options, outputThemes],
   );
-  const [output, setOutput] = useState<OutputState>(),
-    [connected, setConnected] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   useOutputKeyboard(serviceId, host);
   const reportVideoEnd = useAudienceVideoReporter(serviceId);
-  useEffect(() => {
-    const channel = openSlidesChannel({
-      subscription: { role: "audience", serviceId },
-      status: setConnected,
-      error: () => {},
-      event: (event) => {
-        if (event.type === "output") {
-          setOutput(event.output);
-          if (event.outputs) setOutputs(event.outputs);
-          if (event.outputThemes) setOutputThemes(event.outputThemes);
-        }
-      },
-    });
-    return () => channel.close();
-  }, [serviceId]);
-  const { frame: local, bootstrap } = useLocalScreen(serviceId, "audience");
-  const source =
-    local && (local.active || !connected)
-      ? local.output
-      : (output ?? bootstrap ?? emptyOutput);
+  const source = local?.output ?? emptyOutput;
   const frame = useMemo(
     () => audienceFrame(source, options, theme),
     [source, options, theme],
@@ -267,8 +262,12 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
     [],
     frame,
     undefined,
-    !!local?.active || !navigator.onLine,
+    !navigator.onLine || !!screenAssets(serviceId),
     true,
+    false,
+    undefined,
+    undefined,
+    screenAssets(serviceId),
   );
   const displayed = useReadyOutput(frame, preparation.frameReady, serviceId);
   const videoStartedAt = displayed.automation?.videoStartedAt;
@@ -282,7 +281,7 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
       <PresentationAssets.Provider value={preparation.assets}>
         <SlideCanvas
           {...displayed}
-          cueKey={`${displayed.itemId}:${displayed.slideId}:${videoStartedAt ?? ""}`}
+          cueKey={`${displayed.itemId}:${displayed.slideId}:${displayed.media?.kind === "video" ? (displayed.timing?.id ?? videoStartedAt ?? "") : ""}`}
           onVideoEnded={
             videoStartedAt === undefined
               ? undefined
@@ -303,7 +302,7 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
         >
           <SlidesIcon name="fullscreen" />
         </button>
-        {!connected && !local?.active && (
+        {!local?.active && (
           <span>{tr("Connection lost · holding last slide")}</span>
         )}
       </div>
@@ -311,6 +310,11 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
   );
 }
 export function SlidesApp({
+  background = false,
+  restart,
+  onSession,
+  hosting,
+  onHosting,
   exit,
   route,
   leaveGuard,
@@ -318,13 +322,73 @@ export function SlidesApp({
   exit: () => void;
   route: string;
   leaveGuard?: Ref<AppLeaveGuard>;
+  background?: boolean;
+  restart?: Restart;
+  onSession?: (active: boolean) => void;
+  hosting: boolean;
+  onHosting: (value: boolean) => void;
 }) {
   const currentUser = useCurrentUser();
   const userId = currentUser!.id;
   const offline = useOfflineSession();
   const display = useSlidesDisplayPreferences(userId, offline);
   const canReadSongs = hasAppGrant(currentUser, "songs");
-  const canPlan = hasAppGrant(currentUser, "plans");
+  const [desk] = useState(() => new AudioDesk());
+
+  const confirm = useConfirmation();
+  useEffect(() => {
+    if (!hosting) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hosting]);
+  const [initial] = useState(() =>
+    restart?.connection.role === "host" ? restart : undefined,
+  );
+  const [remote, setRemote] = useState<Remote | null>(() =>
+    initial?.deck && initial.frame
+      ? {
+          presenter: true,
+          room: initial.deck,
+          frame: initial.frame,
+          share: {
+            recovered: true,
+            active: false,
+            session:
+              initial.connection.role === "host" ? initial.connection.host : "",
+            resources: new Map(),
+          },
+        }
+      : null,
+  );
+  const [outputId, setOutputId] = useState<string>();
+  function showOutput(id?: string) {
+    setOutputId(id);
+    void platform.localSlides?.send({ action: "output", value: id ?? null });
+  }
+  const controlling = !!remote;
+  const remotePlanner =
+    remote &&
+    !remote.presenter &&
+    !outputId &&
+    remote.frame.canPlan &&
+    remote.share.collaboration?.editable &&
+    remote.share.collaboration.permissions?.plans &&
+    hasAppGrant(currentUser, "plans")
+      ? remote.share.collaboration
+      : undefined;
+  const canPlan = !controlling && hasAppGrant(currentUser, "plans");
+  function sendRemote(value: Command) {
+    if (remote?.presenter) {
+      setRemote((prev) => advanceShared(prev, value));
+      return;
+    }
+    if (remote && !remote.frame.paused)
+      void platform.localSlides?.send({ action: "command", value });
+  }
   const session = useMemo<Session | null>(() => {
     if (offline) return null;
     try {
@@ -335,17 +399,12 @@ export function SlidesApp({
       return null;
     }
   }, [currentUser, offline]);
-  const token = session?.token;
+  const token = controlling ? undefined : session?.token;
   const [audioToolbarSlot, setAudioToolbarSlot] =
     useState<HTMLSpanElement | null>(null);
   const [audioRemovalItemId, setAudioRemovalItemId] = useState<string | null>(
     null,
   );
-  const [audioDevice, setAudioDevice] = useState<{
-    serviceId: string;
-    clientId: string;
-    name: string;
-  } | null>(null);
   const exportAbort = useRef<AbortController | null>(null);
   const [exportProgress, setExportProgress] = useState<{
     done: number;
@@ -368,19 +427,22 @@ export function SlidesApp({
       if (saved === false)
         throw new Error(tr("Save the current changes before exporting."));
       controller.signal.throwIfAborted();
-      const snapshot = await request<Room>(
-        `/services/${room.service.id}`,
-        session,
-        "GET",
-        undefined,
-        controller.signal,
-      );
+      const snapshot = remote
+        ? room
+        : await request<Room>(
+            `/services/${room.service.id}`,
+            session,
+            "GET",
+            undefined,
+            controller.signal,
+          );
       controller.signal.throwIfAborted();
       const { exportPowerPoint } = await import("./powerpoint-export");
       await exportPowerPoint(
         snapshot,
         controller.signal,
         (done, total, title) => setExportProgress({ done, total, title }),
+        remote?.share.resources,
       );
       setExportProgress(null);
     } catch (error) {
@@ -401,30 +463,45 @@ export function SlidesApp({
     setExportProgress(null);
   }
   const [liveServices, setServices] = useState<ServicePlan[]>([]),
-    [serviceId, setServiceId] = useState(
+    [selectedServiceId, setServiceId] = useState(
       () =>
+        initial?.service ||
         routeId("slides") ||
         readThemeReturn(new URL(location.href))?.serviceId ||
         "",
     ),
     [serverRoom, setRoom] = useState<Room | null>(null),
-    [itemId, setItemId] = useState(
+    [selectedItemId, setItemId] = useState(
       () =>
+        initial?.frame?.itemId ??
         new URLSearchParams(location.search).get("item") ??
         readThemeReturn(new URL(location.href))?.itemId ??
         "",
     ),
-    [preview, setPreview] = useState(() =>
+    [selectedPreview, setPreview] = useState(() =>
       Math.max(
         0,
-        Number(new URLSearchParams(location.search).get("slide")) ||
-          readThemeReturn(new URL(location.href))?.slide ||
-          0,
+        initial?.frame?.preview ??
+          (Number(new URLSearchParams(location.search).get("slide")) ||
+            readThemeReturn(new URL(location.href))?.slide ||
+            0),
       ),
     ),
     [error, setError] = useState(""),
     [connected, setConnected] = useState(false),
     [busy, setBusy] = useState(false);
+  // A paired controller never subscribes to, saves or bookmarks the host's room.
+  const serviceId = controlling ? "" : selectedServiceId;
+  const [remoteCursor, setRemoteCursor] = useState<{
+    itemId: string;
+    preview: number;
+  } | null>(null);
+  const itemId = remote
+    ? (remoteCursor ?? remote.frame).itemId
+    : selectedItemId;
+  const preview = remote
+    ? (remoteCursor ?? remote.frame).preview
+    : selectedPreview;
   const [catalogReady, setCatalogReady] = useState(false);
   const [transportLost, setTransportLost] = useState(false);
   const [savedRevision, setSavedRevision] = useState<string>();
@@ -434,7 +511,11 @@ export function SlidesApp({
   const [localFrame, setLocalFrame] = useState<{
     serviceId: string;
     output: OutputState;
-  } | null>(null);
+  } | null>(() =>
+    initial?.frame
+      ? { serviceId: initial.service, output: initial.frame.live }
+      : null,
+  );
   const localMode = offline || (!connected && transportLost);
   const services = localMode ? savedServices : liveServices;
   const [themeCatalog, setThemeCatalog] = useState<ThemeCatalog | null>(null);
@@ -445,14 +526,21 @@ export function SlidesApp({
         : savedRoom,
     [localMode, savedRoom, themeCatalog],
   );
-  const room =
-    localMode && themedRoom?.service.id === serviceId
+  const baseRoom =
+    remote?.room ??
+    (localMode && themedRoom?.service.id === serviceId
       ? themedRoom
       : serverRoom?.service.id === serviceId
         ? serverRoom
-        : null;
-  const canPresent =
-    !!room && !room.service.isTemplate && (connected || localMode);
+        : null);
+  const projected = useServiceProjection(
+    remote && !remote.presenter ? null : baseRoom,
+    userId,
+  );
+  const room = projected ?? baseRoom;
+  const canPresent = remote
+    ? !remote.frame.paused
+    : !!room && !room.service.isTemplate;
   const returnToItem = useRef<ThemeReturn | null>(
     readThemeReturn(new URL(location.href)),
   );
@@ -492,7 +580,7 @@ export function SlidesApp({
   const settings = !!settingsSlot;
   const outputEditor = useOutputAutosave(
     settingsSlot?.page === "outputs",
-    localMode,
+    remote ? offline : localMode,
     room?.service.serviceTypeId,
   );
   const [downloadCancelled, setDownloadCancelled] = useState(false);
@@ -523,7 +611,7 @@ export function SlidesApp({
   }, [serviceId]);
   const [acknowledgingWarning, setAcknowledgingWarning] = useState(false);
   const [sidebarItems, setSidebarItems] = useState(() =>
-    Boolean(routeId("slides")),
+    Boolean(initial || routeId("slides")),
   );
   const keepAwake = useKeepAwake("slides");
   const theme = useWorkspaceTheme("slides");
@@ -542,9 +630,11 @@ export function SlidesApp({
     id: string;
     revision: number;
     value?: ServiceItem;
+    planner?: typeof remotePlanner;
     cachedSongs?: Awaited<ReturnType<typeof slidePlanSongs>>;
   } | null>(null);
   const [deleting, setDeleting] = useState<{
+    planner?: typeof remotePlanner;
     id: string;
     itemId: string;
     title: string;
@@ -553,7 +643,22 @@ export function SlidesApp({
   const [deleteError, setDeleteError] = useState("");
   const [planDialog, setPlanDialog] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [pairedEditor, setPairedEditor] = useState<ReturnType<
+    typeof remoteEditor
+  > | null>(null);
+  const canEditRemote =
+    !!remote &&
+    !remote.presenter &&
+    !outputId &&
+    hasAppGrant(currentUser, "slides") &&
+    !!remote.share.collaboration?.editable;
   const [editingItem, setEditingItem] = useState<DeckItem | null>(null);
+  useEditing(
+    "slides",
+    !background && editing && !!editingItem,
+    editingItem?.id,
+    pairedEditor?.service ?? serviceId,
+  );
   const [editorPresence, setEditorPresence] = useState("");
   const [formatSidebar, setFormatSidebar] = useState<HTMLDivElement | null>(
     null,
@@ -570,13 +675,7 @@ export function SlidesApp({
     slideId: string | null;
     direction: Direction;
   } | null>(null);
-  const sending = useRef(false);
-  const [cuePending, setCuePending] = useState(false);
   const [directions, setDirections] = useState<Direction[]>([]);
-  const [remoteCue, setRemoteCue] = useState<{
-    serviceId: string;
-    record: RecordState;
-  } | null>(null);
   const selectedTile = useRef<HTMLButtonElement>(null);
   const channel = useRef<ReturnType<typeof openSlidesChannel> | null>(null);
   const selectedService = useRef(serviceId);
@@ -608,6 +707,21 @@ export function SlidesApp({
     source: DeckItem,
     change: SlideChange,
   ): Promise<RecordState> {
+    if (pairedEditor) {
+      if (
+        !remote ||
+        remote.share.collaboration !== pairedEditor.channel ||
+        remote.room.service.id !== pairedEditor.service ||
+        source.id !== pairedEditor.item ||
+        !canEditRemote
+      )
+        throw new Error(
+          tr(
+            "Could not edit this item on the host. Check the connection and try again.",
+          ),
+        );
+      return pairedEditor.save(source, change);
+    }
     if (!draftMode && connected) {
       try {
         return await writeChange(putSlide, serviceId, source.id, change);
@@ -639,8 +753,8 @@ export function SlidesApp({
     setLocalEditor(true);
     return { ...source.record, revision: change.revision };
   }
-  const preferLiveOnEntry = useRef(
-    !new URLSearchParams(location.search).has("item"),
+  const selectFirstOnEntry = useRef(
+    !initial && !new URLSearchParams(location.search).has("item"),
   );
 
   useEffect(() => {
@@ -657,10 +771,7 @@ export function SlidesApp({
         token,
         clientId: clientId.current,
       },
-      status: (ready) => {
-        setConnected(ready);
-        if (!ready) setAudioDevice(null);
-      },
+      status: setConnected,
       unreachable: () => setTransportLost(true),
       error: (message) => {
         setTransportLost(false);
@@ -675,7 +786,6 @@ export function SlidesApp({
           setCatalogReady(true);
           setError("");
           setTransportLost(false);
-          setLocalFrame(null);
           if (event.room && event.room.service.id !== excludedService.current) {
             const presentation = event.room;
             const plan = event.services.find(
@@ -691,22 +801,14 @@ export function SlidesApp({
                 )
                 .catch(() => setSavedRevision(undefined));
           }
-          if (event.room && preferLiveOnEntry.current) {
-            preferLiveOnEntry.current = false;
+          if (event.room && selectFirstOnEntry.current) {
+            selectFirstOnEntry.current = false;
             const selection = serviceEntry(event.room);
             setItemId(selection.itemId);
             setPreview(selection.preview);
           }
           setRoom((current) => applySnapshot(current, event.room));
-        } else if (event.type === "live") {
-          setRoom((current) => applyLive(current, event.record));
-          if (event.originClientId !== clientId.current) setRemoteCue(event);
         } else if (event.type === "presence") {
-          setAudioDevice(
-            event.audioDevice
-              ? { ...event.audioDevice, serviceId: event.serviceId }
-              : null,
-          );
           setRoom((current) =>
             current?.service.id === event.serviceId
               ? { ...current, peers: event.peers }
@@ -756,8 +858,8 @@ export function SlidesApp({
         setSavedServices([...list.values()]);
         setSavedRoom(cached);
         if (!cached) return;
-        if (preferLiveOnEntry.current) {
-          preferLiveOnEntry.current = false;
+        if (selectFirstOnEntry.current) {
+          selectFirstOnEntry.current = false;
           const selection = serviceEntry(cached);
           setItemId(selection.itemId);
           setPreview(selection.preview);
@@ -794,20 +896,70 @@ export function SlidesApp({
   const item = room?.items.find((i) => i.id === itemId) ?? room?.items[0];
   const { enabled: audioEnabled } = useAudioOptions();
   const audioRoom =
+    !controlling &&
     audioEnabled &&
     room?.service.id === serviceId &&
     !room.service.isTemplate &&
     !room.service.archivedAt &&
-    !themes
+    (!themes || hosting)
       ? room
       : null;
   const live =
-    localMode && localFrame?.serviceId === serviceId
+    remote?.frame.live ??
+    (localFrame?.serviceId === serviceId &&
+    !(
+      initial?.frame &&
+      initial.frame.live === localFrame.output &&
+      room &&
+      !matchesFrame(initial.frame, room)
+    )
       ? localFrame.output
-      : ((room?.live.data as OutputState | null) ?? emptyOutput);
+      : emptyOutput);
   const slides = item?.slides ?? [];
   const itemLoop = item ? loopRange(item) : undefined;
   const chosen = slides[Math.min(preview, slides.length - 1)];
+  function browse(id: string, index: number) {
+    if (remote) setRemoteCursor({ itemId: id, preview: index });
+    else {
+      setItemId(id);
+      setPreview(index);
+    }
+  }
+  // A controller owns its preview. Only follow a live cue from the item
+  // we were watching, never the presenter's sidebar or thumbnail selection.
+  const previousLive = useRef<{
+    session: string;
+    itemId: string;
+    slideId: string | null;
+  }>(null);
+  useLayoutEffect(() => {
+    const session = (remote ? "remote:" : "local:") + room?.service.id;
+    const prior = previousLive.current;
+    const joining = prior?.session !== session;
+    if (!remote && remoteCursor) setRemoteCursor(null);
+    const id = live.itemId || (joining ? "" : prior.itemId);
+    previousLive.current = { session, itemId: id, slideId: live.slideId };
+    if (!room || editing) return;
+    const target = room.items.find((i) => i.id === live.itemId);
+    const index = target?.slides.findIndex((s) => s.id === live.slideId) ?? -1;
+    if (joining && remote) {
+      setRemoteCursor(
+        target
+          ? { itemId: target.id, preview: Math.max(index, 0) }
+          : { itemId: remote.frame.itemId, preview: remote.frame.preview },
+      );
+      armed.current = null;
+    } else if (
+      !joining &&
+      target &&
+      index >= 0 &&
+      prior.itemId === item?.id &&
+      (prior.itemId !== id || prior.slideId !== live.slideId)
+    ) {
+      armed.current = null;
+      browse(target.id, index);
+    }
+  }, [controlling, room?.service.id, live.itemId, live.slideId]);
   const [controlKey] = useState(outputControlKey);
   const cursor =
     item && !editing && !settings && !themes && !planDialog && !busy
@@ -821,16 +973,24 @@ export function SlidesApp({
               : null,
         }
       : null;
+  // Existing projector windows on the original machine follow the new host.
+  // Leave the cursor empty so their keyboard input goes through the session.
+  const outputServiceId = remote?.room.service.id ?? serviceId;
+  useScreenPublisher(outputServiceId, controlKey, remote?.share);
   const publishLocalOutput = useLocalOutputs(
-    serviceId,
-    localMode && canPresent && room?.service.id === serviceId,
+    outputServiceId,
+    !!outputServiceId &&
+      (controlling || canPresent) &&
+      room?.service.id === outputServiceId,
     live,
-    connected && canPresent,
     {
+      outputs,
+      outputThemes: room?.outputThemes,
       key: controlKey,
       controller: clientId.current,
-      cursor,
+      cursor: controlling ? null : cursor,
       follow(output, nextCursor) {
+        if (controlling) return;
         const target = room?.items.find(({ id }) => id === nextCursor.itemId);
         if (!target) return;
         armed.current = nextCursor.armed
@@ -860,31 +1020,6 @@ export function SlidesApp({
       inline: "nearest",
     });
   }, [item?.id, chosen?.id]);
-  useEffect(() => {
-    if (!remoteCue) return;
-    setRemoteCue(null);
-    if (
-      editing ||
-      settings ||
-      themes ||
-      planDialog ||
-      room?.service.id !== remoteCue.serviceId ||
-      room.live.revision !== remoteCue.record.revision
-    )
-      return;
-    const output = remoteCue.record.data as OutputState | null;
-    if (!output?.itemId || output.blank) return;
-    const targetItem = room.items.find((entry) => entry.id === output.itemId);
-    const targetIndex =
-      targetItem?.slides.findIndex((slide) => slide.id === output.slideId) ??
-      -1;
-    if (targetItem && targetIndex >= 0) {
-      armed.current = null;
-      setDirections([]);
-      setItemId(targetItem.id);
-      setPreview(targetIndex);
-    }
-  }, [remoteCue, room, editing, settings, themes, planDialog]);
   const selectedStyle = item?.style ?? defaultStyle;
   const controllerPath = serviceId
     ? "/slides/services/" + serviceId
@@ -894,11 +1029,19 @@ export function SlidesApp({
     slide: Math.max(0, Math.min(preview, Math.max(0, slides.length - 1))),
   };
   useEffect(() => {
-    if (themes || settings || globalSettingsApp(location.pathname)) return;
+    if (
+      background ||
+      controlling ||
+      themes ||
+      settings ||
+      globalSettingsApp(location.pathname)
+    )
+      return;
     // Do not rewrite the bookmark until its subscribed room has arrived.
     if (serviceId && (!room || room.service.id !== serviceId)) return;
     writeRoute(controllerPath, controllerSelection);
   }, [
+    background,
     controllerPath,
     serviceId,
     room?.service.id,
@@ -949,7 +1092,7 @@ export function SlidesApp({
         }
       : null;
     if (!(await leaveDraft()) || isThemeRoute(location.pathname)) return;
-    writeRoute(controllerPath, controllerSelection);
+    if (!remote) writeRoute(controllerPath, controllerSelection);
     writeThemeRoute(themeId, context, "push");
   }
 
@@ -1026,16 +1169,24 @@ export function SlidesApp({
       setSidebarItems(true);
       return;
     }
+    if (
+      hosting &&
+      !(await confirm(
+        tr(
+          "Switch services and stop sharing this presentation? Connected devices will be disconnected.",
+        ),
+      ))
+    )
+      return;
     if (!(await leaveDraft())) return;
     setSidebarItems(true);
     setDirections([]);
-    setRemoteCue(null);
     setLocalFrame(null);
     setSavedRoom(null);
     setCacheReady(false);
     armed.current = null;
     selectedService.current = id;
-    preferLiveOnEntry.current = true;
+    selectFirstOnEntry.current = true;
     setConnected(false);
     setRoom(null);
     setServiceId(id);
@@ -1069,6 +1220,7 @@ export function SlidesApp({
       if (!ok) return false;
       setEditing(false);
       setEditingItem(null);
+      setPairedEditor(null);
       setEditorPresence("");
       return true;
     } catch (e) {
@@ -1157,7 +1309,7 @@ export function SlidesApp({
   async function openAdd() {
     if (
       !room ||
-      !canPlan ||
+      !(canPlan || remotePlanner) ||
       busy ||
       room.service.archivedAt ||
       !(await leaveDraft())
@@ -1167,11 +1319,16 @@ export function SlidesApp({
     setBusy(true);
     setError("");
     try {
-      const cachedSongs = localMode
+      const cachedSongs = (remote ? offline : localMode)
         ? await slidePlanSongs(userId, canReadSongs)
         : undefined;
-      if (selectedService.current !== id) return;
-      setAdding({ id, revision, cachedSongs });
+      if (
+        remote
+          ? activeLink.current?.room.service.id !== id
+          : selectedService.current !== id
+      )
+        return;
+      setAdding({ id, revision, cachedSongs, planner: remotePlanner });
       setPlanDialog(true);
     } catch (e) {
       setError((e as Error).message);
@@ -1180,108 +1337,212 @@ export function SlidesApp({
     }
   }
   async function openEditPlanItem(itemId: string) {
-    if (!room || !canPlan || busy || !(await leaveDraft())) return;
-    const id = room.service.id;
-    setBusy(true);
+    if (!room || !(canPlan || remotePlanner) || busy || !(await leaveDraft()))
+      return;
+    const { id, revision } = room.service;
     setError("");
     try {
-      const plan = await api<ServiceDetail>(`/services/${id}`);
-      if (selectedService.current !== id) return;
-      const value = plan.items.find((entry) => entry.id === itemId);
-      if (!value) throw new Error(tr("Service item no longer exists."));
-      setAdding({ id, revision: plan.revision, value });
+      const value = await submitPlanChange({
+        action: "read",
+        itemId,
+        revision,
+      });
+      if (!value || typeof value === "string")
+        throw new Error(tr("Service item no longer exists."));
+      const cachedSongs = (remote ? offline : localMode)
+        ? await slidePlanSongs(userId, canReadSongs)
+        : undefined;
+      if (
+        remote
+          ? activeLink.current?.share !== remote.share
+          : selectedService.current !== id
+      )
+        return;
+      setAdding({ id, revision, value, planner: remotePlanner, cachedSongs });
       setPlanDialog(true);
     } catch (e) {
       setError((e as Error).message);
-    } finally {
-      setBusy(false);
     }
+  }
+  function checkDialog(dialog: { id: string; planner?: typeof remotePlanner }) {
+    if (
+      dialog.planner
+        ? dialog.planner !== remotePlanner ||
+          dialog.id !== remote?.room.service.id
+        : !canPlan || dialog.id !== serviceId
+    )
+      throw new Error(tr("Service item list changed."));
   }
   async function savePlanItem(value: ServiceItemInput, revision: number) {
-    if (!adding?.value) return addItem(value, revision);
-    const { id, value: current } = adding;
-    setBusy(true);
-    setError("");
-    try {
-      await api<ServiceDetail>(`/services/${id}/items/${current.id}`, "PUT", {
-        revision,
-        item: value,
-      });
-      setAdding(null);
-      setPlanDialog(false);
-      try {
-        await reloadPlan(id);
-      } catch (e) {
-        setError((e as Error).message);
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function addItem(value: ServiceItemInput, revision: number) {
     if (!adding) return;
-    if (localMode) {
-      const { id } = adding;
-      if (
-        !room ||
-        room.service.id !== id ||
-        !canPlan ||
-        room.service.isTemplate ||
-        room.service.archivedAt
-      )
-        throw new Error(tr("Service item list changed."));
-      setBusy(true);
-      try {
-        const plan = await editPlan(
-          userId,
-          id,
-          "/services/" + id + "/items",
-          "POST",
-          { revision, item: value },
-        );
-        // The plan is already queued. A preview failure must not prompt a second submission.
-        setAdding(null);
-        setPlanDialog(false);
-        try {
-          const next = await localRoom(userId, plan, canReadSongs, room);
-          if (selectedService.current !== id) return;
-          setSavedRoom(next);
-          const added = plan.items.at(-1);
-          if (added && next.items.some((i) => i.id === added.id)) {
-            setItemId(added.id);
-            setPreview(0);
-          }
-        } catch (e) {
-          setError((e as Error).message);
-        }
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-    const prior = new Set(room?.items.map((i) => i.id));
-    const next = await changePlan(adding.id, "plan-items", "POST", {
-      revision,
-      item: value,
-    });
-    const added = next.items.find((i) => !prior.has(i.id));
-    if (added) {
-      setItemId(added.id);
-      setPreview(0);
-    }
+    checkDialog(adding);
+    const added = await submitPlanChange(
+      adding.value
+        ? { action: "edit", itemId: adding.value.id, item: value, revision }
+        : { item: value, revision },
+    );
+    if (typeof added === "string") browse(added, 0);
     setAdding(null);
     setPlanDialog(false);
   }
-  async function duplicateItem(itemId: string) {
-    if (!room || !canPlan || busy || room.service.archivedAt) return;
+  async function submitPlanChange(change: PlanMutation) {
+    if (!room || busy || room.service.archivedAt)
+      throw new Error(tr("Service item list changed."));
+    const service = room.service.id;
+    setBusy(true);
+    setError("");
     try {
-      await changePlan(
-        room.service.id,
-        `plan-items/${itemId}/duplicate`,
-        "POST",
-        { revision: room.service.revision },
-        () => editor.current?.flush() ?? Promise.resolve(true),
+      if (remotePlanner)
+        return await remotePlan(remotePlanner, service, change);
+      if (!canPlan || service !== serviceId)
+        throw new Error(tr("Service item list changed."));
+      const before = room.items.map((i) => i.id);
+      if ("action" in change) {
+        const { action, itemId, revision } = change;
+        if (!before.includes(itemId))
+          throw new Error(tr("Service item no longer exists."));
+        const path = "/services/" + service;
+        if (action === "read") {
+          const plan = localMode
+            ? await cachedPlan(userId, service)
+            : await api<ServiceDetail>(path);
+          if (plan?.revision !== revision)
+            throw new Error(tr("Service item list changed."));
+          return plan.items.find((entry) => entry.id === itemId);
+        }
+        const duplicate = action === "duplicate";
+        const method = duplicate
+          ? "POST"
+          : action === "delete"
+            ? "DELETE"
+            : "PUT";
+        const suffix = "/" + itemId + (duplicate ? "/duplicate" : "");
+        const data =
+          action === "edit" ? { revision, item: change.item } : { revision };
+        if (localMode) {
+          const plan = await editPlan(
+            userId,
+            service,
+            path + "/items" + suffix,
+            method,
+            data,
+          );
+          await previewPlan(plan, duplicate ? itemId : undefined);
+        } else if (action === "edit") {
+          await api<ServiceDetail>(path + "/items" + suffix, "PUT", data);
+          try {
+            await reloadPlan(service);
+          } catch (e) {
+            setError((e as Error).message);
+          }
+        } else {
+          await changePlan(service, "plan-items" + suffix, method, data);
+        }
+        return;
+      }
+      if ("item" in change) {
+        if (!localMode) {
+          const next = await changePlan(service, "plan-items", "POST", change);
+          return next.items.find((i) => !before.includes(i.id))?.id;
+        }
+        if (room.service.isTemplate)
+          throw new Error(tr("Service item list changed."));
+        const plan = await editPlan(
+          userId,
+          service,
+          "/services/" + service + "/items",
+          "POST",
+          change,
+        );
+        await previewPlan(plan);
+        return plan.items.at(-1)?.id;
+      }
+      const { itemIds, revision } = change;
+      if (localMode) {
+        const plan = await saveOrder(userId, service, revision, itemIds);
+        setSavedRoom((current) =>
+          current?.service.id === service
+            ? {
+                ...current,
+                service: { ...current.service, revision: plan.revision },
+                items: projectItems(current.items, plan),
+              }
+            : current,
+        );
+      } else {
+        setRoom((current) =>
+          current?.service.id === service
+            ? {
+                ...current,
+                items: itemIds
+                  .map((id) => current.items.find((i) => i.id === id)!)
+                  .filter(Boolean),
+              }
+            : current,
+        );
+        try {
+          await changePlan(service, "plan-order", "PUT", change);
+        } catch (e) {
+          await reloadPlan(service).catch(() => {});
+          throw e;
+        }
+      }
+      savedChange(
+        userId,
+        service,
+        { kind: "order", ids: itemIds },
+        { kind: "order", ids: before },
       );
+    } finally {
+      setBusy(false);
+    }
+  }
+  // A failed preview must not cause an already queued mutation to be resubmitted.
+  async function previewPlan(plan: ServiceDetail, duplicate?: string) {
+    try {
+      const source = room?.items.find((i) => i.id === duplicate);
+      const copy = source
+        ? plan.items[plan.items.findIndex((i) => i.id === duplicate) + 1]
+        : undefined;
+      let existing = room;
+      if (existing && source && copy) {
+        const record = source.arrangementId
+          ? source.record
+          : {
+              ...source.record,
+              key: "item:" + copy.id,
+              revision: source.record.revision ? 1 : 0,
+            };
+        existing = {
+          ...existing,
+          items: [
+            ...existing.items,
+            {
+              ...source,
+              id: copy.id,
+              record,
+              audioRevision: source.audioRevision ? 1 : 0,
+              outputThemeRevision: source.outputThemeRevision ? 1 : 0,
+            },
+          ],
+        };
+      }
+      const next = await localRoom(userId, plan, canReadSongs, existing);
+      if (selectedService.current === plan.id) setSavedRoom(next);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function duplicateItem(itemId: string) {
+    if (!room || !(canPlan || remotePlanner) || busy || room.service.archivedAt)
+      return;
+    try {
+      if (editor.current && !(await editor.current.flush())) return;
+      await submitPlanChange({
+        action: "duplicate",
+        itemId,
+        revision: room.service.revision,
+      });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -1291,45 +1552,38 @@ export function SlidesApp({
     if (
       !room ||
       !target ||
-      !canPlan ||
+      !(canPlan || remotePlanner) ||
       busy ||
-      !connected ||
       room.service.archivedAt
     )
       return;
     setDeleteError("");
     setDeleting({
       id: room.service.id,
-      itemId: target.id,
+      itemId,
       title: target.title,
       revision: room.service.revision,
+      planner: remotePlanner,
     });
     setPlanDialog(true);
   }
   async function deleteItem() {
-    if (!deleting) return;
+    if (!deleting || !room) return;
     setDeleteError("");
     try {
-      const index = room?.items.findIndex((i) => i.id === deleting.itemId) ?? 0;
-      const next = await changePlan(
-        deleting.id,
-        `plan-items/${deleting.itemId}`,
-        "DELETE",
-        { revision: deleting.revision },
-        () => editor.current?.flush() ?? Promise.resolve(true),
-      );
-      if (editingItem?.id === deleting.itemId) {
+      checkDialog(deleting);
+      if (editor.current && !(await editor.current.flush())) return;
+      const { itemId, revision } = deleting;
+      const index = room.items.findIndex((i) => i.id === itemId);
+      const neighbor = room.items[index + 1] ?? room.items[index - 1];
+      await submitPlanChange({ action: "delete", itemId, revision });
+      if (editingItem?.id === itemId) {
         setEditing(false);
         setEditingItem(null);
+        setPairedEditor(null);
         setEditorPresence("");
       }
-      if (item?.id === deleting.itemId) {
-        setItemId(
-          next.items[Math.max(0, Math.min(index, next.items.length - 1))]?.id ??
-            "",
-        );
-        setPreview(0);
-      }
+      if (item?.id === itemId) browse(neighbor?.id ?? "", 0);
       setDeleting(null);
       setPlanDialog(false);
     } catch (e) {
@@ -1338,8 +1592,28 @@ export function SlidesApp({
   }
   const presentationItems = room?.items;
   const outputThemes = room?.outputThemes;
+  const screen =
+    remote && outputId ? outputs.find((o) => o.id === outputId) : undefined;
+  const screenFrame = useMemo(
+    () =>
+      screen?.kind === "audience"
+        ? audienceFrame(
+            live,
+            screen,
+            screen.themeId ? outputThemes?.[screen.themeId] : undefined,
+          )
+        : live,
+    [live, screen, outputThemes],
+  );
   const presentationResources = useMemo(
     () => [
+      ...(remote && presentationItems?.length
+        ? priorityResources(
+            presentationItems,
+            live.itemId || item?.id,
+            live.slideId,
+          )
+        : []),
       ...outputThemeResources(
         outputs,
         outputThemes,
@@ -1348,7 +1622,15 @@ export function SlidesApp({
       ),
       ...slideResources(presentationItems ?? []),
     ],
-    [presentationItems, outputs, outputThemes, live.outputWatermarks],
+    [
+      presentationItems,
+      outputs,
+      outputThemes,
+      live.outputWatermarks,
+      !!remote,
+      remote ? live.slideId : null,
+      remote ? live.itemId || item?.id : null,
+    ],
   );
   const firstItem = room?.items.find((entry) => entry.slides.length > 0);
   const firstSlide = firstItem?.slides[0];
@@ -1366,17 +1648,27 @@ export function SlidesApp({
   }, [presenting]);
   const preparation = usePresentationMedia(
     presentationResources,
-    hasLiveFrame ? live : firstPresentationFrame,
+    hasLiveFrame ? screenFrame : firstPresentationFrame,
     item?.style,
-    localMode,
+    controlling || localMode,
     manuallyCleared,
     downloadCancelled,
+    remote?.share,
+    remote ? serviceCovers(room?.items ?? []) : undefined,
+    undefined,
+    hosting && !remote,
   );
-  const displayed = useReadyOutput(live, preparation.frameReady, serviceId);
+  const displayed = useReadyOutput(
+    screenFrame,
+    screen?.kind === "confidence" || preparation.frameReady,
+    controlling ? "lan:" + (outputId ?? "controller") : serviceId,
+  );
   const roomLoading =
     !!serviceId && !room && !error && (!localMode || !cacheReady);
   const canOpenOutputs =
-    !!room && room.service.id === serviceId && preparation.frameReady;
+    !!room &&
+    (controlling || room.service.id === serviceId) &&
+    preparation.frameReady;
   const [previewService, setPreviewService] = useState("");
   useEffect(() => {
     if (canOpenOutputs) setPreviewService(serviceId);
@@ -1384,10 +1676,6 @@ export function SlidesApp({
   const showOutputs =
     canOpenOutputs ||
     (room?.service.id === serviceId && previewService === serviceId);
-  useEffect(() => {
-    if (!audioEnabled && audioDevice?.clientId === clientId.current)
-      channel.current?.audioDevice(false);
-  }, [audioEnabled, audioDevice, clientId]);
   const audioDownloads = useSlideDownloads(
     userId,
     audioRoom?.service.id,
@@ -1422,7 +1710,7 @@ export function SlidesApp({
             "Could not download this service. Check your connection and access.",
           ),
         );
-      await offlinePresentations.put(userId, plan, room);
+      await offlinePresentations.put(userId, plan, baseRoom ?? room);
       signal.throwIfAborted();
       if (audioDownloads.context.catalog)
         await offlinePresentations.saveAudio(
@@ -1457,112 +1745,124 @@ export function SlidesApp({
     ? tr("Choose a service")
     : connected
       ? tr("Connected")
-      : localMode && canPresent
+      : canPresent
         ? tr("Presenting on this device")
-        : tr("Reconnecting; live controls paused");
-  function edit() {
+        : tr("Reconnecting - Live controls paused");
+  const activeLink = useRef(remote);
+  activeLink.current = remote;
+  async function edit() {
     if (!item) return;
     setError("");
-    setLocalEditor(localMode);
-    setEditingItem(structuredClone(item));
+    if (remote) {
+      if (!canEditRemote || !remote.share.collaboration || busy) return;
+      const link = remoteEditor(
+        remote.share.collaboration,
+        remote.room.service.id,
+        item.id,
+      );
+      setBusy(true);
+      try {
+        const current = await link.open();
+        if (
+          activeLink.current?.share !== remote.share ||
+          activeLink.current.room.service.id !== link.service
+        )
+          return;
+        setPairedEditor(link);
+        setEditingItem(current);
+      } catch (error) {
+        setError((error as Error).message);
+        return;
+      } finally {
+        setBusy(false);
+      }
+    } else {
+      setPairedEditor(null);
+      setEditingItem(structuredClone(item));
+    }
+    setLocalEditor(!!remote || localMode);
     setEditing(true);
     setEditorPresence("");
   }
   async function take(
     blank?: boolean,
     selection?: { item: DeckItem; slideId: string },
+    fromPeer = false,
   ) {
     if (
       !room ||
       !canPresent ||
-      sending.current ||
-      (blank === undefined && (!selection || editing))
+      (blank === undefined && (!selection || (editing && !fromPeer)))
     )
       return false;
-    if (localMode) {
-      const next = localCue(
-        room,
-        live,
-        blank !== undefined
-          ? { blank, itemId: item?.id }
-          : { itemId: selection!.item.id, slideId: selection!.slideId },
-      );
-      if (!next) return false;
-      publishLocalOutput(
-        next,
-        selection && blank === undefined
-          ? {
-              itemId: selection.item.id,
-              slideId: selection.slideId,
-              armed: null,
-            }
-          : cursor,
-      );
-      setLocalFrame({ serviceId, output: next });
+    if (remote) {
+      if (selection)
+        sendRemote({
+          itemId: selection.item.id,
+          slideId: selection.slideId,
+          take: true,
+        });
+      else sendRemote(blank ? "blank" : "restore");
       return true;
     }
-    const socket = channel.current;
-    if (!socket) return false;
-    sending.current = true;
-    setCuePending(true);
-    setError("");
-    try {
-      const next = await socket.takeLive(
-        blank !== undefined
-          ? { revision: room.live.revision, blank, itemId: item?.id }
-          : {
-              revision: room.live.revision,
-              itemId: selection!.item.id,
-              slideId: selection!.slideId,
-              itemRevision: selection!.item.record.revision,
-              sourceHash: selection!.item.sourceHash,
-            },
-      );
-      setRoom((current) => applyLive(current, next));
-      return true;
-    } catch (e) {
-      setError((e as Error).message);
-      return false;
-    } finally {
-      sending.current = false;
-      setCuePending(false);
-    }
+    const next = localCue(
+      room,
+      live,
+      blank !== undefined
+        ? { blank, itemId: item?.id }
+        : { itemId: selection!.item.id, slideId: selection!.slideId },
+    );
+    if (!next) return false;
+    publishLocalOutput(
+      next,
+      selection && blank === undefined
+        ? {
+            itemId: selection.item.id,
+            slideId: selection.slideId,
+            armed: null,
+          }
+        : cursor,
+    );
+    setLocalFrame({ serviceId, output: next });
+    return true;
   }
   async function runAutomation(reason: AutomationReason) {
-    if (!room || !canPresent || room.service.id !== serviceId) return;
-    if (localMode) {
-      const target = automationTarget(room, live, reason);
-      if (!target) return;
-      const output = localCue(room, live, target);
-      if (!output) return;
-      if ("slideId" in target) {
-        const targetItem = room.items.find(({ id }) => id === target.itemId);
-        if (!targetItem) return;
-        armed.current = null;
-        setDirections([]);
-        setItemId(target.itemId);
-        setPreview(
-          targetItem.slides.findIndex(({ id }) => id === target.slideId),
-        );
-        publishLocalOutput(output, { ...target, armed: null });
-      } else publishLocalOutput(output, cursor);
-      setLocalFrame({ serviceId, output });
-    } else if (reason !== "timer" && !sending.current) {
-      try {
-        const next = await channel.current?.takeLive({
-          revision: room.live.revision,
-          automation: reason,
-        });
-        if (next) setRoom((current) => applyLive(current, next));
-      } catch (e) {
-        if (reason === "exit-loop") setError((e as Error).message);
-      }
+    if (remote && !remote.presenter && reason !== "exit-loop") {
+      setRemote((prev) => continueTimeline(prev, reason, live));
+      return;
     }
+    if (remote?.presenter) {
+      setRemote((prev) =>
+        prev?.frame.live === live ? advanceShared(prev, reason) : prev,
+      );
+      return;
+    }
+    if (remote) {
+      if (reason === "exit-loop") sendRemote("exit-loop");
+      return;
+    }
+    if (!room || !canPresent || room.service.id !== serviceId) return;
+    const target = automationTarget(room, live, reason);
+    if (!target) return;
+    const output = localCue(
+      room,
+      live,
+      target,
+      reason === "timer" ? live.automation?.at : undefined,
+    );
+    if (!output) return;
+    if ("slideId" in target) {
+      publishLocalOutput(output, { ...target, armed: null });
+    } else publishLocalOutput(output, cursor);
+    setLocalFrame({ serviceId, output });
   }
   const runAutomationRef = useRef(runAutomation);
   runAutomationRef.current = runAutomation;
   const localDeadline =
-    localMode && canPresent && room?.service.id === serviceId && !live.blank
+    (remote?.presenter ||
+      (remote?.frame.paused && !remote.share.active) ||
+      (!controlling && canPresent && room?.service.id === serviceId)) &&
+    !live.blank
       ? live.automation?.at
       : undefined;
   useEffect(() => {
@@ -1588,6 +1888,7 @@ export function SlidesApp({
       if (!live.blank && live.automation?.videoStartedAt === startedAt)
         void runAutomation("video");
     },
+    remote?.presenter,
   );
   const dispatchKey = useRef<(key: PresentationKey) => void>(() => {});
   dispatchKey.current = (key) => {
@@ -1611,13 +1912,22 @@ export function SlidesApp({
     if (key === "exit-loop" && !live.blank && live.automation?.loop)
       void runAutomation("exit-loop");
   };
+  const controlPaused = !!(
+    editing ||
+    settings ||
+    themes ||
+    planDialog ||
+    busy ||
+    !item ||
+    !canPresent
+  );
   const keys = useMemo(
     () => loopKeys((key) => dispatchKey.current(key)),
     [serviceId],
   );
   useEffect(() => () => keys.cancel(), [keys]);
   const looping = !live.blank && !!live.automation?.loop;
-  useOutputNavigation(serviceId, controlKey, (key) =>
+  useOutputNavigation(outputServiceId, controlKey, (key) =>
     keys.handle(key, looping),
   );
   function navigate(direction: Direction) {
@@ -1645,12 +1955,12 @@ export function SlidesApp({
       !room ||
       !item ||
       !canPresent ||
-      room.service.id !== serviceId
+      (!remote && room.service.id !== serviceId)
     ) {
       setDirections([]);
       return;
     }
-    if (busy || cuePending || sending.current || remoteCue) return;
+    if (busy) return;
     const direction = directions[0];
     setDirections((current) => current.slice(1));
     const cue = armed.current;
@@ -1668,8 +1978,8 @@ export function SlidesApp({
     );
     if (!next) return;
     const nextItem = room.items.find((i) => i.id === next.itemId)!;
-    setItemId(next.itemId);
-    setPreview(
+    browse(
+      next.itemId,
       Math.max(
         0,
         nextItem.slides.findIndex((slide) => slide.id === next.slideId),
@@ -1693,8 +2003,6 @@ export function SlidesApp({
       );
   }, [
     directions,
-    cuePending,
-    remoteCue,
     editing,
     settings,
     themes,
@@ -1711,6 +2019,7 @@ export function SlidesApp({
   ]);
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
+      if (!location.pathname.startsWith("/slides")) return;
       const element = event.target instanceof HTMLElement ? event.target : null;
       const seek = element?.matches(".charts-playback-bar input[type=range]");
       const typing =
@@ -1724,7 +2033,9 @@ export function SlidesApp({
         settings ||
         themes ||
         planDialog ||
-        !!document.querySelector("dialog[open], [popover]:popover-open");
+        !!document.querySelector(
+          'dialog[open], [popover]:popover-open, .local-devices-screen[data-open="true"]',
+        );
       const command = presentationKey(
         event,
         blocked || !!globalSettingsApp(location.pathname),
@@ -1786,7 +2097,8 @@ export function SlidesApp({
           <AppBrand app="slides" />
 
           <span className="toolbar-service-title">
-            {services.find((s) => s.id === serviceId)?.title}
+            {remote?.room.service.title ??
+              services.find((s) => s.id === serviceId)?.title}
           </span>
           <AccountToolbar
             beforeLeave={leaveDraft}
@@ -1797,37 +2109,159 @@ export function SlidesApp({
                   ref={setAudioToolbarSlot}
                 >
                   {(!audioRoom || !audioToolbarSlot) && (
-                    <SlideAudioToggle disabled />
+                    <SlideAudioToggle disabled remote={!!remote} />
                   )}
                 </span>
-                <DownloadMenu
-                  key={serviceId}
-                  app="slides"
-                  connection={serviceId ? connectionLabel : undefined}
-                  disconnected={localMode}
-                  reconnecting={!!serviceId && !connected && !localMode}
-                  cancelContent={() => setDownloadCancelled(true)}
-                  changeContent={
-                    room && !room.service.isTemplate
-                      ? changeSlideDownload
-                      : undefined
-                  }
-                  available={!!room}
-                  working={
-                    !!room &&
-                    !localMode &&
-                    !manuallyCleared &&
-                    !downloadCancelled &&
-                    preparation.done < preparation.total
-                  }
-                  content={contentProgress}
-                  powerPoint={
-                    room && connected && !busy && !exportProgress
-                      ? () => void exportService()
-                      : undefined
-                  }
-                  {...audioDownloads.menu}
-                />
+                {platform.localSlides && (
+                  <LocalControl
+                    desk={desk}
+                    restart={restart}
+                    outputId={outputId}
+                    savePlan={
+                      !controlPaused &&
+                      canPlan &&
+                      room &&
+                      !room.service.isTemplate &&
+                      !room.service.archivedAt &&
+                      (localMode ? cacheReady && storedRoom : connected)
+                        ? submitPlanChange
+                        : undefined
+                    }
+                    saveEdit={
+                      !editing &&
+                      !busy &&
+                      !themes &&
+                      !planDialog &&
+                      hasAppGrant(currentUser, "slides") &&
+                      !drafts.syncing &&
+                      (localMode
+                        ? cacheReady && savedRoom?.service.id === serviceId
+                        : connected && !drafts.blocked(serviceId))
+                        ? saveSlideChange
+                        : undefined
+                    }
+                    onSession={onSession}
+                    onHosting={onHosting}
+                    bridge={platform.localSlides}
+                    displayName={accountDisplayName(currentUser!)}
+                    userId={userId}
+                    autoJoin={
+                      !selectedServiceId &&
+                      !themes &&
+                      !settings &&
+                      (!offline || platform.host !== "web")
+                    }
+                    key={"lan:" + selectedServiceId}
+                    check={preparation.check}
+                    status={readiness({
+                      ...preparation,
+                      stored: preparation.verified ?? preparation.stored,
+                      done: Math.min(
+                        preparation.checked ?? preparation.done,
+                        preparation.done,
+                      ),
+                    })}
+                    available={!controlPaused}
+                    room={room}
+                    remote={remote}
+                    onRemote={setRemote}
+                    showOutput={showOutput}
+                    canJoin={!editing && !busy && !themes && !planDialog}
+                    retry={
+                      preparation.done === preparation.total &&
+                      preparation.stored < preparation.total
+                        ? preparation.retryMissing
+                        : undefined
+                    }
+                    frame={{
+                      itemId: item?.id ?? "",
+                      preview,
+                      live,
+                      paused: !canPresent || !room,
+                    }}
+                    control={(command) => {
+                      if (!canPresent || !room) return;
+                      if (remote?.presenter) return sendRemote(command);
+                      if (typeof command === "object") {
+                        const target = room.items.find(
+                          (i) => i.id === command.itemId,
+                        );
+                        if (!target) return;
+                        const index =
+                          command.slideId === undefined
+                            ? 0
+                            : target.slides.findIndex(
+                                (s) => s.id === command.slideId,
+                              );
+                        if (index < 0) return;
+                        if (command.take && command.slideId)
+                          void take(
+                            undefined,
+                            {
+                              item: target,
+                              slideId: command.slideId,
+                            },
+                            true,
+                          );
+                        return;
+                      }
+                      if (command === "blank") {
+                        void take(true);
+                        return;
+                      }
+                      if (command === "exit-loop") {
+                        if (!live.blank && live.automation?.loop)
+                          void runAutomation("exit-loop");
+                        return;
+                      }
+                      if (command === "restore") {
+                        if (live.blank && live.itemId) void take(false);
+                        return;
+                      }
+                      dispatchKey.current(command === "next" ? 1 : -1);
+                    }}
+                  />
+                )}
+                {controlling ? (
+                  <button
+                    className="secondary toolbar-icon-button"
+                    title={tr("Export service to PowerPoint")}
+                    aria-label={tr("Export service to PowerPoint")}
+                    disabled={busy || !!exportProgress || !room}
+                    onClick={() => void exportService()}
+                  >
+                    <AppIcon name="download" />
+                  </button>
+                ) : (
+                  <DownloadMenu
+                    key={serviceId}
+                    app="slides"
+                    connection={serviceId ? connectionLabel : undefined}
+                    disconnected={localMode}
+                    reconnecting={!!serviceId && !connected && !localMode}
+                    cancelContent={() => setDownloadCancelled(true)}
+                    changeContent={
+                      room && !room.service.isTemplate
+                        ? changeSlideDownload
+                        : undefined
+                    }
+                    available={!!room}
+                    working={
+                      !!room &&
+                      !localMode &&
+                      !manuallyCleared &&
+                      !downloadCancelled &&
+                      preparation.done < preparation.total
+                    }
+                    content={contentProgress}
+                    powerPoint={
+                      room && connected && !busy && !exportProgress
+                        ? () => void exportService()
+                        : undefined
+                    }
+                    {...audioDownloads.menu}
+                  />
+                )}
               </>
             }
           >
@@ -1838,7 +2272,13 @@ export function SlidesApp({
               title={tr("Slide themes")}
               ref={themesTrigger}
               disabled={
-                themes || busy || (localMode ? !themeCatalog : !connected)
+                themes ||
+                busy ||
+                (remote
+                  ? !canEditRemote || !themeCatalog
+                  : localMode
+                    ? !themeCatalog
+                    : !connected)
               }
               onClick={() => void openThemes()}
             >
@@ -1897,7 +2337,15 @@ export function SlidesApp({
               value={adding.value}
               busy={busy}
               save={savePlanItem}
-              reload={() => reloadPlan(adding.id)}
+              reload={async () => {
+                checkDialog(adding);
+                if (adding.planner || localMode) {
+                  if (room?.service.id !== adding.id)
+                    throw new Error(tr("Service item list changed."));
+                  return room.service.revision;
+                }
+                return reloadPlan(adding.id);
+              }}
               close={() => {
                 if (!busy) {
                   setAdding(null);
@@ -1965,11 +2413,15 @@ export function SlidesApp({
             )}
           </p>
         )}
-        {localMode && cacheReady && !serviceId && !savedServices.length && (
-          <p role="status">
-            {tr("No presentations are available offline yet.")}
-          </p>
-        )}
+        {!controlling &&
+          localMode &&
+          cacheReady &&
+          !serviceId &&
+          !savedServices.length && (
+            <p role="status">
+              {tr("No presentations are available offline yet.")}
+            </p>
+          )}
         <div
           className="slides-layout shared-slides-layout"
           inert={settings}
@@ -1977,7 +2429,7 @@ export function SlidesApp({
         >
           <Sidebar beforeNavigate={leaveDraft}>
             <SidebarLevels
-              showItems={sidebarItems}
+              showItems={controlling || sidebarItems}
               services={
                 !(localMode ? cacheReady : catalogReady) && !error ? (
                   <div className="slides-order">
@@ -1995,35 +2447,44 @@ export function SlidesApp({
               items={
                 <ServiceOrder
                   sidebarToggle={
-                    <SidebarBack onClick={() => setSidebarItems(false)} />
+                    controlling ? null : (
+                      <SidebarBack onClick={() => setSidebarItems(false)} />
+                    )
                   }
                   key={serviceId}
                   room={room}
+                  art={remote ? preparation.assets.ready : undefined}
+                  readOnly={controlling && !remotePlanner}
                   loading={roomLoading}
                   placeholder={<SlidePlaceholders />}
                   selected={item?.id}
                   canReorder={
                     !!room &&
-                    canPlan &&
+                    (canPlan || !!remotePlanner) &&
                     !busy &&
                     !editing &&
                     !room.service.archivedAt &&
-                    (connected || localMode)
+                    (remote ? canPresent : connected || localMode)
                   }
                   canAdd={
-                    canPlan &&
+                    (canPlan || !!remotePlanner) &&
                     !!room &&
                     !busy &&
                     !room.service.archivedAt &&
-                    (localMode
-                      ? cacheReady && storedRoom
-                      : connected && !draftMode)
+                    (remote
+                      ? canPresent
+                      : localMode
+                        ? cacheReady && storedRoom
+                        : connected && !draftMode)
                   }
                   canEdit={
-                    canPlan &&
+                    (canPlan || !!remotePlanner) &&
                     !!room &&
-                    connected &&
-                    !draftMode &&
+                    (remote
+                      ? canPresent
+                      : localMode
+                        ? cacheReady && storedRoom
+                        : connected && !draftMode) &&
                     !busy &&
                     !room.service.archivedAt
                   }
@@ -2031,8 +2492,7 @@ export function SlidesApp({
                     if (!(await leaveDraft())) return;
                     armed.current = null;
                     setDirections([]);
-                    setItemId(id);
-                    setPreview(0);
+                    browse(id, 0);
                     sidebar?.closeSmall();
                   }}
                   add={() => void openAdd()}
@@ -2040,58 +2500,15 @@ export function SlidesApp({
                   duplicate={(id) => void duplicateItem(id)}
                   remove={openDelete}
                   reorder={(itemIds, revision) => {
-                    if (!room) return;
-                    const service = room.service.id;
-                    if (localMode) {
-                      setBusy(true);
-                      void saveOrder(userId, service, revision, itemIds)
-                        .then((p) => {
-                          setSavedRoom((current) =>
-                            current?.service.id === service
-                              ? {
-                                  ...current,
-                                  service: {
-                                    ...current.service,
-                                    revision: p.revision,
-                                  },
-                                  items: projectItems(current.items, p),
-                                }
-                              : current,
-                          );
-                        })
-                        .catch((e) => setError(e.message))
-                        .finally(() => setBusy(false));
-                      return;
-                    }
-                    setRoom((current) =>
-                      current?.service.id === service
-                        ? {
-                            ...current,
-                            items: itemIds
-                              .map((id) =>
-                                current.items.find((item) => item.id === id)!,
-                              )
-                              .filter(Boolean),
-                          }
-                        : current,
+                    void submitPlanChange({ itemIds, revision }).catch((e) =>
+                      setError(e.message),
                     );
-                    void changePlan(room.service.id, "plan-order", "PUT", {
-                      revision,
-                      itemIds,
-                    }).catch(async (e) => {
-                      setError(e.message);
-                      try {
-                        await reloadPlan(service);
-                      } catch {
-                        /* Keep the connection error visible. */
-                      }
-                    });
                   }}
                 />
               }
             />
           </Sidebar>
-          {serviceId && (
+          {(controlling || serviceId || pairedEditor) && (
             <>
               <div className="slides-center">
                 <section className="slides-work">
@@ -2100,7 +2517,14 @@ export function SlidesApp({
                       value={draftMode ? preparation.assets : null}
                     >
                       <SlideEditor
-                        key={editingItem.id}
+                        key={editingItem.id + (pairedEditor?.session ?? "")}
+                        reload={
+                          pairedEditor
+                            ? () => {
+                                void edit();
+                              }
+                            : undefined
+                        }
                         ref={editor}
                         item={
                           draftMode
@@ -2115,7 +2539,7 @@ export function SlidesApp({
                         }
                         connected={connected || draftMode}
                         cachedMedia={
-                          draftMode
+                          draftMode && (!pairedEditor || offline)
                             ? slideResources(
                                 (savedRoom?.service.id === serviceId
                                   ? savedRoom
@@ -2133,7 +2557,13 @@ export function SlidesApp({
                             revision,
                           })
                         }
-                        mediaToken={draftMode ? "" : (token ?? "")}
+                        mediaToken={
+                          pairedEditor
+                            ? (session?.token ?? "")
+                            : draftMode
+                              ? ""
+                              : (token ?? "")
+                        }
                         sidebar={formatSidebar}
                         presence={setEditorPresence}
                         done={() => {
@@ -2153,6 +2583,7 @@ export function SlidesApp({
                         discard={() => {
                           setEditing(false);
                           setEditingItem(null);
+                          setPairedEditor(null);
                           setEditorPresence("");
                         }}
                         previewAudioRemoval={setAudioRemovalItemId}
@@ -2196,31 +2627,35 @@ export function SlidesApp({
                     <>
                       <div className="editor-toolbar">
                         <h2>{item?.title ?? tr("Slides")}</h2>
-                        <button
-                          disabled={
-                            !item ||
-                            drafts.syncing ||
-                            (!localMode && drafts.blocked(serviceId)) ||
-                            (localMode
-                              ? !cacheReady ||
-                                savedRoom?.service.id !== serviceId ||
-                                room?.service.isTemplate
-                              : !connected) ||
-                            busy ||
-                            !!room?.service.archivedAt
-                          }
-                          className="secondary slide-edit-button"
-                          onClick={edit}
-                        >
-                          <svg
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
-                            focusable="false"
+                        {(!controlling || canEditRemote) && (
+                          <button
+                            disabled={
+                              controlling
+                                ? !item || !canPresent || busy
+                                : !item ||
+                                  drafts.syncing ||
+                                  (!localMode && drafts.blocked(serviceId)) ||
+                                  (localMode
+                                    ? !cacheReady ||
+                                      savedRoom?.service.id !== serviceId ||
+                                      room?.service.isTemplate
+                                    : !connected) ||
+                                  busy ||
+                                  !!room?.service.archivedAt
+                            }
+                            className="secondary slide-edit-button"
+                            onClick={edit}
                           >
-                            <path d="m16 3 5 5L8 21H3v-5ZM14 5l5 5" />
-                          </svg>
-                          {tr("Edit")}
-                        </button>
+                            <svg
+                              viewBox="0 0 24 24"
+                              aria-hidden="true"
+                              focusable="false"
+                            >
+                              <path d="m16 3 5 5L8 21H3v-5ZM14 5l5 5" />
+                            </svg>
+                            {tr("Edit")}
+                          </button>
+                        )}
                       </div>
                       {item?.warnings.map((w) => (
                         <p className="slide-warning" key={w}>
@@ -2271,14 +2706,14 @@ export function SlidesApp({
                                   onClick={() => {
                                     armed.current = null;
                                     setDirections([]);
-                                    setPreview(n);
+                                    if (item) browse(item.id, n);
                                   }}
                                   onDoubleClick={() => {
                                     if (editing || busy || !canPresent || !item)
                                       return;
                                     armed.current = null;
                                     setDirections([]);
-                                    setPreview(n);
+                                    browse(item.id, n);
                                     void take(undefined, {
                                       item,
                                       slideId: slide.id,
@@ -2360,24 +2795,21 @@ export function SlidesApp({
                   )}
                 </section>
                 {audioRoom && (
-                  <SlideAudioContext.Provider value={audioDownloads.context}>
-                    <SlideAudioDock
-                      key={serviceId}
-                      items={audioRoom.items}
-                      audioRemovalItemId={audioRemovalItemId}
-                      selected={item}
-                      live={live}
-                      connected={connected}
-                      device={
-                        audioDevice?.serviceId === serviceId
-                          ? audioDevice
-                          : null
-                      }
-                      clientId={clientId.current}
-                      toolbarSlot={audioToolbarSlot}
-                      claim={(active) => channel.current?.audioDevice(active)}
-                    />
-                  </SlideAudioContext.Provider>
+                  <DeskContext.Provider value={hosting ? desk : null}>
+                    <SlideAudioContext.Provider value={audioDownloads.context}>
+                      <SlideAudioDock
+                        key={serviceId}
+                        items={audioRoom.items}
+                        audioRemovalItemId={audioRemovalItemId}
+                        selected={item}
+                        live={live}
+                        toolbarSlot={audioToolbarSlot}
+                      />
+                    </SlideAudioContext.Provider>
+                  </DeskContext.Provider>
+                )}
+                {remote && canEditRemote && remote.share.collaboration && (
+                  <RemoteAudio channel={remote.share.collaboration} />
                 )}
               </div>
               <aside
@@ -2388,85 +2820,105 @@ export function SlidesApp({
                     : tr("Live output controls")
                 }
               >
-                {editing ? (
-                  <div ref={setFormatSidebar} />
-                ) : (
-                  <>
+                {editing && <div ref={setFormatSidebar} />}
+                <>
+                  {!outputId && (
                     <OutputPreviews
                       outputs={outputs}
                       themes={outputThemes}
                       output={displayed}
                       assets={preparation.assets}
-                      serviceId={serviceId}
+                      serviceId={outputServiceId}
+                      shared={!!remote}
                       controlKey={controlKey}
                       ready={showOutputs}
                       videoEnded={previewVideoEnded}
                     />
-                    <button
-                      disabled={
-                        busy || !canPresent || (live.blank && !live.itemId)
-                      }
-                      className="secondary"
-                      onClick={() => void take(!live.blank)}
-                    >
-                      {live.blank
-                        ? tr("Restore previous slide")
-                        : tr("Black screen")}
-                    </button>
-                    <div
-                      className="slide-navigation"
-                      aria-label={tr("Slide navigation")}
-                    >
+                  )}
+                  {!editing && (
+                    <>
                       <button
-                        aria-label={tr("Previous slide")}
-                        title={tr("Previous slide")}
-                        disabled={!item || busy || !canPresent}
-                        onClick={() => navigate(-1)}
+                        disabled={
+                          busy || !canPresent || (live.blank && !live.itemId)
+                        }
+                        className="secondary"
+                        onClick={() => void take(!live.blank)}
                       >
-                        <svg
-                          viewBox="0 0 24 24"
-                          aria-hidden="true"
-                          focusable="false"
-                        >
-                          <path d="M19 12H5m7-7-7 7 7 7" />
-                        </svg>
+                        {live.blank
+                          ? tr("Restore previous slide")
+                          : tr("Black screen")}
                       </button>
-                      <button
-                        aria-label={tr("Next slide")}
-                        title={tr("Next slide")}
-                        disabled={!item || busy || !canPresent}
-                        onClick={() => navigate(1)}
+                      <div
+                        className="slide-navigation"
+                        aria-label={tr("Slide navigation")}
                       >
-                        <svg
-                          viewBox="0 0 24 24"
-                          aria-hidden="true"
-                          focusable="false"
+                        <button
+                          aria-label={tr("Previous slide")}
+                          title={tr("Previous slide")}
+                          disabled={!item || busy || !canPresent}
+                          onClick={() => navigate(-1)}
                         >
-                          <path d="M5 12h14m-7-7 7 7-7 7" />
-                        </svg>
-                      </button>
-                    </div>
-                    {live.automation && (
-                      <LiveTiming
-                        frame={live}
-                        exit={() => void runAutomation("exit-loop")}
-                      />
-                    )}
-                    <WallClock />
-                  </>
-                )}
+                          <svg
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                            focusable="false"
+                          >
+                            <path d="M19 12H5m7-7-7 7 7 7" />
+                          </svg>
+                        </button>
+                        <button
+                          aria-label={tr("Next slide")}
+                          title={tr("Next slide")}
+                          disabled={!item || busy || !canPresent}
+                          onClick={() => navigate(1)}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                            focusable="false"
+                          >
+                            <path d="M5 12h14m-7-7 7 7-7 7" />
+                          </svg>
+                        </button>
+                      </div>
+                      {live.automation && (
+                        <LiveTiming
+                          frame={live}
+                          exit={() => void runAutomation("exit-loop")}
+                        />
+                      )}
+                      <WallClock />
+                    </>
+                  )}
+                </>
               </aside>
             </>
           )}
         </div>
       </div>
+      {outputId && (
+        <RemoteOutput
+          config={screen}
+          frame={displayed}
+          assets={preparation.assets}
+          videoEnded={() => {
+            if (
+              displayed.slideId === live.slideId &&
+              displayed.itemId === live.itemId &&
+              displayed.timing?.id === live.timing?.id
+            )
+              void runAutomation("video");
+          }}
+          exit={() => showOutput()}
+        />
+      )}
       <SlideThemes
         ref={themeEditor}
         open={themes}
         catalog={themeCatalog}
         update={updateThemes}
-        token={token ?? ""}
-        connected={connected || offline}
+        token={session?.token ?? ""}
+        connected={remote ? canEditRemote : connected || offline}
         returnTo={themeReturn}
         back={() => history.back()}
       />
@@ -2482,11 +2934,43 @@ export function SlidesApp({
             }
             display={display}
             outputEditor={outputEditor}
-            canEditOutputs={canPlan && !localMode}
-            offline={localMode}
+            canEditOutputs={
+              hasAppGrant(currentUser, "plans") &&
+              !(remote ? offline : localMode)
+            }
+            offline={remote ? offline : localMode}
           />,
           settingsSlot.target,
         )}
     </div>
   );
+}
+
+// Insert the live and next two slides first. The media hook deduplicates
+// these entries against the complete service and all output themes.
+function priorityResources(
+  items: DeckItem[],
+  itemId?: string | null,
+  slideId?: string | null,
+) {
+  let index = Math.max(
+    0,
+    items.findIndex((i) => i.id === itemId),
+  );
+  let remaining = 3;
+  const upcoming: DeckItem[] = [];
+  for (; index < items.length && remaining > 0; index++) {
+    const item = items[index];
+    const start =
+      item.id === itemId
+        ? Math.max(
+            0,
+            item.slides.findIndex((s) => s.id === slideId),
+          )
+        : 0;
+    const slides = item.slides.slice(start, start + remaining);
+    if (slides.length) upcoming.push({ ...item, slides });
+    remaining -= slides.length;
+  }
+  return slideResources(upcoming);
 }

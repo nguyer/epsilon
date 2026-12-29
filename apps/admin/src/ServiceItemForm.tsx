@@ -101,6 +101,42 @@ export function ItemForm({
     keyChoice?.arrangementId === arrangement?.id
       ? keyChoice?.key
       : arrangement?.musicalKey;
+  const original = useRef(value);
+  const [overlap, setOverlap] = useState(false);
+  function takeIncoming() {
+    if (!value) return;
+    setSongId(value.songId ?? "");
+    setArrangementId(value.arrangementId ?? "");
+    setKeyChoice(
+      value.arrangementId && value.scheduledKey
+        ? { arrangementId: value.arrangementId, key: value.scheduledKey }
+        : null,
+    );
+    setOverlap(false);
+  }
+  useEffect(() => {
+    const prev = original.current;
+    original.current = value;
+    if (
+      !prev ||
+      !value ||
+      prev.id !== value.id ||
+      !value.arrangementId ||
+      (prev.arrangementId === value.arrangementId &&
+        prev.scheduledKey === value.scheduledKey)
+    )
+      return;
+    if (
+      arrangementId === prev.arrangementId &&
+      (!key || key === (prev.scheduledKey ?? prev.musicalKey))
+    )
+      takeIncoming();
+    else
+      setOverlap(
+        arrangementId !== value.arrangementId ||
+          key !== (value.scheduledKey ?? value.musicalKey),
+      );
+  }, [value?.id, value?.arrangementId, value?.scheduledKey]);
   const badgesByKey = new Map<MusicalKey, Set<"pdf" | "track">>();
   if (arrangement) {
     for (const resource of arrangement.resources ?? []) {
@@ -121,7 +157,8 @@ export function ItemForm({
       aria-label={value ? tr("Edit service item") : tr("Add service item")}
       onSubmit={(e) => {
         e.preventDefault();
-        if (busy || loading || error || (isAssignedSong && !key)) return;
+        if (overlap || busy || loading || error || (isAssignedSong && !key))
+          return;
         void (async () => {
           const ok = await save({
             kind,
@@ -143,6 +180,25 @@ export function ItemForm({
         })();
       }}
     >
+      {overlap && (
+        <div role="alert" className="session-draft">
+          <strong>
+            {tr("Another editor changed this arrangement or key.")}
+          </strong>
+          <span>
+            {value?.arrangementName} ·{" "}
+            {value?.scheduledKey ?? value?.musicalKey}
+          </span>
+          <div className="modal-actions">
+            <button className="secondary" type="button" onClick={takeIncoming}>
+              {tr("Use incoming")}
+            </button>
+            <button type="button" onClick={() => setOverlap(false)}>
+              {tr("Keep my draft")}
+            </button>
+          </div>
+        </div>
+      )}
       <fieldset disabled={busy}>
         <div className="grid">
           <label>

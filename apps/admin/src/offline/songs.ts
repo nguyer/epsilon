@@ -1,3 +1,4 @@
+import { mergeChart } from "./merge-chart";
 import { incremental } from "./delta";
 import { createBrowserId } from "../browser-id";
 import {
@@ -508,19 +509,29 @@ function reconcile(d: Draft, server: Song, answers?: Decision[]) {
     const part = server.arrangements.find((a) => a.id === e.id);
     if (!part) throw new ApiError(tr("Arrangement not found"), 404);
     const base = arrangementInput.parse(part);
+    // A successful line merge resolves just the chart. Keep the original
+    // snapshots for every other field and for the server revision check.
+    const chart = mergeChart(e.base.chart, base.chart, e.value.chart);
+    const merged = chart !== undefined && chart.length <= 100000;
     next = {
       kind: "arrangement",
       id: e.id,
       base,
-      value: m.fields("", e.base, e.value, base, {
-        name: tr("Name"),
-        musicalKey: tr("Key"),
-        durationSeconds: tr("Duration"),
-        chart: tr("ChordPro"),
-        timeSignature: tr("Time signature"),
-        bpm: tr("BPM"),
-        stemGainDbByKey: tr("Playback level adjustment (dB)"),
-      }),
+      value: m.fields(
+        "",
+        merged ? { ...e.base, chart: base.chart } : e.base,
+        merged ? { ...e.value, chart } : e.value,
+        base,
+        {
+          name: tr("Name"),
+          musicalKey: tr("Key"),
+          durationSeconds: tr("Duration"),
+          chart: tr("ChordPro"),
+          timeSignature: tr("Time signature"),
+          bpm: tr("BPM"),
+          stemGainDbByKey: tr("Playback level adjustment (dB)"),
+        },
+      ),
     };
   }
   return { next, differences: m.differences };

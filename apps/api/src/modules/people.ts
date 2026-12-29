@@ -1,3 +1,4 @@
+import { collaborationSigner, deviceCredential } from "./collaboration.js";
 import { booleanSetting } from "../runtime-config.js";
 import {
   canSeeService,
@@ -211,6 +212,20 @@ export async function people(
         !booleanSetting("DISABLE_PUBLIC_REGISTRATION") &&
         !(await db.select({ id: users.id }).from(users).limit(1)).length,
     };
+  });
+  app.post("/api/auth/collaboration", async (req, reply) => {
+    const user = await auth.operator(req);
+    const { device } = z
+      .object({
+        device: z
+          .string()
+          .length(88)
+          .regex(/^[A-Za-z0-9+/]{87}=$/),
+      })
+      .strict()
+      .parse(req.body);
+    reply.header("Cache-Control", "no-store");
+    return deviceCredential(await collaborationSigner(db), device, user);
   });
   app.get("/api/auth/me", async (req, reply) => {
     const u = await auth.operator(req, true);

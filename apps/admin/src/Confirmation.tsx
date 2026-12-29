@@ -26,10 +26,17 @@ export function ConfirmationProvider({ children }: { children: ReactNode }) {
 
   function ask(message: string) {
     if (resolve.current) return Promise.resolve(false);
+    // An active presentation can remain mounted in an inert background workspace.
+    const active = document.activeElement?.closest(
+      ".slides-app, .platform-app, .epsilon-shell",
+    );
     const host =
-      document.activeElement?.closest(".slides-app, .platform-app") ??
-      document.querySelector(".slides-app[data-appearance]") ??
-      document.querySelector(".platform-app[data-appearance]") ??
+      (active && !active.closest("[inert]") ? active : null) ??
+      Array.from(
+        document.querySelectorAll(
+          ".slides-app[data-appearance], .platform-app[data-appearance], .epsilon-shell",
+        ),
+      ).find((node) => !node.closest("[inert]")) ??
       document.body;
     return new Promise<boolean>((answer) => {
       resolve.current = answer;

@@ -14,6 +14,7 @@ let running = false;
 const delivered = new Set();
 const missing = new Set();
 let cacheOnly = false;
+let verifying = false;
 let lastPrune = 0;
 
 async function pump() {
@@ -32,6 +33,7 @@ async function pump() {
         timeout = setTimeout(() => controller.abort(), 60_000);
       }
       refreshTimeout();
+      let damaged = false;
       async function readCached() {
         const entry = await cachedAssetRecord(url, 60_000).catch(
           () => undefined,
@@ -40,8 +42,11 @@ async function pump() {
         if (!entry?.blob.size) return;
         if (asset.verify && !entry.pending) {
           try {
-            const sum = await blobChecksum(entry.blob);
-            if (entry.checksum !== undefined && sum !== entry.checksum) return;
+            const sum = await blobChecksum(entry.blob, controller.signal);
+            if (entry.checksum !== undefined && sum !== entry.checksum) {
+              damaged = true;
+              return;
+            }
           } catch {
             return;
           }
@@ -146,10 +151,15 @@ async function pump() {
                 : await download();
           }
         }
+        if (verifying && !asset.verify) continue;
         if (queue.some((entry) => entry.url === url)) {
           delivered.add(url);
           missing.delete(url);
-          self.postMessage({ url, ...result });
+          self.postMessage({
+            url,
+            ...result,
+            ...(asset.verify && { checked: true, damaged }),
+          });
         }
       } catch {
         if (
@@ -169,9 +179,13 @@ async function pump() {
           queue = [...queue.filter((entry) => entry.url !== url), pending];
           continue;
         }
+        if (verifying && !asset.verify) continue;
         delivered.add(url);
         missing.add(url);
-        self.postMessage({ url });
+        self.postMessage({
+          url,
+          ...(asset.verify && { checked: true, damaged }),
+        });
       } finally {
         clearTimeout(timeout);
         active = undefined;
@@ -193,6 +207,9 @@ self.onmessage = ({ data }) => {
   cacheOnly = data.some((asset) => asset.cacheOnly);
   if (wasOffline && !cacheOnly)
     for (const url of missing) delivered.delete(url);
+  const verify = data.some((asset) => asset.verify);
+  if (verify && !verifying) delivered.clear();
+  verifying = verify;
   queue = data;
   const urls = new Set(queue.map(({ url }) => url));
   for (const url of delivered)

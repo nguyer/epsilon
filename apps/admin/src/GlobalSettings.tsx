@@ -1,3 +1,4 @@
+import { DeviceNameSettings } from "./DeviceName";
 import { ServerStorage } from "./ServerStorage";
 import { t as tr } from "./i18n";
 import { AudioSettings } from "./AudioSettings";
@@ -57,7 +58,12 @@ export function GlobalSettings({
         if (page === "pedals") return charts;
         if (page === "outputs") return slides;
         if (page === "audio") return charts || slides;
-        return !offline || page === "display" || page === "storage";
+        return (
+          !offline ||
+          page === "display" ||
+          page === "storage" ||
+          (slides && page === "preferences")
+        );
       })
     : undefined;
   const selected =
@@ -170,6 +176,9 @@ export function GlobalSettings({
                   <StorageSettings />
                 </Suspense>
               ) : null,
+              ...(offline && slides
+                ? { preferences: <DeviceNameSettings /> }
+                : {}),
               ...(!offline
                 ? {
                     profile: <AccountProfile />,
@@ -177,6 +186,7 @@ export function GlobalSettings({
                     password: <AccountPassword />,
                     preferences: (
                       <>
+                        {slides && <DeviceNameSettings />}
                         <LanguageSettings system={false} />
                         <PushNotificationSettings />
                         {user?.userType === "User" && (

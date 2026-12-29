@@ -1,3 +1,5 @@
+import { coverUrl } from "../offline/album-art";
+import type { ReadyAsset } from "./preparation";
 import { AlbumArtwork } from "../AlbumArtwork";
 import { t as tr } from "../i18n";
 import type { ReactNode } from "react";
@@ -24,6 +26,7 @@ import { SidebarRow } from "./SidebarRow";
 import { SlidesIcon } from "./SlidesIcon";
 function OrderRow({
   item,
+  art,
   selected,
   movable,
   disabled,
@@ -34,6 +37,7 @@ function OrderRow({
   remove,
 }: {
   item: DeckItem;
+  art?: ReadonlyMap<string, ReadyAsset>;
   selected: boolean;
   movable: boolean;
   disabled: boolean;
@@ -43,6 +47,11 @@ function OrderRow({
   duplicate: () => void;
   remove: () => void;
 }) {
+  const cover =
+    item.arrangementId && item.albumArtVersion
+      ? { arrangementId: item.arrangementId, version: item.albumArtVersion }
+      : undefined;
+  const src = cover && art?.get(coverUrl(cover))?.localSource;
   const {
     listeners,
     setNodeRef,
@@ -73,16 +82,10 @@ function OrderRow({
             )}
             title={tr(item.kind.charAt(0).toUpperCase() + item.kind.slice(1))}
           >
-            {item.kind === "song" &&
-            item.arrangementId &&
-            item.albumArtVersion ? (
+            {item.kind === "song" && cover ? (
               <AlbumArtwork
-                covers={[
-                  {
-                    arrangementId: item.arrangementId,
-                    version: item.albumArtVersion,
-                  },
-                ]}
+                covers={[cover]}
+                sharedSource={art ? (src ?? null) : undefined}
                 fallback={<SlidesIcon name="song" />}
               />
             ) : (
@@ -123,8 +126,10 @@ function OrderRow({
 }
 export function ServiceOrder({
   room,
+  art,
   selected,
   canEdit,
+  readOnly = false,
   canAdd = canEdit,
   canReorder = canEdit,
   choose,
@@ -138,8 +143,10 @@ export function ServiceOrder({
   placeholder,
 }: {
   room: Room | null;
+  art?: ReadonlyMap<string, ReadyAsset>;
   selected: string | undefined;
   canEdit: boolean;
+  readOnly?: boolean;
   canAdd?: boolean;
   canReorder?: boolean;
   sidebarToggle: ReactNode;
@@ -200,6 +207,7 @@ export function ServiceOrder({
             <OrderRow
               key={item.id}
               item={item}
+              art={art}
               selected={selected === item.id}
               movable={canReorder}
               disabled={!canEdit}
@@ -214,7 +222,7 @@ export function ServiceOrder({
       </DndContext>
       {loading && placeholder}
       {!room && !loading && <p>{tr("Select a service to view its slides.")}</p>}
-      {room && (
+      {room && !readOnly && (
         <button
           className="secondary order-add-item"
           disabled={!canAdd || room.items.length >= 200}

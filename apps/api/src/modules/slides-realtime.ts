@@ -1,3 +1,4 @@
+import { SlidesDiscovery } from "./slides-discovery.js";
 import { watchSessionExpiry } from "../session-expiry.js";
 import {
   audienceOutput,
@@ -10,11 +11,18 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Room, RecordState, OutputState } from "@church/slides-model";
 import type { ServicePlan } from "@church/planning-model";
-type User = { id: string; name: string; expiresAt: Date; userType?: string };
+type User = {
+  firstName?: string | null;
+  lastName?: string | null;
+  id: string;
+  name: string;
+  expiresAt: Date;
+  userType?: string;
+};
 type Peer = Room["peers"][number];
 type Client = {
   socket: WebSocket;
-  role: "controller" | "audience" | "confidence" | null;
+  role: "discovery" | "controller" | "audience" | "confidence" | null;
   serviceId: string | null;
   user?: User;
   tokenHash?: string;
@@ -70,6 +78,14 @@ const subscribe = z.discriminatedUnion("role", [
   z
     .object({
       type: z.literal("subscribe"),
+      role: z.literal("discovery"),
+      token: z.string().min(1).max(128),
+      serviceId: z.null(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("subscribe"),
       role: z.literal("controller"),
       serviceId: z.string().uuid().nullable(),
       token: z.string().min(1).max(128),
@@ -100,7 +116,7 @@ const presence = z
 export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
   const wss = new WebSocketServer({
     noServer: true,
-    maxPayload: 16384,
+    maxPayload: 65536,
     perMessageDeflate: false,
   });
   const clients = new Map<WebSocket, Client>();
@@ -133,6 +149,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
     }
     client.socket.send(JSON.stringify(event));
   };
+  const discovery = new SlidesDiscovery<Client>(send);
   function peers(serviceId: string) {
     return [...clients.values()]
       .filter(
@@ -283,7 +300,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
           const message = JSON.parse(raw.toString());
           if (!client.role) {
             const data = subscribe.parse(message);
-            if (data.role === "controller") {
+            if (data.role === "controller" || data.role === "discovery") {
               const user = await deps.authenticate(data.token);
               if (
                 data.serviceId &&
@@ -297,20 +314,22 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
               client.tokenHash = createHash("sha256")
                 .update(data.token)
                 .digest("hex");
-              for (const other of clients.values())
-                if (
-                  other !== client &&
-                  other.user?.id === user.id &&
-                  other.peer?.clientId === data.clientId
-                )
-                  other.socket.terminate();
-              client.peer = {
-                clientId: data.clientId,
-                name: user.name,
-                target: "Choosing service",
-                draft: "",
-                seen: Date.now(),
-              };
+              if (data.role === "controller") {
+                for (const other of clients.values())
+                  if (
+                    other !== client &&
+                    other.user?.id === user.id &&
+                    other.peer?.clientId === data.clientId
+                  )
+                    other.socket.terminate();
+                client.peer = {
+                  clientId: data.clientId,
+                  name: user.name,
+                  target: "Choosing service",
+                  draft: "",
+                  seen: Date.now(),
+                };
+              }
               client.expiry = watchSessionExpiry(
                 user.expiresAt,
                 async () => {
@@ -325,8 +344,21 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
             client.role = data.role;
             client.serviceId = data.serviceId;
             clearTimeout(client.deadline);
+            if (client.role === "discovery") return;
             await refresh(client);
             broadcastPresence(client.serviceId);
+            return;
+          }
+          if (client.role === "discovery") {
+            const user = client.user;
+            discovery.handle(
+              client,
+              message,
+              [user?.firstName, user?.lastName]
+                .filter(Boolean)
+                .join(" ")
+                .trim() || user?.name,
+            );
             return;
           }
           if (client.role !== "controller" || !client.peer)
@@ -435,6 +467,7 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
     socket.on("close", () => {
       clearTimeout(client.deadline);
       client.expiry?.();
+      if (client.role === "discovery") discovery.close(client);
       clients.delete(socket);
       broadcastPresence(client.serviceId);
     });

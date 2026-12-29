@@ -896,6 +896,8 @@ type OutputWatermark = {
   watermarkTransition?: BackgroundTransition;
 };
 export type OutputState = OutputWatermark & {
+  // Keep the cue identity stable when the receiving device adjusts its clock.
+  timing?: { id: number; at: number; backgrounds: Record<string, number> };
   outputThemeOverrides?: Record<string, ThemeAppearance>;
   outputWatermarks?: Record<string, OutputWatermark>;
   countdownAt?: number | null;
@@ -948,6 +950,7 @@ export function blackoutOutput(
   return {
     ...frame,
     blank: cue.blank,
+    timing: cue.blank ? cueTiming(Date.now()) : frame.timing,
     automation: cue.blank ? undefined : frame.automation,
     blackoutTransition: {
       contentTransition,
@@ -1218,6 +1221,9 @@ function advanceWatermark(
   };
 }
 
+function cueTiming(now: number): NonNullable<OutputState["timing"]> {
+  return { id: now, at: now, backgrounds: {} };
+}
 export function outputForSlide(
   room: Room,
   item: DeckItem,
@@ -1269,6 +1275,7 @@ export function outputForSlide(
     item.id,
     slide.id,
     previous,
+    new Date(now).toISOString(),
   );
   if (
     range &&
@@ -1336,7 +1343,26 @@ export function outputForSlide(
           }),
         )
       : undefined;
+  const cue = cueTiming(now);
+  if (slide.media?.kind !== "video") {
+    // A continuous background keeps its phase across lyric changes, even
+    // when only a secondary live output uses that video.
+    const retain = (media?: SlideStyle["backgroundMedia"]) => {
+      if (media?.kind === "video")
+        cue.backgrounds[media.id] =
+          previous.timing?.backgrounds[media.id] ?? now;
+    };
+    retain(item.style.backgroundMedia);
+    for (const output of room.outputs ?? []) {
+      if (output.kind !== "audience" || output.chromaKey) continue;
+      const theme =
+        outputThemeOverrides?.[output.id] ??
+        (output.themeId ? room.outputThemes?.[output.themeId] : undefined);
+      retain(theme?.backgroundMedia);
+    }
+  }
   return {
+    timing: cue,
     itemId: item.id,
     ...(outputThemeOverrides && { outputThemeOverrides }),
     ...(outputWatermarks && { outputWatermarks }),

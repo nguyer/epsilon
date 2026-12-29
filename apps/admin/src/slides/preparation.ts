@@ -1,3 +1,6 @@
+import { restoreAsset } from "./restart-files";
+import { loadScreenAssets } from "./screen-assets";
+import { coverUrl, albumImage, type serviceCovers } from "../offline/album-art";
 import { useCurrentUser } from "../auth";
 import { attachBudget } from "../offline/capacity";
 import { attachStorage, nativeFiles } from "../platform/files";
@@ -55,6 +58,8 @@ type AssetResult = {
   url: string;
   blob?: Blob;
   stored?: boolean;
+  checked?: boolean;
+  damaged?: boolean;
   video?: boolean;
   version?: string;
 };
@@ -100,6 +105,12 @@ export function usePresentationMedia(
   cacheOnly = false,
   streamUncached = false,
   suspendDownloads = false,
+  share?:
+    | import("./local-share").LocalShare
+    | import("./session-restart").RecoveredShare,
+  covers?: ReturnType<typeof serviceCovers>,
+  screen?: { service: string; key: string },
+  verify = false,
 ) {
   const account = useCurrentUser()?.id;
   const [attempt, retry] = useState(0);
@@ -129,11 +140,26 @@ export function usePresentationMedia(
       if (media.kind === "video") add(mediaThumbnailUrl(media), "media");
     }
   }
-  const manifest = JSON.stringify([...assets.values()]);
+  // Artwork shares the session transfer queue but never delays output readiness.
+  const manifest = JSON.stringify([
+    ...assets.values(),
+    ...(share && covers
+      ? covers.map((cover) => ({
+          url: coverUrl(cover),
+          kind: "media",
+          urgent: false,
+          cover,
+        }))
+      : []),
+  ]);
   const [ready, setReady] = useState<ReadyAssets>(() => new Map());
   const [partial, setPartial] = useState<{ url: string; fraction: number }>();
+  const [checks, setChecks] = useState(new Map<string, boolean>());
   const worker = useRef<Worker | null>(null);
   const owned = useRef(new Map<string, ReadyAsset>());
+  const generation = useRef(0);
+  const [retryId, setRetryId] = useState(0);
+  const loading = useRef(new Set<string>());
   const wanted = useRef(new Map<string, Asset>());
   function canReceive(url: string, downloaded: boolean) {
     const existing = owned.current.get(url);
@@ -146,11 +172,31 @@ export function usePresentationMedia(
         existing.source === url)
     );
   }
-  async function receive({ url, blob, stored, video, version }: AssetResult) {
+  async function receive({
+    url,
+    blob,
+    stored,
+    video,
+    version,
+    checked,
+    damaged,
+  }: AssetResult) {
+    const epoch = generation.current;
     const asset = wanted.current.get(url);
     const ranged = !!stored && !!video && !blob;
     const downloaded = ranged || !!blob;
-    if (!asset || !canReceive(url, downloaded)) return;
+    if (!asset) return;
+    if (checked) {
+      setChecks((prev) => new Map(prev).set(url, !!stored));
+      // Keep the current media lease while verifying. Replace it only if
+      // the worker repaired the file or filled a previous cache miss.
+      const old = owned.current.get(url);
+      if (old && downloaded && (damaged || !old.stored)) {
+        old.release?.();
+        owned.current.delete(url);
+      }
+    }
+    if (!canReceive(url, downloaded)) return;
     let entry: ReadyAsset = { source: url };
     if (ranged) {
       entry = cachedVideoSource(url, version);
@@ -162,6 +208,7 @@ export function usePresentationMedia(
       // A still can outlive the active service. Its URL must survive releasing media.
       const still = await thumbnailDataUrl(blob).catch(() => undefined);
       if (still) entry = { source: still, localSource: still };
+      else if (share) stored = false;
     } else if (blob?.type.split(";")[0] === "application/pdf") {
       entry = { source: url, pdfData: blob };
     } else if (blob && asset.kind === "media") {
@@ -175,8 +222,13 @@ export function usePresentationMedia(
     } else if (blob && asset.kind === "font") {
       const release = await installSlideFont(url, blob).catch(() => undefined);
       if (release) entry = { source: url, release };
+      else if (share) stored = false;
     }
-    if (!wanted.current.has(url) || !canReceive(url, downloaded)) {
+    if (
+      epoch !== generation.current ||
+      !wanted.current.has(url) ||
+      !canReceive(url, downloaded)
+    ) {
       entry.release?.();
       return;
     }
@@ -197,7 +249,21 @@ export function usePresentationMedia(
       .catch(() => undefined)
       .then((blob) => receive({ url, blob, stored: !!blob }));
   }
+  // A replacement channel for the same session keeps completed media leases.
+  // The resources map belongs to the whole presentation, including host
+  // handoffs. A changed admission ticket must not revoke playing blob URLs.
+  const source = share?.resources ?? screen?.key;
   useEffect(() => {
+    const reset = () => {
+      generation.current++;
+      loading.current.clear();
+      worker.current?.terminate();
+      worker.current = null;
+      wanted.current.clear();
+      for (const entry of owned.current.values()) entry.release?.();
+      owned.current.clear();
+    };
+    if (source) return reset;
     function fallback() {
       for (const url of wanted.current.keys()) useCachedAsset(url);
     }
@@ -226,17 +292,30 @@ export function usePresentationMedia(
     } catch {
       fallback();
     }
-    return () => {
-      worker.current?.terminate();
-      worker.current = null;
-      wanted.current.clear();
-      for (const entry of owned.current.values()) entry.release?.();
-      owned.current.clear();
-    };
-  }, [attempt, account]);
+    return reset;
+  }, [attempt, account, source]);
   useEffect(() => {
-    const list = JSON.parse(manifest) as Asset[];
+    setChecks(new Map());
+  }, [verify, attempt, source]);
+  useEffect(() => {
+    if (!share) return;
+    generation.current++;
+    loading.current.clear();
+    for (const [url, entry] of owned.current)
+      if (!entry.stored) {
+        entry.release?.();
+        owned.current.delete(url);
+      }
+  }, [share]);
+  useEffect(() => {
+    const list = JSON.parse(manifest) as (Asset & {
+      cover?: ReturnType<typeof serviceCovers>[number];
+    })[];
     wanted.current = new Map(list.map((asset) => [asset.url, asset]));
+    if (verify)
+      setChecks(
+        (prev) => new Map([...prev].filter(([url]) => wanted.current.has(url))),
+      );
     for (const [url, entry] of owned.current) {
       if (!wanted.current.has(url)) {
         entry.release?.();
@@ -244,18 +323,160 @@ export function usePresentationMedia(
       }
     }
     setReady(new Map(owned.current));
-    if (worker.current)
+    if (screen) {
+      const missing = list
+        .filter((a) => !owned.current.get(a.url)?.stored)
+        .map((a) => a.url);
+      if (!missing.length) return;
+      return loadScreenAssets(
+        screen,
+        missing,
+        (url, blob) => void receive({ url, blob, stored: true }),
+      );
+    }
+    if (share) {
+      const epoch = generation.current;
+      if ("recovered" in share) {
+        for (const { url } of list) {
+          if (owned.current.has(url) || loading.current.has(url)) continue;
+          loading.current.add(url);
+          void (async () => {
+            const blob =
+              share.resources.get(url) ??
+              (account
+                ? await restoreAsset(account, share.session, url).catch(
+                    () => undefined,
+                  )
+                : undefined) ??
+              (await cachedAsset(url).catch(() => undefined));
+            if (epoch !== generation.current) return;
+            if (blob) share.resources.set(url, blob);
+            await receive({ url, blob, stored: !!blob });
+            loading.current.delete(url);
+          })();
+        }
+        return;
+      }
+      share.transfers.prioritize(list.map((a) => a.url));
+      let lastUpdate = 0;
+      share.transfers.progress = (url, fraction) => {
+        if (epoch !== generation.current || Date.now() - lastUpdate < 120)
+          return;
+        lastUpdate = Date.now();
+        setPartial({ url, fraction });
+      };
+      for (const url of share.resources.keys())
+        if (!wanted.current.has(url)) share.resources.delete(url);
+      // Reuse device downloads. Everything supplied by a peer stays in this
+      // presentation's lease, outside the account's persistent cache.
+      for (const { url, cover } of list) {
+        if (owned.current.has(url) || loading.current.has(url)) continue;
+        loading.current.add(url);
+        void (async () => {
+          try {
+            let blob =
+              share.resources.get(url) ??
+              (await (
+                cover && account
+                  ? albumImage(account, cover, true)
+                  : cachedAsset(url, 60000)
+              ).catch(() => undefined));
+            if (epoch !== generation.current || !wanted.current.has(url))
+              return;
+            if (blob?.size && share.compareCache && !share.resources.has(url)) {
+              blob = await share.transfers.request(url, blob);
+            }
+            if (!blob?.size) {
+              blob = await share.request(url);
+              if (
+                !blob?.size &&
+                share.active &&
+                epoch === generation.current &&
+                wanted.current.has(url)
+              ) {
+                await new Promise((r) => setTimeout(r, 1000));
+                if (epoch === generation.current && wanted.current.has(url))
+                  blob = await share.request(url);
+              }
+            }
+            if (
+              blob?.size &&
+              epoch === generation.current &&
+              wanted.current.has(url)
+            )
+              share.resources.set(url, blob);
+            if (epoch === generation.current)
+              await receive({ url, blob, stored: !!blob });
+          } finally {
+            if (epoch === generation.current) {
+              loading.current.delete(url);
+              setPartial((current) =>
+                current?.url === url ? undefined : current,
+              );
+            }
+          }
+        })();
+      }
+    } else if (worker.current)
       worker.current.postMessage(
         list.map((asset) => ({
           ...asset,
           cacheOnly: cacheOnly || suspendDownloads,
           rangePlayback: !nativeFiles && !!navigator.serviceWorker?.controller,
           streamUncached,
+          verify,
         })),
       );
     else for (const { url } of list) useCachedAsset(url);
-  }, [manifest, cacheOnly, streamUncached, attempt, suspendDownloads, account]);
+  }, [
+    manifest,
+    screen?.key,
+    screen?.service,
+    cacheOnly,
+    streamUncached,
+    verify,
+    attempt,
+    suspendDownloads,
+    retryId,
+    account,
+    share,
+  ]);
+  function retryMissing() {
+    for (const [url, entry] of owned.current) {
+      if (entry.stored) continue;
+      entry.release?.();
+      owned.current.delete(url);
+      share?.resources.delete(url);
+    }
+    setRetryId((n) => n + 1);
+  }
+  // A host can still be fetching a resource when a controller first asks for it.
+  const missing = [...assets.keys()].some(
+    (url) => ready.get(url)?.stored === false,
+  );
+  useEffect(() => {
+    if (!missing || !share?.active) return;
+    const timer = setTimeout(
+      () => {
+        if (share.active) retryMissing();
+      },
+      Math.min(30000, 3000 * 2 ** retryId),
+    );
+    return () => clearTimeout(timer);
+  }, [share, missing, retryId]);
+  const verifying = verify && !!worker.current;
   return {
+    check: (url: string) =>
+      verifying && wanted.current.has(url) ? checks.get(url) : true,
+    checked: verifying
+      ? [...assets.keys()].filter((url) => checks.has(url)).length
+      : undefined,
+    verified: verifying
+      ? [...assets.keys()].filter(
+          (url) => checks.get(url) && ready.get(url)?.stored,
+        ).length
+      : undefined,
+    retryMissing,
     restart() {
       setPartial(undefined);
       retry((n) => n + 1);

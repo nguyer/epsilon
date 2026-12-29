@@ -52,3 +52,19 @@ test("the switcher sorts by church or host, then groups accounts on each server"
     [4, 1, 2, 3, 0, 5].map((i) => entries[i]),
   );
 });
+
+test("desktop account and file bridges only reach the main frame", () => {
+  const endpoint = { postMessage: async () => true };
+  const page = {
+    navigator: {},
+    epsilonDesktop: { accounts: endpoint, storage: endpoint },
+  };
+  const host = Object.assign(page, { top: page }) as unknown as Window;
+  const desktop = detectPlatform(host);
+  assert.equal(desktop.host, "desktop");
+  assert.equal(desktop.accounts, endpoint);
+  assert.equal(desktop.storage, endpoint);
+  Object.assign(page, { top: {} });
+  assert.equal(detectPlatform(host).storage, undefined);
+  assert.equal(detectPlatform(host).accounts, undefined);
+});

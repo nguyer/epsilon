@@ -24,6 +24,7 @@ class MainActivity : Activity() {
     private val preferences by lazy { getPreferences(MODE_PRIVATE) }
     private val accounts by lazy { Accounts(this, preferences) }
     private var web: WebView? = null
+    private var slides: LocalSlides? = null
     private var session: String? = null
     private var inputs: MidiInputs? = null
     private var picker: BluetoothPicker? = null
@@ -50,6 +51,7 @@ class MainActivity : Activity() {
 
     private fun switchAccounts() {
         if (accounts.showing) return
+        slides?.stop()
         web?.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         val fromLogin = web != null && accounts.isLogin()
         if (fromLogin) dispose()
@@ -101,6 +103,34 @@ class MainActivity : Activity() {
         page.webViewClient = client
         if (storage != null) {
             val files = storage
+            var events: androidx.webkit.JavaScriptReplyProxy? = null
+            val local = LocalSlides(this) { data ->
+                if (web === page) events?.postMessage(data)
+            }
+            slides = local
+            WebViewCompat.addWebMessageListener(page, "epsilonSlidesV2", setOf(origin)) { view, message, source, main, reply ->
+                if (!main || view !== web || serverOrigin(source.toString()) != origin) return@addWebMessageListener
+                val body = runCatching { JSONObject(message.data!!) }.getOrNull() ?: return@addWebMessageListener
+                // loadDataWithBaseURL keeps reporting the home URL after pushState.
+                events = reply
+                when (body.optString("action")) {
+                    "deviceName" -> {
+                        val name = runCatching { android.provider.Settings.Global.getString(contentResolver, "device_name") }.getOrNull()
+                        reply.postMessage(JSONObject().put("action","deviceName")
+                            .put("kind", if (resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone")
+                            .put("value", name?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL).toString())
+                    }
+                    "host", "search" -> view.evaluateJavascript(
+                        "location.pathname === '/slides' || location.pathname.startsWith('/slides/')"
+                    ) { allowed ->
+                        if (web === page && events === reply && !accounts.showing) {
+                            if (allowed == "true") local.handle(body)
+                            else reply.postMessage("{\"action\":\"denied\"}")
+                        }
+                    }
+                    else -> local.handle(body)
+                }
+            }
             WebViewCompat.addWebMessageListener(page, "epsilonStorageV1", setOf(origin)) { view, message, source, main, reply ->
                 if (!main || view !== web || serverOrigin(source.toString()) != origin) return@addWebMessageListener
                 val body = runCatching { JSONObject(message.data!!) }.getOrNull() ?: return@addWebMessageListener
@@ -251,6 +281,7 @@ class MainActivity : Activity() {
         }
 
         override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+            if (view === web) slides?.stop()
             decoders.clear()
             diagnostics.close()
             stopMidi()
@@ -382,6 +413,8 @@ class MainActivity : Activity() {
     }
 
     private fun dispose() {
+        slides?.stop()
+        slides = null
         decoders.clear()
         diagnostics.close()
         stopMidi()

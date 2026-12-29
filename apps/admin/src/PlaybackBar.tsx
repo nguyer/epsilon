@@ -1,3 +1,4 @@
+import { useDeskPart } from "./slides/audio-desk";
 import { createContext, useContext } from "react";
 import { useAudioOptions } from "./audio/options";
 export const FadeControl = createContext<{
@@ -67,6 +68,25 @@ export function PlaybackBar({
   const options = useAudioOptions();
   const fade = useContext(FadeControl);
   const fading = fade?.fading ?? false;
+  useDeskPart("bar", () => ({
+    state: {
+      mixer: !!toggleMixer,
+      ready,
+      loading,
+      buffering,
+      working,
+      playing,
+      position,
+      duration: Number.isFinite(duration) ? duration : 0,
+      fading,
+      active: !!(padActive || fade?.active),
+      notice: audioNotice,
+    },
+    toggle: togglePlayback,
+    stop: stopPlayback,
+    seek,
+    fade: fade?.start,
+  }));
   return (
     <div
       className={dock ? "charts-playback-bar" : "transport"}

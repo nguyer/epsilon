@@ -26,7 +26,7 @@ type State = {
 type Port = { postMessage(value: string): void };
 const host = window as Window & {
   webkit?: { messageHandlers: { switcher: Port } };
-  switcher?: Port;
+  switcher?: Port & { onUpdate?: (callback: (model: State) => void) => void };
   updateAccounts?: (s: State) => void;
   switcherBack?: () => void;
 };
@@ -240,4 +240,5 @@ function Switcher({ model }: { model: State }) {
 }
 const root = createRoot(document.getElementById("root")!);
 host.updateAccounts = (model) => root.render(<Switcher model={model} />);
+host.switcher?.onUpdate?.(host.updateAccounts);
 send("ready");

@@ -1,3 +1,5 @@
+import { continueTimeline } from "../src/slides/shared-presenter";
+import type { Remote } from "../src/slides/LocalControl";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -448,4 +450,83 @@ test("service items can override or remove a theme watermark", () => {
       .watermark,
     undefined,
   );
+});
+
+test("the same video background keeps its original position across cues until blackout", () => {
+  const { room, item } = fixture();
+  const id = "11111111-1111-4111-8111-111111111111";
+  item.style = { ...item.style, backgroundMedia: { id, kind: "video" } };
+  const first = outputForSlide(room, item, item.slides[0], emptyOutput, 1000);
+  const last = outputForSlide(room, item, item.slides[1], first, 3000);
+  assert.equal(first.timing?.at, 1000);
+  assert.equal(last.timing?.at, 3000);
+  assert.equal(last.timing?.backgrounds[id], 1000);
+  const blank = blackoutOutput(room, last, { blank: true });
+  assert.deepEqual(blank.timing?.backgrounds, {});
+  const restart = outputForSlide(room, item, item.slides[0], blank, 8000);
+  assert.equal(restart.timing?.backgrounds[id], 8000);
+});
+
+test("an isolated display loops locally without gaining control or replaying an old timer", () => {
+  const { room, item } = fixture();
+  const live = outputForSlide(
+    room,
+    item,
+    item.slides[0],
+    emptyOutput,
+    Date.now() - 2100,
+  );
+  const screen = {
+    room,
+    frame: { live, itemId: item.id, preview: 0, paused: true },
+    share: {
+      active: false,
+      recovered: true,
+      session: "screen",
+      resources: new Map(),
+    },
+  } satisfies Remote;
+  const next = continueTimeline(screen, "timer", live)!;
+  assert.equal(next.frame.live.slideId, "last");
+  assert.equal(next.frame.paused, true);
+  assert.ok(!next.presenter);
+  assert.equal(continueTimeline(next, "timer", live), next);
+  const connected = { ...screen, frame: { ...screen.frame, paused: false } };
+  assert.equal(continueTimeline(connected, "timer", live), connected);
+  const last = outputForSlide(
+    room,
+    item,
+    item.slides[1],
+    live,
+    Date.now() - 4100,
+  );
+  assert.equal(
+    continueTimeline(
+      { ...screen, frame: { ...screen.frame, live: last } },
+      "timer",
+      last,
+    )?.frame.live.slideId,
+    "first",
+  );
+});
+test("a disconnected video follows its end action exactly once", () => {
+  const { room, item } = fixture();
+  item.audioActions = slideAudioActionsInput.parse({
+    timing: { slides: { first: { videoEnd: "black" } } },
+  });
+  item.slides[0].media = { id: crypto.randomUUID(), kind: "video" };
+  const live = outputForSlide(room, item, item.slides[0], emptyOutput);
+  const screen = {
+    room,
+    frame: { live, itemId: item.id, preview: 0, paused: true },
+    share: {
+      active: false,
+      recovered: true,
+      session: "screen",
+      resources: new Map(),
+    },
+  } satisfies Remote;
+  const blank = continueTimeline(screen, "video", live)!;
+  assert.equal(blank.frame.live.blank, true);
+  assert.equal(continueTimeline(blank, "video", live), blank);
 });

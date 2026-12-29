@@ -35,7 +35,10 @@ export class SlideConflict extends Error {
     super();
   }
 }
-function snapshot(item: DeckItem, kind: SlideChange["kind"]): SlideChange {
+export function snapshot(
+  item: DeckItem,
+  kind: SlideChange["kind"],
+): SlideChange {
   const rev = revision(item, kind);
   switch (kind) {
     case "slides":

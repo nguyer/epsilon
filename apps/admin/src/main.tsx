@@ -1,3 +1,7 @@
+import { useSessionStartup } from "./slides/useSessionRestart";
+import { platform } from "./platform";
+import { DeviceTrust, type Credential } from "./slides/local-trust";
+import { appStorage } from "./platform/preferences";
 import { AppSyncMenu } from "./DownloadMenu";
 import { PlanSync } from "./offline/PlanSync";
 import { t as tr } from "./i18n";
@@ -8,6 +12,7 @@ import { GlobalSettings } from "./GlobalSettings";
 import { registerOfflineShell } from "./offline/shell";
 import { MediaLibrary } from "./MediaLibrary";
 import { LoadingShell } from "./LoadingShell";
+import { HostingPresentation } from "./AccountMenu";
 import { AppBrand, AccountToolbar } from "./AppHeader";
 import { Home } from "./Home";
 import { AuthGate, useOfflineSession, useCurrentUser, canAccess } from "./auth";
@@ -81,14 +86,6 @@ function App({ path, route, editor }: RouteProps) {
       <ConfidenceScreen serviceId={output[1]} />
     ) : (
       <AudienceScreen serviceId={output[1]} />
-    );
-  if (path.startsWith("/slides"))
-    return (
-      <SlidesApp
-        route={route}
-        exit={() => openAppRoute("/songs")}
-        leaveGuard={editor}
-      />
     );
   if (path.startsWith("/charts"))
     return <MusicianView exit={() => openAppRoute("/songs")} />;
@@ -166,6 +163,70 @@ function HomeRoute() {
   return <Home />;
 }
 
+// Preserve a paired WebRTC session while its owner uses another editor.
+function Workspace(props: RouteProps) {
+  const { path, route, editor } = props;
+  const user = useCurrentUser();
+  const offline = useOfflineSession();
+  const [hosting, setHosting] = useState(false);
+  const [paired, setPaired] = useState(false);
+  const { pending, restart, consume } = useSessionStartup(
+    user && platform.localSlides && hasAppGrant(user, "slides")
+      ? user.id
+      : undefined,
+    path,
+  );
+  useEffect(() => {
+    if (paired) consume(undefined);
+  }, [paired, consume]);
+  const slides =
+    path.startsWith("/slides") && !/\/(audience|confidence)$/.test(path);
+  const last = useRef(route);
+  useLayoutEffect(() => {
+    if (slides) last.current = route;
+  }, [slides, route]);
+  useEffect(() => {
+    if (
+      !user ||
+      offline ||
+      !hasAppGrant(user, "slides") ||
+      !globalThis.crypto?.subtle
+    )
+      return;
+    const controller = new AbortController();
+    const trust = new DeviceTrust(appStorage(), user.id, "");
+    void trust
+      .refreshCredential((device) =>
+        api<Credential>(
+          "/auth/collaboration",
+          "POST",
+          { device },
+          controller.signal,
+        ),
+      )
+      .catch(() => {});
+    return () => controller.abort();
+  }, [user, offline]);
+  return (
+    <HostingPresentation.Provider value={hosting}>
+      {!pending && (slides || paired) && (
+        <div style={{ display: slides ? "contents" : "none" }} inert={!slides}>
+          <SlidesApp
+            route={slides ? route : last.current}
+            exit={() => openAppRoute("/songs")}
+            leaveGuard={slides ? editor : undefined}
+            restart={restart}
+            onSession={setPaired}
+            onHosting={setHosting}
+            hosting={hosting}
+            background={!slides}
+          />
+        </div>
+      )}
+      {!slides && <Root {...props} />}
+    </HostingPresentation.Provider>
+  );
+}
 function Application() {
   const [route, setRoute] = useState(() => location.pathname + location.search);
   const path = route.split("?")[0];
@@ -190,7 +251,10 @@ function Application() {
       if (event instanceof CustomEvent && event.detail === "replace") update();
       else startTransition(update);
     };
-    let restoring: { position: number; delta: number } | null = null;
+    let restoring: {
+      position: number;
+      delta: number;
+    } | null = null;
     let approvedPosition: number | null = null;
     const pop = (event: PopStateEvent) => {
       const position = routePosition(event.state);
@@ -215,7 +279,10 @@ function Application() {
           guard?.protectHistory) &&
         guard?.hasChanges()
       ) {
-        restoring = { position: previous, delta: position - previous };
+        restoring = {
+          position: previous,
+          delta: position - previous,
+        };
         history.go(previous - position);
         return;
       }
@@ -236,13 +303,13 @@ function Application() {
         <LanguageBoundary>
           {() => (
             <PlanSync chartsOpen={workspacePath.startsWith("/charts")}>
-              <ConfirmationProvider key={workspacePath.split("/")[1]}>
+              <ConfirmationProvider>
                 <SettingsSlotContext.Provider value={slot}>
                   <div
                     className="global-settings-workspace"
                     inert={settingsOpen}
                   >
-                    <Root
+                    <Workspace
                       path={workspacePath}
                       route={workspace}
                       editor={editor}

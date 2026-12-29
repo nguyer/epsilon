@@ -1,3 +1,8 @@
+import {
+  projectedStaff,
+  useChanges,
+  savedChange,
+} from "./slides/service-workspace";
 import { useOfflineSession } from "./auth";
 import { cachedStaff } from "./offline/plans";
 import {
@@ -60,9 +65,10 @@ export function ServiceStaffing({
   const offline = useOfflineSession();
   const confirmAction = useConfirmation();
   const [directory, setDirectory] = useState<Directory | null>(null),
-    [staffing, setStaffing] = useState<StaffingDetail | null>(null),
+    [baseStaffing, setStaffing] = useState<StaffingDetail | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const staffing = projectedStaff(baseStaffing, plan.id, useChanges());
   const photo = useDirectoryPhotos(
     account,
     directory?.users,
@@ -123,6 +129,30 @@ export function ServiceStaffing({
     onSaved?: () => void,
   ) {
     if (!staffing) return;
+    function publishSlot() {
+      if (
+        method === "PUT" &&
+        path.startsWith("/slots/") &&
+        "userId" in values &&
+        (values.userId === null || typeof values.userId === "string")
+      )
+        savedChange(
+          account,
+          plan.id,
+          {
+            kind: "assignment",
+            slot: path.split("/")[2],
+            user: values.userId,
+          },
+          {
+            kind: "assignment",
+            slot: path.split("/")[2],
+            user:
+              staffing?.slots.find((s) => s.id === path.split("/")[2])
+                ?.userId ?? null,
+          },
+        );
+    }
     setBusy(true);
     setError("");
     try {
@@ -130,6 +160,7 @@ export function ServiceStaffing({
         const next = await changeStaffing(account, plan, path, method, values);
 
         accept(next);
+        publishSlot();
         onSaved?.();
         return;
       }
@@ -140,6 +171,7 @@ export function ServiceStaffing({
           { revision: staffing.revision, ...values },
         ),
       );
+      publishSlot();
       onSaved?.();
       await changed();
     } catch (e) {

@@ -230,3 +230,25 @@ test("a locally added arrangement remains selectable when the online song has no
   assert.equal(refreshed.arrangements[1].id, added.id);
   assert.equal((await cachedSong(user, song.id)).arrangements[1].name, "Choir");
 });
+
+test("separate ChordPro line edits merge again when the server reconnects", async (t) => {
+  const user = "merge-lines";
+  const initial = { ...song, arrangements: [{ ...part, chart: "A\nB" }] };
+  await rememberSongs(user, [initial]);
+  await saveLibraryEdit(user, initial, "a", { chart: "A\n[C]B" }, true);
+  const remote = { ...song, arrangements: [{ ...part, chart: "[G]A\nB" }] };
+  const writes: any[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_: string, options: RequestInit) => {
+      if (options.method === "GET") return Response.json(remote);
+      writes.push(JSON.parse(String(options.body)));
+      return Response.json({ ok: true });
+    },
+  );
+  const result = await syncSongs(user, signal);
+  assert.deepEqual(result.reviews, {});
+  assert.equal(writes[0].base.chart, "[G]A\nB");
+  assert.equal(writes[0].value.chart, "[G]A\n[C]B");
+});

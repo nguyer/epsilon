@@ -1,3 +1,4 @@
+import { DeskContext, useDeskPart } from "./audio-desk";
 import { platform } from "../platform";
 import { nativeDevice } from "../audio/native-stream";
 import {
@@ -45,11 +46,13 @@ type AudioCommand = { action: "start" | "stop"; id: number };
 
 export function SlideAudioToggle({
   owner = false,
+  remote = false,
   device = null,
   disabled,
   onClick,
 }: {
   owner?: boolean;
+  remote?: boolean;
   device?: AudioDevice | null;
   disabled: boolean;
   onClick?: () => void;
@@ -58,14 +61,20 @@ export function SlideAudioToggle({
     <button
       type="button"
       className="secondary toolbar-icon-button slides-audio-toggle"
-      aria-label={tr("Use this device for audio")}
+      aria-label={
+        remote
+          ? tr("Enable audio on the host to control playback.")
+          : tr("Use this device for audio")
+      }
       aria-pressed={owner}
       title={
-        owner
-          ? tr("Release audio device")
-          : device
-            ? tr("Audio on {v0}", { v0: device.name })
-            : tr("Use this device for audio")
+        remote
+          ? tr("Enable audio on the host to control playback.")
+          : owner
+            ? tr("Release audio device")
+            : device
+              ? tr("Audio on {v0}", { v0: device.name })
+              : tr("Use this device for audio")
       }
       disabled={disabled}
       onClick={onClick}
@@ -100,35 +109,29 @@ export function SlideAudioDock({
   audioRemovalItemId,
   selected,
   live,
-  connected,
-  clientId,
-  device,
-  claim,
   toolbarSlot,
 }: {
   items: DeckItem[];
   audioRemovalItemId: string | null;
   selected?: DeckItem;
   live: OutputState;
-  connected: boolean;
-  clientId: string;
-  device: AudioDevice | null;
-  claim: (active: boolean) => void;
   toolbarSlot: HTMLElement | null;
 }) {
+  const desk = useContext(DeskContext);
+  const dock = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!desk) return;
+    desk.title = () =>
+      dock.current?.querySelector(".slides-playlist-position")?.textContent ??
+      "";
+    return () => {
+      desk.title = undefined;
+    };
+  }, [desk]);
   const { offline, available, catalog } = useContext(SlideAudioContext);
   const options = useAudioOptions();
   const [isFading, setIsFading] = useState(false);
-  const [localOwner, setLocalOwner] = useState(false);
-  useEffect(() => {
-    if (!offline) setLocalOwner(false);
-  }, [offline]);
-  if (offline) {
-    connected = true;
-    device = localOwner ? { clientId, name: "" } : null;
-    claim = setLocalOwner;
-  }
-  const owner = connected && device?.clientId === clientId;
+  const [owner, claim] = useState(false);
   const context = useRef<AudioContext | null>(null);
   const transport = useRef<PlaybackCueHandle>(null);
   const [error, setError] = useState("");
@@ -150,7 +153,7 @@ export function SlideAudioDock({
       : audioActionsFor(item).playlist.length > 0);
   const activeHasAudio = !!eligible(active);
   const selectedSong = usePlaybackSong(
-    connected && selected?.kind === "song" ? selected.songId : undefined,
+    selected?.kind === "song" ? selected.songId : undefined,
   )?.song;
   const hasSelectedAudio =
     selected &&
@@ -266,13 +269,12 @@ export function SlideAudioDock({
     live.blank,
   ]);
   return (
-    <div className="slides-audio-dock">
+    <div className="slides-audio-dock" ref={dock}>
       {toolbarSlot &&
         createPortal(
           <SlideAudioToggle
             owner={owner}
-            device={device}
-            disabled={!connected || !hasSelectedAudio || (!!device && !owner)}
+            disabled={!owner && !hasSelectedAudio}
             onClick={() => {
               if (owner) {
                 stop(0);
@@ -295,11 +297,9 @@ export function SlideAudioDock({
           />,
           toolbarSlot,
         )}
-      {device && (
+      {owner && (
         <span className="audio-connection-notice" role="status">
-          {owner
-            ? tr("Audio on this device")
-            : tr("Audio on {v0}", { v0: device.name })}
+          {tr("Audio on this device")}
         </span>
       )}
       {error && (
@@ -466,6 +466,21 @@ function SongPlayback({
     createPlayer: () => new RehearsalEngine(context, () => {}),
   });
   useEffect(() => pads.activate(expanded && tab === "pad"), [expanded, tab]);
+  function chooseSource(id: string) {
+    setSelected(id);
+    select({ item: item.id, index: 0, track: id });
+  }
+  useDeskPart("source", () =>
+    track
+      ? {
+          selector: {
+            selected: track.id,
+            choices: tracks.map((t) => ({ id: t.id, name: trackName(t) })),
+          },
+          choose: chooseSource,
+        }
+      : undefined,
+  );
   if (!arrangement || !track) {
     return error || (attached && song) ? (
       <p className="slides-audio-error" role="alert">
@@ -516,10 +531,7 @@ function SongPlayback({
               name: trackName(choice),
             }))}
             selected={track.id}
-            choose={(id) => {
-              setSelected(id);
-              select({ item: item.id, index: 0, track: id });
-            }}
+            choose={chooseSource}
           />
         }
       />

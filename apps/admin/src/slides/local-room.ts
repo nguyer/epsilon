@@ -114,7 +114,12 @@ export async function localRoom(
   const [types, catalog, songs] = await Promise.all([
     readCatalog(user, "types"),
     readCatalog(user, "themes"),
-    plan.items.some((i) => i.arrangementId && !priorItem(i))
+    plan.items.some(
+      (i) =>
+        i.arrangementId &&
+        (!priorItem(i) ||
+          (priorItem(i)?.scheduledKey ?? null) !== (i.scheduledKey ?? null)),
+    )
       ? canReadSongs
         ? cachedSongs(user)
         : slidePlanSongs(user, false)
@@ -142,7 +147,24 @@ export async function localRoom(
     const title = item.title || item.songTitle || "";
     const prior = priorItem(item);
     if (prior) {
-      items.push({ ...prior, title: title || prior.title });
+      const part = item.arrangementId
+        ? parts.get(item.arrangementId)
+        : undefined;
+      if (
+        part?.chart !== undefined &&
+        (prior.scheduledKey ?? null) !== (item.scheduledKey ?? null)
+      ) {
+        const projected = (await parseSong(part.chart, part.musicalKey))(
+          item.scheduledKey,
+        );
+        items.push({
+          ...prior,
+          title: title || prior.title,
+          scheduledKey: item.scheduledKey,
+          ...projected,
+          slides: lyricSlides(projected.lines, prior.style),
+        });
+      } else items.push({ ...prior, title: title || prior.title });
       continue;
     }
     const part = item.arrangementId ? parts.get(item.arrangementId) : undefined;
@@ -181,6 +203,7 @@ export async function localRoom(
     live: record("live:" + plan.id),
     ...existing,
     service: {
+      ...existing?.service,
       id: plan.id,
       title: plan.title,
       serviceTypeId: plan.serviceTypeId,

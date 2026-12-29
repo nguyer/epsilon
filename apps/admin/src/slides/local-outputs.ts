@@ -19,14 +19,16 @@ import { localCue } from "./offline-presentation";
 const localCheckpointEvent = "epsilon-slides-local-checkpoint";
 
 type Outputs = { audience: OutputState; confidence: ConfidenceState };
+type Config = Pick<Room, "outputs" | "outputThemes">;
 type Checkpoint = {
+  config?: Config;
   revision: number;
   outputs: Outputs | null;
   controller?: string;
   cursor?: Cursor | null;
 };
 
-type LocalControls = {
+type LocalControls = Config & {
   key: string;
   controller: string;
   cursor: Cursor | null;
@@ -41,8 +43,8 @@ function open(serviceId: string) {
   }
 }
 
-function checkpointKey(serviceId: string) {
-  return "epsilon.slides.output:" + serviceId;
+export function checkpointKey(serviceId: string, controlKey: string) {
+  return "epsilon.slides.output:" + serviceId + ":" + controlKey;
 }
 
 function readCheckpoint(key: string): Checkpoint | undefined {
@@ -119,7 +121,7 @@ function controlledCheckpoint(
   room: Room,
 ) {
   if (room.service.id !== serviceId || room.service.isTemplate) return;
-  const current = readCheckpoint(checkpointKey(serviceId));
+  const current = readCheckpoint(checkpointKey(serviceId, controlKey));
   if (!current?.outputs || !current.controller || !current.cursor) return;
   try {
     if (
@@ -153,7 +155,7 @@ export function navigateLocalOutput(
 ) {
   const current = controlledCheckpoint(serviceId, controlKey, room);
   if (!current) return false;
-  const key = checkpointKey(serviceId);
+  const key = checkpointKey(serviceId, controlKey);
   const live = {
     ...current.outputs.audience,
     confidence: current.outputs.confidence,
@@ -174,12 +176,13 @@ export function navigateLocalOutput(
       ? advanceOutput(room, live, current.cursor, command)
       : undefined;
   if (!next?.output) return true;
-  const bus = open(serviceId);
+  const bus = open(checkpointKey(serviceId, controlKey));
   try {
     return !!writeCheckpoint(
       key,
       bus,
       {
+        config: current.config,
         outputs: outputPair(next.output),
         controller: current.controller,
         cursor: next.cursor,
@@ -204,7 +207,6 @@ export function useLocalOutputs(
   serviceId: string,
   active: boolean,
   output: OutputState,
-  canBootstrap: boolean,
   controls: LocalControls,
 ) {
   const publisher = useRef<{
@@ -215,9 +217,9 @@ export function useLocalOutputs(
   current.current = { output, controls };
   const { key: controlKey, controller } = controls;
   useEffect(() => {
-    if (!serviceId || (!active && !canBootstrap)) return;
-    const bus = open(serviceId);
-    const key = checkpointKey(serviceId);
+    if (!serviceId || !active) return;
+    const key = checkpointKey(serviceId, controlKey);
+    const bus = open(key);
     const permission = controlStorageKey(serviceId, controlKey);
     let latest: Checkpoint | undefined;
     let previous: OutputState | undefined;
@@ -256,12 +258,24 @@ export function useLocalOutputs(
         follow(stored);
         return;
       }
-      if (frame === previous && sameCursor(latest?.cursor, cursor)) return;
+      const { outputs, outputThemes } = current.current.controls;
+      if (
+        frame === previous &&
+        sameCursor(latest?.cursor, cursor) &&
+        latest?.config?.outputs === outputs &&
+        latest?.config?.outputThemes === outputThemes
+      )
+        return;
       previous = frame;
       latest = writeCheckpoint(
         key,
         bus,
-        { outputs: outputPair(frame), controller, cursor },
+        {
+          config: { outputs, outputThemes },
+          outputs: outputPair(frame),
+          controller,
+          cursor,
+        },
         latest?.revision,
       );
     }
@@ -282,11 +296,6 @@ export function useLocalOutputs(
         if (data?.type !== "hello") return;
         if (active && latest)
           bus.postMessage({ type: "checkpoint", checkpoint: latest });
-        else if (!active && data.screen === "audience")
-          bus.postMessage({
-            type: "audience-bootstrap",
-            output: audienceOutput(current.current.output),
-          });
       };
     return () => {
       publisher.current = null;
@@ -301,12 +310,18 @@ export function useLocalOutputs(
           // Playback through BroadcastChannel still releases below.
         }
         const stored = readCheckpoint(key);
-        if (latest && (!stored || stored.controller === controller))
+        if (latest && (!stored || stored.controller === controller)) {
           writeCheckpoint(key, bus, { outputs: null }, latest.revision);
+          try {
+            appStorage().removeItem(key);
+          } catch {
+            /* Storage can be disabled. */
+          }
+        }
       }
       bus?.close();
     };
-  }, [serviceId, active, canBootstrap, controlKey, controller]);
+  }, [serviceId, active, controlKey, controller]);
   function publish(
     frame: OutputState,
     cursor = current.current.controls.cursor,
@@ -320,7 +335,8 @@ export function useLocalOutputs(
   }, [
     serviceId,
     active,
-    canBootstrap,
+    controls.outputs,
+    controls.outputThemes,
     output,
     cursor?.itemId,
     cursor?.slideId,
@@ -336,16 +352,16 @@ export function useLocalScreen<T extends keyof Outputs>(
   const [frame, setFrame] = useState<{
     serviceId: string;
     output: Outputs[T];
+    config?: Config;
     active: boolean;
   }>();
-  const [bootstrap, setBootstrap] = useState<{
-    serviceId: string;
-    output: OutputState;
-  }>();
   useEffect(() => {
-    if (!serviceId) return;
-    const bus = open(serviceId);
-    const key = checkpointKey(serviceId);
+    const controlKey = new URLSearchParams(location.hash.slice(1)).get(
+      "controls",
+    );
+    if (!serviceId || !controlKey || !/^[0-9a-f]{32}$/.test(controlKey)) return;
+    const key = checkpointKey(serviceId, controlKey);
+    const bus = open(key);
     let revision = 0;
     let active = false;
     function receive(checkpoint: Checkpoint | undefined, confirmed: boolean) {
@@ -357,7 +373,7 @@ export function useLocalScreen<T extends keyof Outputs>(
       const output = checkpoint.outputs?.[type];
       setFrame((held) =>
         output
-          ? { serviceId, output, active: nextActive }
+          ? { serviceId, output, config: checkpoint.config, active: nextActive }
           : held?.serviceId === serviceId
             ? { ...held, active: false }
             : held,
@@ -372,8 +388,6 @@ export function useLocalScreen<T extends keyof Outputs>(
     }
     if (bus)
       bus.onmessage = ({ data }) => {
-        if (type === "audience" && data?.type === "audience-bootstrap")
-          setBootstrap({ serviceId, output: data.output });
         if (data?.type === "checkpoint") receive(data.checkpoint, true);
       };
     function local(event: Event) {
@@ -401,7 +415,5 @@ export function useLocalScreen<T extends keyof Outputs>(
   }, [serviceId, type]);
   return {
     frame: frame?.serviceId === serviceId ? frame : undefined,
-    bootstrap:
-      bootstrap?.serviceId === serviceId ? bootstrap.output : undefined,
   };
 }

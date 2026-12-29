@@ -1,17 +1,29 @@
 import { t as tr, getLanguage } from "../i18n";
 import { useEffect, useState } from "react";
-export function useClockNow() {
-  const [now, setNow] = useState(Date.now);
+export function useClockNow(deadline?: number | null, enabled = true) {
+  const [tick, setTick] = useState(() => ({ deadline, now: Date.now() }));
   useEffect(() => {
-    const update = () => setNow(Date.now());
-    const timer = setInterval(update, 1000);
+    if (!enabled) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function update() {
+      clearTimeout(timer);
+      const time = Date.now();
+      setTick({ deadline, now: time });
+      const remaining =
+        deadline != null && deadline > time
+          ? deadline - time
+          : 1000 - (time % 1000);
+      timer = setTimeout(update, (remaining % 1000 || 1000) + 3);
+    }
+    update();
     document.addEventListener("visibilitychange", update);
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       document.removeEventListener("visibilitychange", update);
     };
-  }, []);
-  return now;
+  }, [deadline, enabled]);
+  // A new cue must never paint the preceding countdown's last sample.
+  return tick.deadline === deadline ? tick.now : Date.now();
 }
 export function formatClock(now: number) {
   return new Date(now).toLocaleTimeString(getLanguage(), {

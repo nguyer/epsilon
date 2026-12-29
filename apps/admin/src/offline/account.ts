@@ -1,3 +1,4 @@
+import { restartKey } from "../slides/session-restart";
 import { t as tr } from "../i18n";
 import { canAccess, type CurrentUser } from "../access";
 export const offlineAccountKey = "epsilon.offline.account.v1";
@@ -82,6 +83,7 @@ export function readOfflineAccount(
 }
 export function forgetAccount(storage: Pick<Storage, "removeItem">) {
   storage.removeItem(offlineAccountKey);
+  storage.removeItem(restartKey);
 }
 export const offlineSessionEvent = "epsilon-offline-session";
 export function reportOffline() {
