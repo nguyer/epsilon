@@ -11,11 +11,11 @@ Use [GitHub Releases](https://github.com/nguyer/epsilon/releases) to find builds
 
 ### Verify a download
 
-The release links to its source commit and Actions run. With the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), check that the downloaded file and the image came from the expected repository and tag. Substitute the actual release tag and filename.
+The release links to its source commit and Actions run. With the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), check that the downloaded file and the image came from the expected repository and tag. For standard releases use the release tag as the source ref. The first preview used a [recovery workflow](https://github.com/nguyer/epsilon/actions/runs/52821921944) on main that checked out the original tagged commit for all three apps. For this preview, verify against the exact recovery workflow commit as shown below.
 
 ```sh
-gh attestation verify Epsilon-0.1.0-preview.1-Windows-x64-Setup.exe --repo nguyer/epsilon --source-ref refs/tags/v0.1.0-preview.1
-gh attestation verify oci://ghcr.io/nguyer/epsilon:v0.1.0-preview.1 --repo nguyer/epsilon --source-ref refs/tags/v0.1.0-preview.1
+gh attestation verify Epsilon-0.1.0-preview.1-Windows-x64-Setup.exe --repo nguyer/epsilon --source-ref refs/heads/main --source-digest 26f4df4da1541eff56bcbbc4b3ea9fba9b272bd7
+gh attestation verify oci://ghcr.io/nguyer/epsilon:v0.1.0-preview.1 --repo nguyer/epsilon --source-ref refs/heads/main --source-digest 26f4df4da1541eff56bcbbc4b3ea9fba9b272bd7
 ```
 
 Download all the release assets into an empty directory and run `sha256sum -c SHA256SUMS` to check the file contents. GitHub provenance and Windows publisher signing are separate checks.
