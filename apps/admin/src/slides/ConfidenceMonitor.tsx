@@ -1,4 +1,4 @@
-import {useOutputScreen} from "./useOutputScreen";
+import { useOutputScreen } from "./useOutputScreen";
 import { countdownText } from "@church/slides-model";
 import { t as tr } from "../i18n";
 import { useKeepAwake } from "../useKeepAwake";

@@ -24,10 +24,17 @@ await build({
   platform: "node",
   outfile: join(dir, "lan.cjs"),
 });
-const { version } = JSON.parse(await readFile("package.json", "utf8"));
+const version =
+  process.env.EPSILON_DESKTOP_VERSION ??
+  JSON.parse(await readFile("package.json", "utf8")).version;
 await writeFile(
   join(dir, "package.json"),
-  JSON.stringify({ name: "Epsilon", version, main: "main.cjs" }),
+  JSON.stringify({
+    name: "Epsilon",
+    author: "Epsilon contributors",
+    version,
+    main: "main.cjs",
+  }),
 );
 let icon;
 let helper;
@@ -83,6 +90,8 @@ console.log(
     extraResource: helper ? [helper] : [],
     electronVersion: "45.8.2",
     name: "Epsilon",
+    appVersion: version,
+    buildVersion: process.env.EPSILON_WINDOWS_VERSION,
     appBundleId: "stream.opendev.epsilon.desktop",
     out: "dist",
     overwrite: true,

@@ -19,7 +19,7 @@ To use [TestFlight](https://developer.apple.com/help/app-store-connect/test-a-be
 
 1. Register a unique explicit iOS App ID in Apple Developer and create the matching app in App Store Connect. Create an Apple Distribution certificate and an App Store Connect distribution provisioning profile for that ID and certificate. Export the certificate **with its private key** as a password-protected P12.
 2. Create an App Store Connect team API key with permission to [upload builds](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/). Keep the downloaded P8 private.
-3. In GitHub **Settings → Environments**, create a protected environment named `testflight`, allow only the protected `main` branch, and configure a required reviewer. Review the workflow and signing script before approving a run. Store credentials only in environment secrets.
+3. In GitHub **Settings → Environments**, create a protected environment named `testflight`, allow the protected `main` branch for manual uploads and protected preview tags if [tagged uploads](../../docs/previews.md) are enabled, and configure a required reviewer. Review the workflow and signing script before approving a run. Store credentials only in environment secrets.
 
 | Environment variable | Value                            |
 | -------------------- | -------------------------------- |

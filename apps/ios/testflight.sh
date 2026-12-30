@@ -38,11 +38,15 @@ options = dict(method="app-store-connect", signingStyle="manual",
 with open(root + "/export.plist", "wb") as file:
     plistlib.dump(options, file)
 PY
+version=("CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT")
+if [[ -n "${PREVIEW_VERSION:-}" ]]; then
+  version=("MARKETING_VERSION=$PREVIEW_VERSION" "CURRENT_PROJECT_VERSION=${PREVIEW_BUILD:?}.$GITHUB_RUN_ATTEMPT")
+fi
 xcodebuild -project Epsilon.xcodeproj -scheme Epsilon -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$tmp/Epsilon.xcarchive" \
   DEVELOPMENT_TEAM="$IOS_TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="$IOS_BUNDLE_ID" \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
-  PROVISIONING_PROFILE_SPECIFIER="$profile_name" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" archive
+  PROVISIONING_PROFILE_SPECIFIER="$profile_name" "${version[@]}" archive
 xcodebuild -exportArchive -archivePath "$tmp/Epsilon.xcarchive" \
   -exportOptionsPlist "$tmp/export.plist" -exportPath "$tmp/export"
 xcrun altool --upload-app --type ios --file "$tmp/export/Epsilon.ipa" \

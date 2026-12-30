@@ -208,6 +208,8 @@ jobs:
 
   publish:
     name: Promote tested image digests
+    outputs:
+      digest: ${{ steps.promote.outputs.digest }}
     needs: [library, container, helm]
     if: needs.library.outputs.publish == 'true'
     runs-on: ubuntu-latest
@@ -244,7 +246,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish multi-architecture manifest without rebuilding
+        id: promote
         env:
           IMAGE_NAME: ${{ needs.library.outputs.image }}
           IMAGE_TAGS: ${{ steps.metadata.outputs.tags }}
         run: node scripts/promote-images.mjs work/digests
+
+  preview:
+    name: Tagged preview
+    needs: [library, publish]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-preview.')
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/preview.yml
+    with:
+      image: ${{ needs.library.outputs.image }}
+      digest: ${{ needs.publish.outputs.digest }}

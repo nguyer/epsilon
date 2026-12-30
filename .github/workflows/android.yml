@@ -1,6 +1,7 @@
 name: Android
 on:
   push:
+    branches: ["**"]
     paths: &android-paths
       - "apps/android/**"
       - "apps/native-audio/**"

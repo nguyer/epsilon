@@ -16,8 +16,8 @@ android {
     defaultConfig {
         minSdk 31
         targetSdk 35
-        versionCode 1
-        versionName '0.1'
+        versionCode (providers.gradleProperty('previewCode').getOrElse('1').toInteger())
+        versionName providers.gradleProperty('previewVersion').getOrElse('0.1')
     }
     buildTypes { debug { applicationIdSuffix '.debug' } }
 }

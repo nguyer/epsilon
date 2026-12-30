@@ -59,6 +59,13 @@ if (
       { encoding: "utf8" },
     ),
   );
+  if (!/^sha256:[0-9a-f]{64}$/.test(manifest.digest))
+    throw Error("Missing published image digest");
+  if (process.env.GITHUB_OUTPUT)
+    await appendFile(
+      process.env.GITHUB_OUTPUT,
+      "digest=" + manifest.digest + "\n",
+    );
   if (process.env.GITHUB_STEP_SUMMARY)
     await appendFile(
       process.env.GITHUB_STEP_SUMMARY,

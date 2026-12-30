@@ -1,0 +1,207 @@
+name: Preview release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Preview version to rehearse without signing or publishing
+        required: true
+        default: v0.1.0-preview.1
+        type: string
+  workflow_call:
+    inputs:
+      image:
+        type: string
+        required: true
+      digest:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      code: ${{ steps.tag.outputs.code }}
+      base: ${{ steps.tag.outputs.base }}
+      number: ${{ steps.tag.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: node scripts/preview-version.mjs "$TAG"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Package Windows x64 with the native video helper
+        run: |
+          $env:ISCC_PATH = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path -LiteralPath $env:ISCC_PATH)) {
+            choco install innosetup --yes --no-progress --version=6.4.3
+          }
+          pnpm desktop:installer "v${{ needs.version.outputs.version }}"
+      - name: Test per-user install and uninstall
+        run: |
+          $setup = Resolve-Path 'apps/desktop/dist/Epsilon-*-Windows-x64-Setup.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'EpsilonSmoke'
+          $argsList = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$dir`"")
+          $proc = Start-Process -FilePath $setup.Path -ArgumentList $argsList -Wait -PassThru
+          if ($proc.ExitCode) { throw "Install failed with $($proc.ExitCode)" }
+          foreach ($file in 'Epsilon.exe', 'resources/EpsilonVideo.exe', 'resources/app.asar') {
+            if (!(Test-Path (Join-Path $dir $file))) { throw "Missing $file" }
+          }
+          $proc = Start-Process -FilePath (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT','/NORESTART' -Wait -PassThru
+          if ($proc.ExitCode -or (Test-Path (Join-Path $dir 'Epsilon.exe'))) { throw 'Uninstall failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-windows
+          path: apps/desktop/dist/Epsilon-${{ needs.version.outputs.version }}-Windows-x64-Setup.exe
+          if-no-files-found: error
+
+  android:
+    needs: version
+    environment: ${{ github.event_name == 'push' && 'android-preview' || 'preview-check' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm build:switcher
+      - name: Test and build release APK
+        working-directory: apps/android
+        run: ./gradlew testReleaseUnitTest lintRelease assembleRelease -PpreviewVersion=${{ needs.version.outputs.version }} -PpreviewCode=${{ needs.version.outputs.code }}
+      - name: Keep rehearsal APK unsigned
+        if: github.event_name == 'workflow_dispatch'
+        run: cp apps/android/build/outputs/apk/release/Epsilon-release-unsigned.apk Epsilon-${{ needs.version.outputs.version }}-Android-unsigned.apk
+      - name: Sign and verify APK
+        if: github.event_name == 'push'
+        env:
+          STORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          APK: Epsilon-${{ needs.version.outputs.version }}-Android.apk
+        run: |
+          set -euo pipefail
+          : "${STORE_BASE64:?Configure android-preview signing secrets as described in docs/previews.md}"
+          umask 077
+          store="$RUNNER_TEMP/preview.jks"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$STORE_BASE64" | base64 --decode > "$store"
+          unset STORE_BASE64
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$APK" apps/android/build/outputs/apk/release/Epsilon-release-unsigned.apk
+          "$signer" verify --verbose --print-certs "$APK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-android
+          path: Epsilon-${{ needs.version.outputs.version }}-Android*.apk
+          if-no-files-found: error
+
+  ios:
+    needs: version
+    uses: ./.github/workflows/ipad.yml
+    with:
+      preview_version: ${{ needs.version.outputs.base }}
+      preview_build: ${{ needs.version.outputs.number }}
+      testflight: ${{ github.event_name == 'push' && vars.PREVIEW_TESTFLIGHT == 'true' }}
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [version, windows, android, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ${{ inputs.image }}
+      DIGEST: ${{ inputs.digest }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: preview-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: Epsilon-Simulator
+          path: release
+      - name: Record source and checksums
+        working-directory: release
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mv Epsilon-Simulator.zip "Epsilon-$VERSION-iOS-Simulator.zip"
+          test -s "Epsilon-$VERSION-Windows-x64-Setup.exe"
+          test -s "Epsilon-$VERSION-Android.apk"
+          test -s "Epsilon-$VERSION-iOS-Simulator.zip"
+          printf '%s\n' "$IMAGE@$DIGEST" > server-image.txt
+          sha256sum *.exe *.apk *.zip server-image.txt > SHA256SUMS
+      - uses: actions/attest@v4
+        with:
+          subject-path: release/*
+      - uses: actions/attest@v4
+        with:
+          subject-name: ${{ inputs.image }}
+          subject-digest: ${{ inputs.digest }}
+      - name: Publish a GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTFLIGHT: ${{ vars.PREVIEW_TESTFLIGHT }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          tag_sha=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
+          test "$tag_sha" = "$GITHUB_SHA"
+          {
+            echo "Preview for testing. Back up your database and media before upgrading."
+            echo
+            echo "- Server image — $IMAGE:$GITHUB_REF_NAME (amd64 and arm64)"
+            echo "- Windows — download the unsigned x64 Setup executable."
+            echo "- Android — install the signed APK."
+            echo "- iOS — the ZIP is for the iPad simulator on a Mac."
+            if [[ "$TESTFLIGHT" == true ]]; then
+              echo "- Physical iPads — submitted to TestFlight, subject to Apple processing and tester access."
+            fi
+            echo
+            echo "Built from [$GITHUB_SHA]($GITHUB_SERVER_URL/$GH_REPO/commit/$GITHUB_SHA) in [GitHub Actions]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)."
+            echo "See [installation and verification]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_REF_NAME/docs/previews.md)."
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --prerelease --latest=false \
+            --title "Epsilon $VERSION" --notes-file notes.md --generate-notes

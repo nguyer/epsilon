@@ -897,7 +897,12 @@ type OutputWatermark = {
 };
 export type OutputState = OutputWatermark & {
   // Keep the cue identity stable when the receiving device adjusts its clock.
-  timing?: { id: number; at: number; sharedVideo?: boolean; backgrounds: Record<string, number> };
+  timing?: {
+    id: number;
+    at: number;
+    sharedVideo?: boolean;
+    backgrounds: Record<string, number>;
+  };
   outputThemeOverrides?: Record<string, ThemeAppearance>;
   outputWatermarks?: Record<string, OutputWatermark>;
   countdownAt?: number | null;

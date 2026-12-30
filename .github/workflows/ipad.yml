@@ -1,6 +1,7 @@
 name: iPad
 on:
   push:
+    branches: ["**"]
     paths: &ipad-paths
       - "apps/ios/**"
       - "apps/native-audio/**"
@@ -17,6 +18,17 @@ on:
       - ".github/workflows/ipad.yml"
   pull_request:
     paths: *ipad-paths
+  workflow_call:
+    inputs:
+      preview_version:
+        type: string
+        required: true
+      preview_build:
+        type: string
+        required: true
+      testflight:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       testflight:
@@ -38,6 +50,8 @@ jobs:
     timeout-minutes: 25
     env:
       IOS_BOUND_HOST: ${{ vars.IOS_BOUND_HOST }}
+      PREVIEW_VERSION: ${{ inputs.preview_version }}
+      PREVIEW_BUILD: ${{ inputs.preview_build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -81,6 +95,9 @@ jobs:
         run: |
           brew install xcodegen
           python3 configure.py
+          if [[ -n "$PREVIEW_VERSION" ]]; then
+            sed -i '' -e "s/MARKETING_VERSION:.*/MARKETING_VERSION: '$PREVIEW_VERSION'/" -e "s/CURRENT_PROJECT_VERSION:.*/CURRENT_PROJECT_VERSION: '$PREVIEW_BUILD'/" project.yml
+          fi
           xcodegen generate
       - name: Build simulator app
         run: |
@@ -103,7 +120,7 @@ jobs:
   testflight:
     name: Sign and upload to TestFlight
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.testflight && github.ref == 'refs/heads/main'
+    if: inputs.testflight && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && inputs.preview_version != ''))
     environment: testflight
     runs-on: macos-latest
     timeout-minutes: 35
@@ -130,6 +147,8 @@ jobs:
           xcodegen generate
       - name: Archive, sign and upload
         env:
+          PREVIEW_VERSION: ${{ inputs.preview_version }}
+          PREVIEW_BUILD: ${{ inputs.preview_build }}
           IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
           IOS_TEAM_ID: ${{ vars.IOS_TEAM_ID }}
           IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
