@@ -58,6 +58,13 @@ export class ServiceChannel extends EventTarget {
   get editable() {
     return this.ready && this.supportsEditing && !!this.permissions?.slides;
   }
+  // The local controller and relayed controllers may request the same mixer.
+  private mixers = new Set<object>();
+  requestMixer(subscriber: object, expanded: boolean) {
+    if (expanded) this.mixers.add(subscriber);
+    else this.mixers.delete(subscriber);
+    this.sendAudio(JSON.stringify({ mixer: this.mixers.size > 0 }));
+  }
   sendAudio(payload: string) {
     if (
       !this.editable ||

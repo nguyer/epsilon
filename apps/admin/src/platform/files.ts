@@ -1,3 +1,10 @@
+import {
+  diskKey,
+  openVideo,
+  removeVideo,
+  videoWriter,
+  largeVideo,
+} from "./video-files";
 import { platform, type StorageBridge, type StorageCommand } from "./index";
 
 export let nativeFiles: StorageBridge | undefined = platform.storage;
@@ -106,26 +113,43 @@ export async function writeFile(store: Area, key: string, blob: Blob) {
 }
 export async function readFile(store: Area, key: string, type = "") {
   const parts: Uint8Array<ArrayBuffer>[] = [];
-  let offset = 0;
-  while (true) {
-    const part = (await nativeFiles!.postMessage({
-      action: "read",
-      store,
-      key,
-      offset,
-    })) as { size: number; data: string } | null;
-    if (!part && !offset) return;
-    if (!part || (!part.data && offset < part.size))
-      throw new Error("Incomplete local file");
-    const raw = atob(part.data);
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-    parts.push(bytes);
-    offset += bytes.length;
-    if (offset === part.size) return new Blob(parts, { type });
+  let writer: Awaited<ReturnType<typeof videoWriter>> | undefined;
+  try {
+    let offset = 0;
+    while (true) {
+      const part = (await nativeFiles!.postMessage({
+        action: "read",
+        store,
+        key,
+        offset,
+      })) as { size: number; data: string } | null;
+      if (!part && !offset) return;
+      if (!part || (!part.data && offset < part.size))
+        throw new Error("Incomplete local file");
+      const raw = atob(part.data);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      if (
+        !offset &&
+        largeVideo(part.size, type) &&
+        typeof globalThis.navigator?.storage?.getDirectory === "function"
+      )
+        writer = await videoWriter(type);
+      if (writer) await writer.stream.write(bytes);
+      else parts.push(bytes);
+      offset += bytes.length;
+      if (offset === part.size)
+        return writer
+          ? await writer.finish(part.size)
+          : new Blob(parts, { type });
+    }
+  } catch (e) {
+    await writer?.discard();
+    throw e;
   }
 }
 export function removeFile(store: Area, key: string) {
+  if (store === "assets" && diskKey(key)) return removeVideo(key);
   return nativeFiles!.postMessage({ action: "remove", store, key });
 }
 export function listFiles(store: Area) {
@@ -163,7 +187,10 @@ export async function nativeUsage() {
 
 export type Attachment = { file: string; type: string; size: number };
 export async function readAttachment(store: Area, ref: Attachment) {
-  const blob = await readFile(store, ref.file, ref.type);
+  const blob =
+    store === "assets" && diskKey(ref.file)
+      ? await openVideo(ref.file, ref.type)
+      : await readFile(store, ref.file, ref.type);
   if (!blob || blob.size !== ref.size) throw new Error("Incomplete attachment");
   return blob;
 }

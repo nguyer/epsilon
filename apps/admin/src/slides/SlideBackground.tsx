@@ -1,4 +1,13 @@
-import { elapsedTransition, videoCorrection } from "./presentation-clock";
+import { wireVideo } from "./video-control";
+import { videoStarts, maxWait } from "./video-start";
+import { playNative } from "./native-video";
+import { platform } from "../platform";
+import {
+  startOnCue,
+  elapsedTransition,
+  backgroundCorrection,
+  latePosition,
+} from "./presentation-clock";
 import { t as tr } from "../i18n";
 import {
   requestBackground,
@@ -125,6 +134,8 @@ export function MediaLayer({
   playing,
   silent = false,
   startedAt,
+  videoCue,
+  sharedVideo,
   onReady,
   onEnded,
   onAspectRatio,
@@ -134,6 +145,8 @@ export function MediaLayer({
   playing: boolean;
   silent?: boolean;
   startedAt?: number;
+  videoCue?: number;
+  sharedVideo?: boolean;
   onReady?: () => void;
   onEnded?: () => void;
   onAspectRatio?: (ratio: number) => void;
@@ -185,6 +198,10 @@ export function MediaLayer({
   }>();
   const [videoFrame, setVideoFrame] = useState<string>();
   const video = useRef<HTMLVideoElement>(null);
+  const native = useRef<ReturnType<typeof playNative> | null>(null);
+  const [failedMovie, setFailedMovie] = useState<string>();
+  const muted = useRef(false);
+  muted.current = background || silent;
   const [blocked, setBlocked] = useState(false);
   const showStill =
     media.kind === "video" &&
@@ -211,59 +228,109 @@ export function MediaLayer({
     if (media.kind !== "video" || !playing || !source || !videoHost.current)
       return;
     let active = true;
+    const target = start.current;
+    const coordinated =
+      !!sharedVideo &&
+      videoCue !== undefined &&
+      target !== undefined &&
+      target + maxWait > Date.now() &&
+      target <= Date.now() + 1000;
+
+    const movie = asset?.nativeMovie;
+    if (
+      platform.video &&
+      movie &&
+      failedMovie !== playbackKey &&
+      !background &&
+      videoHost.current.closest(".audience-screen") &&
+      (target === undefined || target > Date.now() - 850)
+    ) {
+      const player = playNative(
+        platform.video,
+        videoHost.current,
+        movie,
+        coordinated ? { id: videoCue, target } : undefined,
+        () => muted.current,
+        () => ready.current?.(),
+        () => ended.current?.(),
+        () => setFailedMovie(playbackKey),
+        videoCue,
+      );
+      native.current = player;
+      return () => {
+        native.current = null;
+        player.dispose();
+      };
+    }
     const node = acquireVideo(media, background, source);
     video.current = node;
     node.className = `slide-media ${background ? "" : "media-content"}`;
-    node.muted = background || silent;
+    node.muted = muted.current;
     node.loop = background;
-    node.style.opacity = background && node.readyState < 2 ? "0" : "";
+    // Preloading can paint the first frame and fire loadeddata long before play().
+    // Keep it hidden and hold the outgoing slide until the shared cue.
+    let released = background;
+    node.style.opacity = !released || node.readyState < 2 ? "0" : "";
     const frameReady = () => {
+      if (!released) return;
       node.style.opacity = "";
       setVideoFrame(source);
       ready.current?.();
     };
-    // Recheck after buffering and waking without replacing the playing node.
-    const sync = () => {
-      if (!active || start.current === undefined || node.seeking || node.ended)
-        return;
-      const correction = videoCorrection(
-        (Date.now() - start.current) / 1000,
-        node.duration,
-        node.currentTime,
-        background,
-      );
-      if (!correction) return;
-      if (node.playbackRate !== correction.rate)
-        node.playbackRate = correction.rate;
-      if (correction.seek !== undefined) node.currentTime = correction.seek;
-    };
-    const interval =
-      startedAt === undefined ? undefined : window.setInterval(sync, 1000);
-    document.addEventListener("visibilitychange", sync);
-    window.addEventListener("pageshow", sync);
+    const controls =
+      !background && videoCue !== undefined
+        ? wireVideo(node, videoCue, () => setBlocked(true))
+        : undefined;
     const dimensionsReady = () => {
-      sync();
+      if (
+        !coordinated &&
+        target !== undefined &&
+        Number.isFinite(node.duration)
+      ) {
+        const elapsed = (Date.now() - target) / 1000;
+        const position = background
+          ? backgroundCorrection(elapsed, node.duration, node.currentTime)?.seek
+          : latePosition(elapsed, node.duration);
+        if (position !== undefined) node.currentTime = position;
+      }
+      if (released) controls?.restore();
       if (node.videoWidth && node.videoHeight)
         aspect.current?.(node.videoWidth / node.videoHeight);
     };
     node.onloadedmetadata = dimensionsReady;
     dimensionsReady();
     node.onloadeddata = frameReady;
-    node.onplaying = () => {
-      sync();
-      frameReady();
-    };
+    node.onplaying = frameReady;
     node.onerror = failed;
-    node.onended = () => ended.current?.();
+    node.onended = () => {
+      if (released && node.ended) ended.current?.();
+    };
     videoHost.current.appendChild(node);
     if (node.error) failed();
     if (node.readyState >= 2) frameReady();
     setBlocked(false);
-    void node.play().catch((reason: DOMException) => {
-      if (!active) return;
-      if (reason.name === "NotSupportedError" || node.error) failed();
-      else if (reason.name === "NotAllowedError") setBlocked(true);
-    });
+    if (coordinated) {
+      const decoded = () => {
+        node.oncanplay = null;
+        videoStarts.decodedFrame(videoCue);
+      };
+      if (node.readyState >= 3) decoded();
+      else node.oncanplay = decoded;
+    }
+
+    const begin = () => {
+      released = true;
+      if (!background && node.readyState >= 2) frameReady();
+      if (controls?.restore()) return;
+      void node.play().catch((reason: DOMException) => {
+        if (!active) return;
+        if (reason.name === "NotSupportedError" || node.error) failed();
+        else if (reason.name === "NotAllowedError") setBlocked(true);
+      });
+    };
+    const cancelStart = coordinated
+      ? videoStarts.when(videoCue, target, begin)
+      : startOnCue(() => (background ? undefined : start.current), begin);
     const retryLocal =
       loadLocal && source === asset?.source
         ? window.setTimeout(() => {
@@ -272,14 +339,14 @@ export function MediaLayer({
         : undefined;
     return () => {
       active = false;
+      controls?.close();
+      cancelStart();
       window.clearTimeout(retryLocal);
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", sync);
-      window.removeEventListener("pageshow", sync);
-      node.playbackRate = 1;
+      node.oncanplay = null;
       node.onloadedmetadata = null;
       node.onloadeddata = null;
       node.onplaying = null;
+      node.onwaiting = null;
       node.onerror = null;
       node.onended = null;
       node.remove();
@@ -295,8 +362,10 @@ export function MediaLayer({
     asset?.source,
     loadLocal,
     playbackKey,
+    failedMovie,
   ]);
   useLayoutEffect(() => {
+    native.current?.mute();
     if (video.current) video.current.muted = background || silent;
   }, [background, silent]);
   const className = `slide-media ${background ? "" : "media-content"}`;

@@ -45,6 +45,7 @@ const transport = z.object({
 });
 export const audioState = z.object({
   token: name,
+  device: name.optional(),
   title: name,
   bar: transport.optional(),
   track: bank.optional(),
@@ -53,11 +54,12 @@ export const audioState = z.object({
   pads: selector.optional(),
   padReady: z.boolean().optional(),
   padActive: z.boolean().optional(),
+  padFading: z.boolean().optional(),
 });
 export type DeskState = z.infer<typeof audioState>;
 type Bank = z.infer<typeof bank>;
 type Selector = z.infer<typeof selector>;
-const action = z.discriminatedUnion("type", [
+export const action = z.discriminatedUnion("type", [
   z.object({
     type: z.enum(["play", "pause", "stop", "fade", "padToggle", "reconnect"]),
   }),
@@ -90,7 +92,17 @@ export type MixBank = Omit<Bank, "channels"> & {
   channels: Strip[];
   reconnect?: () => void;
 };
+export type PlaybackClock = {
+  position: number;
+  playing: boolean;
+  steer?: (error: number) => boolean;
+  scheduledFrom?: number;
+  align: (position: number, playing: boolean, from?: number) => void;
+};
 type Part = {
+  program: { id: string; lead?: () => void; choose: (id: string) => void };
+  entry: { index: number; choose: (index: number) => void };
+  clock: PlaybackClock;
   bar: {
     state: z.infer<typeof transport>;
     toggle?: () => void;
@@ -104,7 +116,9 @@ type Part = {
     selector: Selector;
     ready: boolean;
     active: boolean;
-    toggle: () => void;
+    fading?: boolean;
+    voice?: import("../audio/engine").RehearsalEngine;
+    toggle: (startAt?: number) => void;
     choose: (value: string) => void;
   };
   source: { selector: Selector; choose: (value: string) => void };
@@ -135,6 +149,13 @@ export function adjust(
 }
 export class AudioDesk {
   parts: Parts = {};
+  startLead?: number;
+  // Only followers redirect transport gestures. Mix and output routing stay local.
+  forward?: (command: AudioAction) => void;
+  dispatch(command: AudioAction, local: () => void) {
+    if (this.forward) this.forward(command);
+    else local();
+  }
   title?: () => string;
   token = "";
   snapshot(mixer: boolean): DeskState {
@@ -145,6 +166,7 @@ export class AudioDesk {
       bar: this.parts.bar?.()?.state,
       padReady: pad?.ready,
       padActive: pad?.active,
+      padFading: pad?.fading,
       ...(mixer
         ? {
             track: this.parts.track?.(),
@@ -208,9 +230,17 @@ export function useDeskPart<K extends keyof Part>(
 export function useAudioHost(
   desk: AudioDesk,
   clients?: { share: { collaboration: ServiceChannel }; outputId?: string }[],
+  upstream?: ServiceChannel,
+  device?: string,
 ) {
   useEffect(() => {
     if (!clients?.length) return;
+    let remote: DeskState | undefined;
+    function receiveDesk(event: Event) {
+      const parsed = audioState.safeParse((event as CustomEvent).detail);
+      if (parsed.success) remote = { ...parsed.data, device };
+    }
+    upstream?.addEventListener("audio", receiveDesk);
     const subs = clients
       .filter((c) => !c.outputId)
       .map(({ share }) => {
@@ -222,9 +252,17 @@ export function useAudioHost(
           const msg = (event as CustomEvent).detail;
           if (typeof msg?.mixer === "boolean") {
             mixer = msg.mixer;
+            upstream?.requestMixer(ch, mixer);
             last = "";
           }
-          if (desk.token && msg?.token === desk.token) desk.apply(msg.action);
+          if (upstream) {
+            const parsed = action.safeParse(msg?.action);
+            if (parsed.success && remote?.token && remote.token === msg.token)
+              upstream.sendAudio(
+                JSON.stringify({ token: remote.token, action: parsed.data }),
+              );
+          } else if (desk.token && msg?.token === desk.token)
+            desk.apply(msg.action);
         }
         ch.addEventListener("audio", receive);
         return {
@@ -238,19 +276,36 @@ export function useAudioHost(
         };
       });
     function publish() {
+      if (upstream && !remote) return;
+      function snapshot(mix: boolean) {
+        if (!remote) return desk.snapshot(mix);
+        return mix
+          ? remote
+          : {
+              ...remote,
+              track: undefined,
+              pad: undefined,
+              pads: undefined,
+              source: undefined,
+            };
+      }
       let basic: string | undefined, full: string | undefined;
       for (const s of subs)
         s.update((mix) =>
           mix
-            ? (full ??= JSON.stringify(desk.snapshot(true)))
-            : (basic ??= JSON.stringify(desk.snapshot(false))),
+            ? (full ??= JSON.stringify(snapshot(true)))
+            : (basic ??= JSON.stringify(snapshot(false))),
         );
     }
     const timer = setInterval(publish, 125);
     publish();
     return () => {
       clearInterval(timer);
-      for (const s of subs) s.ch.removeEventListener("audio", s.receive);
+      upstream?.removeEventListener("audio", receiveDesk);
+      for (const s of subs) {
+        upstream?.requestMixer(s.ch, false);
+        s.ch.removeEventListener("audio", s.receive);
+      }
     };
-  }, [desk, clients]);
+  }, [desk, clients, upstream, device]);
 }

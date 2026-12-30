@@ -1,3 +1,4 @@
+import {useOutputScreen} from "./useOutputScreen";
 import { countdownText } from "@church/slides-model";
 import { t as tr } from "../i18n";
 import { useKeepAwake } from "../useKeepAwake";
@@ -125,6 +126,7 @@ export function ConfidenceCanvas({
   );
 }
 export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
+  useOutputScreen();
   useKeepAwake("slides");
   const { frame: local } = useLocalScreen(serviceId, "confidence");
   const options = useOutputFromLink("confidence", local?.config?.outputs);

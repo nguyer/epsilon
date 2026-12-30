@@ -32,6 +32,7 @@ import {
   storeGeneratedThumbnail,
   clearPresentationMedia,
   nativeAssetSizes,
+  nativeMovie,
 } from "../src/slides/assets";
 import type { Room } from "@church/slides-model";
 import type { ServicePlan } from "@church/planning-model";
@@ -234,7 +235,12 @@ test("native storage survives reopening, isolates users and commits complete res
     bytes.buffer,
   );
   const video = new Blob([bytes], { type: "video/mp4" });
-  await putAsset("v", video);
+  await putAsset("v", video, "revision");
+  const movie = await nativeMovie("v", video, "revision");
+  assert.equal(movie?.ext, "mp4");
+  assert.match(movie!.key, /^[a-f0-9]{32}$/);
+  assert.deepEqual(await nativeMovie("v", video, "revision"), movie);
+  assert.equal(await nativeMovie("v", video, "stale"), undefined);
   await storeGeneratedThumbnail("still", "v", new Blob(["image"]));
   assert.equal((await nativeAssetSizes()).length, 2);
   fail = "assets/index";
@@ -244,7 +250,19 @@ test("native storage survives reopening, isolates users and commits complete res
   assert.ok((await nativeUsage()) >= bytes.length);
   await clearPresentationMedia(new Set(["still"]), new Set(["still", "v"]));
   assert.equal(await cachedAsset("v"), undefined);
+  assert.equal(await nativeMovie("v", video), undefined);
   assert.equal(await (await cachedAsset("still"))!.text(), "image");
+  const { learned } = await import("../src/slides/resource-fingerprint");
+  const { storeVerifiedAsset } = await import("../src/slides/assets");
+  learned(video, "x".repeat(44));
+  fail = "assets/index";
+  await assert.rejects(storeVerifiedAsset("incoming", video, 1));
+  fail = "";
+  assert.equal(await cachedAsset("incoming"), undefined);
+  assert.equal(await storeVerifiedAsset("incoming", video, 1), true);
+  assert.equal(await storeVerifiedAsset("incoming", video, 1), false);
+  assert.equal((await cachedAsset("incoming"))?.size, video.size);
+  await clearPresentationMedia(new Set(), new Set(["incoming"]));
   const art = { arrangementId: "a", version: "one" };
   const download = t.mock.method(
     globalThis,

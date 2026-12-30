@@ -4,7 +4,8 @@ import {
   PresentationClock,
   elapsedTransition,
   localTimeline,
-  videoCorrection,
+  backgroundCorrection,
+  latePosition,
 } from "../src/slides/presentation-clock";
 import { emptyOutput } from "../src/slides/offline-presentation";
 import { confidenceOutput, countdownText } from "@church/slides-model";
@@ -50,12 +51,10 @@ test("countdown, confidence, automation and video anchors survive successive clo
   assert.equal(original.countdownAt, 12000);
 });
 
-test("video correction wraps backgrounds, preserves final frames and avoids unnecessary seeks", () => {
-  assert.equal(videoCorrection(26, 10, 0, true)?.seek, 6);
-  assert.equal(videoCorrection(26, 10, 0, false)?.seek, 9.96);
-  assert.deepEqual(videoCorrection(10.01, 10, 9.99, true), { rate: 1 });
-  assert.deepEqual(videoCorrection(3, 10, 2.9, false), { rate: 1.04 });
-  assert.deepEqual(videoCorrection(3, 10, 3.1, false), { rate: 0.96 });
-  assert.deepEqual(videoCorrection(3, 10, 3, false), { rate: 1 });
-  assert.equal(videoCorrection(1, NaN, 0, false), undefined);
+test("background loops wrap and a late join preserves the final video frame", () => {
+  assert.equal(backgroundCorrection(26, 10, 0)?.seek, 6);
+  assert.deepEqual(backgroundCorrection(10.01, 10, 9.99), { rate: 1 });
+  assert.equal(latePosition(26, 10), 9.96);
+  assert.equal(latePosition(1, NaN), undefined);
+  assert.equal(latePosition(0.3, 10), undefined);
 });

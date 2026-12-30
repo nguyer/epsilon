@@ -1,3 +1,4 @@
+import { slideAudioActionsInput } from "@church/slides-model";
 import "fake-indexeddb/auto";
 import { arrangementInput, songInput } from "@church/music-model";
 import { chartChangedWarning } from "@church/slides-model";
@@ -741,4 +742,46 @@ test("reopening a downloaded presentation uses offline ChordPro edits for each s
   });
   assert.equal(result.room.items[1].style.fontSize, 64);
   assert.match(result.room.items[0].slides[0].text, /Updated lyrics/);
+});
+
+test("only shared video slides get the common start lead", () => {
+  const deck = structuredClone(room);
+  deck.items[0].slides[0].media = { id: crypto.randomUUID(), kind: "video" };
+  const cue = { itemId: "item", slideId: "first" };
+  const now = Date.now();
+  deck.items[0].audioActions = slideAudioActionsInput.parse({
+    timing: { slides: { first: { videoEnd: "black" } } },
+  });
+  const video = localCue(deck, emptyOutput, cue, undefined, true)!;
+  const start = video.timing!.at;
+  const black = localCue(deck, video, { blank: true }, undefined, true)!;
+  const restored = localCue(deck, black, { blank: false }, undefined, true)!;
+  assert.ok(restored.timing!.sharedVideo);
+  assert.ok(restored.timing!.at >= now + 300);
+  assert.equal(restored.automation?.videoStartedAt, restored.timing!.at);
+  assert.equal(restored.blank, false);
+  assert.ok(start >= now + 300 && start <= Date.now() + 300);
+  assert.ok(localCue(deck, emptyOutput, cue)!.timing!.at <= Date.now());
+  assert.ok(
+    localCue(deck, emptyOutput, { ...cue, slideId: "next" }, undefined, true)!
+      .timing!.at <= Date.now(),
+  );
+});
+
+test("asset fingerprints survive reopening and are replaced with the cached bytes", async () => {
+  const { putAsset, cachedAsset } = await import("../src/slides/assets");
+  const { fingerprint, fingerprintChunk } =
+    await import("../src/slides/resource-fingerprint");
+  const bytes = new Uint8Array(4 * 1024 * 1024 + 17);
+  const url = "/api/media/assets/example/content";
+  const store = async (version: string) =>
+    putAsset(url, new Blob([bytes], { type: "video/mp4" }), version);
+  await store("one");
+  const original = fingerprint(await cachedAsset(url));
+  assert.equal(original, await fingerprintChunk("", bytes.buffer));
+  bytes[bytes.length - 1] = 1;
+  await store("two");
+  const next = fingerprint(await cachedAsset(url));
+  assert.notEqual(next, original);
+  assert.equal(next, await fingerprintChunk("", bytes.buffer));
 });

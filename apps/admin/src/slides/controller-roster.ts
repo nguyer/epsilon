@@ -1,13 +1,28 @@
 import { validProgress, type Readiness } from "./preflight";
 import type { DeviceLabel } from "./local-trust";
 
+export type AudioRole = { presentation: boolean; music: boolean };
+export function audioRole(value: unknown): AudioRole | undefined {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("presentation" in value) ||
+    typeof value.presentation !== "boolean" ||
+    !("music" in value) ||
+    typeof value.music !== "boolean"
+  )
+    return;
+  return { presentation: value.presentation, music: value.music };
+}
 export type WaitingDevice = DeviceLabel & { slot: number; outputId?: string };
 export type ControllerRoster = {
+  hostAudio?: AudioRole;
   hostProgress?: Readiness;
   reconnecting?: WaitingDevice[];
   controllers: (DeviceLabel & {
     slot?: number;
     outputId?: string;
+    audio?: AudioRole;
     backup?: boolean;
     progress?: Readiness;
   })[];
@@ -60,6 +75,8 @@ export function readRoster(message: unknown): ControllerRoster | undefined {
     return;
   const labels: ControllerRoster["controllers"] = controllerLabels(controllers);
   labels.forEach((label, i) => {
+    const audio = audioRole(controllers[i].audio);
+    if (audio) label.audio = audio;
     if (validProgress(controllers[i].progress))
       label.progress = controllers[i].progress;
     if (controllers[i].outputId) label.outputId = controllers[i].outputId;
@@ -69,6 +86,7 @@ export function readRoster(message: unknown): ControllerRoster | undefined {
   if (slots.every(Number.isSafeInteger) && new Set(slots).size === slots.length)
     labels.forEach((label, i) => (label.slot = slots[i]));
   const roster: ControllerRoster = { controllers: labels, self };
+  if ("hostAudio" in message) roster.hostAudio = audioRole(message.hostAudio);
   if ("hostProgress" in message && validProgress(message.hostProgress))
     roster.hostProgress = message.hostProgress;
   if (

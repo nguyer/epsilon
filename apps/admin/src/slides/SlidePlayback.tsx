@@ -1,3 +1,4 @@
+import { videoControl } from "./video-control";
 import { DeskContext, useDeskPart } from "./audio-desk";
 import { platform } from "../platform";
 import { nativeDevice } from "../audio/native-stream";
@@ -10,8 +11,6 @@ import {
   type Ref,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
-import { AppIcon } from "../AppIcon";
 import type { Song } from "@church/music-model";
 import {
   audioActionOnSlide,
@@ -41,48 +40,7 @@ import { RehearsalEngine } from "../audio/engine";
 import { AudioTrackLabel, trackName } from "./SlideAudioControls";
 import "../musician/musician.css";
 
-type AudioDevice = { clientId: string; name: string };
 type AudioCommand = { action: "start" | "stop"; id: number };
-
-export function SlideAudioToggle({
-  owner = false,
-  remote = false,
-  device = null,
-  disabled,
-  onClick,
-}: {
-  owner?: boolean;
-  remote?: boolean;
-  device?: AudioDevice | null;
-  disabled: boolean;
-  onClick?: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="secondary toolbar-icon-button slides-audio-toggle"
-      aria-label={
-        remote
-          ? tr("Enable audio on the host to control playback.")
-          : tr("Use this device for audio")
-      }
-      aria-pressed={owner}
-      title={
-        remote
-          ? tr("Enable audio on the host to control playback.")
-          : owner
-            ? tr("Release audio device")
-            : device
-              ? tr("Audio on {v0}", { v0: device.name })
-              : tr("Use this device for audio")
-      }
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <AppIcon name="audio" />
-    </button>
-  );
-}
 
 function usePlaybackSong(songId?: string | null) {
   const { offline, catalog } = useContext(SlideAudioContext);
@@ -105,17 +63,23 @@ function usePlaybackSong(songId?: string | null) {
 }
 
 export function SlideAudioDock({
+  videoId,
+  soundtrack,
+  owner,
   items,
   audioRemovalItemId,
   selected,
   live,
-  toolbarSlot,
+  musicControl,
 }: {
+  videoId?: number;
+  soundtrack?: boolean;
+  owner: boolean;
   items: DeckItem[];
   audioRemovalItemId: string | null;
   selected?: DeckItem;
   live: OutputState;
-  toolbarSlot: HTMLElement | null;
+  musicControl: Ref<(enabled: boolean) => void>;
 }) {
   const desk = useContext(DeskContext);
   const dock = useRef<HTMLDivElement>(null);
@@ -128,11 +92,42 @@ export function SlideAudioDock({
       desk.title = undefined;
     };
   }, [desk]);
-  const { offline, available, catalog } = useContext(SlideAudioContext);
   const options = useAudioOptions();
   const [isFading, setIsFading] = useState(false);
-  const [owner, claim] = useState(false);
+
   const context = useRef<AudioContext | null>(null);
+  const [readyContext, setReadyContext] = useState<AudioContext>();
+  function unlock() {
+    try {
+      const ctx = (context.current ??= new AudioContext({
+        latencyHint: "playback",
+      }));
+      const update = () => {
+        if (ctx.state === "running") setReadyContext(ctx);
+      };
+      ctx.onstatechange = update;
+      update();
+      void ctx
+        .resume()
+        .then(update)
+        .catch(() => setError(tr("Could not start audio playback.")));
+    } catch {
+      setError(tr("Could not start audio playback."));
+    }
+  }
+  useEffect(() => {
+    if (!owner) return;
+    unlock();
+    const resume = () => {
+      if (context.current?.state === "suspended") unlock();
+    };
+    document.addEventListener("pointerup", resume, true);
+    document.addEventListener("keydown", resume, true);
+    return () => {
+      document.removeEventListener("pointerup", resume, true);
+      document.removeEventListener("keydown", resume, true);
+    };
+  }, [owner]);
   const transport = useRef<PlaybackCueHandle>(null);
   const [error, setError] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -152,30 +147,26 @@ export function SlideAudioDock({
       ? !!item.songId
       : audioActionsFor(item).playlist.length > 0);
   const activeHasAudio = !!eligible(active);
-  const selectedSong = usePlaybackSong(
-    selected?.kind === "song" ? selected.songId : undefined,
-  )?.song;
-  const hasSelectedAudio =
-    selected &&
-    selected.id !== audioRemovalItemId &&
-    (selected.kind === "song"
-      ? playbackSources(selected, selectedSong).tracks.some((t) =>
-          available(t.resources),
-        )
-      : audioActionsFor(selected).playlist.some((entry) => {
-          if (!offline) return true;
-          if (entry.source === "media") {
-            const file = catalog?.media[entry.id];
-            return !!file && available([file]);
-          }
-          return playbackSources(
-            selected,
-            catalog?.songs[entry.songId],
-            entry,
-          ).tracks.some((t) => available(t.resources));
-        }));
+  const [leadRevision, lead] = useState(0);
+  useDeskPart("program", () => ({
+    id: activeHasAudio ? active!.id : "",
+    lead: () => lead((v) => v + 1),
+    choose: (id) => {
+      if (id && !items.some((i) => i.id === id && eligible(i))) return;
+      cancelFade();
+      setCommand(undefined);
+      setActiveId(id || null);
+    },
+  }));
+  // Keep audio activation in the menu's user gesture for mobile browsers.
+  useImperativeHandle(musicControl, () => (enabled: boolean) => {
+    if (!enabled) return stop(0);
+    setError("");
+    unlock();
+  });
   useEffect(
     () => () => {
+      if (context.current) context.current.onstatechange = null;
       void context.current?.close().catch(() => {});
     },
     [],
@@ -224,6 +215,14 @@ export function SlideAudioDock({
       lastCue.current = null;
       return;
     }
+    if (desk?.forward) {
+      // A promoted follower must not trigger the current slide's cue twice.
+      lastCue.current =
+        !live.blank && liveItem && live.slideId
+          ? liveItem.id + ":" + live.slideId
+          : null;
+      return;
+    }
     const cue =
       !live.blank && liveItem && live.slideId
         ? liveItem.id + ":" + live.slideId
@@ -261,6 +260,7 @@ export function SlideAudioDock({
       setCommand({ action: "start", id: ++sequence.current });
   }, [
     owner,
+    leadRevision,
     active?.id,
     activeHasAudio,
     desired?.id,
@@ -268,38 +268,38 @@ export function SlideAudioDock({
     live.slideId,
     live.blank,
   ]);
+  useEffect(() => {
+    if (
+      videoId === undefined ||
+      !owner ||
+      !active ||
+      active.id === live.itemId ||
+      desk?.forward
+    )
+      return;
+    const check = () => {
+      const state = videoControl.snapshot();
+      if (
+        (soundtrack || (state?.id === videoId && state.audio)) &&
+        !fading.current &&
+        transport.current?.isActive()
+      )
+        stop(options.seconds, followLiveItem);
+    };
+    check();
+    return videoControl.subscribe(check);
+  }, [videoId, soundtrack, owner, active?.id, live.itemId, leadRevision]);
   return (
-    <div className="slides-audio-dock" ref={dock}>
-      {toolbarSlot &&
-        createPortal(
-          <SlideAudioToggle
-            owner={owner}
-            disabled={!owner && !hasSelectedAudio}
-            onClick={() => {
-              if (owner) {
-                stop(0);
-                claim(false);
-                return;
-              }
-              setError("");
-              try {
-                context.current ??= new AudioContext({
-                  latencyHint: "playback",
-                });
-                void context.current
-                  .resume()
-                  .catch(() => setError(tr("Could not start audio playback.")));
-                claim(true);
-              } catch {
-                setError(tr("Could not start audio playback."));
-              }
-            }}
-          />,
-          toolbarSlot,
-        )}
-      {owner && (
+    <div
+      className="slides-audio-dock"
+      style={videoId !== undefined ? { display: "none" } : undefined}
+      ref={dock}
+    >
+      {owner && (desk || (activeHasAudio && !readyContext)) && (
         <span className="audio-connection-notice" role="status">
-          {tr("Audio on this device")}
+          {readyContext
+            ? tr("Audio on this device")
+            : tr("Tap to enable audio")}
         </span>
       )}
       {error && (
@@ -307,7 +307,7 @@ export function SlideAudioDock({
           {error}
         </p>
       )}
-      {owner && active && activeHasAudio && context.current && (
+      {owner && active && activeHasAudio && readyContext && (
         <FadeControl.Provider
           value={{
             start: () => stop(options.seconds, followLiveItem),
@@ -319,7 +319,7 @@ export function SlideAudioDock({
               active.id + ":" + JSON.stringify(audioActionsFor(active).playlist)
             }
             item={active}
-            context={context.current}
+            context={readyContext}
             cueControls={transport}
             command={command}
             canAdvance={() => fading.current === null}
@@ -363,6 +363,14 @@ function ItemPlayback({
           auto: command?.action === "start",
         };
   if (selection !== current) setSelection(current);
+  const desk = useContext(DeskContext);
+  useDeskPart("entry", () => ({
+    index: current.index,
+    choose: (index) => {
+      if (index >= 0 && index < playlist.length)
+        setSelection({ ...current, index, auto: false });
+    },
+  }));
   const attached = playlist[current.index];
   const { select } = useContext(SlideAudioContext);
   useEffect(() => {
@@ -370,7 +378,7 @@ function ItemPlayback({
   }, [select, item.id, current.index]);
   const start = current.auto ? (command?.id ?? 0) + current.replay : undefined;
   const ended = () => {
-    if (!canAdvance()) return;
+    if (desk?.forward || !canAdvance()) return;
     const next = current.index + 1;
     if (next >= playlist.length && !loop) {
       onIdle();
@@ -441,7 +449,8 @@ function SongPlayback({
   const result = usePlaybackSong(songId);
   const song = result?.song;
   const error = result && !song;
-  const { available, offline, select } = useContext(SlideAudioContext);
+  const { available, offline, select, sessionPads } =
+    useContext(SlideAudioContext);
   const { arrangement, tracks: options } = playbackSources(
     item,
     song,
@@ -455,6 +464,7 @@ function SongPlayback({
   const [expanded, setExpanded] = useState(false);
   const [tab, choose] = useState<"track" | "pad">("track");
   const pads = useChartPads({
+    sessionPads,
     app: "slides",
     userId: user.id,
     song: item.id,
@@ -466,6 +476,7 @@ function SongPlayback({
     createPlayer: () => new RehearsalEngine(context, () => {}),
   });
   useEffect(() => pads.activate(expanded && tab === "pad"), [expanded, tab]);
+  const desk = useContext(DeskContext);
   function chooseSource(id: string) {
     setSelected(id);
     select({ item: item.id, index: 0, track: id });
@@ -531,7 +542,11 @@ function SongPlayback({
               name: trackName(choice),
             }))}
             selected={track.id}
-            choose={chooseSource}
+            choose={(id) =>
+              desk?.forward
+                ? desk.forward({ type: "select", bank: "track", id })
+                : chooseSource(id)
+            }
           />
         }
       />
@@ -612,6 +627,20 @@ function NativeMediaPlayback({
     fade: (seconds, eased) =>
       engine.current?.fadeForCue(seconds, eased) ?? null,
   }));
+  const desk = useContext(DeskContext);
+  useDeskPart("clock", () => {
+    const p = engine.current;
+    return p && ready && !p.buffering
+      ? {
+          playing: p.playing,
+          position: p.timelinePosition,
+          scheduledFrom: p.scheduledFrom,
+          steer: (delta) => p.steer(delta),
+          align: (pos, playing, from) =>
+            run(p.alignPlayback(pos, playing, undefined, from)),
+        }
+      : undefined;
+  });
   function run(task?: Promise<void>) {
     setError("");
     void task?.catch(() => setError(tr("Could not start audio playback.")));
@@ -620,7 +649,7 @@ function NativeMediaPlayback({
     if (ready && playCue !== undefined && handled.current !== playCue) {
       handled.current = playCue;
       engine.current?.stop();
-      run(engine.current?.play());
+      run(engine.current?.play(undefined, desk?.startLead));
     }
   }, [ready, playCue]);
   const player = engine.current;
@@ -644,7 +673,9 @@ function NativeMediaPlayback({
             onStop();
           }}
           togglePlayback={() =>
-            player?.transportPlaying ? player.pause() : run(player?.play())
+            player?.transportPlaying
+              ? player.pause()
+              : run(player?.play(undefined, desk?.startLead))
           }
           seek={(seconds) => run(player?.seek(seconds))}
         />
@@ -707,6 +738,21 @@ function BrowserMediaPlayback({
     duration: 0,
   });
   const [error, setError] = useState("");
+  useDeskPart("clock", () => {
+    const audio = player.current;
+    return audio && state.ready
+      ? {
+          playing: !audio.paused && !audio.ended,
+          position: audio.currentTime,
+          align: (pos, playing, from) => {
+            if (!playing) audio.pause();
+            audio.currentTime = Math.max(0, pos);
+            if (playing && audio.paused) void start(audio);
+            sync();
+          },
+        }
+      : undefined;
+  });
   function sync() {
     const audio = player.current;
     if (audio)

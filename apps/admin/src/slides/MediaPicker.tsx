@@ -337,12 +337,12 @@ export function MediaPicker(props: PickerProps) {
               kind === "audio"
                 ? mediaAudioAccept
                 : kind === "slides"
-                  ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm,application/pdf,.pdf"
+                  ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/quicktime,.mov,video/webm,application/pdf,.pdf"
                   : kind === "image"
                     ? "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg"
                     : kind === "video"
-                      ? "video/mp4,video/webm"
-                      : "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm"
+                      ? "video/mp4,video/quicktime,.mov,video/webm"
+                      : "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/quicktime,.mov,video/webm"
             }
             onChange={(e) => void uploadFiles(e.target.files)}
           />
@@ -444,8 +444,12 @@ export function MediaPicker(props: PickerProps) {
         {props.kind === "audio"
           ? tr("MP3, WAV, M4A, FLAC or Ogg audio")
           : props.multiple
-            ? tr("PNG, JPEG, GIF, WebP, SVG, MP4, WebM or PDF · SVG up to 5 MB")
-            : tr("PNG, JPEG, GIF, WebP, SVG, MP4 or WebM · SVG up to 5 MB")}
+            ? tr(
+                "PNG, JPEG, GIF, WebP, SVG, MOV, MP4, WebM or PDF · SVG up to 5 MB",
+              )
+            : tr(
+                "PNG, JPEG, GIF, WebP, SVG, MOV, MP4 or WebM · SVG up to 5 MB",
+              )}
       </p>
       {props.multiple && overLimit && (
         <p className="media-help" role="status">

@@ -1,3 +1,13 @@
+import type { PeerSources } from "./peer-sources";
+import { useSharedTransport } from "./shared-transport";
+import { readMusic } from "./useMusicPreparation";
+import {
+  musicFiles,
+  withMusic,
+  audioPrefix,
+  type Music,
+} from "./session-music";
+import type { AudioRole } from "./controller-roster";
 import { retainAssets, clearRestartFiles } from "./restart-files";
 import { useSessionJournal } from "./useSessionRestart";
 import type { Restart, RecoveredShare } from "./session-restart";
@@ -39,16 +49,13 @@ import { DeviceTrust, type DeviceLabel, type Remembered } from "./local-trust";
 import { appStorage } from "../platform/preferences";
 import "./local-control.css";
 
+export type RemoteDesk = { channel: LocalShare["collaboration"]; name: string };
 export type Remote = Presentation & {
   share: LocalShare | RecoveredShare;
   presenter?: boolean;
   armed?: import("./navigation").Direction | null;
 };
-async function readResource(url: string, cached: boolean) {
-  const blob = cached
-    ? await cachedAsset(url, 60000).catch(() => undefined)
-    : undefined;
-  if (blob?.size) return blob;
+async function readResource(url: string) {
   if (
     !navigator.onLine ||
     !/^\/api\/(?:media\/assets\/[\w-]+\/(?:content|thumbnail)|slides\/fonts\/face\?[^#]+)$/.test(
@@ -84,6 +91,8 @@ export type State = {
     | "remote"
     | "failed";
   hosts: string[];
+  joinReport?: string;
+  joinFailure?: "host" | "direct" | "pairing";
   details?: HostDetails;
   title?: string;
   request?: string;
@@ -110,6 +119,7 @@ export type State = {
     device: Remembered;
     share: LocalShare;
     outputId?: string;
+    audio?: AudioRole;
   }[];
   code?: string;
   peer?: string;
@@ -124,11 +134,16 @@ export type SlidesBridge = {
     action: string;
     value?: unknown;
     remember?: boolean;
+    enabled?: boolean;
     output?: string | null;
   }) => Promise<void>;
   subscribe: (
     listener: (
-      event: State | { command: Command } | { assignOutput: string | null },
+      event:
+        | State
+        | { setAudio: keyof AudioRole; enabled: boolean }
+        | { command: Command }
+        | { assignOutput: string | null },
     ) => void,
     devices?: DeviceTrust,
   ) => () => void;
@@ -236,6 +251,8 @@ function Participant({
   toggle,
   disconnect,
   assignments,
+  audio,
+  setAudio,
   transfer,
   asking,
 }: {
@@ -246,6 +263,8 @@ function Participant({
   saved?: boolean;
   toggle?: () => void;
   disconnect?: () => void;
+  audio?: AudioRole;
+  setAudio?: (field: keyof AudioRole, enabled: boolean) => void;
   assignments?: PopoverAction[];
   transfer?: PopoverAction[];
   asking?: boolean;
@@ -260,13 +279,46 @@ function Participant({
           kind={device.kind}
           self={self}
         />
+        {(audio?.music || audio?.presentation) && (
+          <span
+            className="local-audio-indicator"
+            title={[
+              audio.presentation && tr("Presentation audio"),
+              audio.music && tr("Music playback"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          >
+            <AppIcon name="audio" />
+          </span>
+        )}
         {status !== undefined && <DeviceStatus status={status} />}
-        {toggle && (
+        {(toggle || setAudio) && (
           <ActionPopover
             label={tr("Options for {v0}", { v0: device.name })}
             icon="more"
             className="toolbar-icon-button local-more"
             actions={[
+              ...(setAudio
+                ? [
+                    {
+                      id: "audio",
+                      icon: "audio",
+                      label: tr("Audio"),
+                      submenu: (["presentation", "music"] as const).map(
+                        (field) => ({
+                          id: field,
+                          label:
+                            field === "presentation"
+                              ? tr("Presentation audio")
+                              : tr("Music playback"),
+                          selected: !!audio?.[field],
+                          choose: () => setAudio(field, !audio?.[field]),
+                        }),
+                      ),
+                    },
+                  ]
+                : []),
               ...(assignments?.length
                 ? [
                     {
@@ -288,17 +340,21 @@ function Participant({
                     },
                   ]
                 : []),
-              {
-                id: "remember",
-                label: asking
-                  ? tr("Waiting for approval")
-                  : saved
-                    ? tr("Forget")
-                    : tr("Remember"),
-                disabled: asking,
-                icon: saved ? "trash" : "bookmark",
-                choose: toggle,
-              },
+              ...(toggle
+                ? [
+                    {
+                      id: "remember",
+                      label: asking
+                        ? tr("Waiting for approval")
+                        : saved
+                          ? tr("Forget")
+                          : tr("Remember"),
+                      disabled: asking,
+                      icon: saved ? "trash" : "bookmark",
+                      choose: toggle,
+                    },
+                  ]
+                : []),
             ]}
           />
         )}
@@ -309,18 +365,26 @@ function Participant({
 
 export function LocalControl({
   desk,
+  onRemoteDesk,
+  role,
+  setRole,
+  music,
+  onMusicRequested,
+  audioProgress,
+  cacheOnly,
   restart,
   outputId,
   saveEdit,
   savePlan,
   onSession,
   onHosting,
+  sources,
   bridge,
   userId,
   displayName,
   autoJoin,
   check,
-  status,
+  status: visualProgress,
   available,
   room,
   frame,
@@ -331,9 +395,17 @@ export function LocalControl({
   showOutput,
   control,
 }: {
+  sources: PeerSources;
   onSession?: (active: boolean) => void;
   onHosting: (value: boolean) => void;
+  role: AudioRole;
+  music?: Music;
+  onMusicRequested: (on: boolean) => void;
+  audioProgress: Readiness;
+  cacheOnly: boolean;
+  setRole: (field: keyof AudioRole, enabled: boolean) => void;
   desk: AudioDesk;
+  onRemoteDesk: (value?: RemoteDesk) => void;
   restart?: Restart;
   outputId?: string;
   saveEdit?: SaveEdit;
@@ -355,6 +427,12 @@ export function LocalControl({
   showOutput: (id?: string) => void;
   control: (command: Command) => void;
 }) {
+  const status =
+    typeof visualProgress === "number" && typeof audioProgress === "number"
+      ? Math.min(visualProgress, audioProgress)
+      : visualProgress === 100
+        ? audioProgress
+        : visualProgress;
   const ready = status === 100;
   const checked = useRef(check);
   useLayoutEffect(() => {
@@ -454,6 +532,8 @@ export function LocalControl({
   const latest = useRef(control);
   latest.current = control;
   const { mode, hosts, code, share } = state;
+  const changeRole = useRef(setRole);
+  changeRole.current = setRole;
   const projecting = useRef(outputId);
   projecting.current = outputId;
   const hosting =
@@ -468,7 +548,14 @@ export function LocalControl({
     output?: string | null,
   ) {
     void bridge
-      .send({ action, value, remember: save, output })
+      .send({
+        action,
+        value,
+        ...(action === "music" || action === "presentation"
+          ? { enabled: save }
+          : { remember: save }),
+        output,
+      })
       .catch(() => setState({ mode: "failed", hosts: [] }));
   }
   function stop() {
@@ -478,6 +565,8 @@ export function LocalControl({
   useEffect(() => {
     const off = bridge.subscribe((event) => {
       if ("command" in event) latest.current(event.command);
+      else if ("setAudio" in event)
+        changeRole.current(event.setAudio, event.enabled);
       else if ("assignOutput" in event) setAssignment(event.assignOutput);
       else {
         setState(event);
@@ -548,7 +637,6 @@ export function LocalControl({
   }, [mode, share, onRemote]);
   useEffect(() => {
     if (mode === "failed" && !outputId && remote) onRemote(null);
-    if (mode === "idle" && outputId && !remote) showOutput(undefined);
   }, [mode, outputId, remote, onRemote]);
   useEffect(() => {
     if (mode !== "remote" || remote || state.recovering) return;
@@ -575,6 +663,45 @@ export function LocalControl({
     () => (deck ? crypto.randomUUID() : undefined),
     [deck],
   );
+  const audioDeck = useMemo(
+    () =>
+      deck && room && music ? withMusic(deck, room.items, music) : undefined,
+    [deck, room?.items, music],
+  );
+  const files = useMemo(() => (music ? musicFiles(music) : undefined), [music]);
+  const origin = remote?.share;
+  useEffect(() => {
+    if (!origin || "recovered" in origin || remote?.presenter || !remote)
+      return;
+    const allowed = presentationAssets({
+      ...remote.room,
+      live: { ...remote.room.live, data: remote.frame.live },
+    });
+    const art = new Map(
+      serviceCovers(remote.room.items).map((c) => [coverUrl(c), c]),
+    );
+    return origin.offer(async (url) => {
+      if (url.startsWith(audioPrefix))
+        return origin.sourceAudio
+          ? readMusic(origin.sourceAudio, url, origin.closedSignal, true).catch(
+              () => undefined,
+            )
+          : undefined;
+      const cover = art.get(url);
+      if (cover) return albumImage(userId, cover, true);
+      if (!allowed.has(url)) return;
+      return origin.resources.get(url) ?? (await cachedAsset(url, 60000));
+    });
+  }, [origin, remote?.presenter, remote?.room, remote?.frame.live, userId]);
+  useEffect(() => {
+    if (hosting && deck)
+      return sources.connect((state.controllers ?? []).map((c) => c.share));
+  }, [sources, hosting, !!deck, state.controllers]);
+  const audioRequest = state.controllers?.some((c) => c.audio?.music) ?? false;
+  useEffect(() => {
+    onMusicRequested(audioRequest);
+    return () => onMusicRequested(false);
+  }, [audioRequest, onMusicRequested]);
   const lastReport = useRef(0);
   const revision = hosting ? manifestId : remote?.frame.manifestId;
   useEffect(() => {
@@ -619,9 +746,17 @@ export function LocalControl({
       serviceCovers(deck.items).map((cover) => [coverUrl(cover), cover]),
     );
     for (const url of covers.keys()) assets.add(url);
-    for (const client of state.controllers)
+    for (const client of state.controllers) {
+      const include = !!(
+        client.audio?.music &&
+        client.share.verified &&
+        audioDeck &&
+        files
+      );
+      client.share.sourceAudio = files;
+      client.share.musicFiles = include ? files : undefined;
       client.share.publish(
-        deck,
+        include && audioDeck ? audioDeck : deck,
         {
           itemId,
           preview,
@@ -635,18 +770,45 @@ export function LocalControl({
           manifestId,
         },
         assets,
-        remote?.presenter
-          ? async (url) => remote.share.resources.get(url)
-          : async (url) => {
-              const cover = covers.get(url);
-              if (cover) return albumImage(userId, cover, !navigator.onLine);
-              const cached = checked.current(url);
-              if (cached === undefined) return;
-              return readResource(url, cached);
-            },
+        async (url) => {
+          if (url.startsWith(audioPrefix)) {
+            if (!include || !files) return;
+            const signal = client.share.closedSignal;
+            return (
+              (await readMusic(files, url, signal, true).catch(
+                () => undefined,
+              )) ??
+              (await sources.request(url)) ??
+              (cacheOnly ? undefined : readMusic(files, url, signal, false))
+            );
+          }
+          if (remote?.presenter) return remote.share.resources.get(url);
+          const cover = covers.get(url);
+          if (cover)
+            return (
+              (await albumImage(userId, cover, true)) ??
+              (await sources.request(url, cover)) ??
+              (cacheOnly ? undefined : albumImage(userId, cover, false))
+            );
+          const cached = checked.current(url);
+          if (cached === undefined) return;
+          const local = cached
+            ? await cachedAsset(url, 60000).catch(() => undefined)
+            : undefined;
+          return (
+            local ??
+            (await sources.request(url)) ??
+            (cacheOnly ? undefined : readResource(url))
+          );
+        },
       );
+    }
   }, [
     deck,
+    sources,
+    files,
+    audioDeck,
+    cacheOnly,
     !!savePlan,
     userId,
     manifestId,
@@ -667,6 +829,9 @@ export function LocalControl({
     return () => onHosting(false);
   }, [hosting, onHosting]);
   const inSession = hosting || mode === "remote";
+  useEffect(() => {
+    if (inSession) void bridge.send({ action: "audioRole", value: role });
+  }, [inSession, hosting, bridge, role.music, role.presentation]);
   const journal = useSessionJournal(
     userId,
     bridge,
@@ -698,7 +863,42 @@ export function LocalControl({
     };
   }, [successor]);
   const collisions = useServiceSession(state, room, hosting);
-  useAudioHost(desk, hosting && !remote ? state.controllers : undefined);
+  // Keep a running source when the host turns its own speakers back on.
+  // Replacing it with a newly mounted player would reset every playhead.
+  const conductor = useRef<LocalShare | undefined>(undefined);
+  const mixer = hosting
+    ? state.controllers?.find(
+        (c) =>
+          c.audio?.music &&
+          c.share.collaboration.editable &&
+          (!role.music || c.share === conductor.current),
+      )
+    : undefined;
+  useLayoutEffect(() => {
+    conductor.current = mixer?.share;
+  }, [mixer?.share]);
+  useEffect(() => {
+    if (!mixer) return;
+    onRemoteDesk({
+      channel: mixer.share.collaboration,
+      name: mixer.device.name,
+    });
+    return () => onRemoteDesk();
+  }, [mixer?.share, mixer?.device.name, onRemoteDesk]);
+  const listeners = useMemo(() => {
+    if (mode === "remote" && role.music && share) return [{ share }];
+    if (hosting && !remote)
+      return state.controllers?.filter((c) => !c.audio?.music);
+  }, [mode, role.music, share, hosting, !!remote, state.controllers]);
+  useSharedTransport(
+    desk,
+    hosting,
+    role.music,
+    state.controllers,
+    mode === "remote" ? share : undefined,
+    mixer?.share,
+  );
+  useAudioHost(desk, listeners, mixer?.share.collaboration, mixer?.device.name);
   useEditorHost({
     room,
     clients: state.controllers,
@@ -744,6 +944,12 @@ export function LocalControl({
             key={c.slot}
             device={c.device}
             status={c.progress}
+            audio={c.audio}
+            setAudio={
+              c.audio
+                ? (field, enabled) => send(field, c.id, enabled)
+                : undefined
+            }
             backup={!state.handoffId && state.backup === c.id}
             {...controls(c.device, c.id)}
             transfer={
@@ -806,6 +1012,8 @@ export function LocalControl({
               key={key}
               device={self ? me : device}
               self={self}
+              audio={self ? role : state.roster?.controllers[i].audio}
+              setAudio={self ? setRole : undefined}
               status={
                 state.recovering
                   ? "reconnecting"
@@ -1101,11 +1309,18 @@ export function LocalControl({
                 <strong>{tr("Host")}</strong>
                 <div className="local-group">
                   {hosting ? (
-                    <Participant device={me} self status={status} />
+                    <Participant
+                      device={me}
+                      self
+                      status={status}
+                      audio={role}
+                      setAudio={setRole}
+                    />
                   ) : (
                     state.device && (
                       <Participant
                         device={state.device}
+                        audio={state.roster?.hostAudio}
                         status={
                           state.recovering
                             ? "reconnecting"
@@ -1192,8 +1407,26 @@ export function LocalControl({
             ))}
           {mode === "failed" && (
             <p role="alert">
-              {tr(
-                "Local connection unavailable. Check the network and try again.",
+              {state.joinFailure === "host"
+                ? tr(
+                    "The host did not respond. Check that it is still sharing and try again.",
+                  )
+                : state.joinFailure === "direct"
+                  ? tr(
+                      "The host responded, but the devices could not connect directly. Check local network access on both devices.",
+                    )
+                  : state.joinFailure === "pairing"
+                    ? tr(
+                        "The connection opened, but pairing did not finish. Try joining again.",
+                      )
+                    : tr(
+                        "Local connection unavailable. Check the network and try again.",
+                      )}
+              {state.joinReport && (
+                <>
+                  <br />
+                  <small>{state.joinReport}</small>
+                </>
               )}
             </p>
           )}

@@ -21,6 +21,11 @@ class LocalFiles(context: Context, account: Account) {
         private const val CHUNK = 384 * 1024
     }
 
+    fun movie(key: String): File {
+        require(Regex("[a-f0-9]{32,64}").matches(key))
+        return File(root, "assets/$key")
+    }
+
     fun hasSavedIdentity() = File(root, "prefs/identity").isFile
 
     fun forget() {

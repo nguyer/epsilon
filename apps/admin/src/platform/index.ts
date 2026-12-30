@@ -80,8 +80,12 @@ export type StorageBridge = {
   postMessage(command: StorageCommand): Promise<unknown>;
 };
 type AndroidEndpoint = EventTarget & { postMessage(message: string): void };
+export type VideoBridge = {
+  postMessage(message: Record<string, unknown>): Promise<boolean>;
+};
 type Host = Window & {
   epsilonDesktop?: {
+    video?: VideoBridge;
     storage: StorageBridge;
     accounts: AccountsBridge;
     slidesV2?: Link;
@@ -94,12 +98,14 @@ type Host = Window & {
       epsilonAccountsV1?: AccountsBridge;
       epsilonMidiV1?: MidiBridge;
       epsilonAudioV1?: AudioBridge;
+      epsilonVideoV1?: VideoBridge;
     };
   };
   epsilonStorageV1?: AndroidEndpoint;
   epsilonAccountsV1?: AndroidEndpoint;
   epsilonMidiV1?: AndroidEndpoint;
   epsilonAudioV1?: AndroidEndpoint;
+  epsilonVideoV1?: AndroidEndpoint;
 };
 
 // Both hosts implement the same request and event contract. WebKit replies
@@ -107,6 +113,7 @@ type Host = Window & {
 function androidBridge<T extends { action: string }>(
   port: AndroidEndpoint,
   target?: EventTarget,
+  eventName = "epsilon-midi-v1",
 ) {
   const pending = new Map<string, (error?: string, value?: unknown) => void>();
   port.addEventListener("message", (event) => {
@@ -119,10 +126,7 @@ function androidBridge<T extends { action: string }>(
     if (!data || typeof data !== "object") return;
     if (typeof data.reply === "string")
       pending.get(data.reply)?.(data.error, data.value);
-    else
-      target?.dispatchEvent(
-        new CustomEvent("epsilon-midi-v1", { detail: data }),
-      );
+    else target?.dispatchEvent(new CustomEvent(eventName, { detail: data }));
   });
   return {
     postMessage(command: T) {
@@ -207,6 +211,29 @@ export function detectPlatform(host?: Host) {
   const midi =
     ios ??
     (android && main ? androidBridge<MidiCommand>(android, main) : undefined);
+  const androidVideo = main?.epsilonVideoV1
+    ? androidBridge<{ action: string }>(
+        main.epsilonVideoV1,
+        main,
+        "epsilon-video",
+      )
+    : undefined;
+  const video: VideoBridge | undefined =
+    main?.epsilonDesktop?.video ??
+    main?.webkit?.messageHandlers?.epsilonVideoV1 ??
+    (androidVideo
+      ? {
+          async postMessage(command) {
+            if (typeof command.action !== "string") return false;
+            return (
+              (await androidVideo.postMessage({
+                ...command,
+                action: command.action,
+              })) === true
+            );
+          },
+        }
+      : undefined);
   const iosAudio = main?.webkit?.messageHandlers?.epsilonAudioV1;
   const audio: AudioBridge | undefined =
     iosAudio ??
@@ -238,11 +265,12 @@ export function detectPlatform(host?: Host) {
         ? localSlides(discovery(link))
         : undefined,
     audio,
+    video,
     host: main?.epsilonDesktop
       ? "desktop"
       : ios || iosAudio || iosAccounts
         ? "ios"
-        : android || audio || accounts
+        : android || audio || accounts || androidVideo
           ? "android"
           : "web",
     capabilities: {

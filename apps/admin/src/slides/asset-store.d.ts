@@ -13,7 +13,13 @@ export function cachedAssetRecord(
   url: string,
   touchInterval?: number,
 ): Promise<
-  | { blob: Blob; version?: string; checksum?: number; pending?: boolean }
+  | {
+      blob: Blob;
+      version?: string;
+      fingerprint?: string;
+      checksum?: number;
+      pending?: boolean;
+    }
   | undefined
 >;
 export function storeGeneratedThumbnail(
@@ -28,4 +34,5 @@ export function putAsset(
   version?: string,
   pending?: boolean,
   checksum?: number,
+  fingerprint?: string,
 ): Promise<boolean | undefined>;

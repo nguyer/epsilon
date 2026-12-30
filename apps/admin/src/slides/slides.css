@@ -751,9 +751,6 @@
   min-width: 0;
   position: relative;
 }
-.slides-audio-toolbar-slot {
-  display: contents;
-}
 .slide-tile > .slide-action-badges {
   position: absolute;
   inset-block-start: 8px;

@@ -33,7 +33,8 @@ export function advanceShared(
     preview = index;
     armed = null;
     if (take && slideId)
-      next = localCue(room, live, { itemId, slideId }, scheduledAt) ?? live;
+      next =
+        localCue(room, live, { itemId, slideId }, scheduledAt, true) ?? live;
   }
   if (typeof command === "object")
     select(command.itemId, command.slideId, command.take);
@@ -49,7 +50,14 @@ export function advanceShared(
     select(move.itemId, move.slideId ?? undefined, move.show);
     armed = move.armed;
   } else if (command === "blank" || command === "restore") {
-    next = localCue(room, live, { blank: command === "blank", itemId }) ?? live;
+    next =
+      localCue(
+        room,
+        live,
+        { blank: command === "blank", itemId },
+        undefined,
+        true,
+      ) ?? live;
   } else {
     const target = automationTarget(room, live, command);
     if (!target) return current;
@@ -60,7 +68,7 @@ export function advanceShared(
         true,
         command === "timer" ? live.automation?.at : undefined,
       );
-    else next = localCue(room, live, target) ?? live;
+    else next = localCue(room, live, target, undefined, true) ?? live;
   }
   return {
     ...current,

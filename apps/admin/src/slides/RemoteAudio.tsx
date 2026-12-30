@@ -9,7 +9,13 @@ import { ChartMixerTabs, TrackSelector } from "../musician/ChartMixerTabs";
 import { audioState, type AudioAction, type DeskState } from "./audio-desk";
 import type { ServiceChannel } from "./service-channel";
 
-export function RemoteAudio({ channel }: { channel: ServiceChannel }) {
+export function RemoteAudio({
+  channel,
+  name,
+}: {
+  channel: ServiceChannel;
+  name?: string;
+}) {
   const [state, set] = useState<DeskState>();
   const [expanded, expand] = useState(false);
   const [tab, choose] = useState<"track" | "pad">("track");
@@ -24,17 +30,18 @@ export function RemoteAudio({ channel }: { channel: ServiceChannel }) {
     return () => channel.removeEventListener("audio", receive);
   }, [channel]);
   useEffect(() => {
-    const subscribe = () =>
-      channel.sendAudio(JSON.stringify({ mixer: expanded }));
+    const subscriber = {};
+    const subscribe = () => channel.requestMixer(subscriber, expanded);
     subscribe();
     const heartbeat = setInterval(subscribe, 3000);
     return () => {
       clearInterval(heartbeat);
-      channel.sendAudio('{"mixer":false}');
+      channel.requestMixer(subscriber, false);
     };
   }, [channel, expanded]);
   if (!state?.bar || !channel.editable) return null;
   const bar = state.bar;
+  const device = name ?? state.device;
   const send = (action: AudioAction) =>
     channel.sendAudio(JSON.stringify({ token: state.token, action }));
   const current = tab === "pad" && state.pads ? "pad" : "track";
@@ -47,7 +54,7 @@ export function RemoteAudio({ channel }: { channel: ServiceChannel }) {
         aria-label={tr("Audio playback")}
       >
         <span className="slides-playlist-position">
-          {tr("Audio on host")}
+          {device ? tr("Audio on {v0}", { v0: device }) : tr("Audio on host")}
           {state.title ? " · " + state.title : ""}
         </span>
         <section
@@ -237,6 +244,7 @@ export function RemoteAudio({ channel }: { channel: ServiceChannel }) {
                     data-transport="pad"
                     aria-label={tr("Toggle pad playback")}
                     aria-pressed={state.padActive}
+                    data-fading={state.padFading}
                     disabled={!state.padReady}
                     onClick={() => send({ type: "padToggle" })}
                   >

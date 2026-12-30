@@ -1,9 +1,10 @@
-import { useDeskPart } from "./slides/audio-desk";
+import { DeskContext, useDeskPart } from "./slides/audio-desk";
 import { useAudioOptions } from "./audio/options";
 import { nativeDevice } from "./audio/native-stream";
 import { multitrackGainDb } from "./musician/chart-music";
 import { t as tr } from "./i18n";
 import {
+  useContext,
   useEffect,
   useId,
   useImperativeHandle,
@@ -498,21 +499,26 @@ export function RehearsalPlayer({
     }
   }
   function play(player: RehearsalEngine) {
-    return player.play();
+    return player.play(undefined, desk?.startLead);
   }
+  const desk = useContext(DeskContext);
   useChartAction("play-pause", () => {
     if (!pedalsEnabled) return;
     if (!ready || working) return;
+    if (desk?.forward)
+      return desk.forward({ type: playing ? "pause" : "play" });
     void act((player) =>
       player.transportPlaying ? player.pause() : play(player),
     );
   });
   useChartAction("play", () => {
     if (!pedalsEnabled) return;
+    if (desk?.forward) return desk.forward({ type: "play" });
     if (ready && !working && !engine.current?.transportPlaying) void act(play);
   });
   useChartAction("pause", () => {
     if (!pedalsEnabled) return;
+    if (desk?.forward) return desk.forward({ type: "pause" });
     engine.current?.pause();
     setPlaying(false);
     setBuffering(false);
@@ -526,7 +532,23 @@ export function RehearsalPlayer({
     setPosition(0);
   }
   useChartAction("stop", () => {
-    if (pedalsEnabled) stopPlayback();
+    if (pedalsEnabled) {
+      if (desk?.forward) desk.forward({ type: "stop" });
+      else stopPlayback();
+    }
+  });
+  useDeskPart("clock", () => {
+    const player = engine.current;
+    return ready && player && !player.buffering
+      ? {
+          playing: player.playing,
+          position: player.timelinePosition,
+          scheduledFrom: player.scheduledFrom,
+          steer: (delta) => player.steer(delta),
+          align: (pos, playing, from) =>
+            void act((p) => p.alignPlayback(pos, playing, undefined, from)),
+        }
+      : undefined;
   });
   useImperativeHandle(cueControls, () => ({
     isActive: () =>

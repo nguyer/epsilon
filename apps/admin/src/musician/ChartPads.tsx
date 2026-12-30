@@ -1,9 +1,9 @@
-import { useDeskPart } from "../slides/audio-desk";
+import { DeskContext, useDeskPart } from "../slides/audio-desk";
 import { flushSync } from "react-dom";
 import { audioOptions, useAudioOptions } from "../audio/options";
 import { appStorage } from "../platform/preferences";
 import {
-  useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -127,7 +127,27 @@ export function savedPadResources(
     ? padResources(readCatalog(key + ".catalog"), settings.choices, targets)
     : [];
 }
+export async function refreshSharedPads(user: string, signal: AbortSignal) {
+  const pads = await api<Pad[]>("/pads", "GET", undefined, signal);
+  signal.throwIfAborted();
+  const key = "epsilon.charts.pads." + user + ".catalog";
+  const value = JSON.stringify(
+    pads.map((p) => ({ ...p, trashedResources: [] })),
+  );
+  if (appStorage().getItem(key) !== value) {
+    appStorage().setItem(key, value);
+    window.dispatchEvent(new Event(padUpdate));
+  }
+}
+export function selectedPads(user: string, parts: Resource[]) {
+  const ids = new Set(parts.map((r) => r.id));
+  const pads = readCatalog("epsilon.charts.pads." + user + ".catalog")
+    .map((p) => ({ ...p, resources: p.resources.filter((r) => ids.has(r.id)) }))
+    .filter((p) => p.resources.length);
+  return { pads, choices: readSettings("epsilon.slides.pads." + user).choices };
+}
 export function useChartPads({
+  sessionPads,
   app = "charts",
   userId,
   song,
@@ -139,6 +159,7 @@ export function useChartPads({
   savedAudio,
   createPlayer,
 }: {
+  sessionPads?: { pads: Pad[]; choices: Record<string, string> };
   app?: "charts" | "slides";
   userId: string;
   song?: string;
@@ -153,15 +174,22 @@ export function useChartPads({
   const storageKey = "epsilon." + app + ".pads." + userId;
   const options = useAudioOptions();
   const [saved, setSettings] = useState(() => readSettings(storageKey));
+  const [sessionChoices, setSessionChoices] = useState<Record<string, string>>(
+    {},
+  );
   const settings = {
     ...saved,
+    choices: sessionPads
+      ? { ...sessionPads.choices, ...sessionChoices }
+      : saved.choices,
     enabled: options.pad,
     seconds: options.seconds,
     eased: options.eased,
   };
   const catalogKey = "epsilon.charts.pads." + userId + ".catalog";
   const routingApp = app === "slides" ? options.slidesRoutes : "charts";
-  const [catalog, setCatalog] = useState(() => readCatalog(catalogKey));
+  const [library, setCatalog] = useState(() => readCatalog(catalogKey));
+  const catalog = sessionPads?.pads ?? library;
   const [defaultRoutes, setDefaultRoutes] = useState<PartRouting>(() =>
     cachedPartRoutes(userId, routingApp),
   );
@@ -180,54 +208,20 @@ export function useChartPads({
     clock: AudioContext;
     startsAt: number;
     seconds: number;
-    target: 0 | 1;
   }>();
-  const buttons = useRef(new Set<HTMLButtonElement>());
-  const brightness = useRef(0);
-  const button = useCallback((element: HTMLButtonElement | null) => {
-    if (!element) return;
-    buttons.current.add(element);
-    element.style.setProperty(
-      "--pad-highlight",
-      brightness.current * 100 + "%",
-    );
-    return () => {
-      buttons.current.delete(element);
-    };
-  }, []);
-  useLayoutEffect(() => {
-    function paint(value: number) {
-      brightness.current = value;
-      for (const button of buttons.current)
-        button.style.setProperty("--pad-highlight", `${value * 100}%`);
+  useEffect(() => {
+    if (!fade) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function check() {
+      if (!fade) return;
+      const left = fade.startsAt + fade.seconds - fade.clock.currentTime;
+      if (left <= 0 || fade.clock.state === "closed")
+        setFade((value) => (value === fade ? undefined : value));
+      else timer = setTimeout(check, Math.max(30, left * 1000));
     }
-    if (!fade || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      paint(active ? 1 : 0);
-      return;
-    }
-    const from = brightness.current;
-    const { clock, startsAt, seconds, target } = fade;
-    const settle = Math.min(0.4, seconds / 2);
-    let frame: number;
-    function draw() {
-      const elapsed = Math.max(
-        0,
-        Math.min(seconds, clock.currentTime - startsAt),
-      );
-      const progress = elapsed / seconds;
-      const eased = progress * progress * (3 - 2 * progress);
-      const level = from + (target - from) * eased;
-      const wave = (1 + Math.cos((2 * Math.PI * elapsed) / 1.6)) / 2;
-      // Blend the full pulse in and out so the highlight lands on the fade's endpoint.
-      const edge = Math.min(1, elapsed / settle, (seconds - elapsed) / settle);
-      const blend = edge * edge * (3 - 2 * edge);
-      paint(level + (wave - level) * blend);
-      if (progress < 1 && clock.state !== "closed")
-        frame = requestAnimationFrame(draw);
-    }
-    draw();
-    return () => cancelAnimationFrame(frame);
-  }, [active, fade]);
+    check();
+    return () => clearTimeout(timer);
+  }, [fade]);
   const [channels, setChannels] = useState(2);
   const current = useRef<PadVoice>(null);
   const outgoing = useRef(new Set<PadVoice>());
@@ -300,7 +294,13 @@ export function useChartPads({
   function change(patch: Partial<Settings>) {
     const value = { ...newest.current, ...patch };
     newest.current = value;
-    const persisted = settingsInput.parse(value);
+    if (sessionPads && patch.choices && arrangementId) {
+      const choice = patch.choices[arrangementId];
+      setSessionChoices((prev) => ({ ...prev, [arrangementId]: choice }));
+    }
+    const persisted = settingsInput.parse(
+      sessionPads ? { ...value, choices: saved.choices } : value,
+    );
     setSettings(persisted);
     try {
       appStorage().setItem(storageKey, JSON.stringify(persisted));
@@ -506,7 +506,7 @@ export function useChartPads({
       const clock = voice.player.outputContext;
       setFade(
         seconds > 0
-          ? { clock, startsAt: clock.currentTime, seconds, target: 0 }
+          ? { clock, startsAt: clock.currentTime, seconds }
           : undefined,
       );
     }
@@ -540,7 +540,8 @@ export function useChartPads({
       scheduled?.when,
     );
   }
-  async function toggle() {
+  const desk = useContext(DeskContext);
+  async function toggle(startAt?: number) {
     setPlaybackError("");
     if (pending.current) return;
     const previous = current.current;
@@ -586,7 +587,7 @@ export function useChartPads({
       };
       configure(voice, newest.current);
       const { seconds, eased } = newest.current;
-      await player.play({
+      const cue: NonNullable<Parameters<RehearsalEngine["play"]>[0]> = {
         seconds,
         eased,
         hasOutgoingPad: () => !!current.current,
@@ -615,13 +616,14 @@ export function useChartPads({
                   clock: player.outputContext,
                   startsAt: when,
                   seconds,
-                  target: 1,
                 }
               : undefined,
           );
           setPreparation({ key: resourceKey, status: "ready" });
         },
-      });
+      };
+      if (startAt === undefined) await player.play(cue, desk?.startLead);
+      else await player.alignPlayback((Date.now() - startAt) / 1000, true, cue);
     } catch (error) {
       if (!load?.abort.signal.aborted) {
         disposePadLoad(load ?? null);
@@ -677,8 +679,10 @@ export function useChartPads({
       ? undefined
       : {
           ready: !toggleDisabled,
+          fading: !!fade && active,
           active,
-          toggle: () => void toggle(),
+          toggle: (startAt?: number) => void toggle(startAt),
+          voice: current.current?.player,
           selector: {
             selected: pad?.id ?? "",
             choices: arrangementId
@@ -757,7 +761,10 @@ export function useChartPads({
         },
   );
   useChartAction("toggle-pad", () => {
-    if (playbackEnabled && !toggleDisabled) void toggle();
+    if (playbackEnabled && !toggleDisabled) {
+      if (desk?.forward) desk.forward({ type: "padToggle" });
+      else void toggle();
+    }
   });
   const selectedToggle = useRef({ song, toggle });
   useLayoutEffect(() => {
@@ -787,7 +794,7 @@ export function useChartPads({
         type="button"
         className="secondary chart-pad-toggle"
         data-transport="pad"
-        ref={button}
+        data-fading={!!fade && active}
         aria-label={label}
         title={label}
         aria-pressed={active}
@@ -820,6 +827,12 @@ export function useChartPads({
           value={pad?.id ?? ""}
           disabled={preview || !arrangementId || !settings.enabled}
           onChange={(event) => {
+            if (desk?.forward)
+              return desk.forward({
+                type: "select",
+                bank: "pad",
+                id: event.target.value,
+              });
             if (arrangementId)
               change({
                 choices: {
@@ -965,10 +978,12 @@ export function useChartPads({
         aria-label={playbackLabel}
         title={playbackLabel}
         aria-pressed={active}
-        ref={button}
+        data-fading={!!fade && active}
         aria-busy={loading || (preparing && !canStop)}
         disabled={toggleDisabled}
-        onClick={() => void toggle()}
+        onClick={() =>
+          desk?.forward ? desk.forward({ type: "padToggle" }) : void toggle()
+        }
       >
         <AppIcon name={previousPad ? "pianoKeysPrevious" : "pianoKeys"} />
       </button>

@@ -43,6 +43,18 @@ type Download = (
   signal: AbortSignal,
   priority: AudioPriority,
 ) => Promise<ArrayBuffer>;
+// The mixer uses the original resource UUID. Only storage and decoded sample
+// caches distinguish peer-supplied bytes from server downloads.
+const sharedAudio = Symbol("sharedAudio");
+export function markSharedAudio(file: Resource) {
+  Object.assign(file, { [sharedAudio]: true });
+}
+export function audioStorageId(
+  file: Pick<Resource, "id"> & { [sharedAudio]?: boolean },
+) {
+  return file[sharedAudio] ? "session:" + file.id : file.id;
+}
+export { download as downloadAudioRange };
 async function download(
   resource: Resource,
   start: number,
@@ -50,6 +62,8 @@ async function download(
   signal: AbortSignal,
   priority: AudioPriority,
 ) {
+  if (audioStorageId(resource) !== resource.id)
+    throw new Error("Missing shared audio");
   const url = resource.id.startsWith("media:")
     ? `/api/media/assets/${encodeURIComponent(resource.id.slice(6))}/content`
     : `/api/resources/${resource.id}`;
@@ -195,10 +209,10 @@ export class AudioRangeCache {
   }
   private file(resource: Resource, user = this.user): SavedAudio {
     return {
-      key: `${user}:${resource.id}:${resource.bytes}`,
+      key: `${user}:${audioStorageId(resource)}:${resource.bytes}`,
       user,
-      id: resource.id,
-      group: this.groups.get(resource.id),
+      id: audioStorageId(resource),
+      group: this.groups.get(audioStorageId(resource)),
       name: resource.name,
       bytes: resource.bytes,
       blocks: audioBlockCount(resource.bytes),
@@ -439,6 +453,7 @@ export class AudioRangeCache {
     progress: (done: number, total: number, name: string) => void,
     reportTiming?: (timing: AudioDownloadTiming) => void,
     automatic = false,
+    source: Download = this.fetcher,
   ) {
     if (!this.user)
       throw new Error(tr("Sign in before saving audio on this device."));
@@ -547,13 +562,7 @@ export class AudioRangeCache {
               .run("download", downloadSignal, async () => {
                 dequeue();
                 const data = await measure("transferMs", () =>
-                  this.fetcher(
-                    resource,
-                    start,
-                    end,
-                    downloadSignal,
-                    "download",
-                  ),
+                  source(resource, start, end, downloadSignal, "download"),
                 );
                 if (data.byteLength !== end - start + 1)
                   throw new Error(
@@ -647,10 +656,7 @@ export class AudioRangeCache {
     decodedAudio.clear();
     this.memory.clear();
     this.memoryBytes = 0;
-    await this.store.clear(
-      user,
-      resources?.map((resource) => resource.id),
-    );
+    await this.store.clear(user, resources?.map(audioStorageId));
     this.changes.dispatchEvent(new Event("change"));
     this.storageWarning = "";
   }

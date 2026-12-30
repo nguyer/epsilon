@@ -1,14 +1,31 @@
+import { checksum as storageChecksum } from "../offline/integrity";
+import {
+  largeVideo,
+  videoWriter,
+  releaseVideoFile,
+} from "../platform/video-files";
 // Transfer one bounded range at a time. Between ranges a newly live slide
 // can jump ahead of a background download, even in the middle of a video.
-const blockSize = 1024 * 1024;
+import {
+  blockSize,
+  checksum,
+  fingerprint,
+  learned,
+} from "./resource-fingerprint";
 const chunk = 16384;
-const maxSize = 2 * 1024 * 1024 * 1024;
+// Only completed transfers carry a storage checksum. A fingerprint match
+// simply borrows the existing cache entry and must never republish it.
+const completed = new WeakMap<Blob, number>();
+export const transferChecksum = (blob: Blob) => completed.get(blob);
 type Checkpoint = {
+  sum?: number;
   size: number;
   type: string;
   offset: number;
   digest: string;
   blocks: Blob[];
+  matched?: Blob;
+  writer?: Awaited<ReturnType<typeof videoWriter>>;
 };
 export type Checkpoints = Map<string, Checkpoint>;
 type Request = {
@@ -23,6 +40,7 @@ type Header = {
   type: string;
   digest: string;
   reuse?: boolean;
+  match?: boolean;
 };
 type Source = { blob: Blob; offset: number; digest: string };
 type Channel = {
@@ -33,24 +51,13 @@ type Channel = {
   fail: () => void;
 };
 function validSize(n: number) {
-  return Number.isSafeInteger(n) && n > 0 && n <= maxSize;
+  return Number.isSafeInteger(n) && n > 0;
 }
 function validOffset(n: number) {
-  return (
-    Number.isSafeInteger(n) && n >= 0 && n < maxSize && n % blockSize === 0
-  );
+  return Number.isSafeInteger(n) && n >= 0 && n % blockSize === 0;
 }
-// A checkpoint identifies the whole verified prefix, not just its final block.
-// A different host can validate it from the same media without retaining leases.
-async function checksum(prefix: string, bytes: Uint8Array) {
-  const input = new Uint8Array(prefix.length + bytes.length);
-  input.set(new TextEncoder().encode(prefix));
-  input.set(bytes, prefix.length);
-  const hash = await crypto.subtle.digest("SHA-256", input);
-  return btoa(String.fromCharCode(...new Uint8Array(hash)));
-}
-
 export class PresentationTransfers {
+  readonly activity = { received: 0, reused: 0, matched: 0 };
   checkpoints: Checkpoints = new Map();
   progress?: (url: string, fraction: number) => void;
   private queue: Request[] = [];
@@ -76,15 +83,24 @@ export class PresentationTransfers {
     this.queue.splice(0).forEach((q) => q.resolve());
     this.progress = undefined;
   }
+  private wanted(url: string) {
+    return (
+      !this.order || this.order.has(url) || url.startsWith("session-audio/")
+    );
+  }
   prioritize(urls: string[]) {
-    const wanted = (this.order = new Map(urls.map((url, i) => [url, i])));
+    this.order = new Map(urls.map((url, i) => [url, i]));
     for (const url of this.checkpoints.keys())
-      if (!wanted.has(url)) this.checkpoints.delete(url);
+      if (!this.wanted(url)) this.drop(url);
     this.queue = this.queue.filter((q) => {
-      if (q === this.active || wanted.has(q.url)) return true;
+      if (q === this.active || this.wanted(q.url)) return true;
       q.resolve();
       return false;
     });
+  }
+  private drop(url: string) {
+    void this.checkpoints.get(url)?.writer?.discard();
+    this.checkpoints.delete(url);
   }
   request(url: string, cached?: Blob): Promise<Blob | undefined> {
     if (this.closed) return Promise.resolve(undefined);
@@ -129,6 +145,8 @@ export class PresentationTransfers {
             JSON.stringify({
               url: q.url,
               candidate: this.candidate?.digest,
+              whole: offset === 0 ? fingerprint(q.cached) : undefined,
+              cachedSize: q.cached?.size,
               offset: partial?.offset ?? 0,
               digest: partial?.digest ?? "",
               size: partial?.size,
@@ -143,7 +161,8 @@ export class PresentationTransfers {
   async serve(data: unknown) {
     if (this.serving || typeof data !== "string" || data.length > 4096)
       throw Error();
-    const { url, offset, digest, size, type, candidate } = JSON.parse(data);
+    const { url, offset, digest, size, type, candidate, whole, cachedSize } =
+      JSON.parse(data);
     if (
       typeof url !== "string" ||
       url.length > 2048 ||
@@ -168,6 +187,24 @@ export class PresentationTransfers {
         source = { blob, offset: 0, digest: "" };
       }
       const { blob } = source;
+      if (
+        offset === 0 &&
+        typeof whole === "string" &&
+        whole.length === 44 &&
+        cachedSize === blob.size &&
+        fingerprint(blob) === whole
+      ) {
+        this.sources.delete(url);
+        return this.channel.send(
+          JSON.stringify({
+            match: true,
+            offset: 0,
+            digest: whole,
+            size: blob.size,
+            type: blob.type,
+          }),
+        );
+      }
       const compatible =
         offset === 0 || (blob.size === size && blob.type === type);
       if (!compatible || offset >= blob.size || offset < source.offset) {
@@ -215,6 +252,7 @@ export class PresentationTransfers {
         }
       source.digest = hash;
       source.offset += bytes.length;
+      if (source.offset === blob.size) learned(blob, hash);
       this.sources.delete(url);
       if (!this.closed && source.offset < blob.size) {
         this.sources.set(url, source);
@@ -251,6 +289,24 @@ export class PresentationTransfers {
             h.type !== partial.type))
       )
         throw Error();
+      if (h.match) {
+        const blob = request.cached;
+        if (
+          h.offset !== 0 ||
+          partial ||
+          !blob ||
+          h.size !== blob.size ||
+          fingerprint(blob) !== h.digest
+        )
+          throw Error();
+        if (!this.wanted(url)) return this.finish();
+        this.activity.reused += blob.size;
+        this.activity.matched += blob.size;
+        // A lease must never own or remove the backing cache file.
+        const lease = blob.slice(0, blob.size, h.type);
+        learned(lease, h.digest);
+        return this.finish(lease);
+      }
       if (h.reuse) {
         const c = this.candidate;
         if (
@@ -281,16 +337,16 @@ export class PresentationTransfers {
     block.used += data.byteLength;
     if (block.used !== block.bytes.length) return;
     this.receiving = undefined;
-    if (this.order && !this.order.has(url)) return this.finish();
+    if (!this.wanted(url)) return this.finish();
     this.verifying = true;
     const hash = await checksum(
       block.offset ? this.checkpoints.get(url)!.digest : "",
       block.bytes,
     );
     this.verifying = false;
-    this.accept(request, block, block.bytes, hash);
+    await this.accept(request, block, block.bytes, hash);
   }
-  private accept(
+  private async accept(
     request: Request,
     block: Header,
     bytes: Uint8Array<ArrayBuffer>,
@@ -298,32 +354,78 @@ export class PresentationTransfers {
   ) {
     const { url } = request;
     if (this.closed) return;
-    if (this.order && !this.order.has(url)) return this.finish();
+    if (!this.wanted(url)) return this.finish();
     const partial: Checkpoint =
       block.offset === 0
         ? {
             size: block.size,
             type: block.type,
             blocks: [],
+            matched: request.cached,
             offset: 0,
             digest: "",
           }
         : this.checkpoints.get(url)!;
     if (hash !== block.digest) {
-      if (++request.failures >= 3) return this.finish();
+      if (++request.failures >= 3) {
+        this.drop(url);
+        return this.finish();
+      }
       return this.continue();
     }
-    partial.blocks.push(
-      block.reuse && request.cached
-        ? request.cached.slice(block.offset, block.offset + bytes.length)
-        : new Blob([bytes]),
-    );
+    if (!block.reuse || partial.matched !== request.cached)
+      partial.matched = undefined;
+    this.activity[block.reuse ? "reused" : "received"] += bytes.byteLength;
+    if (block.offset === 0) this.drop(url);
+    if (
+      largeVideo(partial.size, partial.type) &&
+      typeof globalThis.navigator?.storage?.getDirectory === "function"
+    ) {
+      try {
+        partial.writer ??= await videoWriter(partial.type);
+        await partial.writer.stream.write(bytes);
+        if (this.closed || !this.wanted(url)) {
+          await partial.writer.discard();
+          this.checkpoints.delete(url);
+          if (!this.closed) this.finish();
+          return;
+        }
+      } catch {
+        await partial.writer?.discard();
+        this.checkpoints.delete(url);
+        if (!this.closed) this.finish();
+        return;
+      }
+    } else
+      partial.blocks.push(
+        block.reuse && request.cached
+          ? request.cached.slice(block.offset, block.offset + bytes.length)
+          : new Blob([bytes]),
+      );
+    // Received blocks and cache candidates are exact-sized buffers.
+    if (!url.startsWith("session-audio/"))
+      partial.sum = storageChecksum(bytes.buffer, partial.sum);
     partial.offset += bytes.length;
     partial.digest = hash;
     if (partial.offset === partial.size) {
-      const blob = new Blob(partial.blocks, { type: partial.type });
+      if (partial.matched?.size === partial.size)
+        learned(partial.matched, hash);
+      const blob = partial.writer
+        ? await partial.writer.finish(partial.size).catch(async () => {
+            await partial.writer?.discard();
+            return undefined;
+          })
+        : new Blob(partial.blocks, { type: partial.type });
       this.checkpoints.delete(url);
-      this.finish(blob.size === partial.size ? blob : undefined);
+      if (this.closed) {
+        if (blob) releaseVideoFile(blob);
+      } else {
+        if (blob?.size === partial.size) {
+          learned(blob, hash);
+          if (partial.sum !== undefined) completed.set(blob, partial.sum);
+        }
+        this.finish(blob?.size === partial.size ? blob : undefined);
+      }
     } else {
       this.checkpoints.set(url, partial);
       this.progress?.(url, partial.offset / partial.size);

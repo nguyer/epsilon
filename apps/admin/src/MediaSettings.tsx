@@ -60,7 +60,6 @@ export function MediaSettings() {
           type="number"
           required
           min={1}
-          max={2047}
           step={1}
           value={limit}
           disabled={!loaded || busy}

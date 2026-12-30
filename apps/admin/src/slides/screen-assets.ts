@@ -1,3 +1,4 @@
+import { fingerprint, trackFingerprint } from "./resource-fingerprint";
 import { useEffect } from "react";
 import type { LocalShare } from "./local-share";
 
@@ -18,7 +19,12 @@ export function useScreenPublisher(
       if (typeof data?.url !== "string" || typeof data?.request !== "string")
         return;
       const blob = share.resources.get(data.url);
-      if (blob) bus.postMessage({ result: data.request, blob });
+      if (blob)
+        bus.postMessage({
+          result: data.request,
+          blob,
+          digest: fingerprint(blob),
+        });
     };
     return () => bus.close();
   }, [service, key, share]);
@@ -50,6 +56,8 @@ export function loadScreenAssets(
     const url = pending.get(data?.result);
     if (!url || !(data.blob instanceof Blob)) return;
     pending.delete(data.result);
+    if (typeof data.digest === "string")
+      trackFingerprint(data.blob, { digest: data.digest });
     receive(url, data.blob);
     if (!pending.size) clearInterval(timer);
   };

@@ -3,7 +3,7 @@ import { chunkGuardFrames } from "./chunk-playback";
 import { decodedAudio } from "./decoded-cache";
 import { decodePcm } from "./pcm-decoder";
 export { pcmSample } from "./pcm";
-import { audioCache, type AudioPriority } from "./range-cache";
+import { audioStorageId, audioCache, type AudioPriority } from "./range-cache";
 import type { Resource } from "@church/music-model";
 export type WavChunk = { buffer: AudioBuffer; offset: number };
 export type WavInfo = {
@@ -164,7 +164,7 @@ export async function wavBuffer(
   const readLast = options?.wrapEnd
     ? last + guard
     : Math.min(info.frames, last + guard);
-  const key = `${audioCache.namespace}:${resource.id}:${resource.bytes}:${info.sampleRate}:${info.channels}:${info.format}:${info.bits}:${info.dataOffset}:${readFirst}:${readLast}`;
+  const key = `${audioCache.namespace}:${audioStorageId(resource)}:${resource.bytes}:${info.sampleRate}:${info.channels}:${info.format}:${info.bits}:${info.dataOffset}:${readFirst}:${readLast}`;
   const offset = start - readFirst / info.sampleRate;
   const cached = decodedAudio.get(key);
   if (cached) {

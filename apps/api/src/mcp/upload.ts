@@ -142,7 +142,7 @@ export async function uploadFile(
     if (status === 415 || status === 400)
       throw new RequestError(
         415,
-        "Choose a valid PNG, JPEG, GIF, WebP, SVG, MP4 or WebM background.",
+        "Choose a valid PNG, JPEG, GIF, WebP, SVG, MOV, MP4 or WebM background.",
       );
     throw new RequestError(
       400,

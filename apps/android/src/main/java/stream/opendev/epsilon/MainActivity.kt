@@ -7,12 +7,14 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Insets
 import android.media.midi.MidiManager
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.webkit.*
 import android.widget.*
 import androidx.webkit.WebViewCompat
@@ -24,6 +26,8 @@ class MainActivity : Activity() {
     private val preferences by lazy { getPreferences(MODE_PRIVATE) }
     private val accounts by lazy { Accounts(this, preferences) }
     private var web: WebView? = null
+    private var outputVisible = false
+    private var video: PresentationVideo? = null
     private var slides: LocalSlides? = null
     private var session: String? = null
     private var inputs: MidiInputs? = null
@@ -49,8 +53,37 @@ class MainActivity : Activity() {
         if (saved == null) switchAccounts() else open(saved)
     }
 
+    private fun setOutputVisible(visible: Boolean) {
+        if (outputVisible == visible) return
+        outputVisible = visible
+        // The camera inset stays outside the WebView even with the bars hidden.
+        // Letterbox it in black without putting slide content behind the lens.
+        findViewById<FrameLayout>(android.R.id.content).setBackgroundColor(
+            if (visible) Color.BLACK else Color.TRANSPARENT
+        )
+        applySystemBars()
+    }
+
+    private fun applySystemBars() {
+        val bars = window.insetsController ?: return
+        if (outputVisible) {
+            bars.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsets.Type.systemBars())
+        } else {
+            bars.systemBarsBehavior = WindowInsetsController.BEHAVIOR_DEFAULT
+            bars.show(WindowInsets.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && outputVisible) applySystemBars()
+    }
+
     private fun switchAccounts() {
         if (accounts.showing) return
+        setOutputVisible(false)
+        video?.clear()
         slides?.stop()
         web?.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         val fromLogin = web != null && accounts.isLogin()
@@ -103,6 +136,19 @@ class MainActivity : Activity() {
         page.webViewClient = client
         if (storage != null) {
             val files = storage
+            val movies = PresentationVideo(page, files)
+            video = movies
+            WebViewCompat.addWebMessageListener(page, "epsilonVideoV1", setOf(origin)) { view, message, source, main, reply ->
+                if (!main || view !== web || serverOrigin(source.toString()) != origin) return@addWebMessageListener
+                val data = runCatching { JSONObject(message.data!!) }.getOrNull() ?: return@addWebMessageListener
+                val ok = !accounts.showing && runCatching {
+                    if (data.optString("action") == "outputScreen") {
+                        setOutputVisible(data.getBoolean("visible"))
+                        true
+                    } else movies.command(data, reply)
+                }.getOrDefault(false)
+                reply.postMessage(JSONObject().put("reply", data.optString("id")).put("value", ok).toString())
+            }
             var events: androidx.webkit.JavaScriptReplyProxy? = null
             val local = LocalSlides(this) { data ->
                 if (web === page) events?.postMessage(data)
@@ -281,7 +327,11 @@ class MainActivity : Activity() {
         }
 
         override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
-            if (view === web) slides?.stop()
+            if (view === web) {
+                setOutputVisible(false)
+                video?.clear()
+                slides?.stop()
+            }
             decoders.clear()
             diagnostics.close()
             stopMidi()
@@ -375,6 +425,14 @@ class MainActivity : Activity() {
         when {
             accounts.busy -> return
             accounts.showing || page == null -> accounts.back()
+            outputVisible -> page.evaluateJavascript(
+                """document.querySelector('dialog.remote-output[open]')?.dispatchEvent(new Event('cancel',{cancelable:true})) != null"""
+            ) { handled ->
+                if (handled != "true" && web === page && outputVisible) {
+                    setOutputVisible(false)
+                    if (page.canGoBack()) page.goBack() else moveTaskToBack(true)
+                }
+            }
             accounts.isLogin() -> switchAccounts()
             page.canGoBack() -> page.goBack()
             else -> moveTaskToBack(true)
@@ -413,6 +471,9 @@ class MainActivity : Activity() {
     }
 
     private fun dispose() {
+        setOutputVisible(false)
+        video?.close()
+        video = null
         slides?.stop()
         slides = null
         decoders.clear()

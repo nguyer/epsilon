@@ -106,7 +106,14 @@ export function storeGeneratedThumbnail(url, videoUrl, blob) {
   });
 }
 
-export function putAsset(url, blob, version, pending = false, checksum) {
+export function putAsset(
+  url,
+  blob,
+  version,
+  pending = false,
+  checksum,
+  fingerprint,
+) {
   return transaction((store) => {
     const old = store.get(url);
     old.onsuccess = () =>
@@ -116,6 +123,7 @@ export function putAsset(url, blob, version, pending = false, checksum) {
         version,
         pending,
         checksum,
+        fingerprint,
         keep: old.result?.keep,
         accessed: Date.now(),
       });

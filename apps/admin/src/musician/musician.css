@@ -1723,23 +1723,6 @@
   }
 }
 
-.charts-playback-bar > .chart-pad-toggle[aria-pressed="true"] {
-  --highlight-fill: color-mix(
-    in srgb,
-    var(--cue-fill) var(--pad-highlight, 100%),
-    var(--control)
-  );
-  --highlight-ink: color-mix(
-    in srgb,
-    var(--cue) var(--pad-highlight, 100%),
-    var(--ink)
-  );
-  --highlight-border: color-mix(
-    in srgb,
-    var(--cue) var(--pad-highlight, 100%),
-    var(--line)
-  );
-}
 .musician-player .charts-playback-bar > .chart-pad-toggle:enabled {
   cursor: pointer;
 }
@@ -1789,7 +1772,7 @@
 .platform-app[data-appearance]
   .musician-player
   .charts-playback-bar
-  > .audio-fade[data-fading="true"] {
+  > :is(.audio-fade, .chart-pad-toggle)[data-fading="true"] {
   opacity: 1;
   animation: transport-pulse 1.6s ease-in-out infinite;
 }
@@ -1804,7 +1787,7 @@
   .platform-app[data-appearance]
     .musician-player
     .charts-playback-bar
-    > .audio-fade[data-fading="true"] {
+    > :is(.audio-fade, .chart-pad-toggle)[data-fading="true"] {
     animation: none;
   }
 }

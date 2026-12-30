@@ -1,3 +1,9 @@
+import { PeerSources } from "./peer-sources";
+import { mediaUrl as videoMediaUrl } from "@church/slides-model";
+import { VideoBar } from "./VideoBar";
+import { nativeOutput, useOutputScreen } from "./useOutputScreen";
+import { useMusicPreparation } from "./useMusicPreparation";
+import type { AudioRole } from "./controller-roster";
 import { matchesFrame, type Restart } from "./session-restart";
 import { AudioDesk, DeskContext } from "./audio-desk";
 import { RemoteAudio } from "./RemoteAudio";
@@ -137,7 +143,7 @@ import {
   type AppLeaveGuard,
 } from "../routes";
 import { ServiceSelector } from "./ServiceSelector";
-import { SlideAudioDock, SlideAudioToggle } from "./SlidePlayback";
+import { SlideAudioDock } from "./SlidePlayback";
 import { SlideActionBadges, SlideLoopTiles } from "./SlideActionBadges";
 import { audioActionOnSlide } from "@church/slides-model";
 
@@ -240,6 +246,7 @@ function LiveTiming({ frame, exit }: { frame: OutputState; exit: () => void }) {
   );
 }
 export function AudienceScreen({ serviceId }: { serviceId: string }) {
+  useOutputScreen();
   useKeepAwake("slides");
   const { frame: local } = useLocalScreen(serviceId, "audience");
   const options = useOutputFromLink("audience", local?.config?.outputs);
@@ -333,6 +340,8 @@ export function SlidesApp({
   const offline = useOfflineSession();
   const display = useSlidesDisplayPreferences(userId, offline);
   const canReadSongs = hasAppGrant(currentUser, "songs");
+  const [remoteDesk, setRemoteDesk] =
+    useState<import("./LocalControl").RemoteDesk>();
   const [desk] = useState(() => new AudioDesk());
 
   const confirm = useConfirmation();
@@ -364,9 +373,17 @@ export function SlidesApp({
         }
       : null,
   );
-  const [outputId, setOutputId] = useState<string>();
+  // Only remote assignments belong to the session roster. Local outputs also
+  // work on a standalone controller or on the device sharing the service.
+  const [assignedOutputId, setAssignedOutputId] = useState<string>();
+  const [localOutputId, setLocalOutputId] = useState<string>();
+  const outputId = remote ? assignedOutputId : localOutputId;
   function showOutput(id?: string) {
-    setOutputId(id);
+    if (!remote) {
+      setLocalOutputId(id);
+      return;
+    }
+    setAssignedOutputId(id);
     void platform.localSlides?.send({ action: "output", value: id ?? null });
   }
   const controlling = !!remote;
@@ -400,8 +417,7 @@ export function SlidesApp({
     }
   }, [currentUser, offline]);
   const token = controlling ? undefined : session?.token;
-  const [audioToolbarSlot, setAudioToolbarSlot] =
-    useState<HTMLSpanElement | null>(null);
+  const musicControl = useRef<((enabled: boolean) => void) | null>(null);
   const [audioRemovalItemId, setAudioRemovalItemId] = useState<string | null>(
     null,
   );
@@ -492,6 +508,11 @@ export function SlidesApp({
     [busy, setBusy] = useState(false);
   // A paired controller never subscribes to, saves or bookmarks the host's room.
   const serviceId = controlling ? "" : selectedServiceId;
+  useEffect(() => {
+    setLocalOutputId(undefined);
+    if (!controlling) setAssignedOutputId(undefined);
+  }, [serviceId, background, controlling]);
+  const sources = useMemo(() => new PeerSources(userId), [userId, serviceId]);
   const [remoteCursor, setRemoteCursor] = useState<{
     itemId: string;
     preview: number;
@@ -895,9 +916,33 @@ export function SlidesApp({
   }, [canPlan, connected, localMode, serviceId, cachedRevision, userId]);
   const item = room?.items.find((i) => i.id === itemId) ?? room?.items[0];
   const { enabled: audioEnabled } = useAudioOptions();
+  const [musicOverride, setMusicOverride] = useState<boolean>();
+  const [videoSound, setVideoSound] = useState<boolean>();
+  const [musicRequested, setMusicRequested] = useState(false);
+  const sharedSession = hosting || !!remote;
+  const screen = outputs.find((o) => o.id === outputId);
+  const role: AudioRole = {
+    presentation: videoSound ?? (screen?.kind === "audience" && !screen.muted),
+    music: sharedSession
+      ? (musicOverride ?? (!remote && audioEnabled))
+      : audioEnabled,
+  };
+  function setRole(field: keyof AudioRole, enabled: boolean) {
+    if (field === "music") {
+      musicControl.current?.(enabled);
+      setMusicOverride(enabled);
+    } else setVideoSound(enabled);
+  }
+  useEffect(() => {
+    if (!sharedSession) {
+      setVideoSound(undefined);
+      setMusicOverride(undefined);
+    }
+  }, [sharedSession]);
+
   const audioRoom =
     !controlling &&
-    audioEnabled &&
+    (audioEnabled || hosting) &&
     room?.service.id === serviceId &&
     !room.service.isTemplate &&
     !room.service.archivedAt &&
@@ -915,6 +960,8 @@ export function SlidesApp({
     )
       ? localFrame.output
       : emptyOutput);
+  const videoId =
+    !live.blank && live.media?.kind === "video" ? live.timing?.id : undefined;
   const slides = item?.slides ?? [];
   const itemLoop = item ? loopRange(item) : undefined;
   const chosen = slides[Math.min(preview, slides.length - 1)];
@@ -985,6 +1032,7 @@ export function SlidesApp({
     live,
     {
       outputs,
+      shared: hosting,
       outputThemes: room?.outputThemes,
       key: controlKey,
       controller: clientId.current,
@@ -1592,8 +1640,6 @@ export function SlidesApp({
   }
   const presentationItems = room?.items;
   const outputThemes = room?.outputThemes;
-  const screen =
-    remote && outputId ? outputs.find((o) => o.id === outputId) : undefined;
   const screenFrame = useMemo(
     () =>
       screen?.kind === "audience"
@@ -1657,6 +1703,7 @@ export function SlidesApp({
     remote ? serviceCovers(room?.items ?? []) : undefined,
     undefined,
     hosting && !remote,
+    hosting && !remote ? sources : undefined,
   );
   const displayed = useReadyOutput(
     screenFrame,
@@ -1683,6 +1730,34 @@ export function SlidesApp({
     item,
     localMode,
   );
+  const preparedMusic = useMusicPreparation(
+    userId,
+    audioRoom?.items,
+    audioDownloads,
+    remote,
+    role.music && sharedSession,
+    musicRequested,
+    localMode,
+    hosting && !remote ? sources : undefined,
+  );
+  const receivedMusic = preparedMusic.playback;
+  const playbackRoom = remote
+    ? role.music && receivedMusic
+      ? room
+      : null
+    : audioEnabled || role.music
+      ? audioRoom
+      : null;
+  const playbackContext =
+    remote || (preparedMusic.viaPeers && receivedMusic)
+      ? {
+          ...audioDownloads.context,
+          offline: true,
+          catalog: receivedMusic,
+          sessionPads: receivedMusic,
+          available: preparedMusic.available,
+        }
+      : audioDownloads.context;
   async function changeSlideDownload(clear: boolean, signal: AbortSignal) {
     if (!room) return;
     const id = room.service.id;
@@ -1811,6 +1886,8 @@ export function SlidesApp({
       blank !== undefined
         ? { blank, itemId: item?.id }
         : { itemId: selection!.item.id, slideId: selection!.slideId },
+      undefined,
+      hosting,
     );
     if (!next) return false;
     publishLocalOutput(
@@ -1849,6 +1926,7 @@ export function SlidesApp({
       live,
       target,
       reason === "timer" ? live.automation?.at : undefined,
+      hosting,
     );
     if (!output) return;
     if ("slideId" in target) {
@@ -2104,19 +2182,19 @@ export function SlidesApp({
             beforeLeave={leaveDraft}
             beforeApps={
               <>
-                <span
-                  className="slides-audio-toolbar-slot"
-                  ref={setAudioToolbarSlot}
-                >
-                  {(!audioRoom || !audioToolbarSlot) && (
-                    <SlideAudioToggle disabled remote={!!remote} />
-                  )}
-                </span>
                 {platform.localSlides && (
                   <LocalControl
+                    sources={sources}
+                    role={role}
+                    setRole={setRole}
+                    onMusicRequested={setMusicRequested}
+                    music={preparedMusic.music}
+                    audioProgress={preparedMusic.progress}
+                    cacheOnly={localMode || !!remote}
+                    onRemoteDesk={setRemoteDesk}
                     desk={desk}
                     restart={restart}
-                    outputId={outputId}
+                    outputId={assignedOutputId}
                     savePlan={
                       !controlPaused &&
                       canPlan &&
@@ -2153,14 +2231,21 @@ export function SlidesApp({
                     }
                     key={"lan:" + selectedServiceId}
                     check={preparation.check}
-                    status={readiness({
-                      ...preparation,
-                      stored: preparation.verified ?? preparation.stored,
-                      done: Math.min(
-                        preparation.checked ?? preparation.done,
-                        preparation.done,
-                      ),
-                    })}
+                    status={
+                      preparation.verificationStalled
+                        ? "attention"
+                        : readiness({
+                            partial:
+                              preparation.verificationPartial ??
+                              preparation.partial,
+                            total: preparation.total,
+                            stored: preparation.verified ?? preparation.stored,
+                            done: Math.min(
+                              preparation.checked ?? preparation.done,
+                              preparation.done,
+                            ),
+                          })
+                    }
                     available={!controlPaused}
                     room={room}
                     remote={remote}
@@ -2168,10 +2253,12 @@ export function SlidesApp({
                     showOutput={showOutput}
                     canJoin={!editing && !busy && !themes && !planDialog}
                     retry={
-                      preparation.done === preparation.total &&
-                      preparation.stored < preparation.total
-                        ? preparation.retryMissing
-                        : undefined
+                      preparation.verificationStalled
+                        ? preparation.restart
+                        : preparation.done === preparation.total &&
+                            preparation.stored < preparation.total
+                          ? preparation.retryMissing
+                          : undefined
                     }
                     frame={{
                       itemId: item?.id ?? "",
@@ -2794,23 +2881,51 @@ export function SlidesApp({
                     </>
                   )}
                 </section>
-                {audioRoom && (
-                  <DeskContext.Provider value={hosting ? desk : null}>
-                    <SlideAudioContext.Provider value={audioDownloads.context}>
+                {videoId !== undefined && (
+                  <VideoBar
+                    key={videoId}
+                    id={videoId}
+                    disabled={!canPresent || !!outputId}
+                  />
+                )}
+                {playbackRoom && (
+                  <DeskContext.Provider value={sharedSession ? desk : null}>
+                    <SlideAudioContext.Provider value={playbackContext}>
                       <SlideAudioDock
-                        key={serviceId}
-                        items={audioRoom.items}
+                        key={playbackRoom.service.id}
+                        videoId={videoId}
+                        soundtrack={
+                          live.media?.kind === "video" &&
+                          preparation.assets.ready.get(
+                            videoMediaUrl(live.media),
+                          )?.soundtrack
+                        }
+                        owner={role.music}
+                        musicControl={musicControl}
+                        items={playbackRoom.items}
                         audioRemovalItemId={audioRemovalItemId}
-                        selected={item}
+                        selected={
+                          remote
+                            ? (room?.items.find(
+                                (i) => i.id === remote.frame.itemId,
+                              ) ?? item)
+                            : item
+                        }
                         live={live}
-                        toolbarSlot={audioToolbarSlot}
                       />
                     </SlideAudioContext.Provider>
                   </DeskContext.Provider>
                 )}
-                {remote && canEditRemote && remote.share.collaboration && (
-                  <RemoteAudio channel={remote.share.collaboration} />
+                {videoId === undefined && !role.music && remoteDesk && (
+                  <RemoteAudio {...remoteDesk} />
                 )}
+                {videoId === undefined &&
+                  !role.music &&
+                  remote &&
+                  canEditRemote &&
+                  remote.share.collaboration && (
+                    <RemoteAudio channel={remote.share.collaboration} />
+                  )}
               </div>
               <aside
                 className="slides-live"
@@ -2832,6 +2947,8 @@ export function SlidesApp({
                       shared={!!remote}
                       controlKey={controlKey}
                       ready={showOutputs}
+                      showHere={nativeOutput ? showOutput : undefined}
+                      presentationAudio={sharedSession && role.presentation}
                       videoEnded={previewVideoEnded}
                     />
                   )}
@@ -2898,6 +3015,7 @@ export function SlidesApp({
       </div>
       {outputId && (
         <RemoteOutput
+          presentationAudio={role.presentation}
           config={screen}
           frame={displayed}
           assets={preparation.assets}

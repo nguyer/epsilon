@@ -1,3 +1,4 @@
+import { nativeOutput, useOutputScreen } from "./useOutputScreen";
 import {
   confidenceOutput,
   type OutputState,
@@ -17,17 +18,20 @@ import "./remote-output.css";
 // leases. A modal keeps its shortcuts and controls out of the projected view.
 export function RemoteOutput({
   config,
+  presentationAudio,
   frame,
   assets,
   exit,
   videoEnded,
 }: {
   config?: SlideOutput;
+  presentationAudio: boolean;
   frame: OutputState;
   assets: ReturnType<typeof usePresentationMedia>["assets"];
   exit: () => void;
   videoEnded: () => void;
 }) {
+  useOutputScreen();
   const dialog = useRef<HTMLDialogElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -45,7 +49,7 @@ export function RemoteOutput({
     const el = dialog.current!;
     el.showModal();
     screen.current?.focus({ preventScroll: true });
-    full();
+    if (!nativeOutput) full();
     return () => {
       clearTimeout(hide.current);
       el.close();
@@ -81,7 +85,7 @@ export function RemoteOutput({
               label={name}
               keyColor={audience.chromaKey}
               playMedia
-              mutedMedia={audience.muted}
+              mutedMedia={!presentationAudio}
               onVideoEnded={videoEnded}
               videoStartedAt={frame.automation?.videoStartedAt}
               cueKey={
@@ -100,6 +104,19 @@ export function RemoteOutput({
               options={config}
             />
           ) : null}
+          {!audience && presentationAudio && frame.media?.kind === "video" && (
+            <div className="slide-output-video-relay" aria-hidden="true">
+              <SlideCanvas
+                {...frame}
+                label=""
+                playMedia
+                onVideoEnded={videoEnded}
+                cueKey={
+                  frame.itemId + ":" + frame.slideId + ":" + frame.timing?.id
+                }
+              />
+            </div>
+          )}
         </PresentationAssets.Provider>
         <div
           className="remote-output-actions"
@@ -108,7 +125,7 @@ export function RemoteOutput({
           <button type="button" onClick={exit}>
             {tr("← Back to controller")}
           </button>
-          {document.fullscreenEnabled && (
+          {!nativeOutput && document.fullscreenEnabled && (
             <button
               type="button"
               aria-label={tr("Full screen")}

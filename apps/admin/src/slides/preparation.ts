@@ -1,3 +1,12 @@
+import { hasSoundtrack } from "./video-audio";
+import { cachePeerAsset } from "./peer-assets";
+import {
+  ownPeerVideo,
+  parkPeerVideo,
+  peerVideoKey,
+  reusePeerVideo,
+} from "./peer-videos";
+import { releaseVideoFile } from "../platform/video-files";
 import { restoreAsset } from "./restart-files";
 import { loadScreenAssets } from "./screen-assets";
 import { coverUrl, albumImage, type serviceCovers } from "../offline/album-art";
@@ -16,7 +25,8 @@ import {
   type Watermark,
 } from "@church/slides-model";
 
-import { cachedAsset, cachedAssetRecord } from "./assets";
+import { platform } from "../platform";
+import { nativeMovie, cachedAsset, cachedAssetRecord } from "./assets";
 import { thumbnailDataUrl } from "./media-cache";
 import { assetLease } from "./asset-lease";
 
@@ -45,6 +55,8 @@ function frameMedia(frame?: Frame) {
 
 type Asset = { url: string; kind: "font" | "media"; urgent: boolean };
 export type ReadyAsset = {
+  soundtrack?: boolean;
+  nativeMovie?: import("./native-video").Movie;
   stored?: boolean;
   source?: string;
   localSource?: string;
@@ -55,6 +67,7 @@ export type ReadyAsset = {
   retain?: () => () => void;
 };
 type AssetResult = {
+  soundtrack?: boolean;
   url: string;
   blob?: Blob;
   stored?: boolean;
@@ -111,7 +124,10 @@ export function usePresentationMedia(
   covers?: ReturnType<typeof serviceCovers>,
   screen?: { service: string; key: string },
   verify = false,
+  sources?: import("./peer-sources").PeerSources,
 ) {
+  const peerRef = useRef(sources);
+  peerRef.current = sources;
   const account = useCurrentUser()?.id;
   const [attempt, retry] = useState(0);
   const visibleFrame = frame?.blank ? undefined : frame;
@@ -154,6 +170,7 @@ export function usePresentationMedia(
   ]);
   const [ready, setReady] = useState<ReadyAssets>(() => new Map());
   const [partial, setPartial] = useState<{ url: string; fraction: number }>();
+  const [stalled, setStalled] = useState(false);
   const [checks, setChecks] = useState(new Map<string, boolean>());
   const worker = useRef<Worker | null>(null);
   const owned = useRef(new Map<string, ReadyAsset>());
@@ -178,6 +195,7 @@ export function usePresentationMedia(
     stored,
     video,
     version,
+    soundtrack,
     checked,
     damaged,
   }: AssetResult) {
@@ -214,6 +232,10 @@ export function usePresentationMedia(
     } else if (blob && asset.kind === "media") {
       const localSource = URL.createObjectURL(blob);
       entry = {
+        nativeMovie:
+          platform.video && stored
+            ? await nativeMovie(url, blob, version).catch(() => undefined)
+            : undefined,
         source: localSource,
         localSource,
         networkSource: url,
@@ -224,6 +246,9 @@ export function usePresentationMedia(
       if (release) entry = { source: url, release };
       else if (share) stored = false;
     }
+    if (ranged) entry.soundtrack = soundtrack;
+    else if (blob?.type.startsWith("video/"))
+      entry.soundtrack = await hasSoundtrack(blob).catch(() => false);
     if (
       epoch !== generation.current ||
       !wanted.current.has(url) ||
@@ -276,6 +301,19 @@ export function usePresentationMedia(
       if (account) attachBudget(instance, account);
       worker.current = instance;
       instance.onmessage = ({ data }) => {
+        if (typeof data.lookup === "string") {
+          const { lookup, url } = data;
+          const request = wanted.current.has(url)
+            ? peerRef.current?.request(url)
+            : undefined;
+          void Promise.resolve(request)
+            .then(Boolean, () => false)
+            .then((found) => {
+              if (worker.current === instance)
+                instance.postMessage({ lookup, found });
+            });
+          return;
+        }
         if (typeof data.fraction === "number") setPartial(data);
         else {
           setPartial((current) =>
@@ -285,8 +323,11 @@ export function usePresentationMedia(
         }
       };
       instance.onerror = () => {
+        if (worker.current !== instance) return;
         instance.terminate();
         worker.current = null;
+        setChecks(new Map());
+        setPartial(undefined);
         fallback();
       };
     } catch {
@@ -366,24 +407,49 @@ export function usePresentationMedia(
         setPartial({ url, fraction });
       };
       for (const url of share.resources.keys())
-        if (!wanted.current.has(url)) share.resources.delete(url);
-      // Reuse device downloads. Everything supplied by a peer stays in this
-      // presentation's lease, outside the account's persistent cache.
+        if (!wanted.current.has(url)) {
+          releaseVideoFile(share.resources.get(url)!);
+          share.resources.delete(url);
+        }
+      // Durable entries are shared across services. Keep a short reconnect
+      // lease only when the peer file cannot enter the normal asset cache.
       for (const { url, cover } of list) {
         if (owned.current.has(url) || loading.current.has(url)) continue;
         loading.current.add(url);
         void (async () => {
           try {
+            const key =
+              account && share.compareCache && share.hostDeviceKey
+                ? peerVideoKey(account, share.hostDeviceKey, url)
+                : undefined;
+            const reused =
+              key && !share.resources.has(url)
+                ? await reusePeerVideo(key, (blob) =>
+                    share.transfers.request(url, blob),
+                  )
+                : undefined;
             let blob =
+              reused ??
               share.resources.get(url) ??
               (await (
                 cover && account
                   ? albumImage(account, cover, true)
                   : cachedAsset(url, 60000)
               ).catch(() => undefined));
-            if (epoch !== generation.current || !wanted.current.has(url))
+            if (
+              epoch !== generation.current ||
+              !wanted.current.has(url) ||
+              share.closedSignal.aborted
+            ) {
+              if (reused) parkPeerVideo(reused);
               return;
-            if (blob?.size && share.compareCache && !share.resources.has(url)) {
+            }
+            if (
+              !reused &&
+              blob?.size &&
+              share.compareCache &&
+              !share.resources.has(url)
+            ) {
               blob = await share.transfers.request(url, blob);
             }
             if (!blob?.size) {
@@ -399,12 +465,30 @@ export function usePresentationMedia(
                   blob = await share.request(url);
               }
             }
-            if (
-              blob?.size &&
-              epoch === generation.current &&
-              wanted.current.has(url)
-            )
+            if (blob?.size && !share.resources.has(url)) {
+              const stored =
+                account &&
+                share.verified &&
+                !share.closedSignal.aborted &&
+                epoch === generation.current &&
+                (await cachePeerAsset(
+                  account,
+                  url,
+                  blob,
+                  share.collaboration.permissions,
+                  cover,
+                ).catch(() => false));
+              if (!stored && key) ownPeerVideo(key, blob);
+              if (
+                epoch !== generation.current ||
+                !wanted.current.has(url) ||
+                share.closedSignal.aborted
+              ) {
+                parkPeerVideo(blob);
+                return;
+              }
               share.resources.set(url, blob);
+            }
             if (epoch === generation.current)
               await receive({ url, blob, stored: !!blob });
           } finally {
@@ -421,6 +505,7 @@ export function usePresentationMedia(
       worker.current.postMessage(
         list.map((asset) => ({
           ...asset,
+          peerFirst: !!sources,
           cacheOnly: cacheOnly || suspendDownloads,
           rangePlayback: !nativeFiles && !!navigator.serviceWorker?.controller,
           streamUncached,
@@ -430,6 +515,7 @@ export function usePresentationMedia(
     else for (const { url } of list) useCachedAsset(url);
   }, [
     manifest,
+    sources,
     screen?.key,
     screen?.service,
     cacheOnly,
@@ -441,6 +527,18 @@ export function usePresentationMedia(
     account,
     share,
   ]);
+  useEffect(() => {
+    if (!sources) return;
+    function recheck() {
+      const urls = [...wanted.current.keys()].filter(
+        (url) => !owned.current.get(url)?.stored,
+      );
+      if (urls.length && sources?.available)
+        worker.current?.postMessage({ recheck: urls });
+    }
+    recheck();
+    return sources.subscribe(recheck);
+  }, [sources]);
   function retryMissing() {
     for (const [url, entry] of owned.current) {
       if (entry.stored) continue;
@@ -465,7 +563,33 @@ export function usePresentationMedia(
     return () => clearTimeout(timer);
   }, [share, missing, retryId]);
   const verifying = verify && !!worker.current;
+  const unchecked = [...assets.keys()].filter((url) => !checks.has(url));
+  const outstanding = verifying && unchecked.length > 0;
+  useEffect(() => {
+    setStalled(false);
+    if (!outstanding) return;
+    // Recover lost completion messages without evicting a playing media lease.
+    const recheck = setTimeout(
+      () => worker.current?.postMessage({ recheck: unchecked }),
+      15000,
+    );
+    const timeout = setTimeout(() => setStalled(true), 75000);
+    return () => {
+      clearTimeout(recheck);
+      clearTimeout(timeout);
+    };
+  }, [outstanding, manifest, attempt, checks, partial]);
+  const verificationStalled = stalled && outstanding;
+
   return {
+    verificationStalled,
+    verificationPartial:
+      verifying &&
+      partial &&
+      assets.has(partial.url) &&
+      !checks.has(partial.url)
+        ? partial.fraction
+        : undefined,
     check: (url: string) =>
       verifying && wanted.current.has(url) ? checks.get(url) : true,
     checked: verifying

@@ -114,25 +114,37 @@ export function probeClock(
 }
 
 // Looping backgrounds use the shortest distance across the loop point.
-// A hold-last-frame video stays at the end instead of wrapping to zero.
-export function videoCorrection(
+export function backgroundCorrection(
   elapsed: number,
   duration: number,
   position: number,
-  loop: boolean,
 ) {
   if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(elapsed))
     return;
-  const seconds = Math.max(0, elapsed);
-  const target = loop
-    ? seconds % duration
-    : Math.min(seconds, Math.max(0, duration - 0.04));
+  const target = Math.max(0, elapsed) % duration;
   let drift = target - position;
-  if (loop && Math.abs(drift) > duration / 2)
-    drift -= Math.sign(drift) * duration;
+  if (Math.abs(drift) > duration / 2) drift -= Math.sign(drift) * duration;
   if (Math.abs(drift) > 0.25) return { seek: target, rate: 1 };
   return { rate: Math.abs(drift) < 0.05 ? 1 : 1 + Math.sign(drift) * 0.04 };
 }
+// A late join gets one initial position. The browser then plays at normal speed.
+export function latePosition(elapsed: number, duration: number) {
+  if (elapsed > 0.85 && Number.isFinite(duration) && duration > 0)
+    return Math.min(elapsed, Math.max(0, duration - 0.04));
+}
 export function elapsedTransition(at?: number, now = Date.now()) {
   return at !== undefined && Number.isFinite(at) ? Math.max(0, now - at) : 0;
+}
+
+// Start the decoder loading immediately, but hold playback until the common cue.
+export const sharedLeadMs = 300;
+export function startOnCue(cue: () => number | undefined, play: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function check() {
+    const delay = (cue() ?? 0) - Date.now();
+    if (delay > 0 && delay <= 1000) timer = setTimeout(check, delay);
+    else play();
+  }
+  check();
+  return () => clearTimeout(timer);
 }

@@ -457,8 +457,211 @@ test("rehearsed controllers compare cached blocks and repair only mismatches", a
     if (stale) cached[mb + 2] = 19;
     const result = await guest.transfers.request("video", new Blob([cached]));
     assert.equal(sent, stale ? mb : 0);
+    assert.deepEqual(guest.transfers.activity, {
+      received: sent,
+      matched: 0,
+      reused: file.size - sent,
+    });
     assert.deepEqual(await result?.arrayBuffer(), await file.arrayBuffer());
     assert.equal(result?.type, file.type);
     assert.deepEqual(failed, []);
   }
+});
+
+test("a cached fingerprint skips block verification across sessions, replacements still repair", async () => {
+  const { trackFingerprint, fingerprintChunk } =
+    await import("../src/slides/resource-fingerprint");
+  const bytes = new Uint8Array(mb * 2 + 31).fill(24);
+  const file = new Blob([bytes], { type: "video/mp4" });
+  const cache = file.slice();
+  let hostDigest = "",
+    guestDigest = "";
+  trackFingerprint(file, { save: async (digest) => (hostDigest = digest) });
+  trackFingerprint(cache, { save: async (digest) => (guestDigest = digest) });
+  const first = verifiedPair(file);
+  await first.guest.transfers.request("video", cache);
+  assert.equal(first.log.length, 3);
+  assert.equal(hostDigest, await fingerprintChunk("", bytes.buffer));
+  assert.equal(guestDigest, hostDigest);
+  const reopened = file.slice(0, file.size, file.type),
+    reused = cache.slice();
+  trackFingerprint(reopened, { digest: hostDigest });
+  trackFingerprint(reused, { digest: guestDigest });
+  const next = verifiedPair(reopened);
+  const result = await next.guest.transfers.request("video", reused);
+  assert.equal(next.log.length, 1);
+  assert.equal(result?.type, file.type);
+  assert.deepEqual(await result?.arrayBuffer(), bytes.buffer);
+  assert.deepEqual(next.guest.transfers.activity, {
+    received: 0,
+    reused: file.size,
+    matched: file.size,
+  });
+  bytes[mb + 1]++;
+  const changed = new Blob([bytes], { type: file.type });
+  trackFingerprint(changed, {
+    digest: await fingerprintChunk("", bytes.buffer),
+  });
+  const other = verifiedPair(changed);
+  const repaired = await other.guest.transfers.request("video", reused);
+  assert.deepEqual(await repaired?.arrayBuffer(), bytes.buffer);
+  assert.equal(other.guest.transfers.activity.received, mb);
+});
+
+test("a new presentation reuses a durable verified peer video without receiving any bytes", async () => {
+  const { IDBFactory } = await import("fake-indexeddb");
+  Object.assign(globalThis, { indexedDB: new IDBFactory() });
+  const { cachePeerAsset } = await import("../src/slides/peer-assets");
+  const { cachedAsset, cachedAssetRecord } =
+    await import("../src/slides/assets");
+  const { blobChecksum } = await import("../src/offline/integrity");
+  const url = "/api/media/assets/global-id/content";
+  const grant = {
+    slides: true,
+    plans: false,
+    songs: false,
+    expires: Date.now() + 60000,
+  };
+  const original = new Blob([new Uint8Array(mb + 17).fill(82)], {
+    type: "video/quicktime",
+  });
+  const first = verifiedPair(original);
+  const file = (await first.guest.transfers.request("video"))!;
+  assert.equal(await cachePeerAsset("user", url, file, undefined), false);
+  assert.equal(await cachePeerAsset("user", url, file, grant), true);
+  first.guest.close();
+  first.host.close();
+  const saved = await cachedAssetRecord(url);
+  assert.equal(saved?.checksum, await blobChecksum(original));
+  assert.equal(saved?.fingerprint?.length, 44);
+  const next = verifiedPair(original);
+  const reused = await next.guest.transfers.request(
+    "video",
+    await cachedAsset(url),
+  );
+  assert.equal(reused?.size, original.size);
+  assert.equal(next.guest.transfers.activity.matched, original.size);
+  assert.equal(next.guest.transfers.activity.received, 0);
+  const other = verifiedPair(new Blob(["different"], { type: "video/mp4" }));
+  assert.equal(
+    await cachePeerAsset(
+      "user",
+      url,
+      (await other.guest.transfers.request("video"))!,
+      grant,
+    ),
+    false,
+  );
+  assert.equal((await cachedAsset(url))?.size, original.size);
+});
+
+test("a controller can supply a missing file while receiving another file, restricted to the deck and valid permissions", async () => {
+  const { host, guest, failed } = verifiedPair(new Blob(["host content"]));
+  const access = {
+    slides: true,
+    plans: false,
+    songs: false,
+    expires: Date.now() + 60_000,
+  };
+  host.collaboration.permissions = guest.collaboration.permissions = access;
+  assert.equal(
+    guest.offer(async () => new Blob(["private"])),
+    undefined,
+  );
+  host.bidirectional = guest.bidirectional = true;
+  const offered = new Promise<void>((resolve) => {
+    host.onOffer = resolve;
+  });
+  const reads: string[] = [];
+  const stop = guest.offer(async (url) => {
+    reads.push(url);
+    return new Blob(["guest content"]);
+  });
+  await offered;
+  assert.equal(await host.pull("outside"), undefined);
+  const [a, b] = await Promise.all([host.pull("next"), guest.request("video")]);
+  assert.equal(await a?.text(), "guest content");
+  assert.equal(await b?.text(), "host content");
+  access.expires = 0;
+  assert.equal(await host.pull("live"), undefined);
+  assert.deepEqual(reads, ["next"]);
+  assert.deepEqual(failed, []);
+  stop?.();
+  host.close();
+  guest.close();
+});
+
+test("a third device's cached video fills the host cache and serves another controller without a server", async () => {
+  const { IDBFactory } = await import("fake-indexeddb");
+  Object.assign(globalThis, { indexedDB: new IDBFactory() });
+  const { PeerSources } = await import("../src/slides/peer-sources");
+  const { cachedAsset } = await import("../src/slides/assets");
+  const sources = new PeerSources("user");
+  const url = "/api/media/assets/peer-only/content";
+  const video = new Blob(["original video bytes"], { type: "video/mp4" });
+  const first = pair(),
+    second = pair();
+  const connections = [first, second];
+  const reads: number[] = [];
+  for (const { host, guest } of connections) {
+    host.active =
+      guest.active =
+      host.bidirectional =
+      guest.bidirectional =
+      host.verified =
+      guest.verified =
+        true;
+    host.collaboration.permissions = guest.collaboration.permissions = {
+      slides: true,
+      songs: false,
+      plans: false,
+      expires: Date.now() + 10000,
+    };
+    host.publish(sharedDeck(room), frame, new Set([url]), async (path) =>
+      sources.request(path),
+    );
+    const ready = new Promise<void>((resolve) => {
+      host.onOffer = resolve;
+    });
+    guest.offer(async (path) => {
+      assert.equal(path, url);
+      reads.push(guest === first.guest ? 0 : 1);
+      return guest === second.guest ? video : undefined;
+    });
+    await ready;
+  }
+  const cleanup = sources.connect(connections.map((c) => c.host));
+  const [hostCopy, controllerCopy] = await Promise.all([
+    sources.request(url),
+    first.guest.request(url),
+  ]);
+  assert.equal(await hostCopy?.text(), "original video bytes");
+  assert.equal(await controllerCopy?.text(), "original video bytes");
+  assert.deepEqual(reads, [0, 1]);
+  cleanup();
+  for (const { host, guest } of connections) {
+    host.close();
+    guest.close();
+  }
+  assert.equal(await (await cachedAsset(url))?.text(), "original video bytes");
+});
+
+test("disconnect resolves outstanding reverse reads", async () => {
+  const { host, guest } = verifiedPair(new Blob(["host"]));
+  host.collaboration.permissions = guest.collaboration.permissions = {
+    slides: true,
+    songs: false,
+    plans: false,
+    expires: Date.now() + 10000,
+  };
+  host.bidirectional = guest.bidirectional = true;
+  const ready = new Promise<void>((resolve) => {
+    host.onOffer = resolve;
+  });
+  guest.offer(async () => undefined);
+  await ready;
+  const pending = host.pull("next");
+  host.close();
+  assert.equal(await pending, undefined);
+  guest.close();
 });

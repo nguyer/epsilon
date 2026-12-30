@@ -1,3 +1,4 @@
+import { NativeClock } from "./output-clock";
 import { t as tr } from "../i18n";
 import { platform, type AudioBridge } from "../platform";
 import type { PadEnvelope } from "./pad-envelope";
@@ -123,6 +124,8 @@ export class NativeVoice {
   private block?: NativeBlock;
   private timer?: ReturnType<typeof setInterval>;
   private frames = 0;
+  private sourceFrames = 0;
+  private clock: NativeClock;
   private played = 0;
   private peaks: number[] = [];
   private polling = false;
@@ -138,15 +141,24 @@ export class NativeVoice {
     private bridge: AudioBridge = platform.audio!,
   ) {
     this.rate = options.device.rate;
+    this.clock = new NativeClock(this.rate);
     this.total = options.loop
       ? Infinity
       : Math.round((options.duration - options.offset) * this.rate);
   }
   get position() {
-    return this.options.offset + this.played / this.rate;
+    return this.options.offset + this.clock.sourceAt(this.played) / this.rate;
+  }
+  get timelinePosition() {
+    return (
+      this.options.offset + this.clock.estimate(performance.now(), this.frames)
+    );
+  }
+  steer(error: number) {
+    this.clock.steer(error, performance.now(), this.frames);
   }
   get buffered() {
-    return this.options.offset + this.frames / this.rate;
+    return this.options.offset + this.sourceFrames / this.rate;
   }
   peak(index: number) {
     return this.peaks[index + 1] ?? 0;
@@ -176,11 +188,17 @@ export class NativeVoice {
       );
     }
   }
-  async start(envelope?: PadEnvelope) {
+  async start(envelope?: PadEnvelope, deadline?: number) {
     await this.send(Op.Create, [this.options.count]);
     await this.fill(0.4);
     await this.send(Op.Mix, this.options.mix());
+    if (deadline !== undefined) {
+      const wait = deadline - performance.now();
+      if (wait > 0)
+        await new Promise<void>((resolve) => setTimeout(resolve, wait));
+    }
     await this.send(Op.Start, curve(envelope));
+    this.clock.poll(0, performance.now());
     this.abort.signal.throwIfAborted();
     this.active = true;
     this.update();
@@ -189,45 +207,46 @@ export class NativeVoice {
     void this.refill();
   }
   private async fill(seconds: number) {
-    const limit = Math.min(
-      this.total,
-      this.played + Math.round(seconds * this.rate),
-    );
+    const limit = this.played + Math.round(seconds * this.rate);
     const { count, read, offset } = this.options;
     const maxPacket = Math.min(
       Math.ceil(this.rate / 5),
       Math.floor(65536 / count),
     );
-    while (this.frames < limit) {
+    while (this.frames < limit && this.sourceFrames < this.total) {
       this.abort.signal.throwIfAborted();
-      const start = offset + this.frames / this.rate;
+      const start = offset + this.sourceFrames / this.rate;
       if (
         !this.block ||
-        this.frames >= Math.round((this.block.end - offset) * this.rate)
+        this.sourceFrames >= Math.round((this.block.end - offset) * this.rate)
       ) {
         this.block = await read(this.block?.end ?? offset, this.abort.signal);
       }
       const end = Math.round((this.block.end - offset) * this.rate);
-      const frames = Math.min(
-        maxPacket,
-        end - this.frames,
-        limit - this.frames,
+      const remaining = Math.min(end, this.total) - this.sourceFrames;
+      if (remaining <= 0) throw new Error("Invalid audio block");
+      const { frames, advance, step } = this.clock.packet(
+        this.frames,
+        this.sourceFrames,
+        Math.min(maxPacket, limit - this.frames),
+        remaining,
       );
       if (frames <= 0 || this.block.inputs.length !== count)
         throw new Error("Invalid audio block");
-      const data = encodeBlock(this.block, start, this.rate, frames);
+      const data = encodeBlock(this.block, start, this.rate / step, frames);
       await this.send(
         Op.Append,
-        [Number(this.frames + frames === this.total)],
+        [Number(this.sourceFrames + advance === this.total)],
         data,
       );
       this.frames += frames;
+      this.sourceFrames += advance;
     }
   }
   private async refill() {
     if (
       this.writing ||
-      this.frames === this.total ||
+      this.sourceFrames === this.total ||
       this.frames - this.played > this.rate * 1.2
     )
       return;
@@ -249,6 +268,7 @@ export class NativeVoice {
       if (!Array.isArray(status) || status.length !== 4 + this.options.count)
         throw new Error("Invalid audio status");
       this.played = status[0];
+      this.clock.poll(this.played, performance.now());
       this.peaks = status.slice(3);
       if (status[2] === 2) {
         // The last rendered block may still be in the device queue.

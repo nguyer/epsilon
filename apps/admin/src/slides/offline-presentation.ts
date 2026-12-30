@@ -1,3 +1,4 @@
+import { sharedLeadMs } from "./presentation-clock";
 import { pendingLyrics, withLocalLyrics } from "./local-lyrics";
 import { pinned } from "../offline/upcoming";
 import { queued } from "../offline/sync-state";
@@ -38,9 +39,24 @@ export function localCue(
   cue:
     { blank: boolean; itemId?: string } | { itemId: string; slideId: string },
   scheduledAt?: number,
+  shared = false,
 ): OutputState | null {
   if (room.service.isTemplate) return null;
-  if ("blank" in cue) return blackoutOutput(room, previous, cue);
+  if ("blank" in cue) {
+    const video =
+      shared &&
+      previous.blank &&
+      !cue.blank &&
+      previous.media?.kind === "video";
+    const result = blackoutOutput(
+      room,
+      previous,
+      cue,
+      video ? Date.now() + sharedLeadMs : undefined,
+    );
+    if (video && result.timing) result.timing.sharedVideo = true;
+    return result;
+  }
   const item = room.items.find(({ id }) => id === cue.itemId);
   const slide = item?.slides.find(({ id }) => id === cue.slideId);
   // Anchor normal timer ticks to their scheduled boundary. After a long
@@ -50,7 +66,17 @@ export function localCue(
     scheduledAt !== undefined && scheduledAt <= now && now - scheduledAt < 1000
       ? scheduledAt
       : now;
-  return item && slide ? outputForSlide(room, item, slide, previous, at) : null;
+  if (!item || !slide) return null;
+  const video = shared && slide.media?.kind === "video";
+  const result = outputForSlide(
+    room,
+    item,
+    slide,
+    previous,
+    video ? now + sharedLeadMs : at,
+  );
+  if (video && result.timing) result.timing.sharedVideo = true;
+  return result;
 }
 
 export type AudioCatalog = {

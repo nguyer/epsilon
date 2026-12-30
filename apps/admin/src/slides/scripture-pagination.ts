@@ -75,7 +75,10 @@ function passageParts(verse: PassagePart, sentences: Intl.Segmenter) {
   let start = 0;
   for (const end of [...boundaries].sort((a, b) => a - b)) {
     const part = text.slice(start, end);
-    if (!part.trim()) continue;
+    // Spanish continuation paragraphs can begin with a closing guillemet.
+    // Never offer a punctuation-only fragment as a separate slide.
+    if (!part.trim() || (end < text.length && !wordCharacter.test(part)))
+      continue;
     parts.push({
       ...verse,
       text: part,

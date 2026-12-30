@@ -1,3 +1,4 @@
+import { outputDelay } from "./output-clock";
 import { setPerforming } from "../offline/verification";
 import {
   NativeDecoder,
@@ -24,7 +25,7 @@ import {
   type OutputRoute,
 } from "@church/music-model";
 import { playbackRoute, routeValue } from "./routing";
-import { audioCache, type AudioPriority } from "./range-cache";
+import { audioStorageId, audioCache, type AudioPriority } from "./range-cache";
 import { decodedAudio } from "./decoded-cache";
 import { isWav, streamTiming } from "./preparation";
 import { openWav, wavBuffer, type WavInfo, type WavChunk } from "./wav";
@@ -287,7 +288,7 @@ export class RehearsalEngine {
         try {
           const namespace = audioCache.namespace;
           const cacheKey = loop
-            ? `${namespace}:pad:${resource.id}:${resource.bytes}:${this.context.sampleRate}`
+            ? `${namespace}:pad:${audioStorageId(resource)}:${resource.bytes}:${this.context.sampleRate}`
             : undefined;
           buffer = cacheKey ? decodedAudio.get(cacheKey) : undefined;
           if (!buffer) {
@@ -410,7 +411,7 @@ export class RehearsalEngine {
       .every((resource) =>
         saved.some(
           (file) =>
-            file.id === resource.id &&
+            file.id === audioStorageId(resource) &&
             file.bytes === resource.bytes &&
             file.savedBytes === resource.bytes &&
             file.savedBlocks === file.blocks,
@@ -444,7 +445,58 @@ export class RehearsalEngine {
       ? this.streamPosition % this.duration
       : Math.min(this.duration, this.streamPosition);
   }
-  async play(loopCue?: PadPlaybackCue) {
+  // Include scheduled silence in the shared clock. A position of -0.1 means
+  // that the first sample is scheduled 100 ms in the future.
+  get scheduledFrom() {
+    return this.playing &&
+      !this.voice &&
+      this.context.currentTime < this.startedAt
+      ? this.offset
+      : undefined;
+  }
+  get timelinePosition() {
+    if (!this.playing) return this.position;
+    const elapsed = this.voice
+      ? this.voice.timelinePosition - (this.context.outputLatency || 0)
+      : this.offset +
+        this.context.currentTime -
+        this.startedAt -
+        outputDelay(this.context);
+    return this.looping && this.duration ? elapsed % this.duration : elapsed;
+  }
+  steer(error: number) {
+    if (!this.voice) return false;
+    this.voice.steer(error);
+    return true;
+  }
+  async alignPlayback(
+    position: number,
+    playing: boolean,
+    cue?: PadPlaybackCue,
+    from = 0,
+  ) {
+    this.pause();
+    if (!playing) {
+      this.offset = Math.min(this.duration, Math.max(0, position));
+      return;
+    }
+    const latency = this.device
+      ? this.context.outputLatency || 0
+      : outputDelay(this.context);
+    const runway = this.device ? 0.18 : 0.06;
+    const lead = Math.max(
+      runway,
+      Math.min(from, position + 1) - position - latency,
+    );
+    const offset = Math.max(0, position + lead + latency);
+    this.offset =
+      this.looping && this.duration
+        ? offset % this.duration
+        : Math.min(this.duration, offset);
+    if (this.offset >= this.duration) return;
+    await this.play(cue, undefined, performance.now() + lead * 1000);
+  }
+  async play(loopCue?: PadPlaybackCue, lead?: number, deadline?: number) {
     if (this.playing || this.buffering || !this.duration || this.disposed)
       return;
     const command = ++this.command;
@@ -466,12 +518,16 @@ export class RehearsalEngine {
     this.refreshOutputChannels();
     if (!loopCue) restoreCueGain(this.cueGain.gain, this.context.currentTime);
     if (this.offset >= this.duration) this.offset = 0;
-    if (this.device) return this.playNative(command, loopCue);
+    if (this.device) return this.playNative(command, loopCue, deadline);
     if (this.streaming) {
-      await this.playStream(command, loopCue);
+      await this.playStream(command, loopCue, lead, deadline);
       return;
     }
-    const when = this.context.currentTime + 0.08;
+    const when =
+      this.context.currentTime +
+      (deadline === undefined
+        ? (lead ?? 0.08)
+        : Math.max(0.01, (deadline - performance.now()) / 1000));
     this.startedAt = when;
     this.playing = true;
     try {
@@ -501,7 +557,11 @@ export class RehearsalEngine {
     ];
   }
 
-  private async playNative(command: number, cue?: PadPlaybackCue) {
+  private async playNative(
+    command: number,
+    cue?: PadPlaybackCue,
+    deadline?: number,
+  ) {
     this.buffering = true;
     const device = this.device!;
     const tracks = Array.from(this.tracks);
@@ -579,7 +639,7 @@ export class RehearsalEngine {
           ? padCrossfadeIn(0, cue.seconds, cue.eased)
           : padEnvelope(0, 1, 0, cue.seconds, cue.eased)
         : undefined;
-      await voice.start(envelope);
+      await voice.start(envelope, deadline);
       if (command !== this.command) return;
       this.startedAt = this.context.currentTime;
       this.playing = true;
@@ -889,7 +949,12 @@ export class RehearsalEngine {
     }
     return prepared;
   }
-  private async playStream(command: number, cue?: PadPlaybackCue) {
+  private async playStream(
+    command: number,
+    cue?: PadPlaybackCue,
+    lead?: number,
+    deadline?: number,
+  ) {
     this.buffering = true;
     const controller = new AbortController();
     this.streamAbort = controller;
@@ -901,7 +966,11 @@ export class RehearsalEngine {
           ? warmed.chunks
           : await this.prepareWindow(this.offset, controller.signal);
       if (command !== this.command || this.disposed) return;
-      this.startedAt = this.context.currentTime + 0.15;
+      this.startedAt =
+        this.context.currentTime +
+        (deadline === undefined
+          ? (lead ?? 0.15)
+          : Math.max(0.01, (deadline - performance.now()) / 1000));
       this.playing = true;
       this.buffering = false;
       this.startLoopFade(this.startedAt, cue);

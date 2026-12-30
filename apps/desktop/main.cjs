@@ -112,7 +112,17 @@ function sameServer(url, entry) {
     return false;
   }
 }
+const movie = require("./video.cjs");
+ipcMain.handle("presentation-video", (event, message) => {
+  if (!trusted(event) || process.platform !== "win32") return false;
+  try {
+    return movie.video(event.sender, profile(active.entry.id), message);
+  } catch {
+    return false;
+  }
+});
 function protect(contents, page) {
+  movie.bind(contents);
   const check = (event, url) => {
     if (!sameServer(url, page.entry)) event.preventDefault();
   };

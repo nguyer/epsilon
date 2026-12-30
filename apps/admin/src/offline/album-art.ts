@@ -3,7 +3,7 @@ import { previewBlob, warmPreviews } from "./preview-cache";
 
 export const artPrefix = "album-art:";
 
-const key = (account: string, version: string) =>
+export const albumCacheKey = (account: string, version: string) =>
   artPrefix + account + ":" + version;
 export const coverUrl = ({ arrangementId, version }: AlbumArt) =>
   "/api/arrangements/" +
@@ -41,7 +41,7 @@ export async function albumImage(
   signal?: AbortSignal,
 ) {
   if (!account || !cover.version || cover.version.startsWith("upload:")) return;
-  const id = key(account, cover.version);
+  const id = albumCacheKey(account, cover.version);
   return previewBlob({ key: id, url: coverUrl(cover) }, offline, signal);
 }
 export function warmArtwork(
@@ -53,7 +53,7 @@ export function warmArtwork(
     covers
       .filter((c) => c.version && !c.version.startsWith("upload:"))
       .map((cover) => ({
-        key: key(account, cover.version),
+        key: albumCacheKey(account, cover.version),
         url: coverUrl(cover),
       })),
     signal,

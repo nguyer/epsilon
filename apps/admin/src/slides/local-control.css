@@ -488,3 +488,9 @@
   height: 9px;
   border-radius: 50%;
 }
+
+.local-control-body .local-device > .local-audio-indicator {
+  flex: none;
+  color: var(--cue);
+  display: flex;
+}

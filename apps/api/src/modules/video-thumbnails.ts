@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 const execute = promisify(execFile);
 const inputFormats = new Map([
   ["video/mp4", "mov"],
+  ["video/quicktime", "mov"],
   ["video/webm", "matroska"],
   ["image/jpeg", "jpeg_pipe"],
   ["image/png", "png_pipe"],

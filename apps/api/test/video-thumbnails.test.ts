@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { connect, mediaAssets, slideOperators } from "@church/database";
+import { mediaType } from "../src/modules/media.js";
 import { createVideoThumbnails } from "../src/modules/video-thumbnails.js";
 import { buildApp } from "./auth-fixture.js";
 const execute = promisify(execFile);
@@ -51,15 +52,21 @@ test("Image and video thumbnails are real persisted JPEGs; concurrent requests s
   try {
     await mkdir(join(directory, "projection"));
     const store = createVideoThumbnails(directory);
-    for (const webm of [false, true]) {
+    for (const ext of ["mp4", "webm", "mov"]) {
+      const webm = ext === "webm";
       const id = randomUUID(),
-        source = join(directory, webm ? "source.webm" : "source.mp4");
+        source = join(directory, "source." + ext);
       await sampleVideo(source, webm);
       await writeFile(
         join(directory, "projection", id),
         await readFile(source),
       );
-      const video = { id, mime: webm ? "video/webm" : "video/mp4" },
+      const mime = ext === "mov" ? "video/quicktime" : "video/" + ext;
+      assert.deepEqual(mediaType(await readFile(source)), {
+        kind: "video",
+        mime,
+      });
+      const video = { id, mime },
         first = store.get(video);
       assert.equal(store.get(video), first);
       const path = await first,

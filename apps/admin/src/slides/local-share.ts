@@ -1,3 +1,9 @@
+import {
+  parseSupply,
+  parseMusic,
+  type MusicRoom,
+  musicRange,
+} from "./session-music";
 import { ServiceChannel } from "./service-channel";
 import { PresentationClock, localTimeline } from "./presentation-clock";
 import { PresentationTransfers } from "./presentation-transfers";
@@ -88,7 +94,6 @@ export function sharedDeck(room: Room): Room {
 
 const chunk = 16384;
 const maxDeck = 32 * 1024 * 1024;
-const maxFile = 2 * 1024 * 1024 * 1024;
 type ReadFile = (url: string) => Promise<Blob | undefined>;
 type Request = { url: string; resolve: (blob?: Blob) => void };
 type Incoming = {
@@ -99,7 +104,7 @@ type Incoming = {
   blocks: Blob[];
 };
 
-// Two reliable streams alongside the command channel. Limit SCTP backlog so
+// Separate reliable streams alongside the command channel. Limit SCTP backlog so
 // even large videos leave room for cues and revisions.
 export class LocalShare {
   private deck: RTCDataChannel;
@@ -107,8 +112,60 @@ export class LocalShare {
   verified = false;
   compareCache = false;
   transfers: PresentationTransfers;
+  private reverse: PresentationTransfers;
+  private offerChannel: RTCDataChannel;
+  private supply?: ReadFile;
+  private offered = false;
+  private announced = false;
+  bidirectional = false;
+  onOffer?: () => void;
+  get canSupply() {
+    return (
+      this.host &&
+      this.offered &&
+      this.bidirectional &&
+      this.verified &&
+      this.collaboration.ready &&
+      !!this.collaboration.permissions?.slides
+    );
+  }
+  offer(read: ReadFile) {
+    if (
+      this.host ||
+      !this.bidirectional ||
+      !this.verified ||
+      !this.collaboration.ready ||
+      !this.collaboration.permissions?.slides
+    )
+      return;
+    this.supply = read;
+    void this.wait(this.offerChannel)
+      .then(() => {
+        if (!this.closed && !this.announced && this.supply === read) {
+          this.offerChannel.send("offer");
+          this.announced = true;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      if (this.supply === read) this.supply = undefined;
+    };
+  }
+  async pull(url: string) {
+    if (
+      !this.canSupply ||
+      (!this.allowed.has(url) &&
+        !(this.sourceAudio && musicRange(this.sourceAudio, url)))
+    )
+      return;
+    const result = await this.reverse.request(url);
+    return this.canSupply ? result : undefined;
+  }
   private closed = false;
   private allowed = new Set<string>();
+  sourceAudio?: Map<string, import("@church/music-model").Resource>;
+  private previousSources?: typeof this.sourceAudio;
+  musicFiles?: Map<string, import("@church/music-model").Resource>;
   private read?: ReadFile;
   private previous?: Room;
   private lastDeck?: string;
@@ -130,6 +187,9 @@ export class LocalShare {
   }
   private raw?: Presentation;
   private clock = new PresentationClock();
+  get clockOffset() {
+    return this.clock.offset;
+  }
   seedClock(hostTime: number) {
     this.clock.offset = Date.now() - hostTime;
   }
@@ -181,7 +241,15 @@ export class LocalShare {
     );
     this.transfers = new PresentationTransfers({
       read: async (url) => this.read?.(url),
-      allowed: (url) => this.active && !this.closed && this.allowed.has(url),
+      allowed: (url) =>
+        this.active &&
+        !this.closed &&
+        (this.allowed.has(url) ||
+          !!(
+            this.verified &&
+            this.musicFiles &&
+            musicRange(this.musicFiles, url)
+          )),
       send: (data) => {
         if (!this.closed) {
           if (typeof data === "string") this.files.send(data);
@@ -191,6 +259,40 @@ export class LocalShare {
       wait: () => this.wait(this.files),
       fail: () => this.fail(),
     });
+    const reverse = (this.offerChannel = open(4, "epsilon-return-resources"));
+    const stopReverse = () => {
+      this.offered = false;
+      this.reverse.prioritize([]);
+      this.reverse.close();
+      this.onOffer?.();
+    };
+    this.reverse = new PresentationTransfers({
+      allowed: () =>
+        !!this.supply &&
+        this.collaboration.ready &&
+        !!this.collaboration.permissions?.slides,
+      read: async (url) => this.supply?.(url),
+      send: (data) => {
+        if (typeof data === "string") reverse.send(data);
+        else reverse.send(data);
+      },
+      wait: () => this.wait(reverse),
+      fail: stopReverse,
+    });
+    reverse.onclose = reverse.onerror = stopReverse;
+    reverse.onmessage = ({ data }) => {
+      if (!this.active || this.closed || !this.verified || !this.bidirectional)
+        return;
+      if (this.host && data === "offer") {
+        this.offered = true;
+        this.onOffer?.();
+        return;
+      }
+      const task = this.host
+        ? this.reverse.receive(data)
+        : this.reverse.serve(data);
+      void task.catch(stopReverse);
+    };
     let bytes = 0;
     let parts: ArrayBuffer[] = [];
     this.deck.onmessage = ({ data }) => {
@@ -216,7 +318,8 @@ export class LocalShare {
         parts = [];
         const message = JSON.parse(new TextDecoder().decode(buffer));
         if (message.room) {
-          const room: Room = message.room;
+          const room: MusicRoom = message.room;
+          if (room.music) room.music = parseMusic(room.music);
           if (room.outputs !== undefined)
             room.outputs = outputsInput.parse(room.outputs);
           if (
@@ -230,6 +333,9 @@ export class LocalShare {
             )
           )
             throw Error();
+          this.sourceAudio = this.bidirectional
+            ? parseSupply(message.supply)
+            : undefined;
           this.room = room;
         } else {
           const frame: Frame = message.frame;
@@ -272,16 +378,26 @@ export class LocalShare {
     };
   }
   session?: string;
+  hostDeviceKey?: string;
   mirrorOutputs = false;
   // Keep the underlying blobs for the lifetime of the controller session.
   resources = new Map<string, Blob>();
   readonly collaboration: ServiceChannel;
   active = false;
+  private lifetime = new AbortController();
+  get closedSignal() {
+    return this.lifetime.signal;
+  }
   close() {
     this.closed = true;
+    this.lifetime.abort();
     this.active = false;
     this.collaboration.close();
     this.transfers.close();
+    this.reverse.prioritize([]);
+    this.reverse.close();
+    this.supply = undefined;
+    this.onOffer = undefined;
     this.listener = undefined;
     this.requests.splice(0).forEach((r) => r.resolve());
     this.incoming = undefined;
@@ -300,9 +416,22 @@ export class LocalShare {
     if (!this.host || !this.active || this.closed) return;
     this.allowed = allowed;
     this.read = read;
-    if (room !== this.previous) {
+    if (room !== this.previous || this.previousSources !== this.sourceAudio) {
+      this.previousSources = this.sourceAudio;
       this.previous = room;
-      const deck = JSON.stringify({ room });
+      const deck = JSON.stringify({
+        room,
+        supply:
+          this.bidirectional &&
+          this.collaboration.ready &&
+          this.collaboration.permissions?.slides &&
+          this.sourceAudio
+            ? [...this.sourceAudio.values()].map(({ id, bytes }) => ({
+                id,
+                bytes,
+              }))
+            : undefined,
+      });
       if (deck !== this.lastDeck) this.pendingDeck = this.lastDeck = deck;
     }
     const serialized = JSON.stringify({ frame });
@@ -342,8 +471,7 @@ export class LocalShare {
       ? await this.read?.(url).catch(() => undefined)
       : undefined;
     await this.wait(this.files);
-    if (!blob?.size || blob.size > maxFile || !this.allowed.has(url))
-      this.files.send("missing");
+    if (!blob?.size || !this.allowed.has(url)) this.files.send("missing");
     else {
       this.files.send(JSON.stringify({ size: blob.size, type: blob.type }));
       for (let i = 0; i < blob.size; i += 1024 * 1024) {
@@ -396,12 +524,7 @@ export class LocalShare {
     } else if (data !== "missing") {
       if (typeof data !== "string" || data.length > 512) throw Error();
       const { size, type } = JSON.parse(data);
-      if (
-        !Number.isSafeInteger(size) ||
-        size <= 0 ||
-        size > maxFile ||
-        typeof type !== "string"
-      )
+      if (!Number.isSafeInteger(size) || size <= 0 || typeof type !== "string")
         throw Error();
       this.incoming = { size, type, parts: [], blocks: [], received: 0 };
       return;

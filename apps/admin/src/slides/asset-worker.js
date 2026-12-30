@@ -1,4 +1,7 @@
 import {
+  hasSoundtrack,
+  releaseStagingFile,
+  streamVideo,
   budgetClient,
   blobChecksum,
   cachedAssetRecord,
@@ -8,6 +11,23 @@ import {
 } from "./assets";
 
 let budget;
+let nextLookup = 0;
+let waiting;
+function askPeers(url, signal) {
+  return new Promise((resolve) => {
+    const lookup = String(++nextLookup);
+    function done(found) {
+      if (waiting?.lookup !== lookup) return;
+      waiting = undefined;
+      signal.removeEventListener("abort", abort);
+      resolve(found);
+    }
+    const abort = () => done(false);
+    waiting = { lookup, done };
+    signal.addEventListener("abort", abort, { once: true });
+    self.postMessage({ lookup, url });
+  });
+}
 let queue = [];
 let active;
 let running = false;
@@ -42,12 +62,43 @@ async function pump() {
         if (!entry?.blob.size) return;
         if (asset.verify && !entry.pending) {
           try {
-            const sum = await blobChecksum(entry.blob, controller.signal);
-            if (entry.checksum !== undefined && sum !== entry.checksum) {
-              damaged = true;
-              return;
+            // The fingerprint is stored atomically with the immutable blob.
+            // Check readability here; offline maintenance still checks every byte.
+            if (
+              entry.fingerprint?.length === 44 &&
+              entry.blob.size >= 1024 * 1024
+            ) {
+              const bytes = await entry.blob.slice(-1).arrayBuffer();
+              if (bytes.byteLength !== 1)
+                throw Error("Unreadable cached media");
+            } else {
+              let read = 0,
+                last = 0;
+              const sum = await blobChecksum(
+                entry.blob,
+                controller.signal,
+                async (chunk) => {
+                  read += chunk.byteLength;
+                  const now = Date.now();
+                  if (now - last >= 200 && read < entry.blob.size) {
+                    refreshTimeout();
+                    self.postMessage({
+                      url,
+                      fraction: read / entry.blob.size,
+                      checking: true,
+                    });
+                    last = now;
+                  }
+                },
+              );
+              if (entry.checksum !== undefined && sum !== entry.checksum) {
+                damaged = true;
+                return;
+              }
             }
           } catch {
+            controller.signal.throwIfAborted();
+            damaged = true;
             return;
           }
         }
@@ -55,6 +106,10 @@ async function pump() {
         return {
           blob: video && asset.rangePlayback ? undefined : entry.blob,
           stored: true,
+          soundtrack:
+            video && asset.rangePlayback
+              ? await hasSoundtrack(entry.blob).catch(() => false)
+              : undefined,
           video,
           version: entry.version,
         };
@@ -106,9 +161,12 @@ async function pump() {
               },
             }),
           );
-          blob = await new Response(stream, {
-            headers: { "Content-Type": type },
-          }).blob();
+          blob =
+            video && length >= 64 * 1024 * 1024
+              ? await streamVideo(stream, type, length, controller.signal)
+              : await new Response(stream, {
+                  headers: { "Content-Type": type },
+                }).blob();
         } else blob = await response.blob();
         controller.signal.throwIfAborted();
         if (
@@ -125,10 +183,18 @@ async function pump() {
         // still use the downloaded resource in this window.
         if (!length && budget && !(await budget(blob.size)))
           return { space: true };
+        clearTimeout(timeout);
         stored = !!(await putAsset(url, blob, version).catch(() => false));
+        if (stored && video && length >= 64 * 1024 * 1024) {
+          blob = await releaseStagingFile(url, blob);
+        }
         return {
           blob: stored && video && asset.rangePlayback ? undefined : blob,
           stored,
+          soundtrack:
+            stored && video && asset.rangePlayback
+              ? await hasSoundtrack(blob).catch(() => false)
+              : undefined,
           video,
           version,
         };
@@ -136,6 +202,15 @@ async function pump() {
       try {
         // Cached reads are independent of another window's download.
         let result = await readCached();
+        // Peer transfers use their own block timeout and commit to the cache.
+        // Do not hold the download lock while a peer is writing.
+        if (!result && asset.peerFirst && !damaged) {
+          clearTimeout(timeout);
+          const found = await askPeers(url, controller.signal);
+          controller.signal.throwIfAborted();
+          refreshTimeout();
+          if (found) result = await readCached();
+        }
         if (!result) {
           if (asset.streamUncached && kind === "media") {
             // Let the output's native media element stream any online cache miss.
@@ -197,11 +272,20 @@ async function pump() {
 }
 
 self.onmessage = ({ data }) => {
+  if (data?.lookup) {
+    if (waiting?.lookup === data.lookup) waiting.done(data.found);
+    return;
+  }
   if (data?.budget) {
     budget = budgetClient(data.budget);
     return;
   }
   if (data?.storage) return useStoragePort(data.storage);
+  if (data?.recheck && Array.isArray(data.recheck)) {
+    for (const url of data.recheck) delivered.delete(url);
+    void pump();
+    return;
+  }
   if (!Array.isArray(data)) return;
   const wasOffline = cacheOnly;
   cacheOnly = data.some((asset) => asset.cacheOnly);

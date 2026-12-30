@@ -1,3 +1,4 @@
+import { videoStarts } from "./video-start";
 import { useClockNow } from "./Clock";
 import { elapsedTransition } from "./presentation-clock";
 import { t as tr } from "../i18n";
@@ -152,7 +153,11 @@ export function SlideCanvas(props: SlideCanvasProps) {
             sequential:
               contentTransition === "fade-through" && !from.blank && !blank,
             ready: blank || !media,
-            elapsed: elapsedTransition(props.timing?.at),
+            elapsed: elapsedTransition(
+              props.timing?.sharedVideo
+                ? (videoStarts.startTime(props.timing.id) ?? props.timing.at)
+                : props.timing?.at,
+            ),
           }
         : null,
     );
@@ -258,6 +263,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
                   ? (outgoing ? 0 : delay) - activeFade.elapsed
                   : undefined
               }
+              timing={outgoing ? undefined : props.timing}
               videoStartedAt={
                 outgoing
                   ? undefined
@@ -274,7 +280,12 @@ export function SlideCanvas(props: SlideCanvasProps) {
                           ? {
                               ...current,
                               ready: true,
-                              elapsed: elapsedTransition(props.timing?.at),
+                              elapsed: elapsedTransition(
+                                props.timing?.sharedVideo
+                                  ? (videoStarts.startTime(props.timing.id) ??
+                                      props.timing.at)
+                                  : props.timing?.at,
+                              ),
                             }
                           : current,
                       );
@@ -310,6 +321,7 @@ function SlideContent({
   playMedia = false,
   mutedMedia = false,
   videoStartedAt,
+  timing,
   onVideoEnded,
   cueKey,
   outgoing = false,
@@ -498,6 +510,8 @@ function SlideContent({
               background={false}
               playing={playMedia}
               silent={mutedMedia}
+              videoCue={timing?.id}
+              sharedVideo={timing?.sharedVideo}
               startedAt={videoStartedAt}
               onReady={ready}
               onAspectRatio={reportAspect}

@@ -1,6 +1,6 @@
 import type { Resource } from "@church/music-model";
 import type { SavedAudio } from "../audio/device-store";
-import { audioBlockCount } from "../audio/range-cache";
+import { audioStorageId, audioBlockCount } from "../audio/range-cache";
 export function serviceAudioSaved(
   resources: readonly Resource[],
   files: readonly SavedAudio[],
@@ -12,7 +12,7 @@ export function serviceAudioSaved(
         resource.local ||
         files.some(
           (file) =>
-            file.id === resource.id &&
+            file.id === audioStorageId(resource) &&
             file.bytes === resource.bytes &&
             file.savedBytes === resource.bytes &&
             file.savedBlocks === audioBlockCount(resource.bytes),

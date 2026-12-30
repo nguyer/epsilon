@@ -58,6 +58,7 @@ export async function mediaResource(
 }
 type Selection = { item: string; index: number; track?: string };
 export const SlideAudioContext = createContext<{
+  sessionPads?: import("./session-music").Music;
   offline: boolean;
   catalog?: AudioCatalog;
   available: (resources: Resource[]) => boolean;

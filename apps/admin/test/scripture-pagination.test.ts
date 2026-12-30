@@ -274,3 +274,24 @@ test("keeps the number when a verse starts after a continuation from a previous 
     ["First line\nSecond line", "Third line\n¹⁷ Fourth line"],
   );
 });
+
+test("a Spanish continuation quote stays with the first words of its verse", () => {
+  for (const mark of ["»", "» "]) {
+    const slides = scriptureSlides(
+      [
+        {
+          number: 1,
+          text: mark + "Esta es una frase mucho más larga. Otra frase.",
+        },
+      ],
+      "Juan 3",
+      "",
+      1,
+      false,
+      wrapAt(12),
+      { language: "es", smartBoundaries: true },
+    );
+    assert.ok(slides[0].text.startsWith(mark + "Esta"));
+    assert.ok(slides.every((s) => s.text.trim() !== "»"));
+  }
+});

@@ -586,7 +586,7 @@ export function MediaLibrary() {
                 type="file"
                 hidden
                 multiple
-                accept={`image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/webm,application/pdf,.pdf,${mediaAudioAccept}`}
+                accept={`image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg,video/mp4,video/quicktime,.mov,video/webm,application/pdf,.pdf,${mediaAudioAccept}`}
                 onChange={(e) => {
                   const files = Array.from(e.target.files ?? []).map(
                     (file) => ({ file, path: [] }),

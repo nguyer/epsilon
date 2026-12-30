@@ -79,3 +79,9 @@ Give the job time to complete before reopening Epsilon. Opening the app ends the
 ## Local slide control
 
 After building the current app and web interface, open Slides and use **Presentation control** to host or join a nearby presentation. The presenting device needs the service downloaded before going offline. Native devices can discover each other on the LAN. Browser controllers use the same Epsilon server for discovery and need a direct network path to the presenter. See the [pairing and test steps](../../docs/development.md#local-slide-control).
+
+## Presentation video
+
+On a device assigned to Live View, Slides can play local MP4, MOV, M4V and WebM files through Android MediaPlayer. Codec support depends on the device. The player uses the current account's cached file and falls back to the web player if native preparation fails. Background loops and controller previews still use the web player.
+
+For a shared presentation, wait for the devices to report Ready, then take a video slide live. The Android player prepares a frame and schedules playback against the shared start. Pause, seek, resume and stop follow the controller. Muting uses the device's presentation audio role. Android learns separate timing estimates for future starts, quick restarts, seeks, and short and long pauses.

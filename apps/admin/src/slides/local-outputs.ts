@@ -1,3 +1,5 @@
+import { videoControl, validMove, type VideoMove } from "./video-control";
+import { videoStarts } from "./video-start";
 import { appStorage } from "../platform/preferences";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -19,7 +21,7 @@ import { localCue } from "./offline-presentation";
 const localCheckpointEvent = "epsilon-slides-local-checkpoint";
 
 type Outputs = { audience: OutputState; confidence: ConfidenceState };
-type Config = Pick<Room, "outputs" | "outputThemes">;
+type Config = Pick<Room, "outputs" | "outputThemes"> & { shared?: boolean };
 type Checkpoint = {
   config?: Config;
   revision: number;
@@ -103,12 +105,19 @@ export function advanceOutput(
   live: OutputState,
   cursor: Cursor,
   direction: Direction,
+  shared = false,
 ) {
   const next = moveSlide(room.items, cursor, direction);
   if (!next) return;
   const output =
     next.show && next.slideId
-      ? localCue(room, live, { itemId: next.itemId, slideId: next.slideId })
+      ? localCue(
+          room,
+          live,
+          { itemId: next.itemId, slideId: next.slideId },
+          undefined,
+          shared,
+        )
       : live;
   if (!output) return;
   const { itemId, slideId, armed } = next;
@@ -168,12 +177,18 @@ export function navigateLocalOutput(
         : undefined;
   const next = target
     ? {
-        output: localCue(room, live, target),
+        output: localCue(room, live, target, undefined, current.config?.shared),
         cursor:
           "slideId" in target ? { ...target, armed: null } : current.cursor,
       }
     : command === 1 || command === -1
-      ? advanceOutput(room, live, current.cursor, command)
+      ? advanceOutput(
+          room,
+          live,
+          current.cursor,
+          command,
+          current.config?.shared,
+        )
       : undefined;
   if (!next?.output) return true;
   const bus = open(checkpointKey(serviceId, controlKey));
@@ -223,6 +238,27 @@ export function useLocalOutputs(
     const permission = controlStorageKey(serviceId, controlKey);
     let latest: Checkpoint | undefined;
     let previous: OutputState | undefined;
+    const sendStart = (id: number, at: number) => {
+      if (latest?.outputs?.audience.timing?.id === id)
+        bus?.postMessage({ type: "video-start", id, at });
+    };
+    const move = (m: VideoMove) => {
+      if (m.id === current.current.output.timing?.id)
+        bus?.postMessage({ type: "video-move", move: m });
+    };
+    const screens = new Map<string, { id: number; stop: () => void }>();
+    videoControl.publish.add(move);
+    videoStarts.starts.add(sendStart);
+    function prepare(checkpoint: Checkpoint) {
+      const frame = checkpoint.outputs?.audience;
+      if (
+        checkpoint.config?.shared &&
+        frame?.timing?.sharedVideo &&
+        !frame.blank
+      )
+        videoStarts.prepare(frame.timing.id, frame.timing.at);
+      else if (checkpoint.config?.shared) videoStarts.cancel();
+    }
     function follow(checkpoint: Checkpoint | undefined) {
       if (
         !active ||
@@ -233,6 +269,7 @@ export function useLocalOutputs(
       )
         return;
       latest = checkpoint;
+      prepare(checkpoint);
       previous = {
         ...checkpoint.outputs.audience,
         confidence: checkpoint.outputs.confidence,
@@ -258,10 +295,11 @@ export function useLocalOutputs(
         follow(stored);
         return;
       }
-      const { outputs, outputThemes } = current.current.controls;
+      const { outputs, outputThemes, shared } = current.current.controls;
       if (
         frame === previous &&
         sameCursor(latest?.cursor, cursor) &&
+        latest?.config?.shared === shared &&
         latest?.config?.outputs === outputs &&
         latest?.config?.outputThemes === outputThemes
       )
@@ -271,13 +309,14 @@ export function useLocalOutputs(
         key,
         bus,
         {
-          config: { outputs, outputThemes },
+          config: { outputs, outputThemes, shared },
           outputs: outputPair(frame),
           controller,
           cursor,
         },
         latest?.revision,
       );
+      if (latest) prepare(latest);
     }
     if (active) {
       publisher.current = { serviceId, publish };
@@ -292,12 +331,48 @@ export function useLocalOutputs(
     }
     if (bus)
       bus.onmessage = ({ data }) => {
+        if (
+          data?.type === "video-current" &&
+          data.id === current.current.output.timing?.id
+        ) {
+          if (typeof data.screen !== "string") return;
+          const screen = data.screen;
+          screens.get(screen)?.stop();
+          const key = { id: data.id, stop: () => {} };
+          key.stop = videoControl.watch(key, (id) => id === key.id);
+          screens.set(screen, key);
+          const m = videoControl.last(data.id);
+          if (m)
+            bus.postMessage({
+              type: "video-move",
+              move: m,
+              screen: data.screen,
+            });
+        }
+        if (
+          data?.type === "video-seeked" &&
+          Number.isSafeInteger(data.sequence)
+        )
+          videoControl.ready(data.sequence, screens.get(data.screen));
+        if (data?.type === "video-closed") {
+          screens.get(data.screen)?.stop();
+          screens.delete(data.screen);
+        }
+        if (data?.type === "video-loading" && typeof data.screen === "string")
+          videoStarts.expect(data.id, data.screen);
+        if (data?.type === "video-decoded" && typeof data.screen === "string")
+          videoStarts.ready(data.id, data.screen);
         if (data?.type === "checkpoint") follow(data.checkpoint);
         if (data?.type !== "hello") return;
         if (active && latest)
           bus.postMessage({ type: "checkpoint", checkpoint: latest });
       };
     return () => {
+      for (const key of screens.values()) key.stop();
+      videoControl.publish.delete(move);
+      videoStarts.starts.delete(sendStart);
+      videoStarts.cancel();
+
       publisher.current = null;
       if (active) {
         window.removeEventListener("storage", storage);
@@ -335,6 +410,7 @@ export function useLocalOutputs(
   }, [
     serviceId,
     active,
+    controls.shared,
     controls.outputs,
     controls.outputThemes,
     output,
@@ -362,6 +438,18 @@ export function useLocalScreen<T extends keyof Outputs>(
     if (!serviceId || !controlKey || !/^[0-9a-f]{32}$/.test(controlKey)) return;
     const key = checkpointKey(serviceId, controlKey);
     const bus = open(key);
+    const screen = Math.random().toString(36);
+    let loading: number | undefined;
+    const decoded = (id: number) => {
+      if (id === loading)
+        bus?.postMessage({ type: "video-decoded", screen, id });
+    };
+    const seek = (sequence: number) =>
+      bus?.postMessage({ type: "video-seeked", screen, sequence });
+    const closed = () => bus?.postMessage({ type: "video-closed", screen });
+    window.addEventListener("pagehide", closed);
+    videoControl.prepared.add(seek);
+    videoStarts.decoded.add(decoded);
     let revision = 0;
     let active = false;
     function receive(checkpoint: Checkpoint | undefined, confirmed: boolean) {
@@ -371,6 +459,21 @@ export function useLocalScreen<T extends keyof Outputs>(
       active = nextActive;
       revision = checkpoint.revision;
       const output = checkpoint.outputs?.[type];
+      if (type === "audience" && bus) {
+        const frame = checkpoint.outputs?.audience;
+        const cue = frame?.timing;
+        if (
+          cue &&
+          frame?.media?.kind === "video" &&
+          !frame.blank &&
+          cue.id !== loading
+        ) {
+          bus.postMessage({ type: "video-current", screen, id: cue.id });
+          loading = cue.id;
+          if (cue.sharedVideo)
+            bus.postMessage({ type: "video-loading", screen, id: cue.id });
+        }
+      }
       setFrame((held) =>
         output
           ? { serviceId, output, config: checkpoint.config, active: nextActive }
@@ -388,6 +491,15 @@ export function useLocalScreen<T extends keyof Outputs>(
     }
     if (bus)
       bus.onmessage = ({ data }) => {
+        if (
+          data?.type === "video-move" &&
+          (!data.screen || data.screen === screen) &&
+          validMove(data.move) &&
+          data.move.id === loading
+        )
+          videoControl.apply(data.move, false);
+        if (data?.type === "video-start" && data.id === loading)
+          videoStarts.release(data.id, data.at);
         if (data?.type === "checkpoint") receive(data.checkpoint, true);
       };
     function local(event: Event) {
@@ -404,6 +516,11 @@ export function useLocalScreen<T extends keyof Outputs>(
     document.addEventListener("fullscreenchange", recover);
     recover();
     return () => {
+      window.removeEventListener("pagehide", closed);
+      closed();
+      videoControl.prepared.delete(seek);
+      videoStarts.decoded.delete(decoded);
+
       window.removeEventListener(localCheckpointEvent, local);
       window.removeEventListener("storage", storage);
       window.removeEventListener("pageshow", recover);

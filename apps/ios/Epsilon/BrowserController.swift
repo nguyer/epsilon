@@ -9,6 +9,8 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
             "window.dispatchEvent(new CustomEvent('epsilon-slides-v2', {detail: payload}))",
             arguments: ["payload": event], in: nil, in: .page, completionHandler: nil)
     }
+    private let output: (Bool) -> Void
+    private let movie = PresentationVideo()
     private let files: LocalFiles
     private let server: Server
     private let accountsHandler = "epsilonAccountsV1"
@@ -24,7 +26,8 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var fallbackNavigation: WKNavigation?
     private var detached = false
 
-    init(server: Server, account: SavedAccount, identity: @escaping ([String: Any]) -> Void, change: @escaping () -> Void) {
+    init(server: Server, account: SavedAccount, identity: @escaping ([String: Any]) -> Void, change: @escaping () -> Void, output: @escaping (Bool) -> Void) {
+        self.output = output
         self.store = account.store
         self.files = LocalFiles(account)
         self.identity = identity
@@ -43,6 +46,7 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
             config.limitsNavigationsToAppBoundDomains = hosts.contains(server.url.host?.lowercased() ?? "")
         }
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "epsilonSlidesV2")
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "epsilonVideoV1")
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: handler)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: audioHandler)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: accountsHandler)
@@ -75,6 +79,9 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     @objc private func active() { midi.refresh(force: true) }
     func detach() {
         detached = true
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "epsilonVideoV1", contentWorld: .page)
+        output(false)
+        movie.stop()
         slides.stop()
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "epsilonSlidesV2", contentWorld: .page)
         finishStartup()
@@ -95,6 +102,15 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
               origin.protocol == "https", origin.host.lowercased() == server.url.host?.lowercased(),
               (origin.port == 0 ? 443 : origin.port) == (server.url.port ?? 443),
               let body = message.body as? [String: Any] else { replyHandler(nil, "Invalid origin"); return }
+        if message.name == "epsilonVideoV1" {
+            if body["action"] as? String == "outputScreen", let visible = body["visible"] as? Bool {
+                output(visible)
+                replyHandler(true, nil)
+                return
+            }
+            replyHandler(movie.handle(body, web:web, files:files), nil)
+            return
+        }
         if message.name == "epsilonSlidesV2" {
             if body["action"] as? String == "deviceName" {
                 replyHandler(UIDevice.current.name, nil)
@@ -126,6 +142,8 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         if message.name == accountsHandler {
             switch body["action"] as? String {
             case "open":
+                output(false)
+                movie.stop()
                 slides.stop()
                 finishStartup()
                 replyHandler(true, nil)
@@ -183,6 +201,8 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        output(false)
+        movie.stop()
         slides.stop()
         audio.close()
         midi.stop()
@@ -197,6 +217,8 @@ final class BrowserController: UIViewController, WKNavigationDelegate, WKUIDeleg
         failed(error, navigation)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        output(false)
+        movie.stop()
         audio.close()
         midi.stop()
         start()

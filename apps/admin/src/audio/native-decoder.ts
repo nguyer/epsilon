@@ -1,6 +1,6 @@
 import type { Resource } from "@church/music-model";
 import { platform, type AudioBridge, type DecodeCommand } from "../platform";
-import { audioCache, type AudioPriority } from "./range-cache";
+import { audioStorageId, audioCache, type AudioPriority } from "./range-cache";
 import { encodeBytes } from "./native-stream";
 import { decodedAudio } from "./decoded-cache";
 
@@ -142,7 +142,7 @@ export class NativeDecoder {
       const key = JSON.stringify([
         audioCache.namespace,
         "native",
-        this.resource.id,
+        audioStorageId(this.resource),
         this.resource.bytes,
         first,
         count,

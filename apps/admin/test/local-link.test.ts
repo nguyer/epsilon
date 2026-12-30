@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  deferredOffer,
+  joinDiagnostics,
   localSlides,
   pairingCode,
   type Signal,
@@ -144,4 +146,120 @@ test("an advertised successor alone cannot displace a host, and a failed probe r
   } finally {
     off();
   }
+});
+
+test("a stalled introduction retries only the chosen host once, then explains the failure", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let emit!: (s: Signal) => void;
+  const sent: Signal[] = [];
+  const states: unknown[] = [];
+  const client = localSlides({
+    send: async (s) => {
+      sent.push(s);
+    },
+    subscribe(listener) {
+      emit = listener;
+      return () => {};
+    },
+  });
+  const off = client.subscribe((event) => states.push(event));
+  try {
+    await client.send({ action: "search" });
+    emit({ action: "hosts", value: ["first", "second"] });
+    await client.send({ action: "join", value: "second" });
+    t.mock.timers.tick(10000);
+    await Promise.resolve();
+    assert.deepEqual(
+      sent.slice(-2).map((s) => s.action),
+      ["stop", "search"],
+    );
+    emit({ action: "hosts", value: ["first"] });
+    assert.equal(sent.at(-1)?.action, "search");
+    emit({ action: "hosts", value: ["first", "second"] });
+    assert.deepEqual(sent.at(-1), { action: "join", value: "second" });
+    t.mock.timers.tick(15000);
+    assert.equal(sent.filter((s) => s.action === "join").length, 2);
+    assert.deepEqual(states.at(-1), {
+      mode: "failed",
+      peer: undefined,
+      hosts: [],
+      joinFailure: "host",
+    });
+  } finally {
+    off();
+  }
+});
+test("cancel during a retry does not restart discovery", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let emit!: (s: Signal) => void;
+  const sent: Signal[] = [];
+  const client = localSlides({
+    send: async (s) => {
+      sent.push(s);
+    },
+    subscribe(listener) {
+      emit = listener;
+      return () => {};
+    },
+  });
+  const off = client.subscribe(() => {});
+  await client.send({ action: "search" });
+  emit({ action: "hosts", value: ["demo"] });
+  await client.send({ action: "join", value: "demo" });
+  t.mock.timers.tick(10000);
+  await client.send({ action: "stop" });
+  t.mock.timers.tick(40000);
+  assert.equal(sent.filter((s) => s.action === "search").length, 1);
+  off();
+});
+
+test("connection diagnostics report UDP paths and checks without addresses or credentials", async () => {
+  const pc = {
+    iceConnectionState: "failed",
+    localDescription: {
+      sdp: "a=candidate:1 1 udp 1234 private.local 333 typ host\r\na=ice-pwd:secret",
+    },
+    remoteDescription: {
+      sdp: "a=candidate:1 1 UDP 1234 10.0.0.1 333 typ host\r\na=candidate:2 1 tcp 1234 private.local 9 typ host",
+    },
+    getStats: async () =>
+      new Map([
+        [
+          1,
+          {
+            type: "candidate-pair",
+            state: "failed",
+            requestsSent: 7,
+            responsesReceived: 0,
+          },
+        ],
+      ]),
+  } as unknown as RTCPeerConnection;
+  assert.equal(
+    await joinDiagnostics(pc),
+    "ICE failed · L 1u/1m · R 1u/0m · P 0/1 · TX 7 · RX 0",
+  );
+});
+
+test("retry defers mDNS candidates only for a single application channel, preserving fingerprints", () => {
+  const session =
+    "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 AB:CD\r\n";
+  const candidate = "candidate:1 1 udp 1234 host.local 333 typ host";
+  const other = "candidate:2 1 udp 4567 10.0.0.1 334 typ host";
+  const sdp =
+    session +
+    "a=" +
+    candidate +
+    "\r\na=" +
+    other +
+    "\r\na=end-of-candidates\r\n";
+  assert.deepEqual(deferredOffer(sdp), {
+    offer: session,
+    candidates: [candidate, other].map((candidate) => ({
+      candidate,
+      sdpMLineIndex: 0,
+    })),
+  });
+  assert.equal(deferredOffer(session + "a=" + other + "\r\n"), undefined);
+  assert.equal(deferredOffer(sdp + session), undefined);
 });

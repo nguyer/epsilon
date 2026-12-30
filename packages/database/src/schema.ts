@@ -518,7 +518,7 @@ export const mediaAssets = pgTable(
     name: text().notNull(),
     kind: text().notNull(),
     mime: text().notNull(),
-    bytes: integer().notNull(),
+    bytes: bigint({ mode: "number" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -736,10 +736,7 @@ export const systemSettings = pgTable(
       "system_stem_zip_upload_limit_range",
       sql`${t.stemZipUploadLimitMb} between 1 and 4096`,
     ),
-    check(
-      "system_media_upload_limit_range",
-      sql`${t.mediaUploadLimitMb} between 1 and 2047`,
-    ),
+    check("system_media_upload_limit_range", sql`${t.mediaUploadLimitMb} > 0`),
     check("system_archive_age_range", sql`${t.archiveAfter} between 1 and 365`),
     check(
       "system_archive_unit",

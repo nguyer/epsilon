@@ -22,6 +22,8 @@ export function OutputPreviews({
   controlKey,
   ready,
   videoEnded,
+  presentationAudio,
+  showHere,
 }: {
   outputs: SlideOutput[];
   themes: Room["outputThemes"];
@@ -31,6 +33,8 @@ export function OutputPreviews({
   shared?: boolean;
   controlKey: string;
   ready: boolean;
+  presentationAudio?: boolean;
+  showHere?: (id: string) => void;
   videoEnded: (startedAt: number) => void;
 }) {
   const confidence = confidenceOutput(output);
@@ -48,6 +52,12 @@ export function OutputPreviews({
         >
           {outputs.map((config) => {
             const name = outputName(config);
+            const label = tr("Open {v0}", { v0: name });
+            const popout = {
+              className: "audience-popout",
+              "aria-label": label,
+              title: label,
+            };
             const theme =
               config.kind === "audience" && config.themeId
                 ? themes?.[config.themeId]
@@ -75,35 +85,45 @@ export function OutputPreviews({
                       }
                       label={name}
                       playMedia
-                      mutedMedia
+                      mutedMedia={
+                        !presentationAudio || config !== primaryAudience
+                      }
                     />
                   ) : ready ? (
                     <ConfidenceCanvas output={confidence} options={config} />
                   ) : (
                     <SlideCanvas {...emptyOutput} label={name} />
                   )}
-                  {ready && serviceId && (
-                    <a
-                      className="audience-popout"
-                      href={
-                        outputLink(serviceId, config, controlKey, theme) +
-                        (shared ? "&shared=1" : "")
-                      }
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={tr("Open {v0}", { v0: name })}
-                      title={tr("Open {v0}", { v0: name })}
-                    >
-                      <SlidesIcon name="popout" />
-                    </a>
-                  )}
+                  {ready &&
+                    serviceId &&
+                    (showHere ? (
+                      <button
+                        type="button"
+                        {...popout}
+                        onClick={() => showHere(config.id)}
+                      >
+                        <SlidesIcon name="popout" />
+                      </button>
+                    ) : (
+                      <a
+                        {...popout}
+                        href={
+                          outputLink(serviceId, config, controlKey, theme) +
+                          (shared ? "&shared=1" : "")
+                        }
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <SlidesIcon name="popout" />
+                      </a>
+                    ))}
                 </div>
               </section>
             );
           })}
         </div>
       )}
-      {!primaryAudience && reportEnd && output.media?.kind === "video" && (
+      {!primaryAudience && output.media?.kind === "video" && (
         <div className="slide-output-video-relay" aria-hidden="true">
           <SlideCanvas
             {...output}
@@ -111,7 +131,7 @@ export function OutputPreviews({
             onVideoEnded={reportEnd}
             label=""
             playMedia
-            mutedMedia
+            mutedMedia={!presentationAudio}
           />
         </div>
       )}

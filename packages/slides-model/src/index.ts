@@ -897,7 +897,7 @@ type OutputWatermark = {
 };
 export type OutputState = OutputWatermark & {
   // Keep the cue identity stable when the receiving device adjusts its clock.
-  timing?: { id: number; at: number; backgrounds: Record<string, number> };
+  timing?: { id: number; at: number; sharedVideo?: boolean; backgrounds: Record<string, number> };
   outputThemeOverrides?: Record<string, ThemeAppearance>;
   outputWatermarks?: Record<string, OutputWatermark>;
   countdownAt?: number | null;
@@ -925,13 +925,14 @@ export function blackoutOutput(
   room: Room,
   previous: OutputState,
   cue: { blank: boolean; itemId?: string },
+  restoreAt = Date.now(),
 ): OutputState {
   let frame = previous;
   if (!cue.blank && previous.blank) {
     const item = room.items.find(({ id }) => id === previous.itemId);
     const slide = item?.slides.find(({ id }) => id === previous.slideId);
     if (item && slide) {
-      frame = outputForSlide(room, item, slide, previous);
+      frame = outputForSlide(room, item, slide, previous, restoreAt);
       // Restoring the screen resumes the previous overlay without re-running its cue.
       frame.watermark = previous.watermark;
       frame.watermarkTransition = previous.watermarkTransition;

@@ -1,4 +1,4 @@
-import { useDeskPart } from "./slides/audio-desk";
+import { DeskContext, useDeskPart } from "./slides/audio-desk";
 import { createContext, useContext } from "react";
 import { useAudioOptions } from "./audio/options";
 export const FadeControl = createContext<{
@@ -21,6 +21,7 @@ const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 export function PlaybackBar({
   dock,
+  video = false,
   ready = false,
   loading = false,
   buffering = false,
@@ -43,6 +44,7 @@ export function PlaybackBar({
   toggleMixer,
 }: {
   dock: boolean;
+  video?: boolean;
   ready?: boolean;
   loading?: boolean;
   buffering?: boolean;
@@ -67,6 +69,7 @@ export function PlaybackBar({
 }) {
   const options = useAudioOptions();
   const fade = useContext(FadeControl);
+  const desk = useContext(DeskContext);
   const fading = fade?.fading ?? false;
   useDeskPart("bar", () => ({
     state: {
@@ -105,7 +108,15 @@ export function PlaybackBar({
         }
         disabled={!ready || loading || working}
         aria-busy={loading || buffering || working}
-        onClick={togglePlayback}
+        onClick={
+          desk && togglePlayback
+            ? () =>
+                desk.dispatch(
+                  { type: playing ? "pause" : "play" },
+                  togglePlayback,
+                )
+            : togglePlayback
+        }
       >
         {dock ? (
           <AppIcon name={buffering ? "reload" : playing ? "pause" : "play"} />
@@ -124,7 +135,11 @@ export function PlaybackBar({
           aria-label={tr("Stop")}
           title={tr("Stop")}
           disabled={!ready || loading || working}
-          onClick={stopPlayback}
+          onClick={
+            desk && stopPlayback
+              ? () => desk.dispatch({ type: "stop" }, stopPlayback)
+              : stopPlayback
+          }
         >
           {dock ? <AppIcon name="stop" /> : tr("Stop")}
         </button>
@@ -140,7 +155,11 @@ export function PlaybackBar({
           disabled={
             fading || (!playing && !padActive && !fade.active && !previousTrack)
           }
-          onClick={fade.start}
+          onClick={
+            desk
+              ? () => desk.dispatch({ type: "fade" }, fade.start)
+              : fade.start
+          }
         >
           <svg className="app-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -159,7 +178,14 @@ export function PlaybackBar({
         disabled={!ready || loading}
         position={position}
         duration={duration}
-        seek={working ? undefined : seek}
+        seek={
+          working
+            ? undefined
+            : desk && seek
+              ? (seconds) =>
+                  desk.dispatch({ type: "seek", seconds }, () => seek(seconds))
+              : seek
+        }
       />
       <output aria-label={tr("Playback time")} aria-live="off">
         {clock(position)} / {clock(duration)}
@@ -194,7 +220,7 @@ export function PlaybackBar({
         </span>
       )}
 
-      {dock && (
+      {dock && !video && (
         <button
           type="button"
           className="dock-toggle secondary"

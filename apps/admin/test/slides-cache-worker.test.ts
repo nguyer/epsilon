@@ -1,3 +1,4 @@
+import { hasSoundtrack } from "../src/slides/video-audio";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -38,6 +39,7 @@ test("the Slides worker downloads in priority order, reuses hits and expires by 
         },
       };
       runInNewContext(worker, {
+        hasSoundtrack,
         self,
         indexedDB,
         IDBKeyRange,
@@ -198,6 +200,7 @@ test("the Slides worker verifies video byte counts and returns a version without
         postMessage: resolve,
       };
       runInNewContext(worker, {
+        hasSoundtrack,
         self,
         indexedDB,
         IDBKeyRange,
@@ -286,6 +289,7 @@ test("popouts read cached media without a download lock and leave misses to nati
       },
     };
     runInNewContext(worker, {
+      hasSoundtrack,
       ...context,
       self,
       Response,
@@ -312,4 +316,119 @@ test("popouts read cached media without a download lock and leave misses to nati
   assert.equal(results[0].version, "cached");
   assert.deepEqual(Object.keys(results[1]), ["url"]);
   assert.equal(results[1].url, later);
+});
+
+test("hosting reuses fingerprints and can replay a missed verification without downloading", async () => {
+  const context = { indexedDB: new IDBFactory(), IDBKeyRange, Date, Blob };
+  await runInNewContext(
+    store +
+      `
+ transaction(store=>{store.put({url:"/current.mp4",blob:new Blob([new Uint8Array(1024*1024)],{type:"video/mp4"}),accessed:Date.now(),fingerprint:"x".repeat(44)})})
+ `,
+    context,
+  );
+  const results: unknown[] = [];
+  let checks = 0;
+  const self = {
+    onmessage: (_event: { data: unknown }) => {},
+    postMessage: (message: unknown) => results.push(message),
+  };
+  runInNewContext(worker, {
+    hasSoundtrack,
+    ...context,
+    self,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    blobChecksum: () => {
+      checks++;
+      throw Error("unnecessary scan");
+    },
+    fetch: () => assert.fail("unexpected download"),
+  });
+  const request = {
+    url: current,
+    kind: "media",
+    rangePlayback: true,
+    cacheOnly: true,
+    verify: true,
+  };
+  self.onmessage({ data: [request] });
+  async function waitFor(n: number) {
+    for (let i = 0; i < 100 && results.length < n; i++)
+      await new Promise((r) => setTimeout(r, 5));
+    assert.equal(results.length, n);
+  }
+  await waitFor(1);
+  self.onmessage({ data: { recheck: [current] } });
+  await waitFor(2);
+  assert.equal(checks, 0);
+  for (const result of results)
+    assert.ok(
+      (result as { checked: boolean }).checked &&
+        (result as { stored: boolean }).stored,
+    );
+});
+
+test("presentation preparation tries local storage, then connected peers before server fallback", async () => {
+  const order: string[] = [];
+  const indexedDB = new IDBFactory();
+  const messages: string[] = [];
+  const finished = new Promise<void>((resolve, reject) => {
+    const self = {
+      onmessage(_event: { data: unknown }) {},
+      async postMessage(message: {
+        url: string;
+        lookup?: string;
+        stored?: boolean;
+      }) {
+        try {
+          if (message.lookup) {
+            order.push("peer:" + message.url);
+            if (message.url === current)
+              await storeAsset(
+                current,
+                new Blob(["movie"], { type: "video/mp4" }),
+              );
+            self.onmessage({
+              data: { lookup: message.lookup, found: message.url === current },
+            });
+          } else if (message.stored) {
+            messages.push(message.url);
+            if (messages.length === 2) resolve();
+          } else reject(Error("not stored"));
+        } catch (e) {
+          reject(e);
+        }
+      },
+    };
+    const storeAsset = runInNewContext(worker + "\n;putAsset", {
+      self,
+      indexedDB,
+      IDBKeyRange,
+      Response,
+      AbortController,
+      setTimeout,
+      clearTimeout,
+      fetch(url: string) {
+        order.push("server:" + url);
+        return new Response("asset", {
+          headers: { "Content-Type": "image/png" },
+        });
+      },
+    });
+    self.onmessage({
+      data: [current, later].map((url) => ({
+        url,
+        kind: "media",
+        peerFirst: true,
+      })),
+    });
+  });
+  await finished;
+  assert.deepEqual(order, [
+    "peer:" + current,
+    "peer:" + later,
+    "server:" + later,
+  ]);
 });

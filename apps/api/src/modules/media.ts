@@ -43,6 +43,8 @@ export function mediaType(bytes: Buffer) {
     bytes.toString("ascii", 8, 12) === "WEBP"
   )
     return { kind: "image", mime: "image/webp" };
+  if (bytes.toString("latin1", 4, 12) === "ftypqt  ")
+    return { kind: "video", mime: "video/quicktime" };
   if (
     bytes.length >= 12 &&
     bytes.toString("ascii", 4, 8) === "ftyp" &&
@@ -378,7 +380,7 @@ export async function mediaLibrary(
       if (!type || !bytes)
         throw fail(
           415,
-          "Choose a PNG, JPEG, GIF, WebP, SVG, MP4, WebM, PDF, MP3, WAV, M4A, FLAC or Ogg audio file.",
+          "Choose a PNG, JPEG, GIF, WebP, SVG, MOV, MP4, WebM, PDF, MP3, WAV, M4A, FLAC or Ogg audio file.",
         );
       if (visualOnly && type.kind !== "image" && type.kind !== "video")
         throw fail(415, "Choose a background image or video.");

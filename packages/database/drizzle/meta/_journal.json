@@ -484,6 +484,13 @@
       "when": 1797793233974,
       "tag": "0068_collaboration_signer",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797793233975,
+      "tag": "0069_large_media",
+      "breakpoints": true
     }
   ]
 }

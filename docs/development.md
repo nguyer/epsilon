@@ -23,6 +23,10 @@ Open [localhost:5173](http://localhost:5173). Vite proxies API requests and WebS
 
 Run `pnpm desktop:build` at the repository root to package the desktop app for the current platform. Use `pnpm desktop:windows` to build for Windows x64 from WSL. The first build downloads Electron. Desktop packaging runs separately from the normal web and API builds.
 
+Windows packaging requires Visual Studio Build Tools with the Desktop development with C++ workload and the Windows SDK. The build uses the Windows C++ compiler to compile the Media Foundation helper, including when run from WSL. For cross-packaging elsewhere, set `EPSILON_VIDEO_EXE` to the path of the prebuilt x64 helper.
+
+For synchronized video starts, open Live View on Windows and assign Live View to the iPad or Android device in the shared session. Wait for all devices to report Ready before selecting the video. Windows uses Media Foundation, iOS uses AVPlayer, and Android uses MediaPlayer. Large cached videos may require an additional local copy. Unsupported media can fall back to browser playback. Shared starts and resumes use a common cue, then playback continues at normal speed. Windows and Android learn startup timing for subsequent cues. AVPlayer schedules directly on its host clock.
+
 On Windows, copy the entire `apps/desktop/dist/Epsilon-win32-x64` folder to a local drive and open `Epsilon.exe`. These development builds are unsigned. Quit the app before replacing the folder.
 
 1. Run a server with the current web interface. Enter its HTTPS address, or use `http://localhost:5173` for local Vite development.

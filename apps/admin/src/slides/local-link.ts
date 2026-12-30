@@ -1,6 +1,10 @@
+import { videoControl, validMove, type VideoMove } from "./video-control";
+import { videoStarts } from "./video-start";
+import { audioRole, type AudioRole } from "./controller-roster";
 import { probeClock } from "./presentation-clock";
 import { validReport, type Readiness } from "./preflight";
 import type { WaitingDevice } from "./controller-roster";
+import { parkPeerVideo } from "./peer-videos";
 import type { Checkpoints } from "./presentation-transfers";
 import {
   armedBackup,
@@ -55,6 +59,27 @@ export async function pairingCode(offer: string, answer: string) {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return String(new DataView(digest).getUint32(0) % 1000000).padStart(6, "0");
 }
+// On a fresh retry, let the local interface finish gathering before
+// asking WebRTC to resolve the host's mDNS names. Signaling still uses
+// one description per side and the same DTLS fingerprint check.
+export function deferredOffer(sdp: string) {
+  const candidates: RTCIceCandidateInit[] = [];
+  if (
+    (sdp.match(/^m=/gm)?.length ?? 0) !== 1 ||
+    !/^a=candidate:.*\.local /im.test(sdp)
+  )
+    return;
+  const offer = sdp.replace(
+    /^a=(candidate:[^\r\n]+|end-of-candidates)\r?\n/gm,
+    (_, line: string) => {
+      if (line.startsWith("candidate:"))
+        candidates.push({ candidate: line, sdpMLineIndex: 0 });
+      return "";
+    },
+  );
+  if (candidates.length) return { offer, candidates };
+}
+
 function description(pc: RTCPeerConnection) {
   return new Promise<string>((resolve, reject) => {
     function finish() {
@@ -71,6 +96,58 @@ function description(pc: RTCPeerConnection) {
     pc.addEventListener("icegatheringstatechange", changed);
     changed();
   });
+}
+
+// Only report counts, never the SDP, addresses, or device names.
+export async function joinDiagnostics(pc: RTCPeerConnection) {
+  const candidates = (sdp = "") => {
+    const udp = sdp
+      .split(/\r?\n/)
+      .filter((line) => /^a=candidate:\S+ \d+ udp /i.test(line));
+    return (
+      udp.length +
+      "u/" +
+      udp.filter((line) => /\.local\.? /i.test(line)).length +
+      "m"
+    );
+  };
+  const summary =
+    "ICE " +
+    pc.iceConnectionState +
+    " · L " +
+    candidates(pc.localDescription?.sdp) +
+    " · R " +
+    candidates(pc.remoteDescription?.sdp);
+  try {
+    const stats = await pc.getStats();
+    let pairs = 0,
+      passed = 0;
+    const sent: number[] = [],
+      received: number[] = [];
+    stats.forEach((row) => {
+      if (row.type !== "candidate-pair") return;
+      pairs++;
+      if (row.state === "succeeded") passed++;
+      if (typeof row.requestsSent === "number") sent.push(row.requestsSent);
+      if (typeof row.responsesReceived === "number")
+        received.push(row.responsesReceived);
+    });
+    const sum = (values: number[]) =>
+      values.length ? values.reduce((a, b) => a + b, 0) : "?";
+    return (
+      summary +
+      " · P " +
+      passed +
+      "/" +
+      pairs +
+      " · TX " +
+      sum(sent) +
+      " · RX " +
+      sum(received)
+    );
+  } catch {
+    return summary;
+  }
 }
 
 type Client = {
@@ -92,6 +169,10 @@ type Client = {
   progress?: Readiness;
   askRemember?: boolean;
   outputId?: string;
+  audio?: AudioRole;
+  videoReady?: boolean;
+  stopVideo?: () => void;
+
   clock?: ReturnType<typeof probeClock>;
   heartbeat?: ReturnType<typeof watchPeer>;
   disconnected?: ReturnType<typeof setTimeout>;
@@ -103,9 +184,11 @@ export function localSlides(link: Link): SlidesBridge {
   let hosting = false,
     automatic = false;
   let joining: ReturnType<typeof setTimeout> | undefined;
+  let joinRetry: { host: string; searching: boolean } | undefined;
   const peers = new Map<string, Client>();
   let nextSlot = 0;
   let outputId: string | undefined;
+  let audio: AudioRole | undefined;
   const grants = new SessionGrants();
   let resume: Ticket | undefined;
   let backup: Backup | undefined,
@@ -446,6 +529,7 @@ export function localSlides(link: Link): SlidesBridge {
         handoff: c.handoff,
         progress: c.progress ?? (c.share.verified ? 0 : ("attention" as const)),
         outputId: c.outputId,
+        audio: c.audio,
         device: c.device!,
         share: c.share,
       }));
@@ -489,6 +573,7 @@ export function localSlides(link: Link): SlidesBridge {
           progress: controllers[i].progress,
           backup: controllers[i].id === backupId,
           outputId: controllers[i].outputId,
+          audio: controllers[i].audio,
         }),
       );
       for (const [self, entry] of controllers.entries()) {
@@ -498,6 +583,7 @@ export function localSlides(link: Link): SlidesBridge {
           controllers: labels,
           self,
           hostProgress,
+          hostAudio: audio,
           reconnecting,
         });
         // A failed send removes the peer and refreshes the roster recursively.
@@ -507,6 +593,8 @@ export function localSlides(link: Link): SlidesBridge {
   }
   function clear(c: Client) {
     if (peers.get(c.id) === c) peers.delete(c.id);
+    c.stopVideo?.();
+
     c.clock?.close();
     c.heartbeat?.close();
     clearTimeout(c.disconnected);
@@ -515,15 +603,22 @@ export function localSlides(link: Link): SlidesBridge {
     c.share.close();
     c.pc.close();
   }
-  function stop(mode: "idle" | "failed" = "idle") {
+  function stop(
+    mode: "idle" | "failed" = "idle",
+    joinFailure?: State["joinFailure"],
+  ) {
+    joinRetry = undefined;
     cancelRecovery();
     resetTransfer();
     advertisement = undefined;
     originalHost = promoted = false;
+    for (const blob of resources.values()) parkPeerVideo(blob);
+    for (const p of checkpoints.values()) void p.writer?.discard();
     resources = new Map();
     checkpoints = new Map();
     resume = undefined;
     outputId = undefined;
+    audio = undefined;
     for (const c of peers.values()) {
       if (c.data.readyState === "open") {
         try {
@@ -538,7 +633,7 @@ export function localSlides(link: Link): SlidesBridge {
     grants.clear();
     hosting = false;
     automatic = false;
-    update(mode, { peer: undefined });
+    update(mode, { peer: undefined, ...(joinFailure && { joinFailure }) });
     void link.send({ action: "stop" }).catch(() => {});
   }
   function current(c: Client) {
@@ -547,10 +642,45 @@ export function localSlides(link: Link): SlidesBridge {
   function target(c: Client) {
     return c.id ? { peer: c.id } : {};
   }
+  // One fresh introduction for a failed initial connection. Discard the
+  // previous signaling socket and ICE candidates, never the saved pairing.
+  function retryJoin(reason: "host" | "direct") {
+    const host = state.peer;
+    if (joinRetry || !host || hosting || resume || state.mode !== "connecting")
+      return stop("failed", reason);
+    const attempt = (joinRetry = { host, searching: true });
+    clearTimeout(joining);
+    for (const peer of peers.values()) clear(peer);
+    joining = setTimeout(() => stop("failed", "host"), 8000);
+    void link
+      .send({ action: "stop" })
+      .then(() => {
+        if (joinRetry === attempt) return link.send({ action: "search" });
+      })
+      .catch(() => {
+        if (joinRetry === attempt) stop("failed", "host");
+      });
+  }
   function drop(c: Client, intentional = false) {
     if (!current(c)) return;
     if (challenge === c) return void restartProbe?.();
-    if (!hosting) return resume ? recover() : stop("failed");
+    if (!hosting) {
+      if (resume) return recover();
+      if (state.mode === "connecting" && !c.binding && !c.device) {
+        if (joinRetry && c.pc.remoteDescription) {
+          const report = joinDiagnostics(c.pc);
+          stop("failed", "direct");
+          const failure = state;
+          void report.then((joinReport) => {
+            if (state === failure && notify)
+              update("failed", { ...failure, joinReport });
+          });
+          return;
+        }
+        return retryJoin(c.pc.remoteDescription ? "direct" : "host");
+      }
+      return stop("failed", "pairing");
+    }
     if (
       !intentional &&
       c.supportsRecovery &&
@@ -614,6 +744,7 @@ export function localSlides(link: Link): SlidesBridge {
       remember,
       grant: c.grant,
       verified: c.share.verified,
+      bidirectional: c.share.bidirectional,
       compareCache: c.share.compareCache,
       hostTime: Date.now(),
     });
@@ -652,6 +783,8 @@ export function localSlides(link: Link): SlidesBridge {
           recovery: true,
           handoff: true,
           verified: !!crypto.subtle,
+          videoReady: true,
+          bidirectional: true,
           compareCache: true,
           resume: ticket.token,
         });
@@ -706,10 +839,12 @@ export function localSlides(link: Link): SlidesBridge {
         host,
       };
       if (hosting) {
+        c.videoReady = msg.videoReady === true;
         c.supportsRecovery = msg.recovery === true;
         c.handoff = msg.handoff === true;
 
         c.share.verified = msg.verified === true && !!crypto.subtle;
+        c.share.bidirectional = c.share.verified && msg.bidirectional === true;
         c.share.compareCache = c.share.verified && msg.compareCache === true;
         if (isOutputId(msg.outputId)) c.outputId = msg.outputId;
         if (msg.resume) {
@@ -744,11 +879,46 @@ export function localSlides(link: Link): SlidesBridge {
           handoff: true,
 
           verified: !!crypto.subtle,
+          videoReady: true,
+          bidirectional: true,
           compareCache: true,
           outputId,
           ...(resume ? { resume: resume.token } : {}),
         });
       }
+      return;
+    }
+    if (
+      c.share.active &&
+      hosting &&
+      !c.outputId &&
+      validMove(msg?.videoRequest)
+    ) {
+      videoControl.issue(msg.videoRequest);
+      return;
+    }
+    if (c.share.active && !hosting && validMove(msg?.videoMove)) {
+      videoControl.apply({
+        ...msg.videoMove,
+        at: msg.videoMove.at + c.share.clockOffset,
+      });
+      return;
+    }
+    if (c.share.active && hosting && Number.isSafeInteger(msg?.seekReady)) {
+      videoControl.ready(msg.seekReady, c);
+      return;
+    }
+    if (c.share.active && Number.isSafeInteger(msg?.decodedVideo) && hosting) {
+      videoStarts.ready(msg.decodedVideo, c);
+      return;
+    }
+    if (
+      c.share.active &&
+      !hosting &&
+      Number.isSafeInteger(msg?.startVideo) &&
+      Number.isFinite(msg.at)
+    ) {
+      videoStarts.release(msg.startVideo, msg.at + c.share.clockOffset);
       return;
     }
     if (hosting && c.approved && Number.isSafeInteger(msg?.clockProbe))
@@ -790,6 +960,29 @@ export function localSlides(link: Link): SlidesBridge {
         clearTimeout(c.timer);
         if (c.remember) trust?.remember(c.device);
         c.share.active = true;
+        if (c.videoReady) {
+          const unwatch = videoControl.watch(
+            c,
+            () => !!c.outputId || !!c.audio?.presentation,
+          );
+          const remove = videoStarts.add(
+            c,
+            () => !!c.outputId || !!c.audio?.presentation,
+          );
+          const send = (id: number, at: number) =>
+            write(c, { startVideo: id, at });
+          const move = (videoMove: VideoMove) => write(c, { videoMove });
+          videoControl.publish.add(move);
+          const prior = videoControl.currentMove();
+          if (prior) move(prior);
+          videoStarts.starts.add(send);
+          c.stopVideo = () => {
+            remove();
+            unwatch();
+            videoControl.publish.delete(move);
+            videoStarts.starts.delete(send);
+          };
+        }
         const previous = c.grant ? forgetWaiting(c.grant) : undefined;
         if (previous) {
           c.slot = previous.device.slot;
@@ -820,6 +1013,16 @@ export function localSlides(link: Link): SlidesBridge {
           c.progress = msg.report.progress;
           refresh(state.peer, true);
           if (rearm) distribute();
+        }
+      } else if (c.share.active && msg?.role) {
+        const next = audioRole(msg.role);
+        if (
+          next &&
+          (c.audio?.music !== next.music ||
+            c.audio?.presentation !== next.presentation)
+        ) {
+          c.audio = next;
+          refresh(state.peer, true);
         }
       } else if (c.share.active && msg?.askRemember === true) {
         // A controller can request permanent access but only the host grants it.
@@ -856,6 +1059,18 @@ export function localSlides(link: Link): SlidesBridge {
       clearTimeout(c.timer);
       if (msg.remember === true) trust?.remember(c.device);
       c.share.active = true;
+      joinRetry = undefined;
+      const decoded = (id: number) => write(c, { decodedVideo: id });
+      const seek = (seekReady: number) => write(c, { seekReady });
+      videoControl.prepared.add(seek);
+      videoStarts.decoded.add(decoded);
+      const request = (videoRequest: VideoMove) => write(c, { videoRequest });
+      videoControl.request = request;
+      c.stopVideo = () => {
+        if (videoControl.request === request) videoControl.request = undefined;
+        videoControl.prepared.delete(seek);
+        videoStarts.decoded.delete(decoded);
+      };
       if (phase && msg.grant !== resume?.token) return stop("failed");
       if (typeof msg.grant === "string") {
         resume = { host: c.device.host, key: c.device.key, token: msg.grant };
@@ -871,8 +1086,10 @@ export function localSlides(link: Link): SlidesBridge {
       readyManifest = lastManifest = undefined;
       c.share.mirrorOutputs = originalHost;
       c.share.verified = msg.verified === true && !!crypto.subtle;
+      c.share.bidirectional = c.share.verified && msg.bidirectional === true;
       c.share.compareCache = c.share.verified && msg.compareCache === true;
       c.share.transfers.checkpoints = checkpoints;
+      c.share.hostDeviceKey = c.device.key;
       c.share.resources = resources;
       if (phase) {
         c.timer = setTimeout(() => drop(c), 30000);
@@ -899,6 +1116,7 @@ export function localSlides(link: Link): SlidesBridge {
         (sent, host, received) => c.share.align(sent, host, received),
       );
       write(c, "ready");
+      if (audio) write(c, { role: audio });
       if (outputId) write(c, { outputId });
     } else if (state.mode === "remote" && c.share.active) {
       if (msg && typeof msg === "object" && "standby" in msg) {
@@ -928,6 +1146,14 @@ export function localSlides(link: Link): SlidesBridge {
       if (typeof msg?.remembered === "boolean") {
         if (msg.remembered) trust?.remember(c.device);
         update("remote", { ...state, asking: false });
+        return;
+      }
+      if (
+        msg?.setAudio &&
+        (msg.setAudio === "music" || msg.setAudio === "presentation") &&
+        typeof msg.enabled === "boolean"
+      ) {
+        notify?.({ setAudio: msg.setAudio, enabled: msg.enabled });
         return;
       }
       if (msg?.assignOutput === null || isOutputId(msg?.assignOutput)) {
@@ -968,7 +1194,10 @@ export function localSlides(link: Link): SlidesBridge {
     };
     if (checking) challenge = c;
     else peers.set(id, c);
-    c.timer = setTimeout(lost, 18000);
+    c.timer = setTimeout(
+      lost,
+      !offerer && !checking && !resume && !joinRetry ? 10000 : 18000,
+    );
     pc.onconnectionstatechange = () => {
       if (!current(c)) return;
       clearTimeout(c.disconnected);
@@ -1018,7 +1247,7 @@ export function localSlides(link: Link): SlidesBridge {
         ? { hosts: state.hosts, details: state.details }
         : {}),
     });
-    joining = setTimeout(() => stop("failed"), 15000);
+    joining = setTimeout(() => retryJoin("host"), 10000);
     return link.send({ action: "join", value: id });
   }
   async function signal({ action, value, details, peer = "" }: Signal) {
@@ -1065,12 +1294,29 @@ export function localSlides(link: Link): SlidesBridge {
       [...peers.values()].some((c) => c.share.active)
     )
       return;
+    if (joinRetry?.searching && state.mode === "connecting") {
+      if (
+        action === "hosts" &&
+        Array.isArray(value) &&
+        value.includes(joinRetry.host)
+      ) {
+        const attempt = joinRetry;
+        attempt.searching = false;
+        clearTimeout(joining);
+        joining = setTimeout(() => stop("failed", "host"), 15000);
+        await link.send({ action: "join", value: attempt.host });
+      } else if (action === "failed" || action === "denied")
+        stop("failed", "host");
+      return;
+    }
     if (action === "denied") return stop("failed");
     if (action === "failed") {
       if (resume) {
         if (!phase && [...peers.values()].some((c) => c.share.active)) return;
         return recover();
       }
+      if (!hosting && state.mode === "connecting" && !peers.size)
+        return retryJoin("host");
       return stop("failed");
     }
     if (
@@ -1131,15 +1377,29 @@ export function localSlides(link: Link): SlidesBridge {
       /^m=(?!application )/m.test(value)
     )
       return drop(c);
+    const deferred =
+      !offerer && joinRetry && !resume ? deferredOffer(value) : undefined;
     await c.pc.setRemoteDescription({
       type: offerer ? "answer" : "offer",
-      sdp: value,
+      sdp: deferred?.offer ?? value,
     });
     if (!offerer && current(c)) {
       await c.pc.setLocalDescription(await c.pc.createAnswer());
       const answer = await description(c.pc);
       if (current(c))
         await link.send({ action: "signal", value: answer, ...target(c) });
+      if (deferred && current(c)) {
+        const results = await Promise.allSettled(
+          deferred.candidates.map((candidate) =>
+            c.pc.addIceCandidate(candidate),
+          ),
+        );
+        if (
+          current(c) &&
+          results.every((result) => result.status === "rejected")
+        )
+          drop(c);
+      }
     }
   }
   return {
@@ -1254,7 +1514,7 @@ export function localSlides(link: Link): SlidesBridge {
         unsubscribe();
       };
     },
-    async send({ action, value, remember, output }) {
+    async send({ action, value, remember, output, enabled }) {
       const c = typeof value === "string" ? peers.get(value) : undefined;
       switch (action) {
         case "stop":
@@ -1334,6 +1594,22 @@ export function localSlides(link: Link): SlidesBridge {
         case "takeOver":
           if (!hosting && state.mode === "remote" && typeof value === "string")
             await takeOver(value);
+          break;
+        case "audioRole": {
+          const next = audioRole(value);
+          if (!next) break;
+          audio = next;
+          if (hosting && state.mode !== "starting") refresh(state.peer, true);
+          else if (!hosting) {
+            const origin = peers.values().next().value;
+            if (origin?.share.active) write(origin, { role: audio });
+          }
+          break;
+        }
+        case "music":
+        case "presentation":
+          if (hosting && c?.share.active && typeof enabled === "boolean")
+            write(c, { setAudio: action, enabled });
           break;
         case "assign":
           if (

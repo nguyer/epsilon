@@ -13,6 +13,15 @@ final class LocalFiles {
             .appendingPathComponent("offline-v1").appendingPathComponent(key)
     }
 
+    // Restrict playback to opaque asset keys belonging to this account.
+    func movie(_ key: String, ext: String) -> URL? {
+        guard key.count == 32, valid(key), ["mp4","mov","m4v"].contains(ext) else {return nil}
+        let source = root.appendingPathComponent("assets").appendingPathComponent(key)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+        do { try FileManager.default.linkItem(at: source, to: url); return url }
+        catch { return nil }
+    }
+
     var hasSavedIdentity: Bool {
         FileManager.default.fileExists(atPath: root.appendingPathComponent("prefs/identity").path)
     }

@@ -2,10 +2,9 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { systemSettings, type Database } from "@church/database";
 
-// Media asset byte counts are stored as signed PostgreSQL integers.
 export const mediaUploadSettings = z
   .object({
-    mediaUploadLimitMb: z.number().int().min(1).max(2047).optional(),
+    mediaUploadLimitMb: z.number().int().min(1).max(2147483647).optional(),
     stemZipUploadLimitMb: z.number().int().min(1).max(4096).optional(),
   })
   .strict()

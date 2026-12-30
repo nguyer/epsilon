@@ -104,11 +104,19 @@ test(
         mediaUploadLimitMb: 100,
         stemZipUploadLimitMb: 2047,
       });
+      for (const mediaUploadLimitMb of [0, 1.5, 2147483648]) {
+        assert.equal(
+          (await call("PUT", "/api/settings/media", { mediaUploadLimitMb }))
+            .statusCode,
+          400,
+        );
+      }
       assert.equal(
-        (await call("PUT", "/api/settings/media", { mediaUploadLimitMb: 2048 }))
-          .statusCode,
-        400,
+        (await ok("PUT", "/api/settings/media", { mediaUploadLimitMb: 8192 }))
+          .mediaUploadLimitMb,
+        8192,
       );
+      await ok("PUT", "/api/settings/media", { mediaUploadLimitMb: 100 });
       for (const stemZipUploadLimitMb of [0, 1.5, 4097]) {
         assert.equal(
           (await call("PUT", "/api/settings/media", { stemZipUploadLimitMb }))
