@@ -19,6 +19,19 @@ on:
   pull_request:
     paths: *ipad-paths
   workflow_call:
+    secrets:
+      IOS_P12_BASE64:
+        required: false
+      IOS_P12_PASSWORD:
+        required: false
+      IOS_PROFILE_BASE64:
+        required: false
+      ASC_KEY_ID:
+        required: false
+      ASC_ISSUER_ID:
+        required: false
+      ASC_PRIVATE_KEY:
+        required: false
     inputs:
       preview_version:
         type: string

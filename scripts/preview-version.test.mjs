@@ -37,7 +37,29 @@ test("publication requires server promotion and every client, manual runs cannot
   const workflow = async (name) =>
     parse(await readFile(".github/workflows/" + name + ".yml", "utf8"));
   const checks = await workflow("ci");
-  const { jobs } = await workflow("preview");
+  const tagged = await workflow("preview");
+  const { jobs } = tagged;
+  const ipad = await workflow("ipad");
+  for (const [job, via] of [
+    [jobs.android, [[checks.jobs.preview, tagged]]],
+    [
+      ipad.jobs.testflight,
+      [
+        [checks.jobs.preview, tagged],
+        [jobs.ios, ipad],
+      ],
+    ],
+  ]) {
+    for (const step of job.steps)
+      for (const expr of Object.values(step.env ?? {})) {
+        for (const [, name] of expr.matchAll(/secrets\.(\w+)/g)) {
+          for (const [caller, called] of via) {
+            assert.equal(caller.secrets[name], "${{ secrets." + name + " }}");
+            assert.ok(called.on.workflow_call.secrets[name]);
+          }
+        }
+      }
+  }
   assert.ok(checks.jobs.preview.needs.includes("publish"));
   assert.match(checks.jobs.preview.if, /refs\/tags\/v/);
   assert.deepEqual(jobs.release.needs, [
