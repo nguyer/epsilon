@@ -15,6 +15,11 @@ replicaCount: 1
 churchName: ""
 # Optional initial HTTPS origin for MCP (read-only by default) (see docs/mcp.md).
 mcpPublicOrigin: ""
+slides:
+  stunUrls: "stun:stun.cloudflare.com:3478"
+  turnUrls: ""
+  # Secret with key SLIDES_TURN_SECRET, required when turnUrls is set.
+  existingSecret: ""
 push:
   # Optional existing Secret holding WEB_PUSH_SUBJECT and both VAPID keys.
   existingSecret: ""

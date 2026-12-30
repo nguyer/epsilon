@@ -45,6 +45,7 @@ test("the Slides worker downloads in priority order, reuses hits and expires by 
         IDBKeyRange,
         Response,
         AbortController,
+        AbortSignal,
         setTimeout,
         clearTimeout,
         Date: { now: () => now },
@@ -206,6 +207,7 @@ test("the Slides worker verifies video byte counts and returns a version without
         IDBKeyRange,
         Response,
         AbortController,
+        AbortSignal,
         setTimeout,
         clearTimeout,
         fetch(url: string) {
@@ -294,6 +296,7 @@ test("popouts read cached media without a download lock and leave misses to nati
       self,
       Response,
       AbortController,
+      AbortSignal,
       setTimeout,
       clearTimeout,
       navigator: {
@@ -338,6 +341,7 @@ test("hosting reuses fingerprints and can replay a missed verification without d
     ...context,
     self,
     AbortController,
+    AbortSignal,
     setTimeout,
     clearTimeout,
     blobChecksum: () => {
@@ -370,7 +374,7 @@ test("hosting reuses fingerprints and can replay a missed verification without d
     );
 });
 
-test("presentation preparation tries local storage, then connected peers before server fallback", async () => {
+test("presentation preparation prefers LAN, then server, then internet peers for missing server files", async () => {
   const order: string[] = [];
   const indexedDB = new IDBFactory();
   const messages: string[] = [];
@@ -380,22 +384,24 @@ test("presentation preparation tries local storage, then connected peers before 
       async postMessage(message: {
         url: string;
         lookup?: string;
+        internet?: boolean;
         stored?: boolean;
       }) {
         try {
           if (message.lookup) {
-            order.push("peer:" + message.url);
-            if (message.url === current)
+            order.push((message.internet ? "remote:" : "peer:") + message.url);
+            const found = message.url === current || !!message.internet;
+            if (found)
               await storeAsset(
-                current,
+                message.url,
                 new Blob(["movie"], { type: "video/mp4" }),
               );
             self.onmessage({
-              data: { lookup: message.lookup, found: message.url === current },
+              data: { lookup: message.lookup, found },
             });
           } else if (message.stored) {
             messages.push(message.url);
-            if (messages.length === 2) resolve();
+            if (messages.length === 3) resolve();
           } else reject(Error("not stored"));
         } catch (e) {
           reject(e);
@@ -408,17 +414,19 @@ test("presentation preparation tries local storage, then connected peers before 
       IDBKeyRange,
       Response,
       AbortController,
+      AbortSignal,
       setTimeout,
       clearTimeout,
       fetch(url: string) {
         order.push("server:" + url);
+        if (url === "unsynced") return new Response(null, { status: 404 });
         return new Response("asset", {
           headers: { "Content-Type": "image/png" },
         });
       },
     });
     self.onmessage({
-      data: [current, later].map((url) => ({
+      data: [current, later, "unsynced"].map((url) => ({
         url,
         kind: "media",
         peerFirst: true,
@@ -430,5 +438,8 @@ test("presentation preparation tries local storage, then connected peers before 
     "peer:" + current,
     "peer:" + later,
     "server:" + later,
+    "peer:unsynced",
+    "server:unsynced",
+    "remote:unsynced",
   ]);
 });

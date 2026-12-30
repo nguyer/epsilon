@@ -109,6 +109,7 @@ type Incoming = {
 export class LocalShare {
   private deck: RTCDataChannel;
   private files: RTCDataChannel;
+  internet = false;
   verified = false;
   compareCache = false;
   transfers: PresentationTransfers;

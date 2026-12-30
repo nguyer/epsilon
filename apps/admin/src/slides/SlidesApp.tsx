@@ -1737,7 +1737,7 @@ export function SlidesApp({
     remote,
     role.music && sharedSession,
     musicRequested,
-    localMode,
+    remote ? offline : localMode,
     hosting && !remote ? sources : undefined,
   );
   const receivedMusic = preparedMusic.playback;

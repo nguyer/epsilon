@@ -41,6 +41,17 @@ spec:
             - name: MCP_PUBLIC_ORIGIN
               value: {{ . | quote }}
             {{- end }}
+            - name: SLIDES_STUN_URLS
+              value: {{ .Values.slides.stunUrls | quote }}
+            {{- with .Values.slides.turnUrls }}
+            - name: SLIDES_TURN_URLS
+              value: {{ . | quote }}
+            - name: SLIDES_TURN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "slides.existingSecret is required for TURN" $.Values.slides.existingSecret | quote }}
+                  key: SLIDES_TURN_SECRET
+            {{- end }}
             {{- with .Values.push }}
             {{- with .existingSecret }}
             {{- $secret := . }}

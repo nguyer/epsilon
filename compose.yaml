@@ -29,6 +29,9 @@ services:
       retries: 3
       start_period: 10s
     environment:
+      SLIDES_STUN_URLS: ${SLIDES_STUN_URLS-stun:stun.cloudflare.com:3478}
+      SLIDES_TURN_URLS: ${SLIDES_TURN_URLS-}
+      SLIDES_TURN_SECRET: ${SLIDES_TURN_SECRET-}
       EPSILON_CHURCH_NAME: ${EPSILON_CHURCH_NAME-}
       MEDIA_QUOTA_BYTES: ${MEDIA_QUOTA_BYTES-}
       MCP_PUBLIC_ORIGIN: ${MCP_PUBLIC_ORIGIN:-}

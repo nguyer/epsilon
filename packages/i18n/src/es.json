@@ -1,6 +1,6 @@
 {
   "The host did not respond. Check that it is still sharing and try again.": "El anfitrión no respondió. Comprueba que siga compartiendo e inténtalo de nuevo.",
-  "The host responded, but the devices could not connect directly. Check local network access on both devices.": "El anfitrión respondió, pero los dispositivos no pudieron conectarse directamente. Comprueba el acceso a la red local en ambos dispositivos.",
+  "The host responded, but the devices could not connect. Check the network on both devices. Across networks, a TURN relay may be required.": "El anfitrión respondió, pero los dispositivos no pudieron conectarse. Revisa la red en ambos dispositivos. Para conectar redes distintas, es posible que se necesite un servidor TURN.",
   "The connection opened, but pairing did not finish. Try joining again.": "Se estableció la conexión, pero no se completó la vinculación. Intenta unirte de nuevo.",
   "Video playback": "Reproducción de video",
   "Music playback": "Reproducción de música",

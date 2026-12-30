@@ -55,6 +55,7 @@ export async function putAsset(
   blob: Blob,
   version?: string,
   pending = false,
+  missingOnly = false,
 ) {
   let fingerprint: string | undefined = globalThis.crypto?.subtle
     ? ""
@@ -65,6 +66,10 @@ export async function putAsset(
         () => undefined,
       );
   });
+  if (missingOnly) {
+    trackFingerprint(blob, { digest: fingerprint });
+    return storeVerifiedAsset(url, blob, checksum);
+  }
   if (!nativeFiles)
     return browser.putAsset(url, blob, version, pending, checksum, fingerprint);
   const disk = videoKey(blob);

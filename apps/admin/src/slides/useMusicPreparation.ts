@@ -124,7 +124,7 @@ export function useMusicPreparation(
           signal,
           report,
           peer,
-          offline || !!remote,
+          offline || (!!remote && !peer),
           sources,
         );
         if (viaPeers && !signal.aborted) setLocal({ source: music!, catalog });
@@ -237,17 +237,26 @@ export async function prepareMusic(
       ? async (file, start, end, abort) => {
           abort.throwIfAborted();
           const url = audioPrefix + file.id + "/" + start + "/" + end;
-          const blob = peer
-            ? await peer.request(url)
-            : await sources?.request(url);
-          if (!peer && !offline && !blob)
-            return downloadAudioRange(
-              structuredClone(file),
-              start,
-              end,
-              abort,
-              "background",
-            );
+          const server =
+            offline || globalThis.navigator?.onLine === false
+              ? undefined
+              : async () => {
+                  // Preserve the isolated session cache, even for server-sourced ranges.
+                  const bytes = await downloadAudioRange(
+                    structuredClone(file),
+                    start,
+                    end,
+                    AbortSignal.any([abort, AbortSignal.timeout(15000)]),
+                    "background",
+                  );
+                  return new Blob([bytes]);
+                };
+          let blob: Blob | undefined;
+          if (peer) {
+            if (peer.internet) blob = await server?.().catch(() => undefined);
+            abort.throwIfAborted();
+            blob ??= await peer.request(url);
+          } else blob = await sources?.request(url, undefined, server);
           abort.throwIfAborted();
           if (!blob || blob.size !== end - start + 1)
             throw Error("Missing audio block");

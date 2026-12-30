@@ -1,6 +1,6 @@
 {
   "The host did not respond. Check that it is still sharing and try again.": "The host did not respond. Check that it is still sharing and try again.",
-  "The host responded, but the devices could not connect directly. Check local network access on both devices.": "The host responded, but the devices could not connect directly. Check local network access on both devices.",
+  "The host responded, but the devices could not connect. Check the network on both devices. Across networks, a TURN relay may be required.": "The host responded, but the devices could not connect. Check the network on both devices. Across networks, a TURN relay may be required.",
   "The connection opened, but pairing did not finish. Try joining again.": "The connection opened, but pairing did not finish. Try joining again.",
   "Video playback": "Video playback",
   "Music playback": "Music playback",

@@ -44,16 +44,29 @@ export class PeerSources {
       this.peers = [];
     };
   }
-  request(url: string, cover?: AlbumArt) {
-    const active = this.pending.get(url);
+  async request(
+    url: string,
+    cover?: AlbumArt,
+    server?: () => Promise<Blob | undefined>,
+  ) {
+    const local = await this.lookup(url, false, cover);
+    if (local) return local;
+    const direct = await server?.().catch(() => undefined);
+    return direct ?? this.lookup(url, true, cover);
+  }
+  lookup(url: string, internet: boolean, cover?: AlbumArt) {
+    const key = (internet ? "internet:" : "lan:") + url;
+    const active = this.pending.get(key);
     if (active) return active;
-    const task = this.find(url, cover).finally(() => this.pending.delete(url));
-    this.pending.set(url, task);
+    const task = this.find(url, internet, cover).finally(() =>
+      this.pending.delete(key),
+    );
+    this.pending.set(key, task);
     return task;
   }
-  private async find(url: string, cover?: AlbumArt) {
+  private async find(url: string, internet: boolean, cover?: AlbumArt) {
     for (const peer of this.peers) {
-      if (!peer.canSupply) continue;
+      if (!peer.canSupply || peer.internet !== internet) continue;
       const blob = await peer.pull(url).catch(() => undefined);
       if (!blob?.size) continue;
       if (!this.peers.includes(peer) || !peer.canSupply) {

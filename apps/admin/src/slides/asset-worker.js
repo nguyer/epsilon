@@ -13,7 +13,7 @@ import {
 let budget;
 let nextLookup = 0;
 let waiting;
-function askPeers(url, signal) {
+function askPeers(url, signal, internet = false) {
   return new Promise((resolve) => {
     const lookup = String(++nextLookup);
     function done(found) {
@@ -25,7 +25,7 @@ function askPeers(url, signal) {
     const abort = () => done(false);
     waiting = { lookup, done };
     signal.addEventListener("abort", abort, { once: true });
-    self.postMessage({ lookup, url });
+    self.postMessage({ lookup, url, internet });
   });
 }
 let queue = [];
@@ -48,9 +48,13 @@ async function pump() {
       const controller = new AbortController();
       active = { url, controller };
       let timeout;
+      let serverRequest;
       function refreshTimeout() {
         clearTimeout(timeout);
-        timeout = setTimeout(() => controller.abort(), 60_000);
+        timeout = setTimeout(
+          () => (serverRequest ?? controller).abort(),
+          60_000,
+        );
       }
       refreshTimeout();
       let damaged = false;
@@ -117,11 +121,17 @@ async function pump() {
       async function download() {
         if (cacheOnly || self.navigator?.onLine === false)
           throw new Error("Presentation asset is not cached");
+        // Timing out the HTTP request must leave the peer fallback alive.
+        serverRequest = new AbortController();
+        const signal = AbortSignal.any([
+          controller.signal,
+          serverRequest.signal,
+        ]);
         let blob, stored, version, video;
         const response = await fetch(url, {
           credentials: "omit",
           priority: urgent ? "high" : "low",
-          signal: controller.signal,
+          signal,
         });
         const type = response.headers.get("Content-Type") ?? "";
         if (
@@ -163,12 +173,12 @@ async function pump() {
           );
           blob =
             video && length >= 64 * 1024 * 1024
-              ? await streamVideo(stream, type, length, controller.signal)
+              ? await streamVideo(stream, type, length, signal)
               : await new Response(stream, {
                   headers: { "Content-Type": type },
                 }).blob();
         } else blob = await response.blob();
-        controller.signal.throwIfAborted();
+        signal.throwIfAborted();
         if (
           !blob.size ||
           (length &&
@@ -216,14 +226,26 @@ async function pump() {
             // Let the output's native media element stream any online cache miss.
             result = {};
           } else {
-            result =
-              typeof navigator !== "undefined" && navigator.locks
-                ? await navigator.locks.request(
-                    "epsilon-slide:" + url,
-                    { signal: controller.signal },
-                    async () => (await readCached()) ?? download(),
-                  )
-                : await download();
+            try {
+              result =
+                typeof navigator !== "undefined" && navigator.locks
+                  ? await navigator.locks.request(
+                      "epsilon-slide:" + url,
+                      { signal: controller.signal },
+                      async () => (await readCached()) ?? download(),
+                    )
+                  : await download();
+            } catch (error) {
+              // The server cannot serve an unsynced file. Release the lock
+              // before asking an internet peer to fill the cache.
+              if (!asset.peerFirst || damaged || controller.signal.aborted)
+                throw error;
+              clearTimeout(timeout);
+              serverRequest = undefined;
+              if (await askPeers(url, controller.signal, true))
+                result = await readCached();
+              if (!result) throw error;
+            }
           }
         }
         if (verifying && !asset.verify) continue;

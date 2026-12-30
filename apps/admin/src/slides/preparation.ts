@@ -1,3 +1,4 @@
+import { readResource, serverDownloads } from "./session-resource";
 import { hasSoundtrack } from "./video-audio";
 import { cachePeerAsset } from "./peer-assets";
 import {
@@ -126,6 +127,7 @@ export function usePresentationMedia(
   verify = false,
   sources?: import("./peer-sources").PeerSources,
 ) {
+  const [download] = useState(serverDownloads);
   const peerRef = useRef(sources);
   peerRef.current = sources;
   const account = useCurrentUser()?.id;
@@ -304,7 +306,7 @@ export function usePresentationMedia(
         if (typeof data.lookup === "string") {
           const { lookup, url } = data;
           const request = wanted.current.has(url)
-            ? peerRef.current?.request(url)
+            ? peerRef.current?.lookup(url, data.internet === true)
             : undefined;
           void Promise.resolve(request)
             .then(Boolean, () => false)
@@ -452,6 +454,37 @@ export function usePresentationMedia(
             ) {
               blob = await share.transfers.request(url, blob);
             }
+            let fromServer = false;
+            if (
+              !blob?.size &&
+              share.internet &&
+              account &&
+              !suspendDownloads &&
+              navigator.onLine !== false
+            ) {
+              blob = await download(async () => {
+                if (
+                  epoch !== generation.current ||
+                  !wanted.current.has(url) ||
+                  share.closedSignal.aborted
+                )
+                  return;
+                return cover
+                  ? albumImage(account, cover, false, share.closedSignal)
+                  : readResource(url, share.closedSignal, account, (fraction) =>
+                      share.transfers.progress?.(url, fraction),
+                    );
+              });
+              if (
+                epoch !== generation.current ||
+                !wanted.current.has(url) ||
+                share.closedSignal.aborted
+              ) {
+                if (blob) releaseVideoFile(blob);
+                return;
+              }
+              fromServer = !!blob?.size;
+            }
             if (!blob?.size) {
               blob = await share.request(url);
               if (
@@ -467,6 +500,7 @@ export function usePresentationMedia(
             }
             if (blob?.size && !share.resources.has(url)) {
               const stored =
+                !fromServer &&
                 account &&
                 share.verified &&
                 !share.closedSignal.aborted &&

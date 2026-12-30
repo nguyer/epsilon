@@ -1,3 +1,4 @@
+import { slidesIce } from "./slides-ice.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
@@ -38,7 +39,10 @@ export class SlidesDiscovery<T extends object> {
   private hosts = new Map<string, T>();
   private searching = new Set<T>();
   private links = new Map<string, Connection<T>>();
-  constructor(private send: (client: T, event: unknown) => void) {}
+  constructor(
+    private send: (client: T, event: unknown) => void,
+    private ice = slidesIce(),
+  ) {}
   private labels = new Map<
     string,
     {
@@ -126,7 +130,7 @@ export class SlidesDiscovery<T extends object> {
         timer,
       });
       for (const side of [host, client])
-        this.send(side, { action: "connected", peer });
+        this.send(side, { action: "connected", peer, iceServers: this.ice() });
       return;
     }
     const link = this.links.get(msg.peer);

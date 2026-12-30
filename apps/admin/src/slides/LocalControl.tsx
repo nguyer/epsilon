@@ -1,3 +1,4 @@
+import { readResource } from "./session-resource";
 import type { PeerSources } from "./peer-sources";
 import { useSharedTransport } from "./shared-transport";
 import { readMusic } from "./useMusicPreparation";
@@ -55,27 +56,6 @@ export type Remote = Presentation & {
   presenter?: boolean;
   armed?: import("./navigation").Direction | null;
 };
-async function readResource(url: string) {
-  if (
-    !navigator.onLine ||
-    !/^\/api\/(?:media\/assets\/[\w-]+\/(?:content|thumbnail)|slides\/fonts\/face\?[^#]+)$/.test(
-      url,
-    )
-  )
-    return;
-  const response = await fetch(url, {
-    redirect: "error",
-    signal: AbortSignal.timeout(30000),
-  });
-  if (
-    response.ok &&
-    /^(image\/|video\/|font\/|application\/pdf)/.test(
-      response.headers.get("content-type") ?? "",
-    )
-  )
-    return response.blob();
-}
-
 export type Command =
   "next" | "previous" | "blank" | "restore" | "exit-loop" | Selection;
 export type State = {
@@ -778,8 +758,19 @@ export function LocalControl({
               (await readMusic(files, url, signal, true).catch(
                 () => undefined,
               )) ??
-              (await sources.request(url)) ??
-              (cacheOnly ? undefined : readMusic(files, url, signal, false))
+              sources.request(
+                url,
+                undefined,
+                cacheOnly
+                  ? undefined
+                  : () =>
+                      readMusic(
+                        files,
+                        url,
+                        AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+                        false,
+                      ),
+              )
             );
           }
           if (remote?.presenter) return remote.share.resources.get(url);
@@ -787,8 +778,11 @@ export function LocalControl({
           if (cover)
             return (
               (await albumImage(userId, cover, true)) ??
-              (await sources.request(url, cover)) ??
-              (cacheOnly ? undefined : albumImage(userId, cover, false))
+              sources.request(
+                url,
+                cover,
+                cacheOnly ? undefined : () => albumImage(userId, cover, false),
+              )
             );
           const cached = checked.current(url);
           if (cached === undefined) return;
@@ -797,8 +791,13 @@ export function LocalControl({
             : undefined;
           return (
             local ??
-            (await sources.request(url)) ??
-            (cacheOnly ? undefined : readResource(url))
+            sources.request(
+              url,
+              undefined,
+              cacheOnly
+                ? undefined
+                : () => readResource(url, client.share.closedSignal),
+            )
           );
         },
       );
@@ -1413,7 +1412,7 @@ export function LocalControl({
                   )
                 : state.joinFailure === "direct"
                   ? tr(
-                      "The host responded, but the devices could not connect directly. Check local network access on both devices.",
+                      "The host responded, but the devices could not connect. Check the network on both devices. Across networks, a TURN relay may be required.",
                     )
                   : state.joinFailure === "pairing"
                     ? tr(

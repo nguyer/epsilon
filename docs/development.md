@@ -57,9 +57,9 @@ The host accepts up to eight simultaneous connections, including pending request
 
 The menu lists connected controllers and remembered devices by device and user name. **Disconnect** ends one connection. **Forget** for an offline device removes its local trust entry. A new manual pairing is required to restore trust. Signing identities and saved peers are scoped to the local account. A stable Bonjour UUID helps find the presenter. Both peers verify signatures over the session's DTLS fingerprints and their respective roles before automatic pairing.
 
-The server lists opaque host IDs and exchanges WebRTC connection descriptions between authenticated Slides users on the same server process. Native clients prefer Bonjour (DNS-SD service "_epsilon-slides._tcp") and deduplicate the server listing. The host and controller need a direct network path. There is no TURN relay. A guest network with client isolation can prevent a connection. An established peer connection can keep running through a server outage. Browsers need the server to establish a new connection.
+The server lists opaque host IDs and exchanges WebRTC connection descriptions between authenticated Slides users on the same server process. Native clients prefer Bonjour (DNS-SD service "_epsilon-slides._tcp") and deduplicate the server listing. Native Bonjour connections stay local. Server-discovered connections use WebRTC ICE to prefer a direct path and can fall back to a configured TURN relay. An established peer connection can keep running through a server outage. Browsers need the server to establish a new connection.
 
-Approval allows the controller to see the current presentation. The host sends the slide order, content, styles and output previews and publishes saved changes even when offline. A separate ordered data channel serves missing presentation images, videos, stills, PDF files and fonts in 16 KiB chunks. The controller reuses its existing downloads first. Check transfer counts or retry missing resources from the same menu. Each file must be at most 2 GiB and each serialized deck or frame at most 32 MiB.
+Approval allows the controller to see the current presentation. The host sends the slide order, content, styles and output previews and publishes saved changes even when offline. A separate ordered data channel serves missing presentation images, videos, stills, PDF files and fonts in 16 KiB chunks. Slides reuses cached resources first. The host checks local peers before the Epsilon server, then tries internet peers. A controller connected over the internet requests missing resources from Epsilon before requesting them from the host. Files that only exist on another device can still cross a relay, so allow for bandwidth costs. Each file must be at most 2 GiB and each serialized deck or frame at most 32 MiB.
 
 If the peer connection fails, the controller keeps its last view, pauses live controls and searches for the same host for up to three minutes. Both devices must still have the session open. The host verifies the controller's identity and temporary session grant before sharing the latest deck and live position. Completed resources stay available during recovery. Updated peers resume interrupted files at the last verified 1 MiB boundary. Older peers restart interrupted files. Missed control inputs are discarded. Leaving, disconnecting a controller or stopping hosting ends its session access. A one-time approval does not add a remembered device.
 
@@ -84,6 +84,22 @@ Update Slides on every device before joining. In **Presentation control**, open 
 - Other participants look for the replacement host and rejoin with their assigned outputs. Each receives a temporary grant bound to its device key. The new host must prove its own identity. These grants do not change remembered devices. Native devices use local discovery. Browsers need server discovery to establish a new connection.
 
 The successor runs the last received slide deck, live position and automation in memory. It can serve the media it has already received. In emergency recovery, missing media may be unavailable. Editing, server synchronization, audio playback and account credentials do not transfer. To resume editing, open the service normally.
+
+### Connecting Slides across networks
+
+During server-mediated pairing, clients contact the default [Cloudflare STUN endpoint](https://developers.cloudflare.com/realtime/turn/) to discover public addresses. This exposes their IP addresses to the STUN operator. STUN does not forward presentation traffic. Set `SLIDES_STUN_URLS` to a comma-separated list of your own STUN URLs or explicitly set it to an empty string to disable STUN. Leave both URL lists empty for host candidates only.
+
+If devices can discover a presentation but cannot join across networks, run [coturn](https://github.com/coturn/coturn/blob/master/README.turnserver) separately or use a provider that supports its shared-secret REST authentication. Configure coturn with `use-auth-secret`, a realm and a strong `static-auth-secret`. Supply the same secret to the Epsilon API through your deployment's secret manager. Example settings for UDP and TLS over TCP follow.
+
+```dotenv
+SLIDES_STUN_URLS=stun:turn.example.org:3478
+SLIDES_TURN_URLS=turn:turn.example.org:3478?transport=udp,turns:turn.example.org:5349?transport=tcp
+SLIDES_TURN_SECRET=<same secret as coturn>
+```
+
+Expose the configured listeners and relay port range, provide a trusted certificate for TLS, and restrict relay access to internal destinations. Keep the server clocks synchronized. Epsilon gives each side of a join independent credentials valid for 12 hours. The shared secret stays on the servers. In Helm, use `slides.stunUrls`, `slides.turnUrls` and `slides.existingSecret`. The referenced Secret must have a `SLIDES_TURN_SECRET` key.
+
+Restart the API and reload both clients. Test with one device on cellular and another on Wi-Fi. Pair normally and confirm cues work. In Chromium WebRTC internals inspect the selected candidate pair. A relay candidate on either side confirms TURN is in use. A successful direct connection alone does not test the relay.
 
 ## Checks and builds
 

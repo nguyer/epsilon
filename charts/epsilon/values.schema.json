@@ -7,6 +7,14 @@
     "replicaCount": {
       "const": 1
     },
+    "slides": {
+      "type": "object",
+      "properties": {
+        "stunUrls": { "type": "string" },
+        "turnUrls": { "type": "string" },
+        "existingSecret": { "type": "string" }
+      }
+    },
     "push": {
       "type": "object",
       "properties": {

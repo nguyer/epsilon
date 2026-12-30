@@ -59,7 +59,15 @@ test("browser discovery authenticates, routes offers and releases only signaling
     { action: "host", value: "host" },
   ]);
   s.message({ action: "hosting", value: "host" });
-  s.message({ action: "connected", peer: "abc" });
+  const iceServers = [
+    {
+      urls: ["turn:relay.example.org"],
+      username: "test",
+      credential: "temporary",
+    },
+  ];
+  s.message({ action: "connected", peer: "abc", iceServers });
+  assert.deepEqual(s.events.at(-1)?.iceServers, iceServers);
   const peer = s.events.at(-1)?.peer;
   assert.equal(peer, "server:abc");
   await s.client.send({ action: "signal", peer, value: "offer" });

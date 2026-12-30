@@ -1,3 +1,4 @@
+import { internetPath } from "./ice-route";
 import { videoControl, validMove, type VideoMove } from "./video-control";
 import { videoStarts } from "./video-start";
 import { audioRole, type AudioRole } from "./controller-roster";
@@ -29,6 +30,7 @@ export type HostDetails = Record<
   { device: string; username: string; kind?: DeviceKind; title?: string }
 >;
 export type Signal = {
+  iceServers?: RTCIceServer[];
   device?: string;
   title?: string;
   kind?: DeviceKind;
@@ -87,7 +89,7 @@ function description(pc: RTCPeerConnection) {
       pc.removeEventListener("icegatheringstatechange", changed);
       const sdp = pc.localDescription?.sdp;
       if (sdp && sdp.includes("a=candidate:")) resolve(sdp);
-      else reject(new Error("No LAN candidate"));
+      else reject(new Error("No ICE candidate"));
     }
     function changed() {
       if (pc.iceGatheringState === "complete") finish();
@@ -1170,7 +1172,11 @@ export function localSlides(link: Link): SlidesBridge {
         });
     }
   }
-  async function connect(id: string, checking = false) {
+  async function connect(
+    id: string,
+    checking = false,
+    servers?: RTCIceServer[],
+  ) {
     const offerer = hosting && !checking;
     if ((!checking && peers.has(id)) || (!hosting && peers.size)) return;
     if (!checking && peers.size >= 8) {
@@ -1178,7 +1184,15 @@ export function localSlides(link: Link): SlidesBridge {
       return;
     }
     clearTimeout(joining);
-    const pc = new RTCPeerConnection({ iceServers: [] });
+    const serverPair = id.startsWith("server:");
+    const iceServers = serverPair && servers?.length ? servers : [];
+    let pc: RTCPeerConnection;
+    try {
+      pc = new RTCPeerConnection({ iceServers });
+    } catch (error) {
+      if (!iceServers.length) throw error;
+      pc = new RTCPeerConnection({ iceServers: [] });
+    }
     const data = pc.createDataChannel("epsilon-slides-v2", {
       negotiated: true,
       id: 0,
@@ -1192,11 +1206,29 @@ export function localSlides(link: Link): SlidesBridge {
       data,
       share: new LocalShare(pc, offerer, lost),
     };
+    if (serverPair) {
+      c.share.internet = true;
+      const route = async () => {
+        const internet = await internetPath(pc);
+        if (current(c)) c.share.internet = internet;
+      };
+      data.addEventListener(
+        "open",
+        () => {
+          void route();
+          const ice = pc.sctp?.transport?.iceTransport;
+          if (ice) ice.onselectedcandidatepairchange = route;
+        },
+        { once: true },
+      );
+    }
     if (checking) challenge = c;
     else peers.set(id, c);
     c.timer = setTimeout(
       lost,
-      !offerer && !checking && !resume && !joinRetry ? 10000 : 18000,
+      !iceServers.length && !offerer && !checking && !resume && !joinRetry
+        ? 10000
+        : 18000,
     );
     pc.onconnectionstatechange = () => {
       if (!current(c)) return;
@@ -1250,7 +1282,13 @@ export function localSlides(link: Link): SlidesBridge {
     joining = setTimeout(() => retryJoin("host"), 10000);
     return link.send({ action: "join", value: id });
   }
-  async function signal({ action, value, details, peer = "" }: Signal) {
+  async function signal({
+    action,
+    value,
+    details,
+    iceServers,
+    peer = "",
+  }: Signal) {
     if (state.mode === "idle" || state.mode === "failed") return;
     if (probing) {
       if (
@@ -1268,7 +1306,7 @@ export function localSlides(link: Link): SlidesBridge {
           .send({ action: "join", value: successor.host })
           .catch(restore);
       } else if (joiningSuccessor && action === "connected" && !challenge) {
-        await connect(peer, true);
+        await connect(peer, true, iceServers);
       } else if (challenge && action === "signal" && challenge.id === peer) {
         await negotiate(challenge, value, false).catch(restartProbe);
       } else if (action === "failed" || action === "denied")
@@ -1360,7 +1398,7 @@ export function localSlides(link: Link): SlidesBridge {
       action === "connected" &&
       (hosting || state.mode === "connecting" || phase === "join")
     )
-      return connect(peer);
+      return connect(peer, false, iceServers);
     const c = peers.get(peer);
     if (!c) return;
     if (action === "lost") {
