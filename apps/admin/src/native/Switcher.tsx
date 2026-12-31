@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { useEffect, useState, useRef } from "react";
 import { translate } from "@church/i18n";
+import { useControlFeedback } from "../useControlFeedback";
 import { AppIcon } from "../AppIcon";
 import "../page-slide-over.css";
 import "./switcher.css";
@@ -37,6 +38,7 @@ function send(action: string, value?: string) {
 }
 
 function Switcher({ model }: { model: State }) {
+  useControlFeedback();
   const [adding, setAdding] = useState(
     !!model.loginAddress || !model.accounts.length,
   );
@@ -191,7 +193,7 @@ function Switcher({ model }: { model: State }) {
                 }}
               />
             </label>
-            <button disabled={busy} className="connect">
+            <button disabled={busy}>
               {tr("Connect")}
               <AppIcon name="forward" />
             </button>

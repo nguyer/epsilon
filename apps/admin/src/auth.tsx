@@ -35,8 +35,7 @@ import {
   type Appearance,
 } from "./appearance";
 import { useAccountDisplayPreferences } from "./display-preferences";
-import { trackInputModality } from "./input-modality";
-import { trackControlPress } from "./control-press";
+import { useControlFeedback } from "./useControlFeedback";
 import { setAudioCacheUser } from "./audio/range-cache";
 import "./signin.css";
 import { api } from "./api";
@@ -129,14 +128,7 @@ export function AuthGate({
     }
   });
 
-  useEffect(
-    () =>
-      trackInputModality(document, (value) => {
-        document.documentElement.dataset.inputModality = value;
-      }),
-    [],
-  );
-  useEffect(() => trackControlPress(document), []);
+  useControlFeedback();
   const [user, setUser] = useState<CurrentUser | null>(null),
     [offline, setOffline] = useState(false),
     [loaded, setLoaded] = useState(false),
