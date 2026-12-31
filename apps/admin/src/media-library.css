@@ -149,9 +149,9 @@
   }
   .media-file-row {
     display: grid;
-    grid-template-columns: var(--square-checkbox-size) var(
-        --toolbar-icon-size
-      ) minmax(0, 1fr) var(--toolbar-icon-size);
+    grid-template-columns:
+      var(--square-checkbox-size) var(--toolbar-icon-size)
+      minmax(0, 1fr) var(--toolbar-icon-size);
     padding: 12px;
     gap: 10px;
   }
