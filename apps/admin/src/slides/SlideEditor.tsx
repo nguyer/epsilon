@@ -1,3 +1,8 @@
+import {
+  LyricSession,
+  type LyricStore,
+  type LyricDraft,
+} from "./lyric-session";
 import { globalSettingsApp } from "../routes";
 import { AppIcon } from "../AppIcon";
 import { outputName } from "./OutputSettings";
@@ -12,6 +17,7 @@ import {
   slideAudioActionsInput,
   slideFontSizeRange,
   lyricBoxKey,
+  lyricSlides,
   type SlideBox,
   watermarkCorners,
   watermarkInput,
@@ -33,6 +39,8 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
@@ -51,17 +59,20 @@ import {
 import { SlideFontPicker } from "./SlideFontPicker";
 import { createPortal } from "react-dom";
 import {
+  AutoScrollActivator,
   DndContext,
   MouseSensor,
   TouchSensor,
   KeyboardSensor,
   closestCenter,
+  useDroppable,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
 import {
   SortableContext,
   useSortable,
+  type SortingStrategy,
   rectSortingStrategy,
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
@@ -72,6 +83,8 @@ import type {
   SlideStyle,
   Slide,
 } from "@church/slides-model";
+import { useSlideMotion } from "./use-slide-motion";
+import { useSlideMarquee } from "./use-slide-marquee";
 import { SlideCanvas } from "./SlideCanvas";
 import { ScripturePicker } from "./ScripturePicker";
 import type { ScriptureSlide } from "./scripture-pagination";
@@ -83,6 +96,14 @@ import { ActionPopover, type PopoverAction } from "../SidebarItemMenu";
 import { WorkspaceTabs } from "../WorkspaceNavigation";
 import { AutoSave, type SaveStatus } from "./autosave";
 import {
+  clickSlide,
+  selectAllSlides,
+  clearSlideGroup,
+  selectionFor,
+  selectGroup,
+  reordered,
+  slideListEnd,
+  pastLastSlide,
   initialFrame,
   frameSlides,
   recordChange,
@@ -91,6 +112,9 @@ import {
   setSlideLoopBoundary,
   removeSlide,
   duplicateSlide,
+  copySlides,
+  pasteSlides,
+  type SlideClipboard,
   reorderSlides,
   payload,
   type EditorFrame,
@@ -102,6 +126,8 @@ export type SlideEditorHandle = {
   hasChanges: () => boolean;
 };
 type Props = {
+  clipboard?: RefObject<SlideClipboard>;
+  initialSlideId?: string;
   themeMode?: boolean;
   themeCatalog?: ThemeCatalog;
   outputs?: SlideOutput[];
@@ -125,7 +151,8 @@ type Props = {
     revision: number,
     sourceHash: string,
   ) => Promise<RecordState>;
-  done?: () => void;
+  done?: (slideIndex: number) => void;
+  lyricStore?: LyricStore;
   timingAction?: ReactNode;
   toolbarActions?: ReactNode;
   removeItem?: () => void;
@@ -138,6 +165,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
   function SlideEditor(
     {
       item,
+      clipboard,
+      initialSlideId,
       cachedMedia,
       mediaToken,
       themeMode = false,
@@ -154,6 +183,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       reload,
       discard,
       presence,
+      lyricStore,
       timingAction,
       toolbarActions,
       removeItem,
@@ -161,10 +191,16 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     },
     ref,
   ) {
+    const [pasteFull, setPasteFull] = useState(false);
+    useEffect(() => {
+      if (!pasteFull) return;
+      const timer = window.setTimeout(() => setPasteFull(false), 4000);
+      return () => window.clearTimeout(timer);
+    }, [pasteFull]);
     const [inspector, setInspector] = useState<"format" | "actions">("format");
     const [base, setBase] = useState(() => structuredClone(item));
     const [history, setHistory] = useState<History>(() => ({
-      current: initialFrame(item),
+      current: initialFrame(item, initialSlideId),
       past: [],
     }));
     const historyRef = useRef(history);
@@ -189,7 +225,10 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     const [outputThemeWriter, setOutputThemeWriter] = useState(() =>
       makeOutputThemeWriter(item),
     );
-    const statuses = [status, audioStatus, outputThemeStatus];
+    const [lyricStatus, setLyricStatus] = useState<SaveStatus>({
+      state: "saved",
+    });
+    const statuses = [lyricStatus, status, audioStatus, outputThemeStatus];
     const saveStatus =
       statuses.find(({ state }) => state === "error" || state === "conflict") ??
       statuses.find(({ state }) => state !== "saved") ??
@@ -218,6 +257,11 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     }, [addMenu]);
     const selectedRef = useRef<HTMLButtonElement>(null);
     const slideList = useRef<HTMLDivElement>(null);
+    const motion = useSlideMotion(slideList);
+    function finishDrag() {
+      motion.capture();
+      setDragging(false);
+    }
     const split = useRef<HTMLDivElement>(null);
     const [previewPercent, setPreviewPercent] = useState(55);
     function resizePreview(clientY: number) {
@@ -231,11 +275,29 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         );
     }
 
+    // Style and action writes must use the hash of the last completed chart
+    // write, including when Undo restores an older chart.
+    const writes = useRef(Promise.resolve());
+    function orderedWrite<T>(write: () => Promise<T>): Promise<T> {
+      const result = writes.current.then(write);
+      writes.current = result.then(
+        () => {},
+        () => {},
+      );
+      return result;
+    }
     function makeWriter(source: DeckItem) {
       return new AutoSave<unknown>(
         source.record.revision,
         payload(source, initialFrame(source).document),
-        (data, revision) => saveRef.current(data, revision, source.sourceHash),
+        (data, revision) =>
+          orderedWrite(() =>
+            saveRef.current(
+              data,
+              revision,
+              lyricSession.current?.current.sourceHash ?? source.sourceHash,
+            ),
+          ),
         setStatus,
       );
     }
@@ -251,15 +313,20 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           if (!(await slidesWriter.flush()))
             throw new Error(tr("Save the slide edits before saving actions."));
           const value = slideAudioActionsInput.parse(data);
-          return saveAudioRef.current!(
-            source.kind === "song" &&
-              !value.startSlideId &&
-              !value.stopSlideId &&
-              (!value.timing || value.sourceHash === source.sourceHash)
-              ? { ...value, sourceHash: source.sourceHash }
-              : value,
-            revision,
-          );
+          return orderedWrite(() => {
+            const session = lyricSession.current;
+            const hash = session?.current.sourceHash ?? source.sourceHash;
+            const own =
+              !value.sourceHash ||
+              value.sourceHash === source.sourceHash ||
+              session?.accepts(value.sourceHash);
+            return saveAudioRef.current!(
+              source.kind === "song" && own
+                ? { ...value, sourceHash: hash }
+                : value,
+              revision,
+            );
+          });
         },
         setAudioStatus,
       );
@@ -274,10 +341,43 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         setOutputThemeStatus,
       );
     }
-    const frame = history.current,
-      slides = frameSlides(base, frame.document),
-      selected = slides.find((s) => s.id === frame.selected) ?? slides[0];
-    const audioDraft = frame.document.audioActions ?? audioActionsFor(item);
+    const frame = history.current;
+    const marquee = useSlideMarquee(
+      frame.selection ?? (frame.selected ? [frame.selected] : []),
+      (ids) => setSelection(selectGroup(historyRef.current.current, ids)),
+      clearGroup,
+    );
+    const lyricSession = useRef<LyricSession | null>(null);
+    const [loadedLyrics, refreshLyrics] = useState(0);
+    const draft = frame.document.lyrics;
+    const lyrics = frame.editingLyrics ? draft : undefined;
+    const previewLines = useMemo(
+      () => (draft ? lyricSession.current?.lines(draft) : undefined),
+      [draft, loadedLyrics],
+    );
+    const previewSlides =
+      previewLines && lyricSlides(previewLines, frame.document.style);
+    const slides: Slide[] = previewSlides ?? frameSlides(base, frame.document);
+    const selected =
+      (lyrics &&
+        slides.find(
+          (s) =>
+            s.start !== undefined &&
+            s.end !== undefined &&
+            s.start <= lyrics.start &&
+            s.end >= lyrics.start,
+        )) ||
+      slides.find((s) => s.id === frame.selected) ||
+      slides[0];
+    const actions = frame.document.audioActions ?? audioActionsFor(item);
+    const audioDraft =
+      item.kind === "song" &&
+      actions.sourceHash &&
+      lyricSession.current?.accepts(actions.sourceHash) &&
+      lyricSession.current.accepts(item.sourceHash) &&
+      item.audioActions?.sourceHash === item.sourceHash
+        ? { ...actions, sourceHash: item.sourceHash }
+        : actions;
     const audioItem = { ...item, slides, audioActions: audioDraft };
     const timing = itemTiming(audioItem);
     const selectedCountdown = selected
@@ -303,20 +403,130 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       }),
     );
     const mutable = base.kind !== "song" && !themeMode;
+    const storeRef = useRef(lyricStore);
+    storeRef.current = removed ? undefined : lyricStore;
+    // Warm the source map without delaying the editor or locking the preview.
+    const originalChart = useRef<{
+      base: DeckItem;
+      value: Promise<string>;
+    } | null>(null);
+    const hasLyricStore = !!lyricStore;
+    useEffect(() => {
+      if (!hasLyricStore || !storeRef.current || !base.arrangementId) return;
+      const request = { base, value: storeRef.current.load(base) };
+      originalChart.current = request;
+      void request.value.catch(() => {
+        if (originalChart.current === request) originalChart.current = null;
+      });
+      return () => {
+        if (originalChart.current === request) originalChart.current = null;
+      };
+    }, [base, hasLyricStore]);
+    useEffect(() => () => lyricSession.current?.writer.dispose(), []);
+    const lyricEditable =
+      !!lyricStore &&
+      !themeMode &&
+      base.kind === "song" &&
+      !!selected?.text &&
+      selected.text.length <= 2000 &&
+      selected.start !== undefined &&
+      selected.end !== undefined &&
+      connected &&
+      !removed;
+    const canMerge =
+      lyricEditable &&
+      !!selected?.start &&
+      slides.some(
+        (s) => s.end === selected.start! - 1 && s.section === selected.section,
+      ) &&
+      (previewLines ?? base.lines)[selected.start]?.boundary;
+    function draftLyrics(text: string, merge = lyrics?.merge ?? false) {
+      if (
+        !lyricEditable ||
+        selected?.start === undefined ||
+        selected.end === undefined
+      )
+        return;
+      if (!lyricSession.current) {
+        const session = new LyricSession(
+          base,
+          () => {
+            if (!storeRef.current)
+              throw new Error(
+                tr("Songs access is required to edit song slides."),
+              );
+            const store = storeRef.current;
+            return {
+              save: (source, chart) =>
+                orderedWrite(() => store.save(source, chart)),
+              load: (source) =>
+                originalChart.current?.base === source
+                  ? originalChart.current.value
+                  : store.load(source),
+            };
+          },
+          tr(
+            "This change could affect ChordPro notation or a section boundary. Edit the chart in Songs.",
+          ),
+          setLyricStatus,
+        );
+        lyricSession.current = session;
+        void session
+          .load()
+          .then(() => {
+            if (lyricSession.current === session) refreshLyrics((n) => n + 1);
+          })
+          .catch(() => {
+            /* The writer reports read errors on save. */
+          });
+      }
+      const current = historyRef.current.current;
+      const previous = current.document.lyrics;
+      const next: LyricDraft =
+        current.editingLyrics && previous
+          ? { ...previous, text, merge }
+          : {
+              text,
+              merge,
+              start: selected.start,
+              end: selected.end,
+              anchor: previous
+                ? (lyricSession.current.chart(previous) ?? undefined)
+                : undefined,
+            };
+      commit({
+        ...current,
+        editingLyrics: true,
+        document: { ...current.document, lyrics: next },
+      });
+    }
+    async function flushStyles() {
+      return (
+        (await writer.flush()) &&
+        ((await audioWriter?.flush()) ?? true) &&
+        ((await outputThemeWriter?.flush()) ?? true)
+      );
+    }
+    async function flushAll() {
+      return (
+        ((await lyricSession.current?.writer.flush()) ?? true) && flushStyles()
+      );
+    }
     useImperativeHandle(
       ref,
       () => ({
-        flush: async () =>
-          (await writer.flush()) &&
-          ((await audioWriter?.flush()) ?? true) &&
-          ((await outputThemeWriter?.flush()) ?? true),
+        flush: flushAll,
         hasChanges: () =>
+          !!(
+            lyricSession.current?.writer.pending ||
+            lyricSession.current?.writer.writing
+          ) ||
           writer.pending ||
           writer.writing ||
           !!(audioWriter?.pending || audioWriter?.writing) ||
           !!(outputThemeWriter?.pending || outputThemeWriter?.writing),
       }),
-      [writer, audioWriter, outputThemeWriter],
+      [writer, audioWriter, outputThemeWriter, lyrics],
     );
     useEffect(() => {
       writer.activate();
@@ -384,6 +594,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     useEffect(() => {
       const warn = (event: BeforeUnloadEvent) => {
         if (
+          lyricSession.current?.writer.pending ||
+          lyricSession.current?.writer.writing ||
           writer.pending ||
           writer.writing ||
           audioWriter?.pending ||
@@ -396,11 +608,11 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       };
       window.addEventListener("beforeunload", warn);
       return () => window.removeEventListener("beforeunload", warn);
-    }, [writer, audioWriter, outputThemeWriter]);
+    }, [writer, audioWriter, outputThemeWriter, lyrics]);
     useEffect(() => {
       const list = slideList.current;
       const tile = selectedRef.current;
-      if (!list || !tile) return;
+      if (!list || !tile || marquee.active.current) return;
       const bounds = list.getBoundingClientRect();
       const { top, bottom } = tile.getBoundingClientRect();
       if (top < bounds.top) list.scrollTop += top - bounds.top;
@@ -412,7 +624,9 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     useEffect(() => {
       if (
         removed ||
-        item.sourceHash !== base.sourceHash ||
+        (item.sourceHash !== base.sourceHash &&
+          !lyricSession.current?.writer.writing &&
+          !lyricSession.current?.accepts(item.sourceHash)) ||
         item.record.key !== base.record.key
       )
         writer.block(
@@ -427,6 +641,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           ),
         );
     }, [
+      lyricStatus.state,
       item.record.revision,
       item.sourceHash,
       item.themeStamp,
@@ -460,6 +675,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       if (status.state === "error" && !(await writer.retry())) return;
       if (audioStatus.state === "error") await audioWriter?.retry();
       if (outputThemeStatus.state === "error") await outputThemeWriter?.retry();
+      if (lyricStatus.state === "error")
+        await lyricSession.current?.writer.retry();
     }
     const wasConnected = useRef(connected);
     useEffect(() => {
@@ -477,8 +694,12 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     function updateHistory(updated: History) {
       const previous = historyRef.current.current.document;
       const next = updated.current.document;
+      if (mutable && previous.slides.length !== next.slides.length)
+        motion.capture();
       historyRef.current = updated;
       setHistory(updated);
+      if (JSON.stringify(previous.lyrics) !== JSON.stringify(next.lyrics))
+        lyricSession.current?.change(next.lyrics ?? null);
       const data = payload(base, next);
       if (JSON.stringify(payload(base, previous)) !== JSON.stringify(data))
         writer.change(data);
@@ -506,10 +727,24 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       });
     }
     function select(id: string) {
-      const updated = {
-        ...historyRef.current,
-        current: { ...historyRef.current.current, selected: id },
-      };
+      if (lyrics && !previewSlides) {
+        void flushAll().then((ok) => {
+          if (ok && historyRef.current.current.document.lyrics === lyrics)
+            selectTile(id);
+        });
+        return;
+      }
+      selectTile(id);
+    }
+    function clearGroup() {
+      const current = historyRef.current.current;
+      if (current.selection) setSelection(clearSlideGroup(current));
+    }
+    function selectTile(id: string) {
+      setSelection(selectGroup(historyRef.current.current, [id]));
+    }
+    function setSelection(current: EditorFrame) {
+      const updated = { ...historyRef.current, current };
       historyRef.current = updated;
       setHistory(updated);
     }
@@ -546,6 +781,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       });
     }
     function thumbnailMenu(slide: Slide, number: number) {
+      const targets = selectionFor(frame, slide.id);
       const actions: PopoverAction[] = [];
       if (mutable)
         actions.push(
@@ -553,14 +789,14 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             id: "duplicate",
             label: tr("Duplicate"),
             icon: "copy",
-            disabled: slides.length >= maxCustomSlides,
+            disabled: slides.length + targets.length > maxCustomSlides,
             choose: () =>
               commit(
                 duplicateSlide(
                   base,
                   historyRef.current.current,
                   slide.id,
-                  newSlideId(),
+                  newSlideId,
                 ),
               ),
           },
@@ -576,6 +812,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         const slideTiming = timing?.slides[slide.id];
         actions.push({
           id: "actions",
+          disabled: targets.length > 1,
           label: tr("Actions"),
           icon: "audio",
           submenu: [
@@ -587,13 +824,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               disabled: !connected || removed,
               choose: () =>
                 changeActions(
-                  toggleSlideAudioCue(
-                    historyRef.current.current.document.audioActions ??
-                      audioDraft,
-                    item,
-                    action,
-                    slide.id,
-                  ),
+                  toggleSlideAudioCue(audioDraft, audioItem, action, slide.id),
                 ),
             })),
             ...(["first", "last"] as const).map((boundary) => ({
@@ -605,9 +836,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               choose: () =>
                 changeActions(
                   setSlideLoopBoundary(
-                    historyRef.current.current.document.audioActions ??
-                      audioDraft,
-                    item,
+                    audioDraft,
+                    audioItem,
                     slides,
                     boundary,
                     slide.id,
@@ -675,11 +905,15 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     }
     function style(next: SlideStyle) {
       const current = historyRef.current.current;
-      const nextSlides = frameSlides(base, {
-        ...current.document,
-        style: next,
-      });
+      const nextSlides =
+        (current.document.lyrics &&
+          lyricSession.current?.preview(current.document.lyrics, next)) ||
+        frameSlides(base, {
+          ...current.document,
+          style: next,
+        });
       commit({
+        ...current,
         document: {
           ...current.document,
           style: next,
@@ -839,10 +1073,16 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       writer.dispose();
       audioWriter?.dispose();
       outputThemeWriter?.dispose();
+      lyricSession.current?.writer.dispose();
+      lyricSession.current = null;
+
+      setLyricStatus({ state: "saved" });
       const current = structuredClone(item);
       const next = makeWriter(current);
       setBase(current);
-      setHistory({ current: initialFrame(current), past: [] });
+      const fresh = initialFrame(current, selected?.id);
+
+      setHistory({ current: fresh, past: [] });
       setWriter(next);
       setAudioWriter(makeAudioWriter(current, next));
       setOutputThemeWriter(makeOutputThemeWriter(current));
@@ -853,14 +1093,14 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     }
     useEffect(() => {
       function keydown(event: KeyboardEvent) {
-        if (globalSettingsApp(location.pathname)) return;
+        if (globalSettingsApp(location.pathname) || event.isComposing) return;
         const target =
           event.target instanceof HTMLElement ? event.target : null;
         const typing =
           !!target?.closest("dialog,input,textarea,select,[role=textbox]") ||
           !!target?.isContentEditable;
         if (
-          target?.closest("[popover]:popover-open, .slide-thumbnail-menu") ||
+          target?.closest("[popover]:popover-open") ||
           mediaPicker ||
           scripturePicker ||
           addMenu ||
@@ -870,9 +1110,60 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         )
           return;
         if (
+          mutable &&
+          !typing &&
+          !event.altKey &&
+          !event.shiftKey &&
+          !marquee.active.current
+        ) {
+          if (clipboard && (event.ctrlKey || event.metaKey) && !removed) {
+            const key = event.key.toLowerCase();
+            const current = historyRef.current.current;
+            if ((key === "c" || key === "x") && current.selected) {
+              event.preventDefault();
+              clipboard.current = copySlides(current, current.selected);
+              if (key === "x") remove(current.selected);
+              return;
+            }
+            if (key === "v" && clipboard.current.length) {
+              event.preventDefault();
+              const next = pasteSlides(
+                base,
+                current,
+                clipboard.current,
+                newSlideId,
+              );
+              setPasteFull(next === current);
+              if (next !== current) commit(next);
+              return;
+            }
+          }
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            event.key.toLowerCase() === "a"
+          ) {
+            event.preventDefault();
+            setSelection(selectAllSlides(historyRef.current.current));
+            return;
+          }
+          if (
+            event.key === "Escape" &&
+            historyRef.current.current.selection &&
+            !document.querySelector(":popover-open")
+          ) {
+            event.preventDefault();
+            clearGroup();
+            return;
+          }
+        }
+        if (
           (event.ctrlKey || event.metaKey) &&
           event.key.toLowerCase() === "z" &&
-          !typing
+          !event.shiftKey &&
+          (!typing ||
+            (target?.isContentEditable &&
+              target.closest(".editor-preview") &&
+              lyricEditable))
         ) {
           event.preventDefault();
           undo();
@@ -899,6 +1190,9 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       window.addEventListener("keydown", keydown);
       return () => window.removeEventListener("keydown", keydown);
     }, [
+      lyrics,
+      clipboard,
+      removed,
       dragging,
       mutable,
       selected,
@@ -1574,40 +1868,6 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                   ))}
                 </select>
               </label>
-              {!themeMode && (
-                <>
-                  <p>{tr("Lyrics and order come from ChordPro.")}</p>
-                  <div className="lyric-breaks">
-                    {base.lines.map((line) => (
-                      <label key={line.index}>
-                        <input
-                          type="checkbox"
-                          disabled={line.index === 0 || line.boundary}
-                          checked={
-                            line.index === 0 ||
-                            line.boundary ||
-                            frame.document.style.breaks.includes(line.index)
-                          }
-                          onChange={(e) =>
-                            style({
-                              ...frame.document.style,
-                              breaks: e.target.checked
-                                ? [...frame.document.style.breaks, line.index]
-                                : frame.document.style.breaks.filter(
-                                    (n) => n !== line.index,
-                                  ),
-                            })
-                          }
-                        />
-                        <span>
-                          <small>{line.section}</small>
-                          {line.text}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </>
-              )}
             </div>
           </details>
         )}
@@ -1802,8 +2062,20 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             <SlidesIcon name="undo" />
           </button>
           {timingAction}
-          {done && <button onClick={done}>{tr("Done editing")}</button>}
+          {done && (
+            <button onClick={() => done(Math.max(0, slides.indexOf(selected)))}>
+              {tr("Done editing")}
+            </button>
+          )}
         </div>
+        {pasteFull && (
+          <div className="editor-save-error" role="alert">
+            {tr(
+              "Not enough room to paste these slides. Each item can have up to {v0} slides.",
+              { v0: maxCustomSlides },
+            )}
+          </div>
+        )}
         {(saveStatus.state === "error" || saveStatus.state === "conflict") && (
           <div className="editor-save-error" role="alert">
             <p>
@@ -1821,6 +2093,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               )}
               <button
                 disabled={
+                  lyricSession.current?.writer.writing ||
                   writer.writing ||
                   audioWriter?.writing ||
                   outputThemeWriter?.writing ||
@@ -1833,7 +2106,21 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               <button
                 onClick={() => {
                   const blob = new Blob(
-                      [JSON.stringify(payload(base, frame.document), null, 2)],
+                      [
+                        JSON.stringify(
+                          draft
+                            ? {
+                                slides: payload(base, frame.document),
+                                lyrics: {
+                                  ...draft,
+                                  arrangementId: base.arrangementId,
+                                },
+                              }
+                            : payload(base, frame.document),
+                          null,
+                          2,
+                        ),
+                      ],
                       { type: "application/json" },
                     ),
                     url = URL.createObjectURL(blob),
@@ -1884,7 +2171,32 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             gridTemplateRows: `minmax(0, ${previewPercent}fr) 14px minmax(0, ${100 - previewPercent}fr)`,
           }}
         >
-          <div className="editor-preview">
+          <div
+            className="editor-preview"
+            onKeyDownCapture={(e) => {
+              if (
+                !canMerge ||
+                e.key !== "Backspace" ||
+                lyrics?.merge ||
+                e.nativeEvent.isComposing
+              )
+                return;
+              const target = e.target as HTMLElement;
+              const selection = window.getSelection();
+              if (
+                !target.isContentEditable ||
+                !selection?.isCollapsed ||
+                !selection.rangeCount
+              )
+                return;
+              const range = selection.getRangeAt(0).cloneRange();
+              if (!target.contains(range.startContainer)) return;
+              range.setStart(target, 0);
+              if (range.toString()) return;
+              e.preventDefault();
+              draftLyrics(lyrics?.text ?? selected!.text, true);
+            }}
+          >
             <div className="editor-preview-heading">
               <h3>
                 {selected
@@ -1930,14 +2242,14 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                           : null,
                         0,
                       )
-                    : selected.text
+                    : (lyrics?.text ?? selected.text)
                 }
                 style={frame.document.style}
                 playMedia
                 mutedMedia
                 label={tr("Editing slide preview")}
                 editable={
-                  mutable &&
+                  (mutable || lyricEditable) &&
                   !selected.reference &&
                   !selected.media &&
                   !selectedCountdown
@@ -1974,6 +2286,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                     : undefined
                 }
                 onChange={(text) => {
+                  if (lyricEditable) return draftLyrics(text);
                   const current = historyRef.current.current;
                   commit({
                     ...current,
@@ -2041,9 +2354,18 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           <div
             className="editor-slide-list"
             ref={slideList}
+            tabIndex={-1}
+            onPointerDown={mutable ? marquee.start : undefined}
             role="region"
             aria-label={tr("Slides")}
           >
+            {mutable && (
+              <div
+                className="slide-marquee"
+                ref={marquee.overlay}
+                aria-hidden="true"
+              />
+            )}
             {sidebar &&
               createPortal(
                 <>
@@ -2117,14 +2439,42 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             {mutable ? (
               <DndContext
                 sensors={sensors}
-                collisionDetection={closestCenter}
+                modifiers={[motion.restrictToList]}
+                autoScroll={{
+                  // Use the bounded card so a pointer far outside the list
+                  // cannot accelerate scrolling past the intended row.
+                  activator: AutoScrollActivator.DraggableRect,
+                  threshold: { x: 0.01, y: 0.1 },
+                  canScroll: (element) => element === slideList.current,
+                }}
+                collisionDetection={(args) => {
+                  const last = slides.at(-1);
+                  const rect = last && args.droppableRects.get(last.id);
+                  if (
+                    rect &&
+                    args.pointerCoordinates &&
+                    pastLastSlide(args.pointerCoordinates, rect)
+                  )
+                    return [{ id: slideListEnd }];
+                  return closestCenter({
+                    ...args,
+                    droppableContainers: args.droppableContainers.filter(
+                      (c) => c.id !== slideListEnd,
+                    ),
+                  });
+                }}
                 onDragStart={(event) => {
                   setDragging(true);
-                  select(String(event.active.id));
+                  if (
+                    !historyRef.current.current.selection?.includes(
+                      String(event.active.id),
+                    )
+                  )
+                    select(String(event.active.id));
                 }}
-                onDragCancel={() => setDragging(false)}
+                onDragCancel={finishDrag}
                 onDragEnd={(event) => {
-                  setDragging(false);
+                  finishDrag();
                   if (event.over)
                     commit(
                       reorderSlides(
@@ -2137,8 +2487,19 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 }}
               >
                 <SortableContext
-                  items={slides.map((s) => s.id)}
-                  strategy={rectSortingStrategy}
+                  items={[...slides.map((s) => s.id), slideListEnd]}
+                  strategy={
+                    frame.selection
+                      ? groupSortingStrategy(slides, frame.selection)
+                      : (args) =>
+                          rectSortingStrategy({
+                            ...args,
+                            overIndex: Math.min(
+                              args.overIndex,
+                              slides.length - 1,
+                            ),
+                          })
+                  }
                 >
                   <div className="slide-grid edit-slide-grid">
                     <SlideLoopTiles
@@ -2149,20 +2510,34 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                           slide={slide}
                           number={n + 1}
                           style={frame.document.style}
-                          selected={selected?.id === slide.id}
-                          select={() => select(slide.id)}
+                          selected={
+                            frame.selection?.includes(slide.id) ??
+                            selected?.id === slide.id
+                          }
+                          dragCount={frame.selection?.length ?? 1}
+                          select={(e) =>
+                            setSelection(
+                              clickSlide(
+                                historyRef.current.current,
+                                slide.id,
+                                e.shiftKey,
+                                e.ctrlKey || e.metaKey,
+                              ),
+                            )
+                          }
                           menu={thumbnailMenu(slide, n + 1)}
                           looped={!!loop && n >= loop.first && n <= loop.last}
                           timing={timing?.slides[slide.id]}
-                          selectedRef={selectedRef}
+                          selectedRef={
+                            selected?.id === slide.id ? selectedRef : undefined
+                          }
                           audioAction={audioActionOnSlide(audioItem, slide.id)}
                         />
                       ))}
                     />
-                    <div
-                      className="slide-add-menu"
+                    <EndDropArea
                       onKeyDown={(e) => {
-                        if (e.key === "Escape") {
+                        if (addMenu && e.key === "Escape") {
                           setAddMenu(false);
                           e.stopPropagation();
                         }
@@ -2201,7 +2576,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                           <path d="M12 5v14M5 12h14" />
                         </svg>
                       </button>
-                    </div>
+                    </EndDropArea>
                   </div>
                 </SortableContext>
               </DndContext>
@@ -2223,6 +2598,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                             ? "slide-tile selected"
                             : "slide-tile"
                         }
+                        data-no-press-feedback
                         aria-pressed={selected?.id === slide.id}
                         onClick={() => select(slide.id)}
                       >
@@ -2258,11 +2634,48 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     );
   },
 );
+function EndDropArea(props: React.HTMLAttributes<HTMLDivElement>) {
+  const { setNodeRef } = useDroppable({ id: slideListEnd });
+  return <div ref={setNodeRef} className="slide-add-menu" {...props} />;
+}
+function groupSortingStrategy(slides: Slide[], ids: string[]): SortingStrategy {
+  return ({ index, activeIndex, overIndex, rects }) => {
+    const from = slides[activeIndex],
+      to = overIndex === slides.length ? slideListEnd : slides[overIndex]?.id;
+    if (!from || !to) return null;
+    // Gather the other selected cards at the grab point. Pointer movement
+    // is applied separately so the gathering transition never lags the cursor.
+    const depth = ids.indexOf(slides[index].id);
+    if (depth >= 0) {
+      const card = rects[index],
+        grabbed = rects[activeIndex];
+      if (!card || !grabbed) return null;
+      const offset = Math.min(3, depth + 1) * 4;
+      return {
+        x: grabbed.left - card.left + offset,
+        y: grabbed.top - card.top + offset,
+        scaleX: 1,
+        scaleY: 1,
+      };
+    }
+    const order = reordered(slides, ids, from.id, to);
+    const before = rects[index],
+      after = rects[order.indexOf(slides[index])];
+    if (!before || !after) return null;
+    return {
+      x: after.left - before.left,
+      y: after.top - before.top,
+      scaleX: 1,
+      scaleY: 1,
+    };
+  };
+}
 function SortableSlide({
   slide,
   number,
   style,
   selected,
+  dragCount,
   select,
   menu,
   selectedRef,
@@ -2274,9 +2687,10 @@ function SortableSlide({
   number: number;
   style: SlideStyle;
   selected: boolean;
-  select: () => void;
+  dragCount: number;
+  select: (event: React.MouseEvent) => void;
   menu: ReactNode;
-  selectedRef: RefObject<HTMLButtonElement | null>;
+  selectedRef?: RefObject<HTMLButtonElement | null>;
   audioAction: ReturnType<typeof audioActionOnSlide>;
   looped?: boolean;
   timing?: SlideTiming;
@@ -2288,15 +2702,51 @@ function SortableSlide({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: slide.id });
+    node,
+    isSorting,
+  } = useSortable({
+    id: slide.id,
+    data: { groupSize: dragCount },
+    // useSlideMotion animates from the last painted drag position.
+    animateLayoutChanges: () => false,
+    transition: { duration: 190, easing: "ease-out" },
+  });
+  const inStack = dragCount > 1 && isSorting && selected;
+  useLayoutEffect(() => {
+    if (!isDragging || dragCount < 2) return;
+    const grid = node.current?.closest<HTMLElement>(".edit-slide-grid");
+    grid?.style.setProperty(
+      "--stack-move",
+      (transform?.x ?? 0) + "px " + (transform?.y ?? 0) + "px",
+    );
+  }, [node, isDragging, dragCount, transform]);
   const countdown = timing?.countdown;
   return (
     <div
       ref={setNodeRef}
+      data-slide-id={slide.id}
+      onClickCapture={(event) => {
+        if (
+          !selected &&
+          event.target instanceof Element &&
+          event.target.closest(".slide-thumbnail-menu")
+        )
+          select(event);
+      }}
+      data-stacked={inStack && !isDragging ? true : undefined}
+      data-drag-count={isDragging && dragCount > 1 ? dragCount : undefined}
       className={`editor-slide-card ${isDragging ? "dragging" : ""}`}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
+      style={{
+        // The end drop target is the smaller Add control. Follow its position
+        // without scaling the dragged thumbnail to the target's dimensions.
+        transform: isDragging
+          ? CSS.Translate.toString(transform)
+          : CSS.Transform.toString(transform),
+        transition,
+      }}
     >
       <button
+        data-no-press-feedback
         ref={selected ? selectedRef : undefined}
         className={selected ? "slide-tile selected" : "slide-tile"}
         aria-label={tr("Select slide {v0}", { v0: number })}

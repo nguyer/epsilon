@@ -38,7 +38,7 @@ Choose **+ → Scripture slide**. The first time, choose **Add a translation**, 
 
 Song text and order come from the scheduled ChordPro chart. If a song is empty, check the arrangement in Plans and the chart in [Songs](songs.md). A chord-only interlude may intentionally show an empty audience slide while the stage sees chords.
 
-Use **Style → Slide breaks** to set a line limit and refine individual breaks. Review them after changing the source chart. A warning that old breaks are suspended means you should check the new divisions and save the intended formatting again.
+With Songs access, select **Edit** and type directly in the slide preview. Press Enter for a new lyric line or Enter twice between phrases to start another slide. Press Backspace at the beginning of the next slide to remove a blank line within a section. The thumbnails show the new slide breaks as you type. Slides automatically saves your edits to the arrangement, including repeated choruses, in every service. Use [Songs](songs.md) for chords and section changes. **Style → Slide breaks** sets the maximum lines per slide.
 
 ![Item overrides let a single song depart from the theme without restyling the service.](images/breaks.jpg)
 

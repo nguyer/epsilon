@@ -18,7 +18,7 @@ Selecciona **Sunday Worship** en Servicios. En **Orden del servicio**, elige **C
 
 ## Revisa las divisiones
 
-En **Editar**, selecciona cada miniatura. Cada estrofa ocupa dos diapositivas y cada coro otras dos. Antes de la cuarta estrofa, el interludio ocupa una diapositiva sin letra. El público ve el fondo mientras el monitor de confianza muestra los acordes del cambio de tonalidad. Ajusta **Divisiones de diapositivas** si una frase queda cortada. Para corregir una palabra, edita el cifrado ChordPro del arreglo en Canciones.
+Con acceso a Canciones, selecciona **Editar**, elige una miniatura y toca la letra en la vista previa. Deja una línea en blanco entre frases para dividir la diapositiva. Las miniaturas se actualizan mientras escribes. Los cambios se guardan automáticamente en el arreglo para todos los servicios. Revisa las diapositivas y las acciones programadas.
 
 ![Revisa la primera y la última línea de cada diapositiva. Usa las esquinas para ajustar el área de la letra.](images/breaks.jpg)
 

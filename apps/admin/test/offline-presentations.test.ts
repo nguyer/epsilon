@@ -134,7 +134,8 @@ test("an offline output can cue and take the next service item without a control
   const selected = advanceOutput(
     deck,
     live,
-    { itemId: "item", slideId: "next", armed: null },
+    // The editor has selected another slide. Navigation still crosses the live boundary.
+    { itemId: "item", slideId: "first", armed: null },
     1,
   );
   assert.ok(selected);
@@ -666,7 +667,7 @@ test("reopening a downloaded presentation uses offline ChordPro edits for each s
       key: "song:arr",
       data: { sourceHash: "original" },
     },
-    style: { ...defaultStyle, breaks: [1], fontSize: 54 },
+    style: { ...defaultStyle, fontSize: 54 },
     slides: [{ id: "first", text: "Original", section: "" }],
   };
   const saved = {
@@ -709,7 +710,7 @@ test("reopening a downloaded presentation uses offline ChordPro edits for each s
   assert.equal(updated.items[0].lines[0].chords?.[0].chord, "A");
   assert.equal(updated.items[1].lines[0].chords?.[0].chord, "C");
   assert.equal(updated.items[0].style.fontSize, 54);
-  assert.deepEqual(updated.items[0].style.breaks, []);
+  assert.ok(!("breaks" in updated.items[0].style));
   assert.ok(updated.items[0].warnings.includes(chartChangedWarning));
   assert.deepEqual(updated.items[2], original.items[2]);
   assert.match(

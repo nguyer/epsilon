@@ -1,14 +1,22 @@
 import type { FastifyInstance } from "fastify";
 import {
   type Database,
+  slideRecords,
+  serviceItems,
   arrangements,
   resources,
   songs,
   slideTimings as table,
 } from "@church/database";
-import { lyricLines, reconcileTimings } from "@church/slides-model";
+import {
+  lyricLines,
+  reconcileTimings,
+  projectionSource,
+  sameLyricLayout,
+  songRecordKey,
+} from "@church/slides-model";
 import { musicalKeyInput } from "@church/music-model";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, eq, isNull, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { RequestError } from "./planning.js";
@@ -65,6 +73,25 @@ export async function reconcileChartTimings(
   next: string,
 ) {
   if (previous === next) return;
+  const before = lyricLines(previous).lines,
+    after = lyricLines(next).lines;
+  if (sameLyricLayout(before, after)) {
+    const oldHash = createHash("sha256")
+      .update(projectionSource(previous, before))
+      .digest("hex");
+    const newHash = createHash("sha256")
+      .update(projectionSource(next, after))
+      .digest("hex");
+    const key = songRecordKey(arrangementId);
+    // Only carry forward records that still match this exact chart version.
+    await tx.update(slideRecords).set({
+      data: sql`jsonb_set(${slideRecords.data}, '{sourceHash}', to_jsonb(${newHash}::text))`,
+      updatedAt: new Date(),
+    }).where(sql`${slideRecords.data}->>'sourceHash' = ${oldHash} and (
+      ${slideRecords.key} = ${key} or ${slideRecords.key} like ${key + ":type:%"} or
+      ${slideRecords.key} in (select 'audio:' || ${serviceItems.id} from ${serviceItems} where ${serviceItems.arrangementId} = ${arrangementId})
+    )`);
+  }
   const scope = eq(table.arrangementId, arrangementId);
   const sets = await tx
     .selectDistinctOn([table.setId], {
@@ -74,10 +101,7 @@ export async function reconcileChartTimings(
     .from(table)
     .where(scope);
   if (!sets.length) return;
-  const apply = reconcileTimings(
-    lyricLines(previous).lines,
-    lyricLines(next).lines,
-  );
+  const apply = reconcileTimings(before, after);
   for (const set of sets) {
     const markers = apply(set.markers);
     if (markers.every((marker, i) => marker === set.markers[i])) continue;

@@ -2,10 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AutoSave, type SaveStatus } from "../src/slides/autosave";
 import {
+  clickSlide,
+  copySlides,
+  pasteSlides,
+  selectAllSlides,
+  clearSlideGroup,
   initialFrame,
   recordChange,
   undoChange,
   reorderSlides,
+  slideListEnd,
+  pastLastSlide,
+  reordered,
   removeSlide,
   duplicateSlide,
   toggleSlideAudioCue,
@@ -207,6 +215,28 @@ const custom = () =>
       },
     ],
   }) satisfies DeckItem;
+test("Edit opens the selected overview slide by ID and falls back when that slide is gone", () => {
+  const item = custom();
+  const [first, second] = item.slides;
+  assert.equal(initialFrame(item, second.id).selected, second.id);
+  assert.equal(
+    initialFrame({ ...item, slides: [second, first] }, first.id).selected,
+    first.id,
+  );
+  assert.equal(
+    initialFrame({ ...item, slides: [first] }, second.id).selected,
+    first.id,
+  );
+  assert.equal(initialFrame({ ...item, slides: [] }, second.id).selected, null);
+  const lines = lyricLines("[C]One\n\n[G]Two").lines;
+  const song = {
+    ...item,
+    kind: "song",
+    lines,
+    slides: lyricSlides(lines, defaultStyle),
+  };
+  assert.equal(initialFrame(song, "lyrics:1").selected, "lyrics:1");
+});
 test("slide reorder and deletion are undoable without losing IDs, content or selection", () => {
   const item = custom(),
     frame = initialFrame(item);
@@ -449,4 +479,144 @@ test("undoing an action during its save writes the restored action at the next r
     { loop: true, revision: 0 },
     { loop: false, revision: 1 },
   ]);
+});
+
+test("slide ranges retain their anchor and grouped moves preserve deck order", () => {
+  const item = custom();
+  const frame = initialFrame(item);
+  frame.document.slides = ["a", "b", "c", "d", "e"].map((id) => ({
+    id,
+    text: id,
+  }));
+  const start = clickSlide(frame, "d", false, false);
+  const all = selectAllSlides(start);
+  assert.deepEqual(all.selection, ["a", "b", "c", "d", "e"]);
+  assert.equal(all.selected, "d");
+  assert.deepEqual(clearSlideGroup(all), start);
+  assert.equal(all.document, start.document);
+  const range = clickSlide(start, "a", true, false);
+  assert.deepEqual(range.selection, ["a", "b", "c", "d"]);
+  const shorter = clickSlide(range, "b", true, false);
+  assert.deepEqual(shorter.selection, ["b", "c", "d"]);
+  const group = clickSlide(shorter, "c", false, true);
+  assert.deepEqual(group.selection, ["b", "d"]);
+  assert.equal(clickSlide(group, "b", false, false).selection, undefined);
+  const moved = reorderSlides(item, group, "b", "e");
+  assert.deepEqual(
+    moved.document.slides.map((s) => s.id),
+    ["a", "c", "e", "b", "d"],
+  );
+  assert.deepEqual(
+    reorderSlides(item, group, "d", "a").document.slides.map((s) => s.id),
+    ["b", "d", "a", "c", "e"],
+  );
+  assert.equal(reorderSlides(item, group, "d", "b"), group);
+});
+test("bulk copy and delete each undo in one step and keep slide cues consistent", () => {
+  const item = custom();
+  const frame = initialFrame(item);
+  const [a, b] = item.slides.map((s) => s.id);
+  frame.document.audioActions = {
+    ...slideAudioActionsInput.parse({}),
+    startSlideId: a,
+    stopSlideId: b,
+    timing: {
+      slides: { [a]: { watermark: "show" } },
+      loop: { first: a, last: b, seconds: 5 },
+    },
+  };
+  const group = clickSlide(frame, b, false, true);
+  let n = 0;
+  const copy = duplicateSlide(item, group, a, () => String(++n));
+  assert.deepEqual(copy.selection, ["1", "2"]);
+  assert.deepEqual(
+    copy.document.slides.map((s) => s.text),
+    ["First", "Second", "First", "Second"],
+  );
+  assert.equal(
+    copy.document.audioActions?.timing?.slides["1"].watermark,
+    "show",
+  );
+  assert.equal(copy.document.audioActions?.startSlideId, a);
+  const deleted = removeSlide(item, group, b);
+  assert.equal(deleted.selected, null);
+  assert.deepEqual(deleted.document.slides, []);
+  assert.equal(deleted.document.audioActions?.startSlideId, undefined);
+  assert.equal(deleted.document.audioActions?.stopSlideId, undefined);
+  assert.deepEqual(deleted.document.audioActions?.timing, { slides: {} });
+  for (const next of [deleted, copy])
+    assert.deepEqual(
+      undoChange(recordChange({ current: group, past: [] }, next)).current,
+      group,
+    );
+});
+
+test("clipboard snapshots paste across items with fresh IDs and local timings only", () => {
+  const source = custom();
+  const frame = initialFrame(source);
+  const [a, b] = source.slides.map((s) => s.id);
+  frame.document.audioActions = {
+    ...slideAudioActionsInput.parse({}),
+    startSlideId: a,
+    timing: { slides: { [b]: { watermark: "show" } } },
+  };
+  const group = selectAllSlides(frame);
+  const clipboard = copySlides(group, b);
+  const cut = removeSlide(source, group, b);
+  assert.equal(cut.document.slides.length, 0);
+  frame.document.slides[0].text = "Later edit";
+  const target = { ...custom(), id: "other" };
+  const dest = initialFrame(target);
+  const original = dest.document.audioActions?.startSlideId;
+  let n = 0;
+  const paste = () => String(++n);
+  const result = pasteSlides(target, dest, clipboard, paste);
+  assert.deepEqual(
+    result.document.slides.map((s) => s.text),
+    ["First", "First", "Second", "Second"],
+  );
+  assert.deepEqual(result.selection, ["1", "2"]);
+  assert.equal(
+    result.document.audioActions?.timing?.slides["2"].watermark,
+    "show",
+  );
+  assert.equal(result.document.audioActions?.startSlideId, original);
+  const again = pasteSlides(target, result, clipboard, paste);
+  assert.deepEqual(again.selection, ["3", "4"]);
+  assert.deepEqual(
+    again.document.slides.map((s) => s.id),
+    [a, "1", "2", "3", "4", b],
+  );
+  assert.equal(
+    pasteSlides(target, dest, Array(51).fill(clipboard[0]), paste),
+    dest,
+  );
+  assert.equal(
+    pasteSlides({ ...target, kind: "song" }, dest, clipboard, paste),
+    dest,
+  );
+  assert.deepEqual(
+    pasteSlides(source, cut, clipboard, paste).document.slides.map(
+      (s) => s.text,
+    ),
+    ["First", "Second"],
+  );
+});
+
+test("empty space after the last slide appends even a group containing that slide", () => {
+  const last = { top: 100, bottom: 200, right: 260 };
+  assert.equal(pastLastSlide({ x: 280, y: 120 }, last), true);
+  assert.equal(pastLastSlide({ x: 500, y: 170 }, last), true);
+  assert.equal(pastLastSlide({ x: 12, y: 240 }, last), true);
+  assert.equal(pastLastSlide({ x: 500, y: 80 }, last), false);
+  assert.equal(pastLastSlide({ x: 210, y: 160 }, last), false);
+  const slides = ["a", "b", "c", "d"].map((id) => ({ id }));
+  assert.deepEqual(
+    reordered(slides, ["a"], "a", slideListEnd).map((s) => s.id),
+    ["b", "c", "d", "a"],
+  );
+  assert.deepEqual(
+    reordered(slides, ["a", "d"], "d", slideListEnd).map((s) => s.id),
+    ["b", "c", "a", "d"],
+  );
 });

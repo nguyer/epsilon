@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  liveCursor,
   moveSlide,
   arrowDirection,
   presentationKey,
@@ -14,6 +15,35 @@ const items = [
   { id: "prayer", slides: [] },
   { id: "ending", slides: [{ id: "e" }] },
 ];
+test("both directions navigate from live without changing the editing selection", () => {
+  const deck = [
+    {
+      id: "song",
+      slides: ["one", "two", "three", "four"].map((id) => ({ id })),
+    },
+  ];
+  const editing: Cursor = { itemId: "song", slideId: "four", armed: null };
+  const live = { itemId: "song", slideId: "two" };
+  for (const selection of [editing, { ...editing, itemId: "other" }]) {
+    const cursor = liveCursor(deck, live, selection);
+    assert.equal(moveSlide(deck, cursor, 1)?.slideId, "three");
+    assert.equal(moveSlide(deck, cursor, -1)?.slideId, "one");
+    assert.equal(selection.slideId, "four");
+  }
+});
+test("live navigation starts on the first slide and retains deliberate boundary cues", () => {
+  const opening = { itemId: "opening", slideId: "b", armed: null };
+  const start = liveCursor(items, { itemId: null, slideId: null }, opening);
+  assert.equal(moveSlide(items, start, 1)?.slideId, "a");
+  const cue = moveSlide(items, opening, 1)!;
+  const next = moveSlide(items, liveCursor(items, opening, cue), 1);
+  assert.equal(next?.show, true);
+  assert.equal(next?.slideId, "c");
+  assert.deepEqual(
+    liveCursor(items, opening, { ...cue, slideId: "removed" }),
+    opening,
+  );
+});
 test("arrows show adjacent slides, but crossing items cues before going live", () => {
   let cursor: Cursor = { itemId: "opening", slideId: "a", armed: null };
   let next = moveSlide(items, cursor, 1)!;

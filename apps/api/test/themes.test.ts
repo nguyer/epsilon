@@ -109,7 +109,7 @@ test(
       await write(
         0,
         0,
-        { ...defaultStyle, linesPerSlide: 2, breaks: [1] },
+        { ...defaultStyle, linesPerSlide: 2 },
         {
           themeId: theme.id,
           overrides: {
@@ -198,7 +198,7 @@ test(
       assert.equal(room.items[0].style.font, "google:Inter");
       assert.equal(room.items[0].style.foreground, "#ff0000");
       assert.equal(room.items[0].style.shadowAngle, 90);
-      assert.deepEqual(room.items[0].style.breaks, [1]);
+      assert.ok(!("breaks" in room.items[0].style));
       assert.equal(room.items[1].style.font, "verdana");
       const output = await call("GET", `/api/slides/output/${plan.id}`);
       assert.equal(output.output.style.font, "georgia");
@@ -261,7 +261,7 @@ test(
         {
           name: "Theme test",
           musicalKey: "C",
-          chart: "[C]First line\nSecond line",
+          chart: "[C]First line\n\nSecond line",
         },
       );
       let latestPlan = await call("GET", `/api/services/${plan.id}`);
@@ -276,7 +276,7 @@ test(
         revision: 0,
         sourceHash: songItem.sourceHash,
         data: {
-          style: { ...defaultStyle, breaks: [1] },
+          style: { ...defaultStyle },
           theme: { themeId: theme.id, overrides: { allCaps: true } },
         },
       });
@@ -294,6 +294,16 @@ test(
       );
       assert.equal(repeats[0].slides[0].text, "First line");
       assert.equal(repeats[0].record.key, repeats[1].record.key);
+      await call("PUT", "/api/arrangements/" + arrangement.id, {
+        name: "Theme test",
+        musicalKey: "C",
+        chart: "[C]Corrected line\n\nSecond line",
+      });
+      const corrected = (await call("GET", path)).items.find(
+        (i: any) => i.id === songItem.id,
+      );
+      assert.equal(corrected.record.data.sourceHash, corrected.sourceHash);
+      assert.equal(corrected.slides[0].text, "Corrected line");
       const invalid = await raw("PUT", `${path}/items/${ids[0]}`, {
         revision: 2,
         sourceHash: "",
@@ -380,7 +390,7 @@ test(
       assert.equal((await deletionPush).room.items[0].style.font, "times");
       room = await call("GET", path);
       assert.equal(room.items[0].style.font, "times");
-      assert.deepEqual(room.items[0].style.breaks, [1]);
+      assert.ok(!("breaks" in room.items[0].style));
       assert.equal(
         room.items[1].style.font,
         "verdana",

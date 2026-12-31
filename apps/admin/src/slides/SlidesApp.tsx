@@ -19,7 +19,14 @@ import { readiness } from "./preflight";
 import { advanceShared, continueTimeline } from "./shared-presenter";
 import { LocalControl, type Remote, type Command } from "./LocalControl";
 import { platform } from "../platform";
-import { withLocalLyrics } from "./local-lyrics";
+import { loadSong, saveLibraryEdit } from "../offline/songs";
+
+import {
+  parseSong,
+  projectSongItem,
+  projectLyrics,
+  withLocalLyrics,
+} from "./local-lyrics";
 import {
   applyLocalThemes,
   localRoom,
@@ -155,6 +162,8 @@ import type { ServiceItemInput } from "@church/planning-model";
 import { SlideCanvas } from "./SlideCanvas";
 import { SlideEditor, type SlideEditorHandle } from "./SlideEditor";
 import {
+  liveCursor,
+  type Cursor,
   moveSlide,
   presentationKey,
   loopKeys,
@@ -674,6 +683,7 @@ export function SlidesApp({
     !outputId &&
     hasAppGrant(currentUser, "slides") &&
     !!remote.share.collaboration?.editable;
+  const [initialEditorSlide, setInitialEditorSlide] = useState<string>();
   const [editingItem, setEditingItem] = useState<DeckItem | null>(null);
   useEditing(
     "slides",
@@ -685,6 +695,10 @@ export function SlidesApp({
   const [formatSidebar, setFormatSidebar] = useState<HTMLDivElement | null>(
     null,
   );
+  const slideClipboard = useRef<import("./editor-state").SlideClipboard>([]);
+  useEffect(() => {
+    slideClipboard.current = [];
+  }, [userId]);
   const editor = useRef<SlideEditorHandle>(null);
   const themeEditor = useRef<SlideEditorHandle>(null);
   const leaving = useRef(false);
@@ -692,11 +706,8 @@ export function SlidesApp({
     Math.random().toString(36).slice(2) + Date.now().toString(36),
   );
   const target = useRef({ target: "", draft: "" });
-  const armed = useRef<{
-    itemId: string;
-    slideId: string | null;
-    direction: Direction;
-  } | null>(null);
+  const [armed, setArmed] = useState<Cursor | null>(null);
+  const pinnedSelection = useRef(false);
   const [directions, setDirections] = useState<Direction[]>([]);
   const selectedTile = useRef<HTMLButtonElement>(null);
   const channel = useRef<ReturnType<typeof openSlidesChannel> | null>(null);
@@ -725,10 +736,63 @@ export function SlidesApp({
   useEffect(() => {
     if (editing && localMode) setLocalEditor(true);
   }, [editing, localMode]);
+  async function readLyrics(source: DeckItem) {
+    if (
+      !canReadSongs ||
+      !source.songId ||
+      !source.arrangementId ||
+      source.kind !== "song" ||
+      room?.service.archivedAt
+    )
+      throw new Error(tr("Songs access is required to edit song slides."));
+    const song = await loadSong(userId, source.songId, localMode);
+    const part = song.arrangements.find((a) => a.id === source.arrangementId);
+    if (
+      !part?.chart ||
+      (await parseSong(part.chart))().sourceHash !== source.sourceHash
+    )
+      throw Object.assign(
+        new Error(
+          tr("The chart changed. Reopen the editor before editing lyrics."),
+        ),
+        { status: 409 },
+      );
+    return { song, part };
+  }
+  async function saveLyrics(source: DeckItem, chart: string) {
+    const { song, part } = await readLyrics(source);
+    const projection = await parseSong(chart, part.musicalKey);
+    const project = projectLyrics(new Map([[part.id, projection]]));
+    if (!room)
+      throw new Error(tr("Connection lost. Try again when connected."));
+    const updated = projectSongItem(source, projection);
+    if (chart !== part.chart) {
+      await saveLibraryEdit(userId, song, part.id, { chart }, localMode);
+      const before = {
+        kind: "lyrics" as const,
+        arrangement: part.id,
+        key: part.musicalKey,
+        chart: part.chart,
+      };
+      savedChange(userId, undefined, { ...before, chart }, before);
+    }
+    const update = (current: Room | null) =>
+      current ? project(current) : current;
+    setRoom(update);
+    setSavedRoom(update);
+    setEditingItem((current) =>
+      current?.id === source.id
+        ? projectSongItem(current, projection)
+        : current,
+    );
+    return updated;
+  }
   async function saveSlideChange(
     source: DeckItem,
     change: SlideChange,
   ): Promise<RecordState> {
+    if (source.kind === "song" && !canReadSongs)
+      throw new Error(tr("Songs access is required to edit song slides."));
     if (pairedEditor) {
       if (
         !remote ||
@@ -967,11 +1031,16 @@ export function SlidesApp({
   const itemLoop = item ? loopRange(item) : undefined;
   const chosen = slides[Math.min(preview, slides.length - 1)];
   function browse(id: string, index: number) {
+    pinnedSelection.current = false;
     if (remote) setRemoteCursor({ itemId: id, preview: index });
     else {
       setItemId(id);
       setPreview(index);
     }
+  }
+  function selectPreview(id: string, index: number) {
+    browse(id, index);
+    pinnedSelection.current = true;
   }
   // A controller owns its preview. Only follow a live cue from the item
   // we were watching, never the presenter's sidebar or thumbnail selection.
@@ -990,36 +1059,34 @@ export function SlidesApp({
     if (!room || editing) return;
     const target = room.items.find((i) => i.id === live.itemId);
     const index = target?.slides.findIndex((s) => s.id === live.slideId) ?? -1;
+    if (joining || prior.itemId !== id || prior.slideId !== live.slideId)
+      setArmed(null);
+    if (joining) pinnedSelection.current = false;
     if (joining && remote) {
       setRemoteCursor(
         target
           ? { itemId: target.id, preview: Math.max(index, 0) }
           : { itemId: remote.frame.itemId, preview: remote.frame.preview },
       );
-      armed.current = null;
     } else if (
       !joining &&
       target &&
       index >= 0 &&
+      !pinnedSelection.current &&
       prior.itemId === item?.id &&
-      (prior.itemId !== id || prior.slideId !== live.slideId)
+      prior.itemId !== id
     ) {
-      armed.current = null;
       browse(target.id, index);
     }
   }, [controlling, room?.service.id, live.itemId, live.slideId]);
   const [controlKey] = useState(outputControlKey);
   const cursor =
-    item && !editing && !settings && !themes && !planDialog && !busy
-      ? {
-          itemId: item.id,
-          slideId: chosen?.id ?? null,
-          armed:
-            armed.current?.itemId === item.id &&
-            armed.current.slideId === (chosen?.id ?? null)
-              ? armed.current.direction
-              : null,
-        }
+    room && item && !editing && !settings && !themes && !planDialog && !busy
+      ? liveCursor(
+          room.items,
+          live,
+          armed ?? { itemId: item.id, slideId: null, armed: null },
+        )
       : null;
   // Existing projector windows on the original machine follow the new host.
   // Leave the cursor empty so their keyboard input goes through the session.
@@ -1042,20 +1109,20 @@ export function SlidesApp({
         if (controlling) return;
         const target = room?.items.find(({ id }) => id === nextCursor.itemId);
         if (!target) return;
-        armed.current = nextCursor.armed
-          ? {
-              itemId: target.id,
-              slideId: nextCursor.slideId,
-              direction: nextCursor.armed,
-            }
-          : null;
-        setItemId(target.id);
-        setPreview(
-          Math.max(
-            0,
-            target.slides.findIndex(({ id }) => id === nextCursor.slideId),
-          ),
-        );
+        setArmed(nextCursor.armed ? nextCursor : null);
+        if (
+          nextCursor.armed &&
+          !pinnedSelection.current &&
+          (item?.id === live.itemId || item?.id === armed?.itemId)
+        ) {
+          browse(
+            target.id,
+            Math.max(
+              0,
+              target.slides.findIndex((s) => s.id === nextCursor.slideId),
+            ),
+          );
+        }
         setLocalFrame({ serviceId, output });
       },
     },
@@ -1068,7 +1135,7 @@ export function SlidesApp({
       block: "nearest",
       inline: "nearest",
     });
-  }, [item?.id, chosen?.id]);
+  }, [item?.id, chosen?.id, editing]);
   // On reload the controller route restores the service, but normally opens in presentation mode.
   const timingReturn = useRef(
     history.state?.timingEditor?.itemId as string | undefined,
@@ -1092,6 +1159,7 @@ export function SlidesApp({
       return;
     setItemId(target.id);
     setLocalEditor(false);
+    setInitialEditorSlide(target.slides[preview]?.id);
     setEditingItem(structuredClone(target));
     setEditing(true);
   }, [background, connected, room, serviceId, remote, canReadSongs]);
@@ -1192,8 +1260,12 @@ export function SlidesApp({
       if (restored) {
         setItemId(restored.id);
         setPreview(context.slide);
-        if (context.view !== "controller") {
+        if (
+          context.view !== "controller" &&
+          (restored.kind !== "song" || canReadSongs)
+        ) {
           setLocalEditor(false);
+          setInitialEditorSlide(restored.slides[context.slide]?.id);
           setEditingItem(structuredClone(restored));
           setEditing(true);
           setEditorPresence("");
@@ -1260,7 +1332,7 @@ export function SlidesApp({
     setLocalFrame(null);
     setSavedRoom(null);
     setCacheReady(false);
-    armed.current = null;
+    setArmed(null);
     selectedService.current = id;
     selectFirstOnEntry.current = true;
     setConnected(false);
@@ -1854,7 +1926,7 @@ export function SlidesApp({
   const activeLink = useRef(remote);
   activeLink.current = remote;
   async function edit() {
-    if (!item) return;
+    if (!item || (item.kind === "song" && !canReadSongs)) return;
     setError("");
     if (remote) {
       if (!canEditRemote || !remote.share.collaboration || busy) return;
@@ -1883,6 +1955,7 @@ export function SlidesApp({
       setPairedEditor(null);
       setEditingItem(structuredClone(item));
     }
+    setInitialEditorSlide(chosen?.id);
     setLocalEditor(!!remote || localMode);
     setEditing(true);
     setEditorPresence("");
@@ -2013,7 +2086,7 @@ export function SlidesApp({
       navigate(key);
       return;
     }
-    armed.current = null;
+    setArmed(null);
     setDirections([]);
     if (key === "black" && !live.blank) void take(true);
     if (key === "exit-loop" && !live.blank && live.automation?.loop)
@@ -2070,41 +2143,34 @@ export function SlidesApp({
     if (busy) return;
     const direction = directions[0];
     setDirections((current) => current.slice(1));
-    const cue = armed.current;
-    const next = moveSlide(
-      room.items,
-      {
-        itemId: item.id,
-        slideId: chosen?.id ?? null,
-        armed:
-          cue?.itemId === item.id && cue.slideId === (chosen?.id ?? null)
-            ? cue.direction
-            : null,
-      },
-      direction,
-    );
+    if (!cursor) return;
+    const next = moveSlide(room.items, cursor, direction);
     if (!next) return;
     const nextItem = room.items.find((i) => i.id === next.itemId)!;
-    browse(
-      next.itemId,
-      Math.max(
-        0,
-        nextItem.slides.findIndex((slide) => slide.id === next.slideId),
-      ),
+    setArmed(
+      next.armed
+        ? { itemId: next.itemId, slideId: next.slideId, armed: next.armed }
+        : null,
     );
-    armed.current = next.armed
-      ? { itemId: next.itemId, slideId: next.slideId, direction: next.armed }
-      : null;
+    if (next.armed && !pinnedSelection.current && item.id === cursor.itemId) {
+      browse(
+        next.itemId,
+        Math.max(
+          0,
+          nextItem.slides.findIndex((s) => s.id === next.slideId),
+        ),
+      );
+    }
     if (next.show && next.slideId)
       void take(undefined, { item: nextItem, slideId: next.slideId }).then(
         (ok) => {
           if (!ok) {
             setDirections([]);
-            armed.current = {
+            setArmed({
               itemId: next.itemId,
               slideId: next.slideId,
-              direction,
-            };
+              armed: direction,
+            });
           }
         },
       );
@@ -2117,7 +2183,7 @@ export function SlidesApp({
     session,
     room,
     item,
-    chosen,
+    cursor,
     canPresent,
     localMode,
     live,
@@ -2606,8 +2672,6 @@ export function SlidesApp({
                   }
                   choose={async (id) => {
                     if (!(await leaveDraft())) return;
-                    armed.current = null;
-                    setDirections([]);
                     browse(id, 0);
                     sidebar?.closeSmall();
                   }}
@@ -2628,11 +2692,26 @@ export function SlidesApp({
             <>
               <div className="slides-center">
                 <section className="slides-work">
-                  {editing && editingItem ? (
+                  {editing &&
+                  editingItem &&
+                  (editingItem.kind !== "song" || canReadSongs) ? (
                     <PresentationAssets.Provider
                       value={draftMode ? preparation.assets : null}
                     >
                       <SlideEditor
+                        clipboard={slideClipboard}
+                        initialSlideId={initialEditorSlide}
+                        lyricStore={
+                          canReadSongs &&
+                          editingItem.kind === "song" &&
+                          !room?.service.archivedAt
+                            ? {
+                                load: async (source) =>
+                                  (await readLyrics(source)).part.chart!,
+                                save: saveLyrics,
+                              }
+                            : undefined
+                        }
                         key={editingItem.id + (pairedEditor?.session ?? "")}
                         reload={
                           pairedEditor
@@ -2699,8 +2778,9 @@ export function SlidesApp({
                             />
                           ) : undefined
                         }
-                        done={() => {
-                          void leaveDraft();
+                        done={async (index) => {
+                          if (await leaveDraft())
+                            selectPreview(editingItem.id, index);
                         }}
                         removeDisabled={
                           !canPlan ||
@@ -2760,40 +2840,41 @@ export function SlidesApp({
                     <>
                       <div className="editor-toolbar">
                         <h2>{item?.title ?? tr("Slides")}</h2>
-                        {(!controlling || canEditRemote) && (
-                          <button
-                            disabled={
-                              controlling
-                                ? !item || !canPresent || busy
-                                : !item ||
-                                  drafts.syncing ||
-                                  (!localMode && drafts.blocked(serviceId)) ||
-                                  (localMode
-                                    ? !cacheReady ||
-                                      savedRoom?.service.id !== serviceId ||
-                                      room?.service.isTemplate
-                                    : !connected) ||
-                                  busy ||
-                                  !!room?.service.archivedAt
-                            }
-                            className="secondary slide-edit-button"
-                            onClick={edit}
-                          >
-                            <svg
-                              viewBox="0 0 24 24"
-                              aria-hidden="true"
-                              focusable="false"
+                        {(!controlling || canEditRemote) &&
+                          (item?.kind !== "song" || canReadSongs) && (
+                            <button
+                              disabled={
+                                controlling
+                                  ? !item || !canPresent || busy
+                                  : !item ||
+                                    drafts.syncing ||
+                                    (!localMode && drafts.blocked(serviceId)) ||
+                                    (localMode
+                                      ? !cacheReady ||
+                                        savedRoom?.service.id !== serviceId ||
+                                        room?.service.isTemplate
+                                      : !connected) ||
+                                    busy ||
+                                    !!room?.service.archivedAt
+                              }
+                              className="secondary slide-edit-button"
+                              onClick={edit}
                             >
-                              <path d="m16 3 5 5L8 21H3v-5ZM14 5l5 5" />
-                            </svg>
-                            {tr("Edit")}
-                          </button>
-                        )}
+                              <svg
+                                viewBox="0 0 24 24"
+                                aria-hidden="true"
+                                focusable="false"
+                              >
+                                <path d="m16 3 5 5L8 21H3v-5ZM14 5l5 5" />
+                              </svg>
+                              {tr("Edit")}
+                            </button>
+                          )}
                       </div>
                       {item?.warnings.map((w) => (
                         <p className="slide-warning" key={w}>
                           <span>{localizeMessage(w)}</span>
-                          {w === chartChangedWarning && (
+                          {w === chartChangedWarning && canReadSongs && (
                             <button
                               type="button"
                               className="secondary warning-dismiss"
@@ -2823,10 +2904,12 @@ export function SlidesApp({
                                 ? itemTiming(item)?.slides[slide.id]
                                 : undefined;
                               const countdown = timing?.countdown;
+                              const selected = chosen?.id === slide.id;
                               return (
                                 <button
                                   className={
                                     "slide-tile" +
+                                    (selected ? " selected" : "") +
                                     (live.itemId === item?.id &&
                                     live.slideId === slide.id &&
                                     !live.blank
@@ -2834,19 +2917,21 @@ export function SlidesApp({
                                       : "")
                                   }
                                   key={slide.id}
-                                  ref={preview === n ? selectedTile : undefined}
-                                  aria-pressed={preview === n}
-                                  onClick={() => {
-                                    armed.current = null;
-                                    setDirections([]);
-                                    if (item) browse(item.id, n);
+                                  data-no-press-feedback
+                                  ref={selected ? selectedTile : undefined}
+                                  aria-pressed={selected}
+                                  onClick={(event) => {
+                                    // Arrow keys control the presentation. Don't let them
+                                    // reveal a focus ring left by a pointer click.
+                                    if (event.detail > 0)
+                                      event.currentTarget.blur();
+                                    if (item) selectPreview(item.id, n);
                                   }}
                                   onDoubleClick={() => {
                                     if (editing || busy || !canPresent || !item)
                                       return;
-                                    armed.current = null;
+                                    setArmed(null);
                                     setDirections([]);
-                                    browse(item.id, n);
                                     void take(undefined, {
                                       item,
                                       slideId: slide.id,
@@ -3019,7 +3104,7 @@ export function SlidesApp({
                           aria-label={tr("Previous slide")}
                           title={tr("Previous slide")}
                           disabled={!item || busy || !canPresent}
-                          onClick={() => navigate(-1)}
+                          onClick={() => keys.handle(-1, looping)}
                         >
                           <svg
                             viewBox="0 0 24 24"
@@ -3033,7 +3118,7 @@ export function SlidesApp({
                           aria-label={tr("Next slide")}
                           title={tr("Next slide")}
                           disabled={!item || busy || !canPresent}
-                          onClick={() => navigate(1)}
+                          onClick={() => keys.handle(1, looping)}
                         >
                           <svg
                             viewBox="0 0 24 24"

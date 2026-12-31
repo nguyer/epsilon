@@ -1027,7 +1027,6 @@ export async function updatePlanItem(
               sourceHash: "",
               style: {
                 ...((source.data as any)?.style ?? {}),
-                breaks: [],
               },
             },
             key: songRecordKey(item.arrangementId, service.serviceTypeId),

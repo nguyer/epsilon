@@ -75,9 +75,10 @@ html:has(.slides-console[data-appearance="light"]) {
   cursor: not-allowed;
 }
 .slides-app[data-appearance]
-  :is(button, select):not(:disabled):is(:hover, [data-pointer-hover]):not(
-    :where([data-input-modality="touch"] *)
-  ) {
+  :is(button, select):not(:disabled):not(:where(.slide-tile.selected)):is(
+    :hover,
+    [data-pointer-hover]
+  ):not(:where([data-input-modality="touch"] *)) {
   border-color: var(--muted);
 }
 .slides-app[data-appearance]

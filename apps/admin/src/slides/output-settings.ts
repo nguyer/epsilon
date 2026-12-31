@@ -104,7 +104,6 @@ export function audienceFrame(
   const style = theme
     ? {
         ...theme,
-        breaks: frame.style.breaks,
         linesPerSlide: frame.style.linesPerSlide,
       }
     : frame.style;
@@ -171,7 +170,7 @@ export function outputThemeResources(
       return [
         {
           id: `${output.id}:${id}`,
-          style: { ...theme, breaks: [] },
+          style: theme,
           media: [
             ...(theme.backgroundMedia &&
             (!output.chromaKey || theme.backgroundMedia.kind === "image")

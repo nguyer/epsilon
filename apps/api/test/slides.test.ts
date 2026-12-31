@@ -15,6 +15,7 @@ import {
 import { buildApp } from "./auth-fixture.js";
 import {
   customInput,
+  styleInput,
   lyricLines,
   lyricSlides,
   defaultStyle,
@@ -30,8 +31,11 @@ test("ChordPro projection omits chords and metadata, respects sections and expan
   );
   assert.equal(lyricSlides(parsed.lines, defaultStyle).length, 3);
   assert.equal(
-    lyricSlides(parsed.lines, { ...defaultStyle, breaks: [1] }).length,
-    4,
+    lyricSlides(
+      parsed.lines,
+      styleInput.parse({ ...defaultStyle, breaks: [1] }),
+    ).length,
+    3,
   );
   assert.equal(
     lyricLines("[Intro]\n[C] [G]\n[Verse]\n[C]Only lyrics").lines.find(
@@ -142,6 +146,23 @@ test(
       assert.equal(room.items[0].slides[0].text, "One\nTwo\nThree\nFour");
       const item = room.items[0],
         prayer = room.items[1];
+      await connection.db
+        .update(slideOperators)
+        .set({ userType: "User", appAccess: ["slides", "plans"] })
+        .where(eq(slideOperators.name, names[1]));
+      for (const suffix of ["", "/audio-actions", "/output-themes"]) {
+        const forbidden = await call(
+          "PUT",
+          base + "/items/" + item.id + suffix,
+          { revision: 0, sourceHash: item.sourceHash, data: defaultStyle },
+          tokens[1],
+        );
+        assert.equal(forbidden.statusCode, 403, suffix);
+      }
+      await connection.db
+        .update(slideOperators)
+        .set({ userType: "Admin" })
+        .where(eq(slideOperators.name, names[1]));
       const changes = await Promise.all(
         tokens.map((token) =>
           call(

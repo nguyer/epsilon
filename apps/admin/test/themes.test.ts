@@ -29,7 +29,7 @@ test("themes inherit appearance, preserve lyric structure and allow explicit sol
       kind: "video",
     },
   });
-  const local = { ...defaultStyle, linesPerSlide: 2, breaks: [3] };
+  const local = { ...defaultStyle, linesPerSlide: 2 };
   const binding = themeBindingInput.parse({
     themeId: null,
     overrides: { foreground: "#ff0000", backgroundMedia: null },
@@ -42,11 +42,10 @@ test("themes inherit appearance, preserve lyric structure and allow explicit sol
   assert.equal(resolved.contentTransition, "fade");
   assert.equal(resolved.contentTransitionMs, 750);
   assert.equal(resolved.backgroundTransition, "cut");
-  assert.deepEqual(resolved.breaks, [3]);
-  assert.deepEqual(
-    themeChanges(local, { ...local, fontSize: 70, breaks: [5] }),
-    { fontSize: 70 },
-  );
+  assert.ok(!("breaks" in resolved));
+  assert.deepEqual(themeChanges(local, { ...local, fontSize: 70 }), {
+    fontSize: 70,
+  });
   assert.equal(
     themeBindingInput.safeParse({ themeId: null, overrides: { breaks: [1] } })
       .success,
@@ -106,14 +105,14 @@ test("editor initialization and payloads preserve theme links and local layout",
   const item = {
     kind: "song",
     theme: binding,
-    style: { ...defaultStyle, linesPerSlide: 2, breaks: [2] },
+    style: { ...defaultStyle, linesPerSlide: 2 },
     slides: [],
     record: { data: null },
   } as any;
   const frame = initialFrame(item);
   assert.deepEqual(frame.document.theme, binding);
   assert.deepEqual((payload(item, frame.document) as any).theme, binding);
-  assert.deepEqual((payload(item, frame.document) as any).style.breaks, [2]);
+  assert.ok(!("breaks" in (payload(item, frame.document) as any).style));
   const { theme, ...custom } = frame.document;
   assert.equal((payload(item, custom) as any).theme, undefined);
 });

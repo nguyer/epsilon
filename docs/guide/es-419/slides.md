@@ -38,7 +38,7 @@ Elige **+ → Diapositiva de las Escrituras**. La primera vez, selecciona **Aña
 
 La letra y el orden provienen del cifrado ChordPro programado. Si no aparece la letra, comprueba el arreglo en Planes y el cifrado en [Canciones](songs.md). En un interludio instrumental, la pantalla del público puede quedar vacía mientras el escenario sigue mostrando los acordes.
 
-En **Estilo → Divisiones de diapositivas**, define el límite de líneas y ajusta las divisiones individuales. Si cambias el orden del cifrado y aparece una advertencia de divisiones suspendidas, revisa dónde se corta cada frase y vuelve a guardar el formato.
+Con acceso a Canciones, selecciona **Editar** y escribe en la vista previa. Presiona Enter para agregar una línea o Enter dos veces entre frases para iniciar otra diapositiva. Presiona Retroceso al inicio de la siguiente diapositiva para quitar la línea en blanco dentro de una sección. Las miniaturas se actualizan mientras escribes. Los cambios se guardan automáticamente en el arreglo para todos los servicios, incluidos los coros repetidos. Para cambiar acordes o secciones, usa [Canciones](songs.md). En **Estilo → Divisiones de diapositivas**, define el máximo de líneas.
 
 ![Las personalizaciones de un elemento permiten cambiar una sola canción sin alterar el diseño del resto del servicio.](images/breaks.jpg)
 

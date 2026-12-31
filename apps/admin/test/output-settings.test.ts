@@ -128,7 +128,7 @@ test("a separate output theme changes appearance and leaves the live cue and lin
   const frame = {
     ...emptyOutput,
     text: "First line\nSecond line",
-    style: { ...defaultStyle, fontSize: 56, breaks: [1, 3], linesPerSlide: 2 },
+    style: { ...defaultStyle, fontSize: 56, linesPerSlide: 2 },
     itemId: "item",
     slideId: "slide",
   };
@@ -155,7 +155,7 @@ test("a separate output theme changes appearance and leaves the live cue and lin
   assert.equal(next.itemId, frame.itemId);
   assert.equal(next.slideId, frame.slideId);
   assert.equal(next.style.linesPerSlide, 2);
-  assert.deepEqual(next.style.breaks, [1, 3]);
+  assert.ok(!("breaks" in next.style));
   assert.equal(next.style.fontSize, 38);
   assert.equal(next.style.verticalAlign, "bottom");
   assert.deepEqual(next.style.backgroundMedia, backgroundMedia);

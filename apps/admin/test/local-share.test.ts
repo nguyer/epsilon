@@ -219,7 +219,10 @@ test("a promoted presentation can advance, blank and restore without changing th
   deck.items[0].slides.push({ id: "second", text: "Next line", section: "" });
   const current = { room: deck, frame, share: {} as LocalShare };
   assert.equal(advanceShared(current, "next"), current);
-  const next = advanceShared({ ...current, presenter: true }, "next")!;
+  const next = advanceShared(
+    { ...current, frame: { ...frame, preview: 1 }, presenter: true },
+    "next",
+  )!;
   assert.equal(next.frame.live.slideId, "second");
   assert.equal(next.frame.preview, 1);
   const blank = advanceShared(next, "blank")!;

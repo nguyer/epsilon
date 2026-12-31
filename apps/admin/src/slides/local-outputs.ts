@@ -11,6 +11,7 @@ import {
   type Room,
 } from "@church/slides-model";
 import {
+  liveCursor,
   moveSlide,
   type Cursor,
   type Direction,
@@ -107,7 +108,11 @@ export function advanceOutput(
   direction: Direction,
   shared = false,
 ) {
-  const next = moveSlide(room.items, cursor, direction);
+  const next = moveSlide(
+    room.items,
+    liveCursor(room.items, live, cursor),
+    direction,
+  );
   if (!next) return;
   const output =
     next.show && next.slideId

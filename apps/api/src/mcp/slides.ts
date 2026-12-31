@@ -214,6 +214,8 @@ async function editItem(tx: Tx, viewer: Viewer, input: SlideInput) {
     !Object.keys(input.style ?? {}).length
   )
     reject("Specify a slide or style change.");
+  if (item.kind === "song" && !viewer.permissions.includes("songsWrite"))
+    reject("Songs write access is required to edit song slides.");
   if (item.kind === "song" && changes.length)
     reject(
       "Song lyrics and order come from ChordPro. Only change styling here.",

@@ -49,7 +49,7 @@ function makeRoom(linesPerSlide = 2) {
     ],
   } as Room;
 }
-test("the host resolves lyrics into current slides including repeated sections and custom breaks", () => {
+test("the host resolves lyrics into current slides including repeated sections and blank lines", () => {
   const room = makeRoom();
   assert.deepEqual(trackCues(room, time), [
     { ms: 0, slideId: "lyrics:0" },
@@ -58,7 +58,8 @@ test("the host resolves lyrics into current slides including repeated sections a
   ]);
   assert.equal(trackCues(makeRoom(1), time).length, 5);
   const item = room.items[1];
-  item.slides = lyricSlides(item.lines, { ...defaultStyle, breaks: [1] });
+  item.lines[1].boundary = true;
+  item.slides = lyricSlides(item.lines, defaultStyle);
   assert.deepEqual(trackCues(room, time), [
     { ms: 0, slideId: "lyrics:0" },
     { ms: 1000, slideId: "lyrics:1" },

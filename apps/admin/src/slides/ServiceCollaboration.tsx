@@ -374,7 +374,7 @@ export function useServiceProjection(source: Room | null, user: string) {
         const style =
           item.sourceHash === parsed.sourceHash
             ? item.style
-            : { ...item.style, breaks: [], lyricBoxes: undefined };
+            : { ...item.style, lyricBoxes: undefined };
         return {
           ...item,
           ...parsed,

@@ -1,5 +1,6 @@
 import { transposeFromKey } from "@church/music-model";
 import {
+  sameLyricLayout,
   chartChangedWarning,
   lyricLines,
   withReconciledTimings,
@@ -53,27 +54,53 @@ export async function pendingLyrics(user: string, items: DeckItem[]) {
         await parseSong(edit.value.chart, edit.value.musicalKey),
       );
     }
+  return projectLyrics(songs);
+}
+export function projectSongItem(
+  item: DeckItem,
+  song: Awaited<ReturnType<typeof parseSong>>,
+): DeckItem {
+  const projected = song(item.scheduledKey);
+  const saved = item.record.data as { sourceHash?: string } | null;
+  const stable = sameLyricLayout(item.lines, projected.lines);
+  const keepRecord = stable && saved?.sourceHash === item.sourceHash;
+  const changed =
+    !keepRecord &&
+    saved?.sourceHash &&
+    saved.sourceHash !== projected.sourceHash;
+  const style = changed ? { ...item.style, lyricBoxes: undefined } : item.style;
+  return {
+    ...item,
+    ...projected,
+    ...(keepRecord && {
+      record: {
+        ...item.record,
+        data: { ...saved, sourceHash: projected.sourceHash },
+      },
+    }),
+    ...(stable &&
+      item.audioActions?.sourceHash === item.sourceHash && {
+        audioActions: {
+          ...item.audioActions,
+          sourceHash: projected.sourceHash,
+        },
+      }),
+    style,
+    warnings: changed
+      ? [...projected.warnings, chartChangedWarning]
+      : projected.warnings,
+    slides: lyricSlides(projected.lines, style),
+  };
+}
+export function projectLyrics(
+  songs: Map<string, Awaited<ReturnType<typeof parseSong>>>,
+) {
   return (room: Room): Room => {
     if (!songs.size) return room;
     const items = room.items.map((item) => {
       const song = item.arrangementId && songs.get(item.arrangementId);
       if (item.kind !== "song" || !song) return item;
-      const projected = song(item.scheduledKey);
-      const saved = item.record.data as { sourceHash?: string } | null;
-      const changed =
-        saved?.sourceHash && saved.sourceHash !== projected.sourceHash;
-      const style = changed
-        ? { ...item.style, breaks: [], lyricBoxes: undefined }
-        : item.style;
-      return {
-        ...item,
-        ...projected,
-        style,
-        warnings: changed
-          ? [...projected.warnings, chartChangedWarning]
-          : projected.warnings,
-        slides: lyricSlides(projected.lines, style),
-      };
+      return projectSongItem(item, song);
     });
     const next = withReconciledTimings(room, items);
     const live = room.live.data as OutputState | null;

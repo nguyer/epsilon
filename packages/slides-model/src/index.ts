@@ -309,7 +309,6 @@ const styleSchema = z
       .default("#101820"),
     backgroundMedia: mediaReference.optional(),
     watermark: watermarkInput.optional(),
-    breaks: z.array(z.number().int().min(1).max(10000)).max(1000).default([]),
   })
   .strict();
 const countdownStyleInput = z
@@ -324,9 +323,10 @@ const countdownStyleInput = z
   .strict();
 export const styleInput = z.preprocess((value) => {
   if (value && typeof value === "object" && !Array.isArray(value)) {
-    const data = value as Record<string, unknown>;
+    const { breaks: _legacy, ...data } = value as Record<string, unknown>;
     if (data.fontWeight === undefined && typeof data.bold === "boolean")
       return { ...data, fontWeight: data.bold ? 700 : 400 };
+    return data;
   }
   return value;
 }, styleSchema);
@@ -380,7 +380,7 @@ export const fontWeights = [
   { value: 900, label: "Black" },
 ];
 export const themeAppearanceInput = styleSchema
-  .omit({ breaks: true, lyricBoxes: true })
+  .omit({ lyricBoxes: true })
   .strict();
 export type ThemeAppearance = z.infer<typeof themeAppearanceInput>;
 export const appearanceKeys = Object.keys(
@@ -453,7 +453,7 @@ export type ThemeCatalog = {
   revision: number;
 };
 export function themeAppearance(style: SlideStyle): ThemeAppearance {
-  const { breaks, lyricBoxes, ...appearance } = style;
+  const { lyricBoxes, ...appearance } = style;
   return themeAppearanceInput.parse(appearance);
 }
 export function preserveLegacyLineLimit(
@@ -488,7 +488,6 @@ export function resolveThemeStyle(
   if (appearance.textBox === null) delete appearance.textBox;
   return styleInput.parse({
     ...appearance,
-    breaks: local.breaks,
     ...(local.lyricBoxes && { lyricBoxes: local.lyricBoxes }),
   });
 }
@@ -560,11 +559,19 @@ export function projectionSource(
       : "") + (chart ?? "")
   );
 }
-export function lyricLines(chart: string): {
+export function lyricLines(chart: string) {
+  const { sourceRows, ...projection } = chartLyrics(chart);
+  return projection;
+}
+export function chartLyrics(chart: string): {
+  sourceRows: number[];
   lines: LyricLine[];
   sectionHeaders: Record<number, string>;
   warnings: string[];
 } {
+  const sourceRows: number[] = [],
+    origins: number[] = [];
+  let row = -1;
   const candidates: LyricLine[] = [],
     groups: number[] = [],
     headings = new Map<number, string>(),
@@ -594,6 +601,7 @@ export function lyricLines(chart: string): {
   const add = (
     line: Pick<LyricLine, "text" | "chords" | "pickupSpacing">,
     label = section,
+    source = row,
   ) => {
     candidates.push({
       ...line,
@@ -602,6 +610,7 @@ export function lyricLines(chart: string): {
       boundary,
     });
     groups.push(group);
+    origins.push(source);
     boundary = false;
   };
   const finishChorus = () => {
@@ -625,6 +634,7 @@ export function lyricLines(chart: string): {
     if (isChorus) chorusStart = candidates.length;
   };
   for (const original of chart.split(/\r?\n/)) {
+    row++;
     const raw = original.trim();
     if (!raw) {
       boundary = true;
@@ -669,7 +679,7 @@ export function lyricLines(chart: string): {
           if (heading) headings.set(group, heading);
           for (const line of chorus) {
             boundary = boundary || line.boundary;
-            add(line, line.section);
+            add(line, line.section, origins[line.index]);
           }
         } else warnings.push("A chorus repeat has no preceding chorus block.");
         boundary = true;
@@ -770,6 +780,7 @@ export function lyricLines(chart: string): {
     }
     const newGroup = previousGroup !== groups[i];
     const heading = newGroup ? headings.get(groups[i]) : undefined;
+    sourceRows.push(origins[i]);
     if (heading) sectionHeaders[lines.length] = heading;
     lines.push({
       ...line,
@@ -784,7 +795,24 @@ export function lyricLines(chart: string): {
     warnings.push(
       "No lyrics found in this arrangement's ChordPro chart. Update the chart in the music library.",
     );
-  return { lines, sectionHeaders, warnings: [...new Set(warnings)] };
+  return {
+    sourceRows,
+    lines,
+    sectionHeaders,
+    warnings: [...new Set(warnings)],
+  };
+}
+// Line-indexed boxes and actions remain valid across wording corrections.
+export function sameLyricLayout(before: LyricLine[], after: LyricLine[]) {
+  return (
+    before.length === after.length &&
+    before.every(
+      (line, i) =>
+        line.section === after[i].section &&
+        line.boundary === after[i].boundary &&
+        !!line.text === !!after[i].text,
+    )
+  );
 }
 export function lyricSlides(lines: LyricLine[], style: SlideStyle) {
   const result: {
@@ -818,7 +846,6 @@ export function lyricSlides(lines: LyricLine[], style: SlideStyle) {
   for (const line of lines) {
     if (
       line.boundary ||
-      style.breaks.includes(line.index) ||
       (!!line.text && group.length >= style.linesPerSlide) ||
       (group.length > 0 && !!group[0].text !== !!line.text)
     )
@@ -1474,7 +1501,7 @@ export const songRecordKey = (
 ) => `song:${arrangementId}${serviceTypeId ? `:type:${serviceTypeId}` : ""}`;
 
 export const chartChangedWarning =
-  "The chart changed or its slide structure was updated. Saved custom breaks are suspended; review and save formatting again.";
+  "The chart changed. Review slide formatting.";
 
 // Presentation resources only: no editable text, chords, or private service metadata.
 export type SlideResources = {

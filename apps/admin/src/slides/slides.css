@@ -92,6 +92,13 @@
   flex-wrap: wrap;
   margin: 16px 0;
 }
+.slide-grid,
+.slide-grid .slide-tile,
+.slide-grid .slide-tile * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
 .slide-grid {
   display: grid;
   --slide-tile-min: min(170px, 100%);
@@ -136,21 +143,6 @@
 .format-controls input[type="color"] {
   height: 42px;
   padding: 4px;
-}
-.lyric-breaks {
-  max-height: 350px;
-  overflow: auto;
-}
-.lyric-breaks label {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  padding: 5px;
-  margin: 0;
-}
-.lyric-breaks small {
-  display: block;
-  font-size: 10px;
 }
 .custom-slide-editor {
   border-top: 1px solid #d4dfd5;
@@ -397,13 +389,6 @@
 .editor-format input[type="color"] {
   height: 44px;
   padding: 4px;
-}
-.editor-format .lyric-breaks {
-  max-height: 40dvh;
-  font-size: 12px;
-}
-.editor-format .lyric-breaks input {
-  flex-shrink: 0;
 }
 .slides-live:has(.editor-format) {
   max-height: calc(100dvh - 170px);
@@ -846,11 +831,14 @@
   opacity: 0.55;
   pointer-events: none;
 }
-.slides-audio-dock .slides-audio .slides-playlist-position {
-  display: block;
-  padding: 3px 0;
-  color: var(--muted);
-  font-size: 12px;
+/* Keep the shared audio title accessible without adding a row to the dock. */
+.slides-audio .slides-playlist-position {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .slides-audio-playlist {
   display: grid;
@@ -965,4 +953,60 @@
 }
 .watermark-corners button[aria-pressed="true"]::before {
   background: currentColor;
+}
+
+.editor-slide-list {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.editor-slide-list:has(.slide-marquee) {
+  position: relative;
+  outline: none;
+}
+.slide-marquee {
+  display: none;
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1px solid var(--cue);
+  background: color-mix(in srgb, var(--cue) 16%, transparent);
+}
+.editor-slide-card[data-drag-count]::after {
+  content: attr(data-drag-count);
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: var(--cue);
+  color: white;
+  padding: 4px 9px;
+  border-radius: 99px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.editor-slide-card[data-stacked] {
+  translate: var(--stack-move, 0px 0px);
+  pointer-events: none;
+  z-index: 4;
+}
+.editor-slide-card[data-drag-count],
+.editor-slide-card[data-stacked] {
+  opacity: 1;
+  border-radius: var(--ui-radius);
+  box-shadow: 0 2px 8px #0004;
+}
+.edit-slide-grid:has([data-drag-count]) .slide-loop-group {
+  isolation: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .editor-slide-card[data-stacked] {
+    transition: none !important;
+  }
+}
+
+/* Keep transformed cards from extending the scroll range during a drag. */
+.edit-slide-grid:has(.editor-slide-card.dragging) {
+  overflow: clip;
+  overflow-clip-margin: 14px;
 }

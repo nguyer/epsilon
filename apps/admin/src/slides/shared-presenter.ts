@@ -1,7 +1,7 @@
 import { automationTarget, type AutomationReason } from "@church/slides-model";
 import type { Command, Remote } from "./LocalControl";
 import { localCue } from "./offline-presentation";
-import { moveSlide } from "./navigation";
+import { liveCursor, moveSlide } from "./navigation";
 
 // A transferred deck stays isolated from this device's editable service.
 // Reuse the normal slide cursor and cue logic without writing to the server.
@@ -43,7 +43,7 @@ export function advanceShared(
       room.items.find((i) => i.id === itemId)?.slides[preview]?.id ?? null;
     const move = moveSlide(
       room.items,
-      { itemId, slideId, armed: armed ?? null },
+      liveCursor(room.items, live, { itemId, slideId, armed: armed ?? null }),
       command === "next" ? 1 : -1,
     );
     if (!move) return current;

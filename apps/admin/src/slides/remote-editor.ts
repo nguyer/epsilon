@@ -206,7 +206,11 @@ export function useEditorHost(context: Context) {
       }
       const { item: id, session, change } = parsed.data;
       const item = room.items.find((i) => i.id === id);
-      if (!item || !save) {
+      if (
+        !item ||
+        !save ||
+        (item.kind === "song" && !channel.permissions?.songs)
+      ) {
         reply({ error: 403 });
         return;
       }

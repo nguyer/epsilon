@@ -1758,8 +1758,12 @@
   padding: 8px clamp(8px, 3vw, 16px);
   color: var(--ink);
 }
-.platform-app[data-appearance] .chart-mixer-tabs > select {
+:is(.platform-app, .slides-app)[data-appearance] .chart-mixer-tabs > select {
+  display: block;
+  box-sizing: border-box;
   margin: 0;
+  padding-block: 6px;
+  line-height: 20px;
   width: auto;
   min-width: 0;
   max-width: min(50%, 360px);

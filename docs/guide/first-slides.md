@@ -18,7 +18,7 @@ Select **Sunday Worship** in Services. Choose **How Great Thou Art** under **Ord
 
 ## Check the song breaks
 
-In **Edit**, select each thumbnail. In the example, each of the four verses takes two slides. Adjust **Slide breaks** if a phrase is split awkwardly. To correct a word, change the arrangement’s ChordPro chart in Songs.
+With Songs access, select **Edit**, choose a thumbnail and click the lyrics in the preview. Leave a blank line between phrases to split the slide. Watch the thumbnails update as you type. Changes save automatically for every service using this arrangement. Review the new slides and any timed actions.
 
 ![Check the first and last lines on each slide. The handles move or resize the lyric area.](images/breaks.jpg)
 

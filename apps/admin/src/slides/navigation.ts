@@ -5,6 +5,35 @@ export type Cursor = {
   armed: Direction | null;
 };
 type Item = { id: string; slides: { id: string }[] };
+// The overview is an editing selection. Only an explicit boundary cue may
+// supersede a valid live slide, including while the screen is black.
+export function liveCursor(
+  items: Item[],
+  live: { itemId: string | null; slideId: string | null },
+  fallback: Cursor,
+): Cursor {
+  if (
+    fallback.armed &&
+    items.some(
+      (i) =>
+        i.id === fallback.itemId &&
+        (fallback.slideId === null
+          ? !i.slides.length
+          : i.slides.some((s) => s.id === fallback.slideId)),
+    )
+  )
+    return fallback;
+  const current = items.find((i) => i.id === live.itemId);
+  if (current?.slides.some((s) => s.id === live.slideId))
+    return { itemId: current.id, slideId: live.slideId, armed: null };
+  const first = items.find((i) => i.id === fallback.itemId)?.slides[0];
+  return {
+    itemId: fallback.itemId,
+    slideId: first?.id ?? null,
+    armed: first ? 1 : null,
+  };
+}
+
 /** Within an item, arrows show the adjacent slide. Crossing an item boundary
  * only cues it; the next press in the same direction shows the cued slide. */
 export function moveSlide(

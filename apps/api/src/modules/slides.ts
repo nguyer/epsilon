@@ -239,7 +239,7 @@ export async function loadPresentation(
       item.kind === "song" &&
       !!config?.sourceHash &&
       config.sourceHash !== sourceHash;
-    if (changed) style = { ...style, breaks: [], lyricBoxes: undefined };
+    if (changed) style = { ...style, lyricBoxes: undefined };
     const outputRecord = records.find(
       ({ key }) => key === outputThemeRecordKey(item.id),
     );
@@ -661,6 +661,15 @@ export async function slides(
           (i) => i.id === uuid.parse(req.params.itemId),
         );
       if (!item) throw new ErrorResponse(404, "Service item no longer exists.");
+      if (
+        item.kind === "song" &&
+        user.userType !== "Admin" &&
+        !user.appAccess.includes("songs")
+      )
+        throw new ErrorResponse(
+          403,
+          "Songs access is required to edit song slides.",
+        );
       if (current.service.archivedAt)
         throw new ErrorResponse(
           409,
@@ -688,8 +697,7 @@ export async function slides(
         const style = linked.success
           ? linked.data.style
           : styleInput.parse(input.data);
-        if (style.breaks.some((n) => n >= item.lines.length))
-          throw new ErrorResponse(400, "A custom break is outside this song.");
+
         data = {
           sourceHash: item.sourceHash,
           style,
@@ -738,6 +746,15 @@ export async function slides(
         ({ id }) => id === uuid.parse(req.params.itemId),
       );
       if (!item) throw new ErrorResponse(404, "Service item no longer exists.");
+      if (
+        item.kind === "song" &&
+        user.userType !== "Admin" &&
+        !user.appAccess.includes("songs")
+      )
+        throw new ErrorResponse(
+          403,
+          "Songs access is required to edit song slides.",
+        );
       if (current.service.archivedAt)
         throw new ErrorResponse(
           409,
@@ -784,6 +801,15 @@ export async function slides(
         ({ id }) => id === uuid.parse(req.params.itemId),
       );
       if (!item) throw new ErrorResponse(404, "Service item no longer exists.");
+      if (
+        item.kind === "song" &&
+        user.userType !== "Admin" &&
+        !user.appAccess.includes("songs")
+      )
+        throw new ErrorResponse(
+          403,
+          "Songs access is required to edit song slides.",
+        );
       if (current.service.archivedAt)
         throw new ErrorResponse(
           409,
