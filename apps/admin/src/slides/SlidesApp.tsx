@@ -748,7 +748,7 @@ export function SlidesApp({
       source.kind !== "song" ||
       room?.service.archivedAt
     )
-      throw new Error(tr("Songs access is required to edit song slides."));
+      throw new Error(tr("Songs access is required to edit lyrics."));
     const song = await loadSong(userId, source.songId, localMode);
     const part = song.arrangements.find((a) => a.id === source.arrangementId);
     if (
@@ -795,8 +795,14 @@ export function SlidesApp({
     source: DeckItem,
     change: SlideChange,
   ): Promise<RecordState> {
-    if (source.kind === "song" && !canReadSongs)
-      throw new Error(tr("Songs access is required to edit song slides."));
+    if (
+      source.kind === "song" &&
+      change.kind === "audio-actions" &&
+      !canReadSongs
+    )
+      throw new Error(
+        tr("Songs access is required to edit song slide actions."),
+      );
     if (pairedEditor) {
       if (
         !remote ||
@@ -1286,10 +1292,7 @@ export function SlidesApp({
       if (restored) {
         setItemId(restored.id);
         setPreview(context.slide);
-        if (
-          context.view !== "controller" &&
-          (restored.kind !== "song" || canReadSongs)
-        ) {
+        if (context.view !== "controller") {
           setLocalEditor(false);
           setInitialEditorSlide(restored.slides[context.slide]?.id);
           setEditingItem(structuredClone(restored));
@@ -1952,7 +1955,7 @@ export function SlidesApp({
   const activeLink = useRef(remote);
   activeLink.current = remote;
   async function edit() {
-    if (!item || (item.kind === "song" && !canReadSongs)) return;
+    if (!item) return;
     setError("");
     if (remote) {
       if (!canEditRemote || !remote.share.collaboration || busy) return;
@@ -2743,9 +2746,7 @@ export function SlidesApp({
                     setClearedItem(item.id);
                   }}
                 >
-                  {editing &&
-                  editingItem &&
-                  (editingItem.kind !== "song" || canReadSongs) ? (
+                  {editing && editingItem ? (
                     <PresentationAssets.Provider
                       value={draftMode ? preparation.assets : null}
                     >
@@ -2851,32 +2852,40 @@ export function SlidesApp({
                           setEditorPresence("");
                         }}
                         previewAudioRemoval={setAudioRemovalItemId}
-                        saveAudioActions={async (data, revision) => {
-                          const id = editingItem.id;
-                          const saved = await saveSlideChange(editingItem, {
-                            kind: "audio-actions",
-                            revision,
-                            data,
-                          });
-                          setRoom((current) =>
-                            current?.service.id === serviceId
-                              ? {
-                                  ...current,
-                                  items: current.items.map((entry) =>
-                                    entry.id === id &&
-                                    (entry.audioRevision ?? 0) < saved.revision
-                                      ? {
-                                          ...entry,
-                                          audioActions: data,
-                                          audioRevision: saved.revision,
-                                        }
-                                      : entry,
-                                  ),
-                                }
-                              : current,
-                          );
-                          return saved;
-                        }}
+                        saveAudioActions={
+                          editingItem.kind === "song" && !canReadSongs
+                            ? undefined
+                            : async (data, revision) => {
+                                const id = editingItem.id;
+                                const saved = await saveSlideChange(
+                                  editingItem,
+                                  {
+                                    kind: "audio-actions",
+                                    revision,
+                                    data,
+                                  },
+                                );
+                                setRoom((current) =>
+                                  current?.service.id === serviceId
+                                    ? {
+                                        ...current,
+                                        items: current.items.map((entry) =>
+                                          entry.id === id &&
+                                          (entry.audioRevision ?? 0) <
+                                            saved.revision
+                                            ? {
+                                                ...entry,
+                                                audioActions: data,
+                                                audioRevision: saved.revision,
+                                              }
+                                            : entry,
+                                        ),
+                                      }
+                                    : current,
+                                );
+                                return saved;
+                              }
+                        }
                         save={(data, revision, sourceHash) =>
                           saveSlideChange(editingItem, {
                             kind: "slides",
@@ -2891,36 +2900,35 @@ export function SlidesApp({
                     <>
                       <div className="editor-toolbar">
                         <h2>{item?.title ?? tr("Slides")}</h2>
-                        {(!controlling || canEditRemote) &&
-                          (item?.kind !== "song" || canReadSongs) && (
-                            <button
-                              disabled={
-                                controlling
-                                  ? !item || !canPresent || busy
-                                  : !item ||
-                                    drafts.syncing ||
-                                    (!localMode && drafts.blocked(serviceId)) ||
-                                    (localMode
-                                      ? !cacheReady ||
-                                        savedRoom?.service.id !== serviceId ||
-                                        room?.service.isTemplate
-                                      : !connected) ||
-                                    busy ||
-                                    !!room?.service.archivedAt
-                              }
-                              className="secondary slide-edit-button"
-                              onClick={edit}
+                        {(!controlling || canEditRemote) && (
+                          <button
+                            disabled={
+                              controlling
+                                ? !item || !canPresent || busy
+                                : !item ||
+                                  drafts.syncing ||
+                                  (!localMode && drafts.blocked(serviceId)) ||
+                                  (localMode
+                                    ? !cacheReady ||
+                                      savedRoom?.service.id !== serviceId ||
+                                      room?.service.isTemplate
+                                    : !connected) ||
+                                  busy ||
+                                  !!room?.service.archivedAt
+                            }
+                            className="secondary slide-edit-button"
+                            onClick={edit}
+                          >
+                            <svg
+                              viewBox="0 0 24 24"
+                              aria-hidden="true"
+                              focusable="false"
                             >
-                              <svg
-                                viewBox="0 0 24 24"
-                                aria-hidden="true"
-                                focusable="false"
-                              >
-                                <path d="m16 3 5 5L8 21H3v-5ZM14 5l5 5" />
-                              </svg>
-                              {tr("Edit")}
-                            </button>
-                          )}
+                              <path d="m16 3 5 5L8 21H3v-5ZM14 5l5 5" />
+                            </svg>
+                            {tr("Edit")}
+                          </button>
+                        )}
                       </div>
                       {item?.warnings.map((w) => (
                         <p className="slide-warning" key={w}>

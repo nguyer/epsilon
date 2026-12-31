@@ -150,15 +150,43 @@ test(
         .update(slideOperators)
         .set({ userType: "User", appAccess: ["slides", "plans"] })
         .where(eq(slideOperators.name, names[1]));
-      for (const suffix of ["", "/audio-actions", "/output-themes"]) {
-        const forbidden = await call(
-          "PUT",
-          base + "/items/" + item.id + suffix,
-          { revision: 0, sourceHash: item.sourceHash, data: defaultStyle },
-          tokens[1],
-        );
-        assert.equal(forbidden.statusCode, 403, suffix);
-      }
+      const songPath = base + "/items/" + item.id;
+      const styleChange = {
+        revision: 0,
+        sourceHash: item.sourceHash,
+        data: defaultStyle,
+      };
+      assert.equal(
+        (await call("PUT", songPath + "/audio-actions", styleChange, tokens[1]))
+          .statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await call(
+            "PUT",
+            songPath + "/output-themes",
+            { revision: 0, overrides: {} },
+            tokens[1],
+          )
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (
+          await call(
+            "PUT",
+            songPath,
+            { ...styleChange, data: { ...defaultStyle, lyrics: "Injected" } },
+            tokens[1],
+          )
+        ).statusCode,
+        400,
+      );
+      assert.equal(
+        (await call("PUT", songPath, styleChange, tokens[1])).statusCode,
+        200,
+      );
       await connection.db
         .update(slideOperators)
         .set({ userType: "Admin" })
@@ -169,7 +197,7 @@ test(
             "PUT",
             `${base}/items/${item.id}`,
             {
-              revision: 0,
+              revision: 1,
               sourceHash: item.sourceHash,
               data: { ...defaultStyle, linesPerSlide: 2 },
             },
@@ -210,7 +238,7 @@ test(
             "PUT",
             `${base}/items/${item.id}`,
             {
-              revision: 1,
+              revision: 2,
               sourceHash: item.sourceHash,
               data: { ...defaultStyle, lyrics: "Injected" },
             },
@@ -223,7 +251,7 @@ test(
         revision: 0,
         itemId: item.id,
         slideId: room.items[0].slides[0].id,
-        itemRevision: 1,
+        itemRevision: 2,
         sourceHash: item.sourceHash,
       };
       assert.equal(
@@ -255,7 +283,7 @@ test(
           await call(
             "PUT",
             `${base}/items/${item.id}`,
-            { revision: 1, sourceHash: item.sourceHash, data: defaultStyle },
+            { revision: 2, sourceHash: item.sourceHash, data: defaultStyle },
             tokens[1],
           )
         ).statusCode,

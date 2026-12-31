@@ -661,15 +661,6 @@ export async function slides(
           (i) => i.id === uuid.parse(req.params.itemId),
         );
       if (!item) throw new ErrorResponse(404, "Service item no longer exists.");
-      if (
-        item.kind === "song" &&
-        user.userType !== "Admin" &&
-        !user.appAccess.includes("songs")
-      )
-        throw new ErrorResponse(
-          403,
-          "Songs access is required to edit song slides.",
-        );
       if (current.service.archivedAt)
         throw new ErrorResponse(
           409,
@@ -753,7 +744,7 @@ export async function slides(
       )
         throw new ErrorResponse(
           403,
-          "Songs access is required to edit song slides.",
+          "Songs access is required to edit song slide actions.",
         );
       if (current.service.archivedAt)
         throw new ErrorResponse(
@@ -801,15 +792,6 @@ export async function slides(
         ({ id }) => id === uuid.parse(req.params.itemId),
       );
       if (!item) throw new ErrorResponse(404, "Service item no longer exists.");
-      if (
-        item.kind === "song" &&
-        user.userType !== "Admin" &&
-        !user.appAccess.includes("songs")
-      )
-        throw new ErrorResponse(
-          403,
-          "Songs access is required to edit song slides.",
-        );
       if (current.service.archivedAt)
         throw new ErrorResponse(
           409,

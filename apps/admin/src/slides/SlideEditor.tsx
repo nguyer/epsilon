@@ -452,9 +452,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           base,
           () => {
             if (!storeRef.current)
-              throw new Error(
-                tr("Songs access is required to edit song slides."),
-              );
+              throw new Error(tr("Songs access is required to edit lyrics."));
             const store = storeRef.current;
             return {
               save: (source, chart) =>
@@ -2369,7 +2367,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             {sidebar &&
               createPortal(
                 <>
-                  {!themeMode && (
+                  {!themeMode && saveAudioActions && (
                     <WorkspaceTabs
                       label={tr("Slide editing controls")}
                       value={inspector}

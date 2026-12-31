@@ -209,7 +209,9 @@ export function useEditorHost(context: Context) {
       if (
         !item ||
         !save ||
-        (item.kind === "song" && !channel.permissions?.songs)
+        (item.kind === "song" &&
+          change?.kind === "audio-actions" &&
+          !channel.permissions?.songs)
       ) {
         reply({ error: 403 });
         return;

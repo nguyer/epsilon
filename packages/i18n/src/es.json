@@ -1,5 +1,6 @@
 {
-  "Songs access is required to edit song slides.": "Necesitas acceso a Canciones para editar diapositivas de canciones.",
+  "Songs access is required to edit lyrics.": "Necesitas acceso a Canciones para editar la letra.",
+  "Songs access is required to edit song slide actions.": "Necesitas acceso a Canciones para editar las acciones de las diapositivas de canciones.",
   "The chart changed. Reopen the editor before editing lyrics.": "El cifrado cambió. Vuelve a abrir el editor antes de editar la letra.",
   "This change could affect ChordPro notation or a section boundary. Edit the chart in Songs.": "Este cambio podría afectar la notación ChordPro o el límite de una sección. Edita el cifrado en Canciones.",
   "Save the current changes before editing lyrics.": "Guarda los cambios actuales antes de editar la letra.",
