@@ -33,7 +33,7 @@ type Connection<T> = {
   timer: ReturnType<typeof setTimeout>;
 };
 
-// Only authenticated Slides sessions reach this directory. Each side may
+// Only authenticated Slides or Charts sessions reach this directory. Each side may
 // exchange one data-channel SDP. No cues, files or presentation state.
 export class SlidesDiscovery<T extends object> {
   private hosts = new Map<string, T>();

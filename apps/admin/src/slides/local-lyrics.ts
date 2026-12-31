@@ -2,6 +2,7 @@ import { transposeFromKey } from "@church/music-model";
 import {
   chartChangedWarning,
   lyricLines,
+  withReconciledTimings,
   lyricSlides,
   outputForSlide,
   projectionSource,
@@ -74,7 +75,7 @@ export async function pendingLyrics(user: string, items: DeckItem[]) {
         slides: lyricSlides(projected.lines, style),
       };
     });
-    const next = { ...room, items };
+    const next = withReconciledTimings(room, items);
     const live = room.live.data as OutputState | null;
     if (live?.itemId && !live.blank) {
       const index = items.findIndex((i) => i.id === live.itemId);

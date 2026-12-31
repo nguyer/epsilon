@@ -1204,7 +1204,14 @@ test("Charts keeps one outgoing song playing while the next starts on the shared
   });
   mock.method(globalThis, "fetch", compressedResponse);
   const playback = new ChartsPlayback();
-  const first = { serviceId: "service", itemId: "first", title: "First song" };
+  const first = {
+    serviceId: "service",
+    itemId: "first",
+    title: "First song",
+    arrangementId: "one",
+    trackId: "multitrack:C",
+    musicalKey: "C",
+  };
   const second = { ...first, itemId: "second", title: "Second song" };
   const third = { ...first, itemId: "third", title: "Third song" };
   const one = playback.createPlayer();
@@ -1230,7 +1237,13 @@ test("Charts keeps one outgoing song playing while the next starts on the shared
     );
     assert.equal(incoming?.title, first.title);
     assert.equal(playback.selectedPlayer(), one);
+    assert.equal(playback.trackTime()?.status, "playing");
     playback.select(second);
+    assert.equal(playback.trackTime()?.itemId, "first");
+    assert.equal(
+      playback.trackTime()?.position,
+      Math.round(one.timelinePosition * 1000),
+    );
     assert.equal(
       playback.previousControls(first.serviceId, second.itemId, second.itemId)
         ?.title,
@@ -1283,8 +1296,13 @@ test("Charts keeps one outgoing song playing while the next starts on the shared
     );
     playback.select(third);
     one.dispose();
+    assert.equal(playback.trackTime()?.itemId, "second");
     assert.deepEqual(playback.snapshot(), second);
     stopIncoming?.stop();
+    assert.equal(playback.trackTime()?.status, "stopped");
+    await two.seek(0.25);
+    assert.equal(playback.trackTime()?.status, "paused");
+    assert.equal(playback.trackTime()?.position, 250);
     assert.equal(two.playing, false);
     assert.equal(playback.snapshot(), null);
     two.dispose();

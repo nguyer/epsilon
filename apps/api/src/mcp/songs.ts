@@ -1,3 +1,4 @@
+import { reconcileChartTimings } from "../modules/slide-timings.js";
 import { randomUUID } from "node:crypto";
 import {
   arrangements,
@@ -279,7 +280,9 @@ async function executeSong(
             .select({ chart: arrangements.chart })
             .from(arrangements)
             .where(eq(arrangements.id, id))
+            .for("update")
         : [];
+      if (old) await reconcileChartTimings(tx, id, old.chart, data.chart);
       charts.push({
         arrangementId: id,
         before: old?.chart ?? "",

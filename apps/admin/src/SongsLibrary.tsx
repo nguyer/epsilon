@@ -1,3 +1,4 @@
+import { SlideTimings } from "./SlideTimings";
 import { useEditing, EditingNow } from "./slides/CollaborationActivity";
 import { mergeChart } from "./offline/merge-chart";
 import {
@@ -1047,6 +1048,7 @@ export const SongsLibrary = forwardRef<
                                 ref={arrangementEditor}
                                 key={arrangement.id}
                                 value={arrangement}
+                                songTitle={song.title}
                                 rename={(name) =>
                                   run(async () => {
                                     const updated = await saveLibraryEdit(
@@ -1340,6 +1342,7 @@ const ArrangementEditor = forwardRef<
   ArrangementEditorHandle,
   {
     value?: Arrangement;
+    songTitle?: string;
     busy: boolean;
     save: (data: ArrangementInput) => Promise<boolean>;
     rename?: (name: string) => Promise<boolean>;
@@ -1353,6 +1356,7 @@ const ArrangementEditor = forwardRef<
 >(function ArrangementEditor(
   {
     value,
+    songTitle,
     busy,
     save,
     rename,
@@ -1373,6 +1377,7 @@ const ArrangementEditor = forwardRef<
   const { draft, setDraft } = edit;
   const form = useRef<HTMLFormElement>(null);
   const formId = useId();
+  const [resourceKey, setResourceKey] = useState<MusicalKey>();
   const [nameOpen, setNameOpen] = useState(!value);
   const [newName, setNewName] = useState("");
   const savedName = value?.name ?? newName;
@@ -1605,6 +1610,14 @@ const ArrangementEditor = forwardRef<
         </div>
         {!readOnly && (
           <div className="arrangement-heading-actions">
+            {value && (
+              <SlideTimings
+                arrangement={value}
+                songTitle={songTitle}
+                musicalKey={resourceKey}
+                disabled={busy || offline}
+              />
+            )}
             <button
               type="submit"
               form={formId}
@@ -1732,6 +1745,7 @@ const ArrangementEditor = forwardRef<
       {value && (
         <ArrangementResources
           arrangement={value}
+          onKeyChange={setResourceKey}
           renderStemSettings={(key) => (
             <label className="stem-level-setting">
               {tr("Playback level adjustment (dB)")}

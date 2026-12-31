@@ -91,16 +91,6 @@ input[type="range"] {
 .resource-rows > .resource-row:not(:last-child) {
   border-bottom: 1px solid var(--line, #dce4dc);
 }
-.resource-edit {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.resource-edit label {
-  flex: 1;
-  min-width: 160px;
-}
 .trash {
   margin: 20px 0;
   padding: 12px;

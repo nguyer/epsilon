@@ -69,6 +69,8 @@ const paths: Record<string, string> = {
   forward: "M4 12h16m-6-6 6 6-6 6",
   loop: "M18 2l3 3-3 3M3 11V8a3 3 0 0 1 3-3h15M6 22l-3-3 3-3m15-3v3a3 3 0 0 1-3 3H3",
   transpose: "M8 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4",
+  flag: "M5 21V4Q9 1 13 4T21 4V14Q17 17 13 14T5 14",
+  lyricList: "M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13",
   minus: "M5 12h14",
   close: "M6 6l12 12M18 6 6 18",
   check: "m5 12 4 4L19 6",
@@ -110,6 +112,8 @@ const paths: Record<string, string> = {
     "M9 3h6l1 3 3 1 2 5-2 2 1 3-4 3-3-1-3 1-4-3 1-3-2-2 2-5 3-1ZM9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0",
   calendarAdd: "M4 10h16M8 3v4M16 3v4M20 12V5H4v16h8m5-8v8m-4-4h8",
   calendar: "M4 5h16v16H4ZM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2M8 18h2",
+  stopwatch:
+    "M9 2h6m-3 0v3m6 2 2-2M12 22a8.5 8.5 0 1 0 0-17 8.5 8.5 0 1 0 0 17Zm0-8.5 3-4",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 1 0 0 18ZM12 7v5l3 2",
   location:
     "M12 22S5 15 5 10a7 7 0 0 1 14 0c0 5-7 12-7 12Z M12 12a2 2 0 1 0 0-4 2 2 0 1 0 0 4Z",

@@ -37,7 +37,6 @@
 }
 .staffing-group {
   --staffing-group-inset: 12px;
-  --staffing-action-size: 40px;
   position: relative;
   container-type: inline-size;
   background: var(--surface);
@@ -63,10 +62,8 @@
   margin-inline-start: 4px;
 }
 .staffing-group-editable > summary {
-  min-height: calc(
-    2 * var(--staffing-group-inset) + var(--staffing-action-size)
-  );
-  padding-inline-end: calc(var(--staffing-action-size) + 8px);
+  min-height: calc(2 * var(--staffing-group-inset) + var(--toolbar-icon-size));
+  padding-inline-end: calc(var(--toolbar-icon-size) + 8px);
 }
 .staffing-group-menu {
   position: absolute;
@@ -88,9 +85,9 @@
 }
 .service-staffing button.staffing-role-add {
   justify-content: center;
-  flex: 0 0 var(--staffing-action-size);
-  width: var(--staffing-action-size);
-  height: var(--staffing-action-size);
+  flex: 0 0 var(--toolbar-icon-size);
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
   padding: 0;
 }
 .staffing-role-name {
@@ -133,9 +130,9 @@
 }
 .staffing-remove,
 .platform-app[data-appearance] .staffing-group-menu button.plan-more.secondary {
-  width: var(--staffing-action-size);
-  height: var(--staffing-action-size);
-  min-height: var(--staffing-action-size);
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
 }
 .staffing-remove {
   display: grid;

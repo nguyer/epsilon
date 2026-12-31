@@ -126,6 +126,7 @@ type Props = {
     sourceHash: string,
   ) => Promise<RecordState>;
   done?: () => void;
+  timingAction?: ReactNode;
   toolbarActions?: ReactNode;
   removeItem?: () => void;
   removeDisabled?: boolean;
@@ -153,6 +154,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       reload,
       discard,
       presence,
+      timingAction,
       toolbarActions,
       removeItem,
       removeDisabled,
@@ -1799,6 +1801,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           >
             <SlidesIcon name="undo" />
           </button>
+          {timingAction}
           {done && <button onClick={done}>{tr("Done editing")}</button>}
         </div>
         {(saveStatus.state === "error" || saveStatus.state === "conflict") && (

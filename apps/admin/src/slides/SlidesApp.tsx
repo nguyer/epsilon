@@ -1,3 +1,4 @@
+import { SlideTimingAction } from "../SlideTimings";
 import { PeerSources } from "./peer-sources";
 import { mediaUrl as videoMediaUrl } from "@church/slides-model";
 import { VideoBar } from "./VideoBar";
@@ -1068,6 +1069,32 @@ export function SlidesApp({
       inline: "nearest",
     });
   }, [item?.id, chosen?.id]);
+  // On reload the controller route restores the service, but normally opens in presentation mode.
+  const timingReturn = useRef(
+    history.state?.timingEditor?.itemId as string | undefined,
+  );
+  useEffect(() => {
+    if (
+      !timingReturn.current ||
+      background ||
+      !connected ||
+      remote ||
+      room?.service.id !== serviceId
+    )
+      return;
+    const target = room.items.find((i) => i.id === timingReturn.current);
+    timingReturn.current = undefined;
+    if (
+      !target ||
+      !canReadSongs ||
+      history.state?.timingEditor?.arrangementId !== target.arrangementId
+    )
+      return;
+    setItemId(target.id);
+    setLocalEditor(false);
+    setEditingItem(structuredClone(target));
+    setEditing(true);
+  }, [background, connected, room, serviceId, remote, canReadSongs]);
   const selectedStyle = item?.style ?? defaultStyle;
   const controllerPath = serviceId
     ? "/slides/services/" + serviceId
@@ -1087,7 +1114,8 @@ export function SlidesApp({
       return;
     // Do not rewrite the bookmark until its subscribed room has arrived.
     if (serviceId && (!room || room.service.id !== serviceId)) return;
-    writeRoute(controllerPath, controllerSelection);
+    if (!history.state?.timingEditor)
+      writeRoute(controllerPath, controllerSelection);
   }, [
     background,
     controllerPath,
@@ -1862,12 +1890,12 @@ export function SlidesApp({
   async function take(
     blank?: boolean,
     selection?: { item: DeckItem; slideId: string },
-    fromPeer = false,
+    origin: "manual" | "controller" | "charts" = "manual",
   ) {
     if (
       !room ||
       !canPresent ||
-      (blank === undefined && (!selection || (editing && !fromPeer)))
+      (blank === undefined && (!selection || (editing && origin === "manual")))
     )
       return false;
     if (remote) {
@@ -1890,6 +1918,7 @@ export function SlidesApp({
       hosting,
     );
     if (!next) return false;
+    if (origin === "charts") next.fromCharts = true;
     publishLocalOutput(
       next,
       selection && blank === undefined
@@ -2266,7 +2295,7 @@ export function SlidesApp({
                       live,
                       paused: !canPresent || !room,
                     }}
-                    control={(command) => {
+                    control={(command, fromCharts) => {
                       if (!canPresent || !room) return;
                       if (remote?.presenter) return sendRemote(command);
                       if (typeof command === "object") {
@@ -2288,7 +2317,7 @@ export function SlidesApp({
                               item: target,
                               slideId: command.slideId,
                             },
-                            true,
+                            fromCharts ? "charts" : "controller",
                           );
                         return;
                       }
@@ -2653,6 +2682,23 @@ export function SlidesApp({
                         }
                         sidebar={formatSidebar}
                         presence={setEditorPresence}
+                        timingAction={
+                          editingItem.songId &&
+                          editingItem.arrangementId &&
+                          canReadSongs ? (
+                            <SlideTimingAction
+                              display={{ appearance, accentColor: accent }}
+                              item={editingItem}
+                              disabled={offline}
+                              saved={() => {
+                                if (!remote)
+                                  void reloadPlan(serviceId).catch(
+                                    (err: Error) => setError(err.message),
+                                  );
+                              }}
+                            />
+                          ) : undefined
+                        }
                         done={() => {
                           void leaveDraft();
                         }}

@@ -1,3 +1,5 @@
+import { createWaveforms } from "./audio-waveform.js";
+import { timingRoutes, reconcileChartTimings } from "./slide-timings.js";
 import { transferRoutes } from "./file-transfers.js";
 import { isDeepStrictEqual } from "node:util";
 import { crc32 } from "node:zlib";
@@ -111,6 +113,41 @@ export async function library(
   auth: ReturnType<typeof peopleAuth>,
 ) {
   const storage = createMediaStorage(mediaDir);
+  const waveform = createWaveforms(storage);
+  app.get("/api/arrangements/:id/waveform/:resourceId", async (req, reply) => {
+    await auth.requireApps(req, "songs");
+    const { id: arrangementId, resourceId } = z
+      .object({ id, resourceId: id })
+      .parse(req.params);
+    const [row] = await db
+      .select({ mime: resources.mime, key: resources.storageKey })
+      .from(resources)
+      .where(
+        and(
+          eq(resources.id, resourceId),
+          eq(resources.arrangementId, arrangementId),
+          isNull(resources.deletedAt),
+          parentActive,
+        ),
+      );
+    if (!row || !row.mime.startsWith("audio/"))
+      return reply.code(404).send({ message: "Track not found" });
+    try {
+      const peaks = await waveform(row.key, row.mime);
+      if (!peaks)
+        return reply
+          .code(503)
+          .header("Retry-After", "1")
+          .send({ message: "Waveform busy" });
+      return reply
+        .type("application/octet-stream")
+        .header("Cache-Control", "private, no-store")
+        .send(peaks);
+    } catch {
+      return reply.code(422).send({ message: "Waveform unavailable" });
+    }
+  });
+  timingRoutes(app, db);
   libraryTagRoutes(app, db);
   transferRoutes(app, db, storage, auth);
   app.get("/api/pads", async (req) => {
@@ -587,6 +624,12 @@ export async function library(
             .update(arrangements)
             .set(change.value)
             .where(eq(arrangements.id, change.id));
+          await reconcileChartTimings(
+            tx,
+            part.id,
+            part.chart,
+            change.value.chart,
+          );
         }
         return 200;
       });
@@ -1008,22 +1051,33 @@ export async function library(
     "/api/arrangements/:id",
     async (req, reply) => {
       const { stemGainDbByKey, ...data } = arrangementInput.parse(req.body);
-      const [row] = await db
-        .update(arrangements)
-        .set({
-          ...data,
-          stemGainDbByKey: stemGainDbByKey
-            ? sql`${arrangements.stemGainDbByKey} || ${JSON.stringify(stemGainDbByKey)}::jsonb`
-            : undefined,
-        })
-        .where(
-          and(
-            eq(arrangements.id, id.parse(req.params.id)),
-            isNull(arrangements.deletedAt),
-            songActive,
-          ),
-        )
-        .returning();
+      const arrangementId = id.parse(req.params.id);
+      const row = await db.transaction(async (tx) => {
+        const [part] = await tx
+          .select({ chart: arrangements.chart })
+          .from(arrangements)
+          .where(
+            and(
+              eq(arrangements.id, arrangementId),
+              isNull(arrangements.deletedAt),
+              songActive,
+            ),
+          )
+          .for("update");
+        if (!part) return;
+        const [updated] = await tx
+          .update(arrangements)
+          .set({
+            ...data,
+            stemGainDbByKey: stemGainDbByKey
+              ? sql`${arrangements.stemGainDbByKey} || ${JSON.stringify(stemGainDbByKey)}::jsonb`
+              : undefined,
+          })
+          .where(eq(arrangements.id, arrangementId))
+          .returning();
+        await reconcileChartTimings(tx, arrangementId, part.chart, data.chart);
+        return updated;
+      });
       return row ?? reply.code(404).send({ message: "Arrangement not found" });
     },
   );

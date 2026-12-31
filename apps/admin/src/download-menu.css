@@ -67,7 +67,7 @@
 }
 .offline-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 36px;
+  grid-template-columns: minmax(0, 1fr) var(--toolbar-icon-size);
   gap: 10px;
   align-items: center;
 }
@@ -75,9 +75,9 @@
   display: grid;
   place-items: center;
   padding: 0;
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
   border-radius: 50%;
 }
 .offline-row-action .app-icon {
@@ -248,8 +248,8 @@
   height: 10px;
 }
 .transfer-row button {
-  width: 34px;
-  height: 34px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
   display: grid;
   place-items: center;
   padding: 0;

@@ -256,7 +256,8 @@ export function SlideAudioDock({
       setCommand(undefined);
     }
     lastCue.current = cue;
-    if (activeHasAudio && action === "start" && !playing)
+    // Charts already owns the track for these lyric cues.
+    if (activeHasAudio && action === "start" && !playing && !live.fromCharts)
       setCommand({ action: "start", id: ++sequence.current });
   }, [
     owner,

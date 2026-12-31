@@ -122,8 +122,8 @@
   flex: none;
 }
 .media-library .media-icon-button {
-  width: 36px;
-  height: 36px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
   padding: 7px;
   box-sizing: border-box;
   border: 1px solid var(--line);
@@ -149,7 +149,9 @@
   }
   .media-file-row {
     display: grid;
-    grid-template-columns: var(--square-checkbox-size) 44px minmax(0, 1fr) 36px;
+    grid-template-columns: var(--square-checkbox-size) var(
+        --toolbar-icon-size
+      ) minmax(0, 1fr) var(--toolbar-icon-size);
     padding: 12px;
     gap: 10px;
   }

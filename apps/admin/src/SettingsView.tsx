@@ -36,11 +36,13 @@ export function PanelToolbar({
   label,
   back,
   buttonRef,
+  children,
 }: {
-  app: SettingsApp | "slides";
+  app: SettingsApp | "slides" | "songs";
   title: string;
   label: string;
   back: () => void;
+  children?: ReactNode;
   buttonRef: RefObject<HTMLButtonElement | null>;
 }) {
   return (
@@ -66,6 +68,7 @@ export function PanelToolbar({
           </button>
         }
       />
+      {children}
     </header>
   );
 }

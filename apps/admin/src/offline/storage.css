@@ -91,9 +91,9 @@
 .platform-app[data-appearance] .storage-item button.secondary {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
   padding: 0;
 }
 .storage-item button svg {

@@ -29,6 +29,7 @@ nav,
 }
 
 :root {
+  --toolbar-icon-size: 36px;
   --ui-font-size: 14px;
   --press-shade: rgb(0 0 0 / 16%);
   --ui-radius: 6px;
@@ -368,9 +369,6 @@ body {
     var(--secondary-ink)
   );
 }
-.platform-app[data-appearance] {
-  --toolbar-icon-size: 36px;
-}
 .platform-app[data-appearance]
   :is(header, :where(.local-devices-screen))
   button.toolbar-icon-button {
@@ -421,6 +419,19 @@ body {
   margin: 12px 0;
 }
 
+.people-detail,
+.app-settings-scroll:has(> .app-settings-content) {
+  /* Bound the form, but keep the scrollport at the workspace edge. */
+  padding-block: 24px;
+  padding-inline: 32px max(32px, 100% - 1100px + 32px);
+}
+@media (max-width: 700px) {
+  .people-detail,
+  .app-settings-scroll:has(> .app-settings-content) {
+    padding: 20px 16px;
+  }
+}
+
 .platform-app[data-appearance] main.planner-workspace {
   height: calc(100dvh - 64px);
   min-height: 0;
@@ -432,9 +443,6 @@ body {
 }
 .planner-workspace > .device-banner {
   flex-shrink: 0;
-}
-.planner-workspace .people-detail {
-  max-width: none;
 }
 .planner-workspace .planner-content {
   scrollbar-gutter: stable;
@@ -673,10 +681,10 @@ body {
   z-index: 1;
   display: grid;
   place-items: center;
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  flex: 0 0 var(--toolbar-icon-size);
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
   padding: 0;
   background: var(--control);
   color: var(--muted);
@@ -732,8 +740,8 @@ body {
   --secondary-ink: var(--ink);
   display: grid;
   place-items: center;
-  inline-size: var(--button-min-height);
-  block-size: var(--button-min-height);
+  inline-size: var(--toolbar-icon-size);
+  block-size: var(--toolbar-icon-size);
   padding: 0;
 }
 
@@ -797,9 +805,9 @@ body {
 .platform-app[data-appearance] button.planner-template-copy {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
   margin-inline: auto;
   padding: 6px;
 }

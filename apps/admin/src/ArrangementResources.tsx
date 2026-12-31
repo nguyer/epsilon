@@ -33,6 +33,7 @@ const types = [
 
 export function ArrangementResources({
   arrangement,
+  onKeyChange,
   busy,
   action,
   upload,
@@ -44,6 +45,7 @@ export function ArrangementResources({
     Arrangement,
     "id" | "musicalKey" | "resources" | "trashedResources" | "keyTags"
   >;
+  onKeyChange?: (key: MusicalKey) => void;
   pad?: boolean;
   busy: boolean;
   action?: ResourceAction;
@@ -89,6 +91,9 @@ export function ArrangementResources({
       : used.has(arrangement.musicalKey)
         ? arrangement.musicalKey
         : visibleKeys[0];
+  useEffect(() => {
+    if (musicalKey) onKeyChange?.(musicalKey);
+  }, [musicalKey, onKeyChange]);
   const usedLabels = new Set([...used].map(musicalKeyLabel));
   const unusedKeys = selectableKeys.filter(
     (key) => key !== "G#" && !usedLabels.has(key),

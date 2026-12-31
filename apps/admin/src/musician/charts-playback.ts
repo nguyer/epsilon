@@ -1,7 +1,15 @@
+import type { TrackTime } from "../slides/track-time";
 import { RehearsalEngine } from "../audio/engine";
 
 type Selection = { serviceId: string; itemId?: string };
-export type PlayingSong = { serviceId: string; itemId: string; title: string };
+export type PlayingSong = {
+  serviceId: string;
+  itemId: string;
+  title: string;
+  arrangementId?: string;
+  trackId?: string;
+  musicalKey?: string;
+};
 
 /** Keep a single outgoing song connected to the same clock and outputs as the current one. */
 export class ChartsPlayback {
@@ -26,6 +34,37 @@ export class ChartsPlayback {
     this.prepared.set(player, song);
   }
 
+  private source?: RehearsalEngine;
+  trackTime(at = Date.now()): TrackTime | undefined {
+    const active = this.selectedPlayer() ?? this.tail?.player;
+    if (active) this.source = active;
+    const engine = this.source;
+    if (!engine) return;
+    const song = this.prepared.get(engine);
+    if (!song?.trackId || !song.arrangementId || !song.musicalKey) return;
+    const position = Math.round(engine.timelinePosition * 1000);
+    const duration = Math.round(engine.duration * 1000);
+    return {
+      serviceId: song.serviceId,
+      itemId: song.itemId,
+      title: song.title.slice(0, 200),
+      arrangementId: song.arrangementId,
+      trackId: song.trackId,
+      musicalKey: song.musicalKey,
+      at,
+      position,
+      duration,
+      status: engine.buffering
+        ? "buffering"
+        : engine.playing
+          ? "playing"
+          : position >= duration
+            ? "ended"
+            : position === 0
+              ? "stopped"
+              : "paused",
+    };
+  }
   playingItem(serviceId: string, itemId: string) {
     for (const [player, song] of this.prepared) {
       if (
@@ -98,6 +137,7 @@ export class ChartsPlayback {
   }
   createPlayer = () => {
     const player = new RehearsalEngine(this.context, () => {
+      if (this.source === player) this.source = undefined;
       if (this.prepared.delete(player)) this.transportChanged();
       if (this.tail?.player === player) this.setTail(null);
       if (--this.leases !== 0) return;

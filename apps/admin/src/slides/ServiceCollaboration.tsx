@@ -2,7 +2,11 @@ import { reconcile, sameChange } from "./collaboration-merge";
 import type { Collision } from "./CollaborationActivity";
 import { accountDisplayName } from "../access";
 import { useEffect, useRef, useState } from "react";
-import { lyricSlides, type Room } from "@church/slides-model";
+import {
+  withReconciledTimings,
+  lyricSlides,
+  type Room,
+} from "@church/slides-model";
 import { useCurrentUser } from "../auth";
 import { hasAppGrant } from "../access";
 import { cachedPlan, cachedStaff, store } from "../offline/plans";
@@ -382,7 +386,8 @@ export function useServiceProjection(source: Room | null, user: string) {
       }),
     )
       .then((items) => {
-        if (active) set({ base: source, value: { ...source, items } });
+        if (active)
+          set({ base: source, value: withReconciledTimings(source, items) });
       })
       .catch(() => {
         if (active) set(undefined);

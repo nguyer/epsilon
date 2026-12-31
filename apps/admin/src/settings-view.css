@@ -69,10 +69,6 @@
   margin: 0;
   overflow-y: auto;
 }
-.app-settings-content {
-  padding: 24px clamp(16px, 4vw, 40px);
-  max-width: 900px;
-}
 
 .app-settings-content
   > :is(

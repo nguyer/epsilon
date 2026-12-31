@@ -3,6 +3,7 @@ import { parseSong, withLocalLyrics } from "./local-lyrics";
 import {
   churchDefaultThemeId,
   defaultStyle,
+  withReconciledTimings,
   lyricSlides,
   resolveThemeStyle,
   songRecordKey,
@@ -201,7 +202,7 @@ export async function localRoom(
   const room: Room = {
     peers: [],
     live: record("live:" + plan.id),
-    ...existing,
+    ...(existing && withReconciledTimings(existing, items)),
     service: {
       ...existing?.service,
       id: plan.id,

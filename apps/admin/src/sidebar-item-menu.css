@@ -3,15 +3,15 @@
 }
 button.sidebar-item-more,
 .platform-app[data-appearance] button.sidebar-item-more {
-  min-height: 36px;
+  min-height: var(--toolbar-icon-size);
   position: absolute;
   inset-inline-end: 8px;
   inset-block-start: 50%;
   translate: 0 -50%;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
   padding: 0;
 }
 button.sidebar-item-more svg {

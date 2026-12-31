@@ -126,9 +126,10 @@ body {
   width: 58%;
   height: 58%;
 }
-.picker section .profile-exit {
-  width: 42px;
-  height: 42px;
+.picker section button.profile-exit {
+  min-height: var(--toolbar-icon-size);
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
   flex: none;
   padding: 0;
 }

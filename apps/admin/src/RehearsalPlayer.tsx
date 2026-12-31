@@ -57,6 +57,11 @@ import {
   mixForOutputs,
   type ReconnectSnapshot,
 } from "./audio/reconnection";
+export type TimingPreview = {
+  position: () => number | undefined;
+  seek: (seconds: number) => void;
+  stop: () => void;
+};
 export type PlaybackCueHandle = {
   isActive: () => boolean;
   stop: () => void;
@@ -79,6 +84,8 @@ export function RehearsalPlayer({
   trackSelector,
   chartMixer,
   cueControls,
+  timingPreview,
+  onPreviewGains,
   playCue,
   onEnded,
   onStop,
@@ -99,6 +106,8 @@ export function RehearsalPlayer({
   trackSelector?: ReactNode;
   chartMixer?: ChartMixerControls;
   cueControls?: Ref<PlaybackCueHandle>;
+  timingPreview?: Ref<TimingPreview>;
+  onPreviewGains?: (gains: Record<string, number>) => void;
   playCue?: number;
   onEnded?: () => void;
   onStop?: () => void;
@@ -114,7 +123,7 @@ export function RehearsalPlayer({
   const [preferenceStatus, setPreferenceStatus] = useState<SaveState>("saved"),
     [defaultRoutes, setDefaultRoutes] = useState<PartRouting>({});
   useEffect(() => {
-    if (cacheOnly) {
+    if (cacheOnly || timingPreview) {
       setPreferenceStatus("saved");
       return;
     }
@@ -123,8 +132,9 @@ export function RehearsalPlayer({
       unsubscribe();
       void writer.flush();
     };
-  }, [writer, cacheOnly]);
+  }, [writer, cacheOnly, timingPreview]);
   function saveMix(patch: ArrangementAudioPatch) {
+    if (timingPreview) return;
     if (cacheOnly && user)
       changeOfflineMix(user.id, arrangement.id, patch, preferenceApp);
     else writer.enqueue(patch);
@@ -199,6 +209,27 @@ export function RehearsalPlayer({
   const [masterMuted, setMasterMuted] = useState(
     initialMix?.masterMuted ?? false,
   );
+  useEffect(() => {
+    if (!onPreviewGains) return;
+    onPreviewGains(
+      Object.fromEntries(
+        arrangement.resources.map(({ id }) => {
+          const muted =
+            masterMuted ||
+            mix[id]?.muted ||
+            (soloTracks.size > 0 && !soloTracks.has(id));
+          return [id, muted ? 0 : master * (mix[id]?.volume ?? 1)];
+        }),
+      ),
+    );
+  }, [
+    arrangement.resources,
+    onPreviewGains,
+    mix,
+    master,
+    masterMuted,
+    soloTracks,
+  ]);
   const recovery = useRef<ReconnectSnapshot | null>(null);
   const reconnectLatest = useRef<() => void>(() => {});
   const [audioNotice, setAudioNotice] = useState("");
@@ -304,7 +335,7 @@ export function RehearsalPlayer({
   const latestDefaults = useRef<PartRouting | undefined>(undefined);
   useEffect(() => {
     latestDefaults.current = undefined;
-    if (!user) return;
+    if (!user || timingPreview) return;
     let active = true;
     if (lastRoutingApp.current !== routingApp) {
       lastRoutingApp.current = routingApp;
@@ -325,7 +356,7 @@ export function RehearsalPlayer({
       active = false;
       unsubscribe();
     };
-  }, [user?.id, routingApp]);
+  }, [user?.id, routingApp, timingPreview]);
   useLayoutEffect(() => {
     const player = engine.current;
     if (!ready || !player) return;
@@ -361,7 +392,7 @@ export function RehearsalPlayer({
       if (!user)
         throw new Error(tr("Sign in before loading audio preferences."));
       const refreshed =
-        restore && !cacheOnly
+        restore && !cacheOnly && !timingPreview
           ? await reconnectPreferences(restore, () =>
               loadPartRoutes(routingApp),
             )
@@ -383,14 +414,21 @@ export function RehearsalPlayer({
             }),
         refreshed
           ? Promise.resolve(refreshed)
-          : loadAudioPreferences(
-              user.id,
-              arrangement.id,
-              controller.signal,
-              cacheOnly,
-              preferenceApp,
-              routingApp,
-            ),
+          : timingPreview
+            ? Promise.resolve<
+                Pick<ReconnectSnapshot, "defaults" | "arrangement">
+              >({
+                defaults: {},
+                arrangement: { master: 1, masterMuted: false, tracks: {} },
+              })
+            : loadAudioPreferences(
+                user.id,
+                arrangement.id,
+                controller.signal,
+                cacheOnly,
+                preferenceApp,
+                routingApp,
+              ),
       ]);
       controller.signal.throwIfAborted();
       if (current !== generation.current) return;
@@ -550,6 +588,19 @@ export function RehearsalPlayer({
         }
       : undefined;
   });
+  useImperativeHandle(timingPreview, () => ({
+    position: () =>
+      ready && engine.current
+        ? Math.max(
+            0,
+            Math.min(engine.current.duration, engine.current.timelinePosition),
+          )
+        : undefined,
+    seek: (seconds: number) => {
+      if (ready) void act((p) => p.seek(seconds), true);
+    },
+    stop: stopPlayback,
+  }));
   useImperativeHandle(cueControls, () => ({
     isActive: () =>
       !!chartMixer?.active ||

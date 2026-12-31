@@ -381,6 +381,26 @@ test(
         (await app.inject(`/api/resources/${practice.json().id}`)).body,
         "test practice mix",
       );
+      const timingUrl = `/api/arrangements/${aid}/slide-timings/D/${practice.json().id}`;
+      const markers = [{ ms: 2600, line: 0, text: "Amazing grace" }];
+      const saveTimings = (revision: number) =>
+        app.inject({
+          method: "PUT",
+          url: timingUrl,
+          payload: { revision, markers },
+        });
+      assert.equal((await app.inject(timingUrl)).json().revision, 0);
+      const saved = await saveTimings(0);
+      assert.equal(saved.statusCode, 200, saved.body);
+      assert.deepEqual((await app.inject(timingUrl)).json(), {
+        revision: 1,
+        markers,
+      });
+      assert.equal((await saveTimings(0)).statusCode, 409);
+      assert.equal(
+        (await app.inject(timingUrl.replace("/D/", "/C/"))).statusCode,
+        404,
+      );
       const resourceUrl = `/api/resources/${practice.json().id}`;
       for (const [range, expected] of [
         ["bytes=0-3", "test"],
@@ -450,6 +470,28 @@ test(
         (await upload("stem", "audio/mpeg", "test recording")).statusCode,
         201,
       );
+      const stemUrl = `/api/arrangements/${aid}/slide-timings/D/multitrack`;
+      assert.deepEqual((await app.inject(stemUrl)).json(), {
+        revision: 0,
+        markers: [],
+      });
+      const putStem = (ms: number[], text = "Amazing grace") =>
+        app.inject({
+          method: "PUT",
+          url: stemUrl,
+          payload: {
+            revision: 0,
+            markers: ms.map((ms) => ({ line: 0, text, ms })),
+          },
+        });
+      assert.equal((await putStem([100, 50])).statusCode, 400);
+      assert.equal((await putStem([100, 100])).statusCode, 400);
+      assert.equal((await putStem([100], "Outdated lyrics")).statusCode, 409);
+      assert.equal((await putStem([700, 4000])).statusCode, 200);
+      assert.deepEqual((await app.inject(timingUrl)).json(), {
+        revision: 1,
+        markers,
+      });
       // A valid WAV fills an unknown arrangement length, then preserves a manual edit.
       const wav = Buffer.alloc(44 + 16000);
       wav.write("RIFF", 0);
@@ -620,6 +662,125 @@ test(
         ).statusCode,
         404,
       );
+      // A transposed recording can explicitly follow another key. Editing
+      // either side must update both and invalidate stale editors.
+      assert.equal(
+        (await upload("stem", "audio/mpeg", "E transposed", "E")).statusCode,
+        201,
+      );
+      const eUrl = stemUrl.replace("/D/", "/E/");
+      const timingSets = (await app.inject(eUrl + "?sets=1")).json();
+      const group = timingSets.sets.find(
+        (s: { members: { trackId: string }[] }) =>
+          s.members[0].trackId === "multitrack:D",
+      );
+      assert.deepEqual(
+        group.markers.map((m: { ms: number }) => m.ms),
+        [700, 4000],
+      );
+      const link = { musicalKey: "D", trackId: "multitrack:D", revision: 1 };
+      const write = (url: string, payload: unknown) =>
+        app.inject({ url, method: "PUT", payload: payload as object });
+      assert.equal(
+        (await write(eUrl, { revision: 0, link: { ...link, musicalKey: "A" } }))
+          .statusCode,
+        409,
+      );
+      const linked = await write(eUrl, { revision: 0, link });
+      assert.equal(linked.statusCode, 200, linked.body);
+      assert.equal(
+        (await app.inject(eUrl + "?sets=1")).json().shared,
+        group.id,
+      );
+      assert.equal(
+        (await write(stemUrl, { revision: 1, markers })).statusCode,
+        409,
+      );
+      assert.equal(
+        (await write(eUrl, { revision: 1, markers })).statusCode,
+        200,
+      );
+      assert.deepEqual((await app.inject(stemUrl)).json(), {
+        revision: 3,
+        markers,
+      });
+      const updated = [{ ...markers[0], ms: 1800 }];
+      assert.equal(
+        (await write(stemUrl, { revision: 3, markers: updated })).statusCode,
+        200,
+      );
+      assert.deepEqual((await app.inject(eUrl)).json(), {
+        revision: 3,
+        markers: updated,
+      });
+      assert.equal(
+        (
+          await write(eUrl, {
+            revision: 3,
+            independent: true,
+            markers: updated,
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (await write(stemUrl, { revision: 5, markers })).statusCode,
+        200,
+      );
+      assert.deepEqual((await app.inject(eUrl)).json(), {
+        revision: 4,
+        markers: updated,
+      });
+      assert.equal((await app.inject(eUrl + "?sets=1")).json().shared, "");
+      assert.deepEqual((await app.inject(timingUrl)).json(), {
+        revision: 1,
+        markers,
+      });
+      // Chart saves reconcile every recording, including linked keys.
+      const chartEdit = (chart: string) =>
+        write("/api/arrangements/" + aid, {
+          name: "Acoustic",
+          musicalKey: "E",
+          chart,
+          durationSeconds: 245,
+        });
+      const relink = await write(eUrl, {
+        revision: 4,
+        link: { ...link, revision: 6 },
+      });
+      assert.equal(relink.statusCode, 200, relink.body);
+      const corrected = await chartEdit("[E]Amazing Grace!");
+      assert.equal(corrected.statusCode, 200, corrected.body);
+      for (const url of [eUrl, stemUrl, timingUrl]) {
+        assert.deepEqual((await app.inject(url)).json().markers, [
+          { ...markers[0], text: "Amazing Grace!" },
+        ]);
+      }
+      assert.equal(
+        (await write(stemUrl, { revision: 7, markers })).statusCode,
+        409,
+      );
+      assert.equal(
+        (await chartEdit("New intro\nAmazing Grace!")).statusCode,
+        200,
+      );
+      for (const url of [eUrl, stemUrl, timingUrl]) {
+        assert.deepEqual((await app.inject(url)).json().markers, [
+          { ...markers[0], line: 1, text: "Amazing Grace!" },
+        ]);
+      }
+      assert.equal((await chartEdit("New intro")).statusCode, 200);
+      const review = (await app.inject(eUrl)).json();
+      assert.deepEqual(review.markers, [
+        { ...markers[0], line: -1, text: "Amazing Grace!" },
+      ]);
+      const repaired = [{ ...markers[0], text: "New intro" }];
+      assert.equal(
+        (await write(eUrl, { revision: review.revision, markers: repaired }))
+          .statusCode,
+        200,
+      );
+      assert.deepEqual((await app.inject(stemUrl)).json().markers, repaired);
       const defaultId = created.json().arrangements[0].id;
       await c.db
         .update(arrangements)

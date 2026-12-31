@@ -259,6 +259,14 @@ function Application() {
     const pop = (event: PopStateEvent) => {
       const position = routePosition(event.state);
       const previous = activeRoutePosition();
+      // Timing entries share the underlying route. Replaying that route can
+      // reload the arrangement and discard its scroll position and draft.
+      if (
+        position === previous &&
+        (event.state?.timingEditor ||
+          document.querySelector("dialog.timing-screen[open]"))
+      )
+        return;
       const guard = editor.current;
       if (restoring && position === restoring.position) {
         const { delta } = restoring;

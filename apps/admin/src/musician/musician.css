@@ -1369,9 +1369,11 @@
   --secondary-ink: var(--ink);
   display: grid;
   place-items: center;
-  min-height: 36px;
-  height: 36px;
-  padding: 6px;
+  width: var(--toolbar-icon-size);
+  align-self: center;
+  min-height: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  padding: 0;
 }
 .player .mixer-reconnect svg {
   width: 20px;
@@ -1534,7 +1536,8 @@
 }
 .charts-annotation-tools {
   display: grid;
-  grid-template-columns: 24px repeat(7, minmax(0, 1fr));
+  grid-template-columns: 24px repeat(7, minmax(0, var(--toolbar-icon-size)));
+  justify-content: space-between;
   gap: 5px;
 }
 .musician-top .charts-annotation-tools button,
@@ -1545,7 +1548,7 @@
   padding: 5px;
   min-width: 0;
   width: 100%;
-  height: 40px;
+  height: var(--toolbar-icon-size);
 }
 .musician-top .charts-annotation-tools .charts-annotation-grip {
   padding: 2px;
@@ -1602,16 +1605,19 @@
 }
 .charts-transpose-stepper {
   display: grid;
-  grid-template-columns: 36px minmax(24px, 1fr) 36px 36px;
+  grid-template-columns: var(--toolbar-icon-size) minmax(24px, 1fr) repeat(
+      2,
+      var(--toolbar-icon-size)
+    );
   align-items: center;
   gap: 8px;
 }
 .charts-transpose-stepper > button {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 40px;
-  padding: 8px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  padding: 0;
 }
 .charts-transpose-stepper > output {
   font-size: 24px;

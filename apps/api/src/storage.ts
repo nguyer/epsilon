@@ -31,7 +31,7 @@ export function validateStorageKey(key: string): string {
 }
 export class FilesystemStorage implements MediaStorage {
   constructor(private readonly directory: string) {}
-  private path(key: string) {
+  path(key: string) {
     return join(this.directory, validateStorageKey(key));
   }
   async putFile(key: string, path: string, _mime: string) {

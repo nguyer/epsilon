@@ -14,6 +14,7 @@ import {
   songs,
   services,
   slideRecords,
+  slideTimings,
   slideOperators,
 } from "@church/database";
 import { defaultStyle } from "@church/slides-model";
@@ -130,6 +131,15 @@ test(
         })
       ).json();
       keys.push(`song:${arr.id}`);
+      const sheet = {
+        arrangementId: arr.id,
+        musicalKey: "C",
+        trackId: "multitrack:C",
+        markers: [{ ms: 1000, line: 0, text: "One" }],
+      };
+      await connection.db
+        .insert(slideTimings)
+        .values({ ...sheet, revision: 1 });
       let plan = (
         await call("POST", "/api/services", {
           title: "Socket service",
@@ -179,6 +189,7 @@ test(
       );
       b.send({ type: "presence", target: "Editing song", draft: "New draft" });
       assert.equal((await presence).peers.length, 2);
+      assert.deepEqual(first.room.trackTimings, [sheet]);
       const item = first.room.items[0];
       const base = `/api/slides/services/${plan.id}`;
       const audienceLive = audience.wait(
@@ -317,6 +328,35 @@ test(
       });
       assert.equal(bad.event.type, "error");
       assert.ok(!bad.inbox.events.some((e) => e.type === "snapshot"));
+      // Charts-only users can find a host but cannot advertise or control a service.
+      await connection.db
+        .update(slideOperators)
+        .set({ userType: "User", appAccess: ["charts"] })
+        .where(inArray(slideOperators.name, [names[1]]));
+      const music = new Inbox(new WebSocket(direct));
+      sockets.push(music);
+      await once(music.socket, "open");
+      const directory = music.wait(
+        (e) => e.action === "hosts" || e.type === "error",
+      );
+      music.send({
+        type: "subscribe",
+        role: "discovery",
+        serviceId: null,
+        token: tokens[1],
+      });
+      music.send({ action: "search" });
+      assert.equal((await directory).action, "hosts");
+      const denied = music.wait((e) => e.type === "error");
+      music.send({ action: "host", value: randomUUID() });
+      await denied;
+      const controller = await attach(direct, {
+        role: "controller",
+        serviceId: plan.id,
+        token: tokens[1],
+        clientId: "music",
+      });
+      assert.equal(controller.event.type, "error");
       const revoke = once(a.socket, "close");
       await call("POST", "/api/slides/auth/logout", undefined, tokens[0]);
       assert.equal((await revoke)[0], 4401);

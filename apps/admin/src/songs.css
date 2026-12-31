@@ -6,9 +6,6 @@
 .songs-workspace > .device-banner {
   flex-shrink: 0;
 }
-.songs-content {
-  max-width: none;
-}
 .songs-content fieldset {
   border: 0;
   padding: 0;
@@ -45,13 +42,13 @@
   flex-shrink: 0;
 }
 .arrangement-tabs > .arrangement-add {
-  flex: 0 0 var(--arrangement-action-size);
-  width: var(--arrangement-action-size);
-  height: var(--arrangement-action-size);
-  min-height: var(--arrangement-action-size);
+  flex: 0 0 var(--toolbar-icon-size);
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
   display: grid;
   place-items: center;
-  padding: 8px;
+  padding: 0;
   align-self: center;
   margin-block: 4px;
 }
@@ -95,8 +92,8 @@
   gap: 8px;
 }
 
-.arrangement-heading-actions > button[type="submit"] {
-  min-height: var(--arrangement-action-size, 40px);
+.arrangement-heading-actions > button {
+  min-height: var(--toolbar-icon-size);
 }
 
 .stem-level-setting {
@@ -142,7 +139,6 @@
 .arrangements-panel,
 .keyed-resources,
 .resource-type-panel {
-  --arrangement-action-size: 40px;
   --arrangements-padding: clamp(12px, 2vw, 20px);
   min-width: 0;
   border: 1px solid var(--line);
@@ -173,11 +169,11 @@
 .platform-app[data-appearance] button.library-options-icon.secondary {
   display: grid;
   place-items: center;
-  width: var(--arrangement-action-size, 40px);
-  height: var(--arrangement-action-size, 40px);
-  min-height: var(--arrangement-action-size, 40px);
-  flex: 0 0 var(--arrangement-action-size, 40px);
-  padding: 8px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
+  flex: 0 0 var(--toolbar-icon-size);
+  padding: 0;
   background: var(--control);
   border-color: var(--line);
   color: var(--muted);
@@ -206,25 +202,36 @@
   margin-left: 8px;
 }
 .resource-edit {
+  --resource-field-height: 40px;
+  display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
+  gap: 10px;
 }
-.resource-edit label {
+.songs-content .resource-edit > label {
+  flex: 1 1 160px;
+  min-width: 0;
   margin: 0;
   gap: 4px;
+}
+.resource-edit > label > :is(input, select) {
+  height: var(--resource-field-height);
+  line-height: 20px;
+  padding-block: 9px;
 }
 .resource-actions {
   display: flex;
   gap: 6px;
   align-items: center;
-  padding-bottom: 0;
+  min-height: var(--resource-field-height);
 }
 .platform-app[data-appearance] .resource-icon-button {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  min-height: 40px;
-  padding: 8px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--ui-radius);
   background: var(--control);
@@ -267,6 +274,9 @@
 }
 
 .song-library-table-page {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
   --table-inline-padding: 12px;
 }
 .song-library-table-page:not([hidden]) {
@@ -643,7 +653,7 @@
 .pdf-song-pagination button {
   display: grid;
   place-items: center;
-  width: var(--button-min-height);
+  width: var(--toolbar-icon-size);
   padding: 0;
 }
 

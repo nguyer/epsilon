@@ -95,10 +95,8 @@
   overscroll-behavior-x: contain;
   min-height: 0;
   min-width: 0;
-  padding: 24px 32px;
   margin: 0;
   width: 100%;
-  max-width: 1100px;
 }
 .people-detail-heading {
   display: flex;
@@ -349,9 +347,6 @@
   .people-layout {
     grid-template-columns: minmax(140px, 32%) minmax(0, 1fr);
   }
-  .people-detail {
-    padding: 20px 16px;
-  }
   .people-sidebar-actions {
     padding: 12px 8px;
   }
@@ -386,9 +381,6 @@
 }
 
 /* People editors use the full detail pane, with actions aligned to their inputs. */
-.people-shell .people-detail {
-  max-width: none;
-}
 .people-page .people-inline label {
   margin: 0;
 }
@@ -602,15 +594,15 @@
   text-overflow: ellipsis;
 }
 .people-group .people-role-row-actions > :is(input, button) {
-  height: 36px;
-  min-height: 36px;
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
   margin: 0;
 }
 .people-role-row-actions > button.people-role-button {
   display: inline-grid;
   place-items: center;
-  flex: 0 0 36px;
-  width: 36px;
+  flex: 0 0 var(--toolbar-icon-size);
+  width: var(--toolbar-icon-size);
   padding: 0;
 }
 .people-role-button > .app-icon {

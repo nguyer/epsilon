@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { Room, RecordState, OutputState } from "@church/slides-model";
 import type { ServicePlan } from "@church/planning-model";
 type User = {
+  appAccess?: readonly string[];
   firstName?: string | null;
   lastName?: string | null;
   id: string;
@@ -56,7 +57,7 @@ const cueMessage = z
   })
   .strict();
 type Dependencies = {
-  authenticate: (token: string) => Promise<User>;
+  authenticate: (token: string, discovery?: boolean) => Promise<User>;
   takeLive: (
     serviceId: string,
     cue: LiveCue,
@@ -301,7 +302,10 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
           if (!client.role) {
             const data = subscribe.parse(message);
             if (data.role === "controller" || data.role === "discovery") {
-              const user = await deps.authenticate(data.token);
+              const user = await deps.authenticate(
+                data.token,
+                data.role === "discovery",
+              );
               if (
                 data.serviceId &&
                 deps.canSeeService &&
@@ -333,7 +337,10 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
               client.expiry = watchSessionExpiry(
                 user.expiresAt,
                 async () => {
-                  const current = await deps.authenticate(data.token);
+                  const current = await deps.authenticate(
+                    data.token,
+                    data.role === "discovery",
+                  );
                   client.user = current;
                   return current.expiresAt;
                 },
@@ -351,6 +358,13 @@ export function slidesRealtime(app: FastifyInstance, deps: Dependencies) {
           }
           if (client.role === "discovery") {
             const user = client.user;
+            if (
+              message?.action === "host" &&
+              user?.userType !== "Admin" &&
+              user?.appAccess &&
+              !user.appAccess.includes("slides")
+            )
+              throw new Error("Slides access required");
             discovery.handle(
               client,
               message,

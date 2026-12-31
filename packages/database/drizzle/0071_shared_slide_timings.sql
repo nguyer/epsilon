@@ -1,0 +1,1 @@
+ALTER TABLE "slide_timings" ADD COLUMN "set_id" uuid DEFAULT gen_random_uuid() NOT NULL;

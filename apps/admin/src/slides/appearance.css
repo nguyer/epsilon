@@ -237,8 +237,8 @@ html:has(.slides-console[data-appearance="light"]) {
   position: absolute;
   top: 6px;
   right: 6px;
-  width: 40px;
-  height: 40px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
   display: grid;
   place-items: center;
   color: #fff;
@@ -747,10 +747,10 @@ html:has(.slides-console[data-appearance="light"]) {
 .slides-app[data-appearance] .slide-warning > .warning-dismiss {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
-  flex: 0 0 32px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
+  flex: 0 0 var(--toolbar-icon-size);
   padding: 5px;
   background: transparent;
   border: 0;
@@ -822,11 +822,11 @@ html:has(.slides-console[data-appearance="light"]) {
 }
 
 .slides-console[data-appearance] .editor-toolbar .editor-icon-button {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
   padding: 6px;
-  flex: 0 0 36px;
+  flex: 0 0 var(--toolbar-icon-size);
   display: grid;
   place-items: center;
 }
@@ -863,8 +863,6 @@ html:has(.slides-console[data-appearance="light"]) {
 }
 .slides-app[data-appearance] .slide-output-grid .audience-popout {
   inset: 3px 3px auto auto;
-  width: 28px;
-  height: 28px;
 }
 .slide-output-grid .audience-popout svg {
   width: 16px;

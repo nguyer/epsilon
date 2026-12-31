@@ -1,8 +1,10 @@
+:root {
+  --panel-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
 .responsive-shell {
   --sidebar-width: 260px;
   --sidebar-text-inset: 20px;
   --presentation-sidebar-width: min(300px, 85vw);
-  --panel-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --sidebar-motion-duration: 240ms;
 }
 .app-sidebar {

@@ -199,10 +199,10 @@
 }
 .audience-fullscreen {
   order: 1;
-  width: 44px;
-  height: 44px;
-  flex: 0 0 44px;
-  padding: 10px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  flex: 0 0 var(--toolbar-icon-size);
+  padding: 0;
   display: grid;
   place-items: center;
   border: 1px solid #777;
@@ -363,9 +363,9 @@
   inset-block-end: 6px;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
   padding: 0;
 }
 .slide-thumbnail-menu .app-icon {
@@ -375,11 +375,11 @@
 .editor-slide-card:has(> .slide-thumbnail-menu)
   > .slide-tile
   > span:not(.slide-action-badges) {
-  padding-inline-end: 28px;
+  padding-inline-end: var(--toolbar-icon-size);
 }
 .add-slide-circle {
-  width: 56px;
-  height: 56px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
   border-radius: 50%;
   padding: 0;
   font-size: 32px;
@@ -617,9 +617,9 @@
   margin: 12px 0;
 }
 .text-style-toggles button {
-  width: 40px;
-  height: 40px;
-  padding: 8px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  padding: 0;
   display: grid;
   place-items: center;
 }
@@ -889,9 +889,9 @@
   place-items: center;
   padding: 0;
   margin: 3px;
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
 }
 .slides-remove-track .app-icon {
   width: 16px;

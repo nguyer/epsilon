@@ -1,0 +1,454 @@
+.timing-launch.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.timing-selectors {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  min-width: 0;
+  gap: 8px;
+}
+.timing-editor .timing-cue select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  line-height: 20px;
+  padding-block: 7px;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+@media (max-width: 700px) {
+  button.timing-launch.secondary {
+    width: var(--toolbar-icon-size);
+    padding: 0;
+  }
+  .timing-launch span {
+    display: none;
+  }
+}
+.timing-wave {
+  height: 86px;
+  background: var(--panel);
+
+  position: relative;
+  touch-action: pan-x pan-y;
+  cursor: crosshair;
+  display: grid;
+  place-items: center;
+  user-select: none;
+}
+.timing-wave svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  opacity: 0.5;
+}
+.timing-wave span,
+.timing-wave i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--cue);
+  cursor: ew-resize;
+}
+.timing-wave i {
+  left: 0;
+  will-change: transform;
+  transition: none;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--ink);
+}
+.timing-wave span:before {
+  content: "";
+  position: absolute;
+  inset: 0 -6px;
+  border-top: 10px solid var(--cue);
+}
+
+dialog.timing-screen {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  background: transparent;
+  animation: none;
+}
+.timing-screen::backdrop {
+  background: transparent;
+}
+.timing-wave span[aria-pressed="true"] {
+  z-index: 1;
+  box-shadow:
+    0 0 0 1px var(--cue),
+    0 0 0 3px var(--panel);
+}
+.timing-wave span[aria-pressed="true"]::before {
+  border-top-width: 15px;
+}
+.timing-editor .app-brand {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.timing-song {
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--line);
+  color: var(--muted);
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.timing-editor fieldset {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  overflow: auto;
+}
+.timing-editor fieldset > * {
+  flex: none;
+}
+.timing-editor fieldset > .timing-stage {
+  flex: 1;
+  position: relative;
+  min-height: 128px;
+  overflow: hidden;
+  --drawer: min(410px, 42vw);
+}
+.timing-stage-body {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+  transition: left 260ms var(--panel-ease-out);
+}
+.timing-stage[data-drawer="true"] .timing-stage-body {
+  left: var(--drawer);
+}
+.timing-preview {
+  width: min(calc(100cqw - 32px), calc((100cqh - 32px) * 16 / 9));
+}
+.timing-tools {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.timing-theme {
+  min-width: 0;
+  flex: 1;
+  max-width: 180px;
+}
+.timing-theme label {
+  margin: 0;
+  font-size: 0;
+  display: block;
+  min-width: 0;
+}
+.timing-caption bdi {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.timing-drawer {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 3;
+  background: var(--panel);
+  width: var(--drawer);
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition:
+    transform 260ms var(--panel-ease-out),
+    visibility 0s 260ms;
+}
+.timing-drawer[data-open="true"] {
+  visibility: visible;
+  transform: translateX(0);
+  transition-delay: 0s;
+}
+.timing-heading,
+.timing-cue,
+.timing-zoom {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.timing-heading {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.timing-heading strong {
+  margin-right: auto;
+}
+.timing-lyrics,
+.timing-list,
+.timing-options {
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.timing-list,
+.timing-options {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.timing-drawer > small {
+  padding: 8px 12px 0;
+}
+.timing-editor button.toolbar-icon-button,
+.timing-list button[aria-label] {
+  display: inline-grid;
+  place-items: center;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
+  padding: 0;
+  justify-content: center;
+}
+.timing-options label {
+  margin: 0;
+  min-width: 0;
+}
+.timing-options {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(250px, calc(100vw - 32px));
+}
+.timing-options select,
+.timing-list :is(input, select) {
+  min-width: 0;
+  width: 100%;
+}
+.timing-list > div {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.timing-lyric {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+}
+.timing-lyric[data-next="true"] {
+  background: var(--cue-fill);
+}
+.platform-app[data-appearance] .timing-editor .timing-lyric button.secondary {
+  border-radius: 0;
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 10px;
+}
+.platform-app[data-appearance]
+  .timing-editor
+  .timing-lyric
+  button.secondary:not(:disabled):is(:hover, [data-pointer-hover]) {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.platform-app[data-appearance]
+  .timing-editor
+  .timing-lyric
+  div
+  button.secondary {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.platform-app[data-appearance]
+  .timing-editor
+  .timing-lyric
+  button.secondary[aria-pressed="true"] {
+  color: var(--cue);
+  font-weight: 600;
+}
+.timing-editor .timing-cue {
+  display: grid;
+  grid-template-columns: min(32%, 400px) minmax(0, 1fr) min(32%, 400px);
+  grid-template-areas: "tools preview actions";
+  padding: 5px 14px;
+  background: var(--panel);
+  border-block: 1px solid var(--line);
+}
+.timing-cue button,
+.timing-editor .account-toolbar > button,
+.timing-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.timing-tools {
+  grid-area: tools;
+}
+.timing-next {
+  grid-area: preview;
+}
+.timing-actions {
+  grid-area: actions;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.timing-actions .timing-selectors {
+  flex: 1;
+  max-width: 314px;
+}
+.timing-cue button:first-child {
+  justify-self: start;
+}
+.timing-cue button:last-child {
+  justify-self: end;
+}
+.timing-next {
+  display: grid;
+  gap: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+  max-height: 5em;
+  overflow: auto;
+}
+.timing-editor [role="alert"] {
+  margin: 0;
+  padding: 5px 12px;
+  text-align: center;
+}
+.timing-timeline {
+  position: relative;
+}
+.timing-caption {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  padding-right: 130px;
+}
+.timing-caption span {
+  background: var(--cue-fill);
+  border-radius: var(--ui-radius);
+  padding: 4px 10px;
+  overflow: auto;
+  max-height: 100%;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.timing-zoom {
+  position: absolute;
+  right: 10px;
+  top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.timing-viewport {
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  border-top: 1px solid var(--line);
+}
+.timing-wave {
+  height: clamp(50px, 11dvh, 115px);
+}
+.timing-wave span {
+  touch-action: none;
+}
+.timing-wave svg {
+  pointer-events: none;
+}
+.timing-wave small {
+  position: sticky;
+  left: 10px;
+  justify-self: start;
+  background: var(--panel);
+}
+.timing-player {
+  position: relative;
+  --audio-dock-gutter: 0px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.timing-player .musician-player {
+  --fader-height: clamp(64px, calc(52dvh - 170px), 240px);
+  height: 60px;
+  max-height: none;
+  margin: 0;
+  padding: 0 12px;
+  position: relative;
+  overflow: visible;
+  border: none;
+  border-radius: 0;
+}
+.timing-player .player-mixer-panel {
+  max-height: 58dvh;
+  overflow: auto;
+}
+@media (max-width: 1080px) {
+  .timing-editor .timing-cue {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    grid-template-areas: "preview preview" "tools actions";
+  }
+}
+@media (max-width: 700px) {
+  .timing-editor fieldset > .timing-stage {
+    --drawer: min(100%, 390px);
+  }
+  .timing-stage[data-drawer="true"] .timing-stage-body {
+    left: 0;
+  }
+  .timing-song,
+  .timing-editor .app-brand h1 .app-icon {
+    display: none;
+  }
+  .timing-editor .timing-cue {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "preview preview" "tools mark" "selectors selectors";
+    padding: 6px;
+  }
+  .timing-actions {
+    display: contents;
+  }
+  .timing-actions .timing-selectors {
+    grid-area: selectors;
+    max-width: none;
+  }
+  .timing-actions > button {
+    grid-area: mark;
+  }
+  .timing-cue button:not(.timing-share) .app-icon {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .timing-stage-body,
+  .timing-drawer {
+    transition: none;
+  }
+}

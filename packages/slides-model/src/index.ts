@@ -1,3 +1,7 @@
+export {
+  reconcileTimings,
+  withReconciledTimings,
+} from "./reconcile-timings.js";
 import {
   maxConfidencePreviewLines,
   type OutputThemeOverrides,
@@ -896,6 +900,7 @@ type OutputWatermark = {
   watermarkTransition?: BackgroundTransition;
 };
 export type OutputState = OutputWatermark & {
+  fromCharts?: boolean;
   // Keep the cue identity stable when the receiving device adjusts its clock.
   timing?: {
     id: number;
@@ -966,7 +971,15 @@ export function blackoutOutput(
     },
   };
 }
+export type TrackTimings = {
+  arrangementId: string;
+  musicalKey: string;
+  trackId: string;
+  markers: { ms: number; line: number; text: string }[];
+};
+
 export type Room = {
+  trackTimings?: TrackTimings[];
   outputs?: SlideOutput[];
   outputThemes?: Record<string, ThemeAppearance>;
   service: {

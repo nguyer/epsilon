@@ -38,6 +38,7 @@ import {
   arrangements,
   arrangementArtwork,
   slideRecords,
+  slideTimings,
   slideOperators,
   resources,
   mediaAssets,
@@ -349,9 +350,13 @@ export async function slides(
   mediaDir: string,
   auth: ReturnType<typeof peopleAuth>,
 ) {
-  const authenticate = async (token: string | undefined) => {
+  const authenticate = async (token: string | undefined, discovery = false) => {
     const u = await auth.authenticate(token);
-    if (u.userType !== "Admin" && !u.appAccess.includes("slides"))
+    if (
+      u.userType !== "Admin" &&
+      !u.appAccess.includes("slides") &&
+      !(discovery && u.appAccess.includes("charts"))
+    )
       throw new ErrorResponse(403, "You do not have access to Slides.");
     return u;
   };
@@ -392,6 +397,35 @@ export async function slides(
       serviceId,
       undefined,
       true,
+    );
+    // One lookup for the whole service. The host keeps this with its offline
+    // room so a cue never needs a request while the music is playing.
+    const arrangementIds = [
+      ...new Set(
+        items.flatMap((item) =>
+          item.arrangementId ? [item.arrangementId] : [],
+        ),
+      ),
+    ];
+    const timings = arrangementIds.length
+      ? await db
+          .select({
+            arrangementId: slideTimings.arrangementId,
+            musicalKey: slideTimings.musicalKey,
+            trackId: slideTimings.trackId,
+            markers: slideTimings.markers,
+          })
+          .from(slideTimings)
+          .where(inArray(slideTimings.arrangementId, arrangementIds))
+      : [];
+    const trackTimings = timings.filter(
+      (sheet) =>
+        sheet.markers.length &&
+        items.some(
+          (item) =>
+            item.arrangementId === sheet.arrangementId &&
+            (!item.scheduledKey || item.scheduledKey === sheet.musicalKey),
+        ),
     );
     const old = live.data as OutputState | null;
     if (old?.confidence && !old.automation?.loop)
@@ -457,6 +491,7 @@ export async function slides(
       },
       items,
       live,
+      ...(trackTimings.length ? { trackTimings } : {}),
       peers: hub.peers(serviceId),
     };
   }

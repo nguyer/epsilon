@@ -1,3 +1,4 @@
+import { MusicConnection } from "./MusicConnection";
 import { draftsForPlanner, isNewPlan } from "../offline/plans";
 import { savedServiceKey } from "../offline/store";
 import { practiceSongs, songEvents } from "../offline/songs";
@@ -1264,6 +1265,9 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   ? {
                       serviceId: plan.id,
                       itemId: item.id,
+                      arrangementId: audioArrangement.id,
+                      trackId: track.id,
+                      musicalKey: track.musicalKey,
                       title:
                         item.title || item.songTitle || audioArrangement.name,
                     }
@@ -1337,6 +1341,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         <AccountToolbar
           beforeApps={
             <>
+              <MusicConnection playback={playback} />
               <DownloadMenu
                 app="charts"
                 disconnected={cacheOnly}

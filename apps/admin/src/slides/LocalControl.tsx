@@ -1,3 +1,7 @@
+import { useFollowCharts } from "./useFollowCharts";
+import { SearchRadar, DeviceRow, DevicesIcon } from "./DeviceLabels";
+import type { TrackTime } from "./track-time";
+import { TrackStatus } from "./TrackStatus";
 import { readResource } from "./session-resource";
 import type { PeerSources } from "./peer-sources";
 import { useSharedTransport } from "./shared-transport";
@@ -59,6 +63,8 @@ export type Remote = Presentation & {
 export type Command =
   "next" | "previous" | "blank" | "restore" | "exit-loop" | Selection;
 export type State = {
+  musicRequest?: boolean;
+  musician?: { id: string; device: Remembered; time?: TrackTime };
   mode:
     | "idle"
     | "search"
@@ -126,82 +132,10 @@ export type SlidesBridge = {
         | { assignOutput: string | null },
     ) => void,
     devices?: DeviceTrust,
+    role?: "music",
   ) => () => void;
 };
 const idle: State = { mode: "idle", hosts: [] };
-function SearchRadar() {
-  return (
-    <svg
-      className="local-radar"
-      aria-hidden="true"
-      viewBox="0 0 28 28"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      fill="none"
-      strokeLinecap="round"
-    >
-      <circle cx="14" cy="14" r="12" opacity=".7" />
-      <circle cx="14" cy="14" r="7" opacity=".38" />
-      <g>
-        <path
-          d="M14 14 3.61 8A12 12 0 0 1 14 2Z"
-          fill="currentColor"
-          stroke="none"
-          opacity=".13"
-        />
-        <path
-          d="M14 14 8 3.61A12 12 0 0 1 14 2Z"
-          fill="currentColor"
-          stroke="none"
-          opacity=".19"
-        />
-        <path d="M14 14V2" strokeWidth="1.7" />
-      </g>
-      <circle cx="14" cy="14" r="1.15" fill="currentColor" />
-      <circle className="local-echo" cx="14" cy="5.5" r="1.6" />
-      <circle className="local-echo" cx="10" cy="20.8" r="1.6" />
-    </svg>
-  );
-}
-function DeviceRow({
-  name,
-  kind,
-  displayName,
-  self,
-  backup,
-  service,
-}: DeviceLabel & { self?: boolean; backup?: boolean; service?: string }) {
-  const icon =
-    kind ??
-    (/ipad|tablet/i.test(name)
-      ? "tablet"
-      : /iphone|phone|android/i.test(name)
-        ? "phone"
-        : "desktop");
-  return (
-    <span className="local-host">
-      <AppIcon
-        name={
-          icon === "phone" ? "phone" : icon === "tablet" ? "tablet" : "display"
-        }
-      />
-      <span className="local-session">
-        <strong>
-          <bdi>{service || name}</bdi>
-          {self && <span className="local-self">{tr("This device")}</span>}
-          {backup && <span className="local-self">{tr("Backup host")}</span>}
-        </strong>
-        {(service || displayName) && (
-          <small dir="auto">
-            {service && <bdi>{name}</bdi>}
-            {service && displayName && " · "}
-            {displayName && <bdi>{displayName}</bdi>}
-          </small>
-        )}
-      </span>
-    </span>
-  );
-}
 function DeviceStatus({ status }: { status: Readiness }) {
   const downloading = typeof status === "number" && status < 100;
   const label =
@@ -405,7 +339,7 @@ export function LocalControl({
   retry?: () => void;
   canJoin: boolean;
   showOutput: (id?: string) => void;
-  control: (command: Command) => void;
+  control: (command: Command, fromCharts?: boolean) => void;
 }) {
   const status =
     typeof visualProgress === "number" && typeof audioProgress === "number"
@@ -543,6 +477,7 @@ export function LocalControl({
     setState(idle);
   }
   useEffect(() => {
+    let lastControllers: State["controllers"];
     const off = bridge.subscribe((event) => {
       if ("command" in event) latest.current(event.command);
       else if ("setAudio" in event)
@@ -550,8 +485,12 @@ export function LocalControl({
       else if ("assignOutput" in event) setAssignment(event.assignOutput);
       else {
         setState(event);
-        if (event.mode === "remote" || event.controllers)
+        if (
+          event.mode === "remote" ||
+          (event.controllers && event.controllers !== lastControllers)
+        )
           setSaved(trust.devices);
+        lastControllers = event.controllers;
         if (event.promoted)
           onRemote((prev) =>
             prev && !prev.presenter
@@ -635,6 +574,12 @@ export function LocalControl({
       );
   }, [state.recovering, remote, onRemote]);
   const { itemId, preview, paused, live } = frame;
+  const follow = useFollowCharts(
+    room,
+    hosting ? state.musician : undefined,
+    frame,
+    latest,
+  );
   const deck = useMemo(
     () => (hosting && room ? sharedDeck(room) : null),
     [hosting, room?.service, room?.items, room?.outputs, room?.outputThemes],
@@ -839,9 +784,11 @@ export function LocalControl({
     frame,
     outputId,
   );
+  // A timing sample changes only the musician's clock. Avoid serializing
+  // the restart snapshot and reading saved devices on each clock tick.
   useLayoutEffect(() => {
     journal.current();
-  }, [state]);
+  }, [state.controllers ?? state]);
   const successor = state.promoted ? state.peer : state.standby;
   const source = remote?.share;
   useEffect(() => {
@@ -916,7 +863,9 @@ export function LocalControl({
     ? room?.service.title
     : remote?.room.service.title || state.title;
   const connected = hosting
-    ? (state.controllers ?? []).map((c) => c.device)
+    ? (state.controllers ?? [])
+        .map((c) => c.device)
+        .concat(state.musician ? [state.musician.device] : [])
     : state.device
       ? [state.device]
       : [];
@@ -1038,7 +987,7 @@ export function LocalControl({
   const count =
     1 +
     (hosting
-      ? (state.controllers?.length ?? 0)
+      ? (state.controllers?.length ?? 0) + Number(!!state.musician)
       : (state.roster?.controllers.length ?? 1));
   const step = browsing ? 0 : mode === "request" ? 3 : inSession ? 2 : 1;
   const designated = state.controllers?.find((c) => c.id === state.backup);
@@ -1068,24 +1017,7 @@ export function LocalControl({
     (collisions.length ? " has-collisions" : "") +
     (state.recovering ? " local-recovering" : "");
   const active = inSession && mode !== "starting";
-  const icon = state.recovering ? (
-    <SearchRadar />
-  ) : (
-    <svg
-      width="22"
-      height="22"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      fill="none"
-      aria-hidden="true"
-    >
-      <path d="M15 16H3.5A1.5 1.5 0 0 1 2 14.5v-9A1.5 1.5 0 0 1 3.5 4h13A1.5 1.5 0 0 1 18 5.5V9" />
-      <path d="M9 16v4M5 20h8" />
-      <rect x="15" y="9" width="7" height="12" rx="1.5" />
-      <path d="M17.5 18.5h2" />
-    </svg>
-  );
+  const icon = state.recovering ? <SearchRadar /> : <DevicesIcon />;
   const content = (
     <div className="local-control-body">
       <DeviceMotion step={step} active={open}>
@@ -1166,7 +1098,13 @@ export function LocalControl({
           {mode === "connecting" && !reconnecting && (
             <p>{tr("Connecting to the presenter\u2026")}</p>
           )}
-          {mode === "request" && <strong>{tr("Connection request")}</strong>}
+          {mode === "request" && (
+            <strong>
+              {state.musicRequest
+                ? tr("Music connection request")
+                : tr("Connection request")}
+            </strong>
+          )}
           {(mode === "request" || mode === "waiting") && state.device && (
             <Participant device={state.device} />
           )}
@@ -1182,19 +1120,29 @@ export function LocalControl({
               </p>
               {mode === "request" && (
                 <>
-                  <small>
-                    {tr(
-                      "Approval shares this presentation and its media with the controller.",
-                    )}
-                  </small>
-                  <label className="app-setting-check">
-                    <input
-                      type="checkbox"
-                      checked={remember}
-                      onChange={(e) => setRemember(e.currentTarget.checked)}
-                    />
-                    {tr("Remember this device")}
-                  </label>
+                  {state.musicRequest ? (
+                    <small>
+                      {tr(
+                        "Allow this device to advance lyrics automatically from Charts?",
+                      )}
+                    </small>
+                  ) : (
+                    <>
+                      <small>
+                        {tr(
+                          "Approval shares this presentation and its media with the controller.",
+                        )}
+                      </small>
+                      <label className="app-setting-check">
+                        <input
+                          type="checkbox"
+                          checked={remember}
+                          onChange={(e) => setRemember(e.currentTarget.checked)}
+                        />
+                        {tr("Remember this device")}
+                      </label>
+                    </>
+                  )}
                   <div className="local-control-buttons">
                     <button
                       className="secondary"
@@ -1205,7 +1153,11 @@ export function LocalControl({
                     </button>
                     <button
                       onClick={() => {
-                        send("approve", state.request, remember);
+                        send(
+                          "approve",
+                          state.request,
+                          !state.musicRequest && remember,
+                        );
                       }}
                     >
                       <AppIcon name="check" />
@@ -1331,6 +1283,44 @@ export function LocalControl({
                   )}
                 </div>
               </section>
+              {hosting && state.musician && (
+                <section className="local-section">
+                  <strong>{tr("Music")}</strong>
+                  <div className="local-participant">
+                    <div className="local-device">
+                      <DeviceRow {...state.musician.device} />
+                      <button
+                        className="secondary toolbar-icon-button"
+                        title={tr("Disconnect")}
+                        aria-label={tr("Disconnect")}
+                        onClick={() => send("reject", state.musician?.id)}
+                      >
+                        <AppIcon name="close" />
+                      </button>
+                    </div>
+                    <TrackStatus time={state.musician.time} />
+                    <label className="app-setting-check">
+                      <input
+                        type="checkbox"
+                        checked={follow.enabled}
+                        onChange={follow.toggle}
+                      />
+                      {tr("Follow Charts")}
+                    </label>
+                    {follow.reason && (
+                      <small role="status">
+                        {follow.reason === "mismatch"
+                          ? tr(
+                              "Play the matching song from this service in Charts.",
+                            )
+                          : follow.reason === "missing"
+                            ? tr("No slide timings saved for this track.")
+                            : tr("Lyrics changed. Review the slide timings.")}
+                      </small>
+                    )}
+                  </div>
+                </section>
+              )}
               {[undefined, ...outputs].map((config) => {
                 const rows = participants.filter((p) =>
                   config

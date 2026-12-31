@@ -1,3 +1,4 @@
+import { readTrackTime } from "./track-time";
 import { internetPath } from "./ice-route";
 import { videoControl, validMove, type VideoMove } from "./video-control";
 import { videoStarts } from "./video-start";
@@ -162,6 +163,8 @@ type Client = {
   code?: string;
   device?: Remembered;
   binding?: string;
+  musician?: boolean;
+  musicReady?: boolean;
   approved?: boolean;
   remember?: boolean;
   verifying?: boolean;
@@ -183,6 +186,7 @@ export function localSlides(link: Link): SlidesBridge {
   let notify: Parameters<SlidesBridge["subscribe"]>[0] | undefined;
   let trust: DeviceTrust | undefined;
   let state: State = { mode: "idle", hosts: [] };
+  let musicGuest = false;
   let hosting = false,
     automatic = false;
   let joining: ReturnType<typeof setTimeout> | undefined;
@@ -522,6 +526,7 @@ export function localSlides(link: Link): SlidesBridge {
   }
   function refresh(session = state.peer, report = false) {
     const clients = [...peers.values()];
+    const musician = clients.find((c) => c.musicReady);
     const pending = clients.find((c) => c.device && !c.approved);
     const controllers = clients
       .filter((c) => c.share.active)
@@ -556,15 +561,32 @@ export function localSlides(link: Link): SlidesBridge {
           state.controllers?.[i]?.outputId !== c.outputId,
       );
     const reconnecting = [...waiting.values()].map((w) => w.device);
-    update(pending ? "request" : controllers.length ? "paired" : "hosting", {
-      controllers,
-      reconnecting,
-      peer: session,
-      request: pending?.id,
-      rememberRequest: clients.find((c) => c.share.active && c.askRemember)?.id,
-      code: pending?.code,
-      device: pending?.device,
-    });
+    update(
+      pending
+        ? "request"
+        : controllers.length || musician
+          ? "paired"
+          : "hosting",
+      {
+        musicRequest: pending?.musician,
+        musician: musician && {
+          id: musician.id,
+          device: musician.device!,
+          time:
+            state.musician?.id === musician.id
+              ? state.musician.time
+              : undefined,
+        },
+        controllers,
+        reconnecting,
+        peer: session,
+        request: pending?.id,
+        rememberRequest: clients.find((c) => c.share.active && c.askRemember)
+          ?.id,
+        code: pending?.code,
+        device: pending?.device,
+      },
+    );
     if (changed && (backup || (removed && !successor))) distribute();
     if (changed || backupChanged || report) {
       // Session-only row keys keep identical device names distinct during joins and exits.
@@ -740,9 +762,10 @@ export function localSlides(link: Link): SlidesBridge {
     c.remember = remember;
     clearTimeout(c.timer);
     c.timer = setTimeout(() => drop(c), 15000);
-    c.grant ??= grants.issue(c.device.key);
+    if (!c.musician) c.grant ??= grants.issue(c.device.key);
     write(c, {
       approved: true,
+      musician: c.musician,
       remember,
       grant: c.grant,
       verified: c.share.verified,
@@ -827,6 +850,16 @@ export function localSlides(link: Link): SlidesBridge {
       c.share.collaboration.supportsEditing = msg.editor === true;
       c.share.collaboration.supportsPresence = msg.presence === true;
       if (!current(c)) return drop(c);
+      c.musician = hosting ? msg.musician === true : musicGuest;
+      if (
+        c.musician &&
+        (hosting
+          ? [...peers.values()].some((other) => other !== c && other.musician)
+          : !msg.musicSupported)
+      ) {
+        write(c, { ended: true });
+        return drop(c, true);
+      }
       const host = hosting ? undefined : state.peer;
       const known = trust.devices.some(
         (d) => d.key === msg.key && d.host === host,
@@ -841,6 +874,11 @@ export function localSlides(link: Link): SlidesBridge {
         host,
       };
       if (hosting) {
+        if (c.musician) {
+          write(c, { pairingRequired: true });
+          refresh();
+          return;
+        }
         c.videoReady = msg.videoReady === true;
         c.supportsRecovery = msg.recovery === true;
         c.handoff = msg.handoff === true;
@@ -877,6 +915,7 @@ export function localSlides(link: Link): SlidesBridge {
         const proof = await trust.prove(c.binding, false, known);
         write(c, {
           ...proof,
+          musician: musicGuest,
           recovery: true,
           handoff: true,
 
@@ -897,6 +936,45 @@ export function localSlides(link: Link): SlidesBridge {
       validMove(msg?.videoRequest)
     ) {
       videoControl.issue(msg.videoRequest);
+      return;
+    }
+    // Music peers use only the ordered control channel. Never activate the
+    // deck, editing, resource transfer, output or handoff channels.
+    if (c.musician) {
+      if (hosting) {
+        if (!c.approved) return;
+        if (msg === "ready" && !c.musicReady) {
+          clearTimeout(c.timer);
+          c.musicReady = true;
+          refresh();
+        } else if (c.musicReady && Number.isSafeInteger(msg?.clockProbe))
+          write(c, { clockReply: msg.clockProbe, time: Date.now() });
+        else if (c.musicReady && state.musician?.id === c.id) {
+          const time = readTrackTime(msg?.trackTime);
+          if (time) {
+            state = { ...state, musician: { ...state.musician, time } };
+            notify?.(state);
+          }
+        }
+      } else if (msg?.pairingRequired && state.mode === "connecting")
+        update("waiting", { code: c.code, device: c.device });
+      else if (
+        msg?.approved &&
+        msg.musician === true &&
+        !c.musicReady &&
+        Number.isSafeInteger(msg.hostTime)
+      ) {
+        clearTimeout(c.timer);
+        c.musicReady = true;
+        c.share.seedClock(msg.hostTime);
+        c.clock = probeClock(
+          (id) => write(c, { clockProbe: id }),
+          (sent, host, received) => c.share.align(sent, host, received),
+        );
+        write(c, "ready");
+        if (current(c)) update("remote", { device: c.device });
+      } else if (c.musicReady && Number.isSafeInteger(msg?.clockReply))
+        c.clock?.answer(msg.clockReply, msg.time);
       return;
     }
     if (c.share.active && !hosting && validMove(msg?.videoMove)) {
@@ -1258,6 +1336,7 @@ export function localSlides(link: Link): SlidesBridge {
           write(c, {
             ...(await trust.prove(c.binding, true, false)),
             explicitPairing: true,
+            musicSupported: true,
           });
       } catch {
         lost();
@@ -1328,8 +1407,8 @@ export function localSlides(link: Link): SlidesBridge {
     // A signaling outage must not tear down already negotiated channels.
     if (
       (action === "failed" || action === "denied") &&
-      hosting &&
-      [...peers.values()].some((c) => c.share.active)
+      (hosting || musicGuest) &&
+      [...peers.values()].some((c) => c.share.active || c.musicReady)
     )
       return;
     if (joinRetry?.searching && state.mode === "connecting") {
@@ -1524,7 +1603,12 @@ export function localSlides(link: Link): SlidesBridge {
         }
       }
     },
-    subscribe(listener, devices) {
+    subscribe(listener, devices, role) {
+      if (role === "music" && notify) {
+        listener({ mode: "failed", hosts: [], joinReport: "busy" });
+        return () => {};
+      }
+      musicGuest = role === "music";
       if (typeof window !== "undefined") {
         window.addEventListener("online", wake);
         document.addEventListener("visibilitychange", wake);
@@ -1542,6 +1626,7 @@ export function localSlides(link: Link): SlidesBridge {
         });
       });
       return () => {
+        if (notify !== listener) return;
         if (typeof window !== "undefined") {
           window.removeEventListener("online", wake);
           document.removeEventListener("visibilitychange", wake);
@@ -1555,6 +1640,18 @@ export function localSlides(link: Link): SlidesBridge {
     async send({ action, value, remember, output, enabled }) {
       const c = typeof value === "string" ? peers.get(value) : undefined;
       switch (action) {
+        case "trackTime": {
+          const peer = [...peers.values()][0],
+            time = readTrackTime(value);
+          if (musicGuest && peer?.musicReady && time)
+            write(peer, {
+              trackTime: {
+                ...time,
+                at: Math.round(time.at - peer.share.clockOffset),
+              },
+            });
+          return;
+        }
         case "stop":
           return stop();
         case "dismiss":
@@ -1563,6 +1660,7 @@ export function localSlides(link: Link): SlidesBridge {
         case "host":
         case "search":
         case "auto":
+          if (musicGuest && action !== "search") return;
           if (action === "host" && state.mode === "search") stop();
           if (state.mode !== "idle") return;
           originalHost = hosting = action === "host";

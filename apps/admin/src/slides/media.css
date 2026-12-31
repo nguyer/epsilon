@@ -261,9 +261,9 @@
   inset-inline-end: 0;
   top: 0;
   padding: 0;
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
   z-index: 1;
 }
 

@@ -47,6 +47,12 @@ dialog.remote-output {
   background: #111e;
   border-radius: var(--ui-radius);
 }
+.remote-output-actions button[title] {
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  min-height: var(--toolbar-icon-size);
+  padding: 0;
+}
 .remote-output-actions svg {
   width: 22px;
   height: 22px;

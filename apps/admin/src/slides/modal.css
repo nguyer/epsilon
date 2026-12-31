@@ -39,9 +39,9 @@
   font-size: 20px;
 }
 .modal-heading > button {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+  flex: 0 0 var(--toolbar-icon-size);
   display: grid;
   place-items: center;
   padding: 0;
