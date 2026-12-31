@@ -63,6 +63,7 @@ function usePlaybackSong(songId?: string | null) {
 }
 
 export function SlideAudioDock({
+  shared,
   videoId,
   soundtrack,
   owner,
@@ -72,6 +73,7 @@ export function SlideAudioDock({
   live,
   musicControl,
 }: {
+  shared: boolean;
   videoId?: number;
   soundtrack?: boolean;
   owner: boolean;
@@ -296,7 +298,7 @@ export function SlideAudioDock({
       style={videoId !== undefined ? { display: "none" } : undefined}
       ref={dock}
     >
-      {owner && (desk || (activeHasAudio && !readyContext)) && (
+      {owner && (shared || (activeHasAudio && !readyContext)) && (
         <span className="audio-connection-notice" role="status">
           {readyContext
             ? tr("Audio on this device")

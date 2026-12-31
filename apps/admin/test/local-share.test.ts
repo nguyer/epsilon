@@ -175,6 +175,8 @@ test(
 test("remote selections accept only typed item and slide identifiers", () => {
   assert.ok(isSelection({ itemId: "one", slideId: "first", take: true }));
   assert.ok(isSelection({ itemId: "one" }));
+  assert.ok(isSelection({ itemId: "one", followTrack: true }));
+  assert.ok(!isSelection({ itemId: "one", followTrack: "true" }));
   assert.ok(!isSelection({ itemId: "one", take: "false" }));
   assert.ok(!isSelection({ slideId: "first" }));
 });

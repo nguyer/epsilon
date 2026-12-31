@@ -19,16 +19,24 @@ export type Frame = {
   preview: number;
   paused: boolean;
   canPlan?: boolean;
+  chartsControl?: boolean;
+  timedSongs?: { itemId: string; enabled: boolean }[];
   handoffId?: string;
   manifestId?: string;
 };
 export type Presentation = { room: Room; frame: Frame };
-export type Selection = { itemId: string; slideId?: string; take?: boolean };
+export type Selection = {
+  itemId: string;
+  followTrack?: boolean;
+  slideId?: string;
+  take?: boolean;
+};
 export function isSelection(value: unknown): value is Selection {
   if (!value || typeof value !== "object") return false;
   const v = value as Selection;
   return (
     typeof v.itemId === "string" &&
+    (v.followTrack === undefined || typeof v.followTrack === "boolean") &&
     (v.slideId === undefined || typeof v.slideId === "string") &&
     (v.take === undefined || typeof v.take === "boolean")
   );

@@ -50,9 +50,34 @@ export function lyricCues(
   return cues;
 }
 
-// The sender reports every 250 ms. Only predict within a short window of
-// a fresh report so stalled or disconnected players can't run the show.
+export function activeCue(cues: Cue[], position: number) {
+  const next = cues.findIndex((c) => c.ms > position);
+  return {
+    cue: next === -1 ? cues.at(-1) : cues[next - 1],
+    future: cues[next],
+  };
+}
+
+// Do not predict beyond a fresh report from the playing device.
 const horizon = 1000;
+export function slidePlaybackCue(
+  cues: Cue[],
+  time: import("./shared-transport").Timeline,
+  now: number,
+) {
+  const age = now - time.at;
+  if (!time.playing || time.fading || age > horizon || age < -250) return;
+  const position = time.position * 1000 + age;
+  if (time.scheduledFrom !== undefined && position < time.scheduledFrom * 1000)
+    return;
+  const { cue, future } = activeCue(cues, position);
+  const delay =
+    future && future.ms - position <= 250 && age < 750
+      ? future.ms - position
+      : undefined;
+  return { cue, delay };
+}
+
 export function trackCueAt(cues: Cue[], time: TrackTime, now: number) {
   const playing = time.status === "playing";
   if (!playing && time.status !== "paused") return;
@@ -60,9 +85,7 @@ export function trackCueAt(cues: Cue[], time: TrackTime, now: number) {
   if (playing && Math.abs(age) > horizon) return;
   const position = time.position + (playing ? age : 0);
   if (position >= time.duration) return;
-  const next = cues.findIndex((c) => c.ms > position);
-  const cue = next === -1 ? cues.at(-1) : cues[next - 1];
-  const future = cues[next];
+  const { cue, future } = activeCue(cues, position);
   const delay =
     playing &&
     future &&
@@ -71,4 +94,27 @@ export function trackCueAt(cues: Cue[], time: TrackTime, now: number) {
       ? future.ms - position
       : undefined;
   return { cue, delay };
+}
+
+// Only offer timings that still resolve against the current lyric slide breaks.
+export function timedSongs(room: Room | null) {
+  const songs = new Map<string, { song: string; tracks: Map<string, Cue[]> }>();
+  if (!room || room.service.isTemplate || !room.trackTimings?.length)
+    return songs;
+  for (const item of room.items) {
+    if (item.kind !== "song" || !item.arrangementId) continue;
+    const tracks = new Map<string, Cue[]>();
+    for (const sheet of room.trackTimings) {
+      if (
+        sheet.arrangementId !== item.arrangementId ||
+        (item.scheduledKey && sheet.musicalKey !== item.scheduledKey)
+      )
+        continue;
+      const cues = lyricCues(item.lines, item.slides, sheet.markers);
+      if (Array.isArray(cues) && cues.length) tracks.set(sheet.trackId, cues);
+    }
+    if (tracks.size)
+      songs.set(item.id, { song: item.songId ?? item.arrangementId, tracks });
+  }
+  return songs;
 }

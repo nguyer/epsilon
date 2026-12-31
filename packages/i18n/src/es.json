@@ -21,6 +21,7 @@
   "Link timings": "Vincular tiempos",
   "Linking replaces this track’s markers with the selected set.": "Al vincular, los marcadores de esta pista se reemplazarán por los del conjunto seleccionado.",
   "This track will follow changes to the selected timings.": "Esta pista seguirá los cambios en los tiempos seleccionados.",
+  "Auto advance slides with track": "Avanzar diapositivas automáticamente con la pista",
   "Follow Charts": "Seguir Cifrados",
   "Play the matching song from this service in Charts.": "Reproduce la canción correspondiente de este servicio en Cifrados.",
   "No slide timings saved for this track.": "No hay tiempos de diapositivas guardados para esta pista.",

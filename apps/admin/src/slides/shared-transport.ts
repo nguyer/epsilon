@@ -7,7 +7,7 @@ import type { State } from "./LocalControl";
 
 const id = z.string().max(512);
 const seconds = z.number().min(-2).max(604800);
-const timeline = z.object({
+export const timeline = z.object({
   at: z.number().finite(),
   token: id,
   item: id,
@@ -20,9 +20,9 @@ const timeline = z.object({
   playing: z.boolean(),
   fading: z.boolean(),
 });
-type Timeline = z.infer<typeof timeline>;
+export type Timeline = z.infer<typeof timeline>;
 const command = z.object({ token: id, action });
-function sample(desk: AudioDesk, at: number): Timeline | undefined {
+export function sample(desk: AudioDesk, at: number): Timeline | undefined {
   const p = desk.parts,
     program = p.program?.();
   if (!program) return;

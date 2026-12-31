@@ -7,7 +7,12 @@ import {
   type Room,
   type DeckItem,
 } from "@church/slides-model";
-import { trackCues, trackCueAt } from "../src/slides/track-cues";
+import {
+  timedSongs,
+  slidePlaybackCue,
+  trackCues,
+  trackCueAt,
+} from "../src/slides/track-cues";
 import type { TrackTime } from "../src/slides/track-time";
 
 const time: TrackTime = {
@@ -110,4 +115,55 @@ test("pausing holds position and stale, ended, stopped or buffering sources cann
       ?.ms,
     2000,
   );
+});
+
+test("Slides only offers follow for valid matching song timings", () => {
+  const room = makeRoom();
+  room.items[0].scheduledKey = "D";
+  room.items[1].songId = "song";
+  const songs = timedSongs(room);
+  assert.equal(songs.size, 1);
+  assert.equal(songs.get("song2")?.song, "song");
+  assert.equal(songs.get("song2")?.tracks.has("other"), false);
+  assert.deepEqual(
+    songs.get("song2")?.tracks.get(time.trackId),
+    trackCues(room, time),
+  );
+  room.items[1].lines[0].text = "changed";
+  assert.equal(timedSongs(room).size, 0);
+  assert.equal(timedSongs(null).size, 0);
+});
+test("Slides uses the playing clock, follows seeks and holds during pauses and scheduled starts", () => {
+  const cues = timedSongs(makeRoom()).get("song2")!.tracks.get(time.trackId)!;
+  const playing = {
+    at: 10000,
+    token: "a",
+    item: "song2",
+    index: 0,
+    playing: true,
+    position: 1.9,
+    fading: false,
+  };
+  assert.equal(slidePlaybackCue(cues, playing, 10000)?.delay, 100);
+  assert.equal(
+    slidePlaybackCue(cues, playing, 10100)?.cue?.slideId,
+    "lyrics:2",
+  );
+  assert.equal(
+    slidePlaybackCue(cues, { ...playing, position: 0.5 }, 10000)?.cue?.slideId,
+    "lyrics:0",
+  );
+  assert.equal(
+    slidePlaybackCue(cues, { ...playing, scheduledFrom: 2 }, 10000),
+    undefined,
+  );
+  assert.equal(
+    slidePlaybackCue(cues, { ...playing, playing: false }, 10000),
+    undefined,
+  );
+  assert.equal(
+    slidePlaybackCue(cues, { ...playing, fading: true }, 10000),
+    undefined,
+  );
+  assert.equal(slidePlaybackCue(cues, playing, 12000), undefined);
 });

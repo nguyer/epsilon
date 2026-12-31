@@ -286,6 +286,14 @@ html:has(.slides-console[data-appearance="light"]) {
   }
 }
 
+/* Keep keyboard focus on the selected editor tile's existing 2px border. */
+.slides-app[data-appearance]
+  .edit-slide-grid
+  .slide-tile.selected:focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
 /* Controller keyboard focus must not masquerade as a cued slide. */
 .slides-app[data-appearance]
   .slides-work
@@ -931,4 +939,10 @@ html:has(.slides-console[data-appearance="light"]) {
 
 .slides-console .slides-live:has(.editor-format) > .slide-output-previews {
   display: none;
+}
+
+.slides-console .slides-live .slides-follow-track {
+  flex-shrink: 0;
+  justify-content: space-between;
+  margin: 8px 0 4px;
 }

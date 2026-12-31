@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AudioDesk } from "../src/slides/audio-desk";
-import { Drift, Follower } from "../src/slides/shared-transport";
+import { Drift, Follower, sample } from "../src/slides/shared-transport";
 function fixture() {
   const desk = new AudioDesk(),
     follower = new Follower();
@@ -110,4 +110,17 @@ test("a native follower ahead of the host slows down without restarting", () => 
   follower.follow(desk, t, 10040);
   assert.ok(Math.abs(errors[0] + 0.06) < 1e-6);
   assert.deepEqual(calls, []);
+});
+
+test("Slides samples the actual playing item and mix and ignores buffering", () => {
+  const { desk, clock, bar } = fixture();
+  clock.playing = true;
+  clock.position = 3.41;
+  const current = sample(desk, 123);
+  assert.equal(current?.position, 3.41);
+  assert.equal(current?.playing, true);
+  assert.equal(current?.item, "song");
+  assert.equal(current?.track, "mix");
+  bar.buffering = true;
+  assert.equal(sample(desk, 124), undefined);
 });

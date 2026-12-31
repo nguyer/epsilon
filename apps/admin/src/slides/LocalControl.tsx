@@ -280,6 +280,7 @@ function Participant({
 export function LocalControl({
   desk,
   onRemoteDesk,
+  onChartsControl,
   role,
   setRole,
   music,
@@ -320,6 +321,7 @@ export function LocalControl({
   setRole: (field: keyof AudioRole, enabled: boolean) => void;
   desk: AudioDesk;
   onRemoteDesk: (value?: RemoteDesk) => void;
+  onChartsControl: (value: boolean) => void;
   restart?: Restart;
   outputId?: string;
   saveEdit?: SaveEdit;
@@ -580,6 +582,10 @@ export function LocalControl({
     frame,
     latest,
   );
+  useLayoutEffect(() => {
+    onChartsControl(follow.enabled);
+    return () => onChartsControl(false);
+  }, [follow.enabled, onChartsControl]);
   const deck = useMemo(
     () => (hosting && room ? sharedDeck(room) : null),
     [hosting, room?.service, room?.items, room?.outputs, room?.outputThemes],
@@ -686,6 +692,8 @@ export function LocalControl({
           itemId,
           preview,
           paused,
+          chartsControl: follow.enabled,
+          timedSongs: frame.timedSongs,
           live,
           canPlan:
             !!savePlan &&
@@ -760,6 +768,8 @@ export function LocalControl({
     itemId,
     preview,
     paused,
+    follow.enabled,
+    frame.timedSongs,
     live,
     state.handoffId,
     remote?.presenter,

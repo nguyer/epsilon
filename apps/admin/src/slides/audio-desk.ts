@@ -220,7 +220,9 @@ export function useDeskPart<K extends keyof Part>(
   useLayoutEffect(() => {
     if (!desk) return;
     const fn = () => current.current();
-    if (key === "bar") desk.token = crypto.randomUUID();
+    // Standalone slide timing also reads this desk on plain HTTP LAN origins.
+    // Without a session token, remote commands stay disabled.
+    if (key === "bar") desk.token = crypto.randomUUID?.() ?? "";
     Object.assign(desk.parts, { [key]: fn });
     return () => {
       if (desk.parts[key] === fn) delete desk.parts[key];

@@ -1,6 +1,7 @@
 import { SlideTimingAction } from "../SlideTimings";
 import { PeerSources } from "./peer-sources";
 import { mediaUrl as videoMediaUrl } from "@church/slides-model";
+import { useTrackAdvance } from "./useTrackAdvance";
 import { VideoBar } from "./VideoBar";
 import { nativeOutput, useOutputScreen } from "./useOutputScreen";
 import { useMusicPreparation } from "./useMusicPreparation";
@@ -353,6 +354,7 @@ export function SlidesApp({
   const [remoteDesk, setRemoteDesk] =
     useState<import("./LocalControl").RemoteDesk>();
   const [desk] = useState(() => new AudioDesk());
+  const [followingCharts, setFollowingCharts] = useState(false);
 
   const confirm = useConfirmation();
   useEffect(() => {
@@ -708,6 +710,8 @@ export function SlidesApp({
   const target = useRef({ target: "", draft: "" });
   const [armed, setArmed] = useState<Cursor | null>(null);
   const pinnedSelection = useRef(false);
+  // Keep the shared preview index valid even when no thumbnail is selected locally.
+  const [clearedItem, setClearedItem] = useState<string>();
   const [directions, setDirections] = useState<Direction[]>([]);
   const selectedTile = useRef<HTMLButtonElement>(null);
   const channel = useRef<ReturnType<typeof openSlidesChannel> | null>(null);
@@ -1025,12 +1029,31 @@ export function SlidesApp({
     )
       ? localFrame.output
       : emptyOutput);
+  const chartsControl = remote
+    ? !!remote.frame.chartsControl
+    : hosting && followingCharts;
+  const trackAdvance = useTrackAdvance(
+    userId,
+    remote ? null : room,
+    desk,
+    remoteDesk,
+    !canPresent || chartsControl || !!remote || !!room?.service.archivedAt,
+    live,
+    (item, slideId) => void take(undefined, { item, slideId }, "controller"),
+  );
+  const timedItems = remote ? remote.frame.timedSongs : trackAdvance.settings;
+  const timedItem =
+    Array.isArray(timedItems) && timedItems.find((s) => s?.itemId === item?.id);
   const videoId =
     !live.blank && live.media?.kind === "video" ? live.timing?.id : undefined;
   const slides = item?.slides ?? [];
   const itemLoop = item ? loopRange(item) : undefined;
-  const chosen = slides[Math.min(preview, slides.length - 1)];
+  const chosen =
+    clearedItem === item?.id
+      ? undefined
+      : slides[Math.min(preview, slides.length - 1)];
   function browse(id: string, index: number) {
+    setClearedItem(undefined);
     pinnedSelection.current = false;
     if (remote) setRemoteCursor({ itemId: id, preview: index });
     else {
@@ -1061,7 +1084,10 @@ export function SlidesApp({
     const index = target?.slides.findIndex((s) => s.id === live.slideId) ?? -1;
     if (joining || prior.itemId !== id || prior.slideId !== live.slideId)
       setArmed(null);
-    if (joining) pinnedSelection.current = false;
+    if (joining) {
+      pinnedSelection.current = false;
+      setClearedItem(undefined);
+    }
     if (joining && remote) {
       setRemoteCursor(
         target
@@ -2287,6 +2313,7 @@ export function SlidesApp({
                     audioProgress={preparedMusic.progress}
                     cacheOnly={localMode || !!remote}
                     onRemoteDesk={setRemoteDesk}
+                    onChartsControl={setFollowingCharts}
                     desk={desk}
                     restart={restart}
                     outputId={assignedOutputId}
@@ -2356,6 +2383,7 @@ export function SlidesApp({
                           : undefined
                     }
                     frame={{
+                      timedSongs: trackAdvance.settings,
                       itemId: item?.id ?? "",
                       preview,
                       live,
@@ -2363,6 +2391,14 @@ export function SlidesApp({
                     }}
                     control={(command, fromCharts) => {
                       if (!canPresent || !room) return;
+                      if (
+                        typeof command === "object" &&
+                        typeof command.followTrack === "boolean"
+                      ) {
+                        if (!remote && !chartsControl)
+                          trackAdvance.set(command.itemId, command.followTrack);
+                        return;
+                      }
                       if (remote?.presenter) return sendRemote(command);
                       if (typeof command === "object") {
                         const target = room.items.find(
@@ -2691,7 +2727,22 @@ export function SlidesApp({
           {(controlling || serviceId || pairedEditor) && (
             <>
               <div className="slides-center">
-                <section className="slides-work">
+                <section
+                  className="slides-work"
+                  onClick={(event) => {
+                    if (
+                      editing ||
+                      !item ||
+                      !(event.target instanceof Element) ||
+                      !event.target.matches(
+                        ".slides-work, .slide-grid, .slide-loop-group",
+                      )
+                    )
+                      return;
+                    pinnedSelection.current = false;
+                    setClearedItem(item.id);
+                  }}
+                >
                   {editing &&
                   editingItem &&
                   (editingItem.kind !== "song" || canReadSongs) ? (
@@ -3019,10 +3070,11 @@ export function SlidesApp({
                     disabled={!canPresent || !!outputId}
                   />
                 )}
-                {playbackRoom && (
-                  <DeskContext.Provider value={sharedSession ? desk : null}>
+                {!chartsControl && playbackRoom && (
+                  <DeskContext.Provider value={desk}>
                     <SlideAudioContext.Provider value={playbackContext}>
                       <SlideAudioDock
+                        shared={sharedSession}
                         key={playbackRoom.service.id}
                         videoId={videoId}
                         soundtrack={
@@ -3047,10 +3099,12 @@ export function SlidesApp({
                     </SlideAudioContext.Provider>
                   </DeskContext.Provider>
                 )}
-                {videoId === undefined && !role.music && remoteDesk && (
-                  <RemoteAudio {...remoteDesk} />
-                )}
-                {videoId === undefined &&
+                {!chartsControl &&
+                  videoId === undefined &&
+                  !role.music &&
+                  remoteDesk && <RemoteAudio {...remoteDesk} />}
+                {!chartsControl &&
+                  videoId === undefined &&
                   !role.music &&
                   remote &&
                   canEditRemote &&
@@ -3129,6 +3183,29 @@ export function SlidesApp({
                           </svg>
                         </button>
                       </div>
+                      {!chartsControl &&
+                        timedItem &&
+                        !remote?.presenter &&
+                        !room?.service.archivedAt && (
+                          <label className="app-setting-check slides-follow-track">
+                            <input
+                              type="checkbox"
+                              disabled={!canPresent}
+                              checked={timedItem.enabled}
+                              onChange={(e) => {
+                                const enabled = e.currentTarget.checked;
+                                if (remote)
+                                  sendRemote({
+                                    itemId: timedItem.itemId,
+                                    followTrack: enabled,
+                                  });
+                                else
+                                  trackAdvance.set(timedItem.itemId, enabled);
+                              }}
+                            />
+                            {tr("Auto advance slides with track")}
+                          </label>
+                        )}
                       {live.automation && (
                         <LiveTiming
                           frame={live}
