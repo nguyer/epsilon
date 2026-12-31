@@ -257,7 +257,6 @@ function LiveTiming({ frame, exit }: { frame: OutputState; exit: () => void }) {
   );
 }
 export function AudienceScreen({ serviceId }: { serviceId: string }) {
-  useOutputScreen();
   useKeepAwake("slides");
   const { frame: local } = useLocalScreen(serviceId, "audience");
   const options = useOutputFromLink("audience", local?.config?.outputs);
@@ -268,6 +267,7 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
     [hash, options, outputThemes],
   );
   const host = useRef<HTMLDivElement>(null);
+  useOutputScreen(host);
   useOutputKeyboard(serviceId, host);
   const reportVideoEnd = useAudienceVideoReporter(serviceId);
   const source = local?.output ?? emptyOutput;

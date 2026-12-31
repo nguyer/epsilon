@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "package:app": "node build.mjs",
-    "test": "node --test storage.test.cjs lan.test.cjs video-timing.test.cjs"
+    "test": "node --test window.test.cjs storage.test.cjs lan.test.cjs video-timing.test.cjs"
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",

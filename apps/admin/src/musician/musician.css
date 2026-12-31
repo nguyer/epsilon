@@ -464,6 +464,21 @@
   color: var(--muted);
   white-space: pre;
 }
+.chart-line[data-playing] {
+  position: relative;
+}
+.chart-line[data-playing]::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  top: 0;
+  bottom: 6px;
+  width: 4px;
+  background: #bc1826;
+}
+.platform-app[data-appearance="dark"] .chart-line[data-playing]::before {
+  background: #ff4857;
+}
 .chart-line {
   padding-bottom: 6px;
 }

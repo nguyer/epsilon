@@ -1,8 +1,10 @@
-import type { AlbumArt } from "@church/music-model";
+import type { TrackTime } from "../slides/track-time";
+import type { AlbumArt, Arrangement } from "@church/music-model";
 import type { CachedPdf } from "../offline/store";
 import { layoutChart } from "./chord-chart";
 import { readerPage } from "./reader-page";
 export type ReaderSong = {
+  trackTimings?: Arrangement["trackTimings"];
   localPdfs?: { id: string; bytes: number }[];
   itemId: string;
   title: string;
@@ -97,4 +99,40 @@ export function groupSheets(sheets: readonly ReaderSheet[]) {
     else groups.push({ itemId, start: index, pages: [sheet] });
   });
   return groups;
+}
+
+export function playingRow(
+  sheet: ReaderSheet | undefined,
+  serviceId: string,
+  time: TrackTime | undefined,
+  now: number,
+) {
+  if (
+    !sheet?.layout ||
+    !time ||
+    time.serviceId !== serviceId ||
+    time.itemId !== sheet.song.itemId ||
+    time.arrangementId !== sheet.song.arrangementId ||
+    time.musicalKey !== sheet.song.musicalKey
+  )
+    return;
+  if (time.status !== "playing" && time.status !== "paused") return;
+  const elapsed = time.status === "playing" ? now - time.at : 0;
+  if (Math.abs(elapsed) > 1000 || time.position + elapsed >= time.duration)
+    return;
+  const markers = sheet.song.trackTimings?.find(
+    (t) => t.trackId === time.trackId && t.musicalKey === time.musicalKey,
+  )?.markers;
+  if (!markers) return;
+  let low = 0,
+    high = markers.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (markers[mid].ms <= time.position + elapsed) low = mid + 1;
+    else high = mid;
+  }
+  const marker = markers[low - 1];
+  if (!marker) return;
+  const row = sheet.layout.lyricRows[marker.line];
+  return row?.text === marker.text ? row.source : undefined;
 }

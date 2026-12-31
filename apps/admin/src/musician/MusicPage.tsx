@@ -10,6 +10,7 @@ import { chartIdentity } from "./annotations";
 import { useChartAction } from "./ChartControls";
 import {
   readerSheets,
+  playingRow,
   groupSheets,
   sheetIndex,
   snappedSheet,
@@ -21,6 +22,7 @@ import {
 import type { ReaderMotion } from "./reader-motion";
 
 function Sheet({
+  activeRow,
   sheet,
   noteDocument,
   pdf,
@@ -29,6 +31,7 @@ function Sheet({
   annotations,
   annotationActions,
 }: {
+  activeRow?: number;
   sheet: ReaderSheet;
   noteDocument?: ChartNoteDocument;
   pdf?: PDFDocumentProxy;
@@ -93,6 +96,7 @@ function Sheet({
       ) : (
         sheet.layout && (
           <ChartContent
+            playingRow={activeRow}
             layout={sheet.layout}
             pageIndex={sheet.page}
             title={sheet.song.title}
@@ -130,6 +134,9 @@ function Sheet({
 
 /** One native scrolling surface spans every page and song in the service. */
 export function MusicPage({
+  serviceId,
+  clock,
+  autoTurn,
   userId,
   offlineSnapshot,
   songs,
@@ -143,6 +150,9 @@ export function MusicPage({
 }: {
   userId: string;
   offlineSnapshot?: SavedService | null;
+  serviceId: string;
+  clock?: () => import("../slides/track-time").TrackTime | undefined;
+  autoTurn: boolean;
   songs: ReaderSong[];
   selection: ReaderSelection;
   motion: ReaderMotion;
@@ -448,7 +458,54 @@ export function MusicPage({
     node.scrollTo({ left: page * widthRef.current, behavior: "instant" });
     settleRef.current();
   }
-  function turnPage(direction: number) {
+  const currentSheet = sheets[settled];
+  const currentId = currentSheet?.song.itemId;
+  const [highlight, setHighlight] = useState<{ itemId: string; row: number }>();
+  useEffect(() => {
+    if (
+      !clock ||
+      !currentSheet?.layout ||
+      !currentSheet.song.trackTimings?.length
+    ) {
+      setHighlight(undefined);
+      return;
+    }
+    const sample = () => {
+      const row = playingRow(currentSheet, serviceId, clock(), Date.now());
+      const itemId = currentSheet.song.itemId;
+      setHighlight((old) =>
+        row === undefined
+          ? undefined
+          : old?.itemId === itemId && old.row === row
+            ? old
+            : { itemId, row },
+      );
+    };
+    sample();
+    const timer = setInterval(sample, 60);
+    return () => clearInterval(timer);
+  }, [clock, serviceId, currentSheet]);
+  const timedPage =
+    highlight && currentId === highlight.itemId
+      ? currentSheet?.layout?.chartRows[highlight.row + 1]?.[0]?.page
+      : undefined;
+  useEffect(() => {
+    if (
+      autoTurn &&
+      currentId &&
+      timedPage !== undefined &&
+      !annotations.enabled &&
+      !motion.running &&
+      timedPage !== currentSheet.page
+    ) {
+      turnPage(
+        0,
+        sheetIndex(sheetsRef.current, { itemId: currentId, page: timedPage }),
+      );
+    }
+    // Only follow page boundaries. Leave manual turns alone between cues.
+  }, [autoTurn, currentId, timedPage, annotations.enabled]);
+  function turnPage(direction: number, absolute?: number) {
     if (annotations.enabled) return;
     const node = viewport.current;
     if (!node) return;
@@ -459,7 +516,7 @@ export function MusicPage({
       Math.round(node.scrollLeft / Math.max(1, widthRef.current));
     const target = Math.max(
       0,
-      Math.min(sheetsRef.current.length - 1, index + direction),
+      Math.min(sheetsRef.current.length - 1, absolute ?? index + direction),
     );
     commandedPage.current = target;
     node.scrollTo({
@@ -701,6 +758,11 @@ export function MusicPage({
                         </p>
                       ) : (
                         <Sheet
+                          activeRow={
+                            sheet.song.itemId === highlight?.itemId
+                              ? highlight.row
+                              : undefined
+                          }
                           sheet={sheet}
                           noteDocument={annotationDocument(sheet.song)}
                           pdf={

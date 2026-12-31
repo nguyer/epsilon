@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { accountDisplayName } from "../access";
 import { useCurrentUser } from "../auth";
 import { t as tr } from "../i18n";
-import { ActionPopover } from "../SidebarItemMenu";
+import { DevicesPanel, useDevicesPanel } from "../slides/DevicesPanel";
 import { platform } from "../platform";
 import { appStorage } from "../platform/preferences";
 import { currentDeviceKind, deviceName } from "../DeviceName";
@@ -15,7 +15,8 @@ import type { ChartsPlayback } from "./charts-playback";
 import "../slides/local-control.css";
 
 const idle: State = { mode: "idle", hosts: [] };
-export function MusicConnection({ playback }: { playback: ChartsPlayback }) {
+type Props = { playback: ChartsPlayback; onSession: (session: State) => void };
+export function MusicConnection({ playback, onSession }: Props) {
   const user = useCurrentUser();
   return user && platform.localSlides ? (
     <MusicMenu
@@ -24,6 +25,7 @@ export function MusicConnection({ playback }: { playback: ChartsPlayback }) {
       name={accountDisplayName(user)}
       bridge={platform.localSlides}
       playback={playback}
+      onSession={onSession}
     />
   ) : null;
 }
@@ -32,16 +34,16 @@ function MusicMenu({
   name,
   bridge,
   playback,
-}: {
+  onSession,
+}: Props & {
   id: string;
   name: string;
   bridge: SlidesBridge;
-  playback: ChartsPlayback;
 }) {
-  const trigger = useRef<HTMLButtonElement>(null);
+  const view = useDevicesPanel("charts");
   const [state, setState] = useState<State>(idle);
   const [time, setTime] = useState<TrackTime>();
-  const [open, setOpen] = useState(false);
+  const { open } = view;
   const [trust] = useState(
     () =>
       new DeviceTrust(
@@ -60,14 +62,13 @@ function MusicMenu({
         .send({ action, value })
         .catch(() => setState({ mode: "failed", hosts: [] }));
   }
-  useEffect(() => {
-    const panel = trigger.current?.popoverTargetElement;
-    function toggle() {
-      setOpen(!!panel?.matches(":popover-open"));
-    }
-    panel?.addEventListener("toggle", toggle);
-    return () => panel?.removeEventListener("toggle", toggle);
-  }, []);
+  useLayoutEffect(() => {
+    onSession(state);
+  }, [onSession, state]);
+  useLayoutEffect(() => () => onSession(idle), [onSession]);
+  const remembered = trust.devices.some(
+    (d) => d.key === state.device?.key && d.host === state.peer,
+  );
   const engaged =
     open ||
     connected ||
@@ -88,7 +89,7 @@ function MusicMenu({
     );
     if (!occupied)
       void bridge
-        .send({ action: "search" })
+        .send({ action: trust.devices.some((d) => d.host) ? "auto" : "search" })
         .catch(() => setState({ mode: "failed", hosts: [] }));
     return () => {
       off();
@@ -96,14 +97,14 @@ function MusicMenu({
     };
   }, [engaged, bridge, trust]);
   useEffect(() => {
-    if (!connected) return;
+    if (!connected || !state.musicRole) return;
     let last: TrackTime | undefined;
     function publish() {
       let next = playback.trackTime();
       if (!next && last && last.status !== "stopped" && last.status !== "ended")
         next = { ...last, at: Date.now(), position: 0, status: "stopped" };
       if (
-        !next ||
+        !next?.serviceId ||
         (last &&
           next.status === last.status &&
           next.trackId === last.trackId &&
@@ -123,14 +124,14 @@ function MusicMenu({
       clearInterval(timer);
       setTime(undefined);
     };
-  }, [connected, playback, bridge]);
+  }, [connected, state.musicRole, playback, bridge]);
   return (
-    <ActionPopover
+    <DevicesPanel
+      view={view}
       label={tr("Devices")}
       active={connected}
-      triggerRef={trigger}
+
       icon={<DevicesIcon />}
-      className="toolbar-icon-button local-control-toggle"
     >
       <div className="local-control-body">
         <div className="local-page">
@@ -141,7 +142,21 @@ function MusicMenu({
             <>
               <strong>{state.title}</strong>
               {state.device && <DeviceRow {...state.device} />}
-              <TrackStatus time={time} />
+              <strong>
+                {state.musicRole ? tr("Music") : tr("Following Music")}
+              </strong>
+              <TrackStatus time={state.musicRole ? time : state.trackTime} />
+              <button
+                className="secondary"
+                disabled={state.asking}
+                onClick={() => send(remembered ? "forget" : "remember")}
+              >
+                {state.asking
+                  ? tr("Waiting for approval")
+                  : remembered
+                    ? tr("Forget")
+                    : tr("Remember this device")}
+              </button>
               <button
                 className="secondary local-leave"
                 onClick={() => send("stop")}
@@ -215,6 +230,6 @@ function MusicMenu({
           )}
         </div>
       </div>
-    </ActionPopover>
+    </DevicesPanel>
   );
 }

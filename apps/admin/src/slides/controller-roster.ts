@@ -16,6 +16,12 @@ export function audioRole(value: unknown): AudioRole | undefined {
 }
 export type WaitingDevice = DeviceLabel & { slot: number; outputId?: string };
 export type ControllerRoster = {
+  charts?: {
+    slot: number;
+    device: DeviceLabel;
+    eligible: boolean;
+    assigned: boolean;
+  }[];
   hostAudio?: AudioRole;
   hostProgress?: Readiness;
   reconnecting?: WaitingDevice[];
@@ -86,6 +92,34 @@ export function readRoster(message: unknown): ControllerRoster | undefined {
   if (slots.every(Number.isSafeInteger) && new Set(slots).size === slots.length)
     labels.forEach((label, i) => (label.slot = slots[i]));
   const roster: ControllerRoster = { controllers: labels, self };
+  if (
+    "charts" in message &&
+    Array.isArray(message.charts) &&
+    message.charts.length <= 8
+  )
+    roster.charts = message.charts
+      .filter(
+        (d) =>
+          d &&
+          Number.isSafeInteger(d.slot) &&
+          typeof d.name === "string" &&
+          d.name.length <= 48,
+      )
+      .map((d) => ({
+        slot: d.slot,
+        eligible: d.eligible === true,
+        assigned: d.assigned === true,
+        device: {
+          name: d.name,
+          kind: ["desktop", "tablet", "phone"].includes(d.kind)
+            ? d.kind
+            : undefined,
+          displayName:
+            typeof d.displayName === "string"
+              ? d.displayName.slice(0, 201)
+              : undefined,
+        },
+      }));
   if ("hostAudio" in message) roster.hostAudio = audioRole(message.hostAudio);
   if ("hostProgress" in message && validProgress(message.hostProgress))
     roster.hostProgress = message.hostProgress;

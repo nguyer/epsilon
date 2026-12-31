@@ -31,9 +31,9 @@ export function RemoteOutput({
   exit: () => void;
   videoEnded: () => void;
 }) {
-  useOutputScreen();
   const dialog = useRef<HTMLDialogElement>(null);
   const screen = useRef<HTMLDivElement>(null);
+  useOutputScreen(screen);
   const [visible, setVisible] = useState(false);
   const hide = useRef<ReturnType<typeof setTimeout>>(undefined);
   function reveal() {

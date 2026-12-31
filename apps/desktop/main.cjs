@@ -1,6 +1,7 @@
 const {
   app,
   BrowserWindow,
+  screen,
   WebContentsView,
   session,
   ipcMain,
@@ -13,6 +14,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { storage, serverAddress } = require("./storage.cjs");
+
+const {
+  enableReload,
+  restoreBounds,
+  outputKey,
+  restoreOutput,
+} = require("./window.cjs");
+const windows = process.platform === "win32";
+if (windows)
+  app.on("web-contents-created", (_event, contents) => enableReload(contents));
 
 const asset = (name) => path.join(__dirname, "assets", name);
 const profile = (id) => path.join(app.getPath("userData"), "offline-v1", id);
@@ -66,7 +77,10 @@ function closePage() {
   stopLan(page);
   active = undefined;
   page.ready();
-  for (const child of page.children) child.destroy();
+  for (const [child, savePlacement] of page.children) {
+    savePlacement();
+    child.destroy();
+  }
   if (!win.isDestroyed()) win.contentView.removeChildView(page.view);
   page.view.webContents.close();
   if (!find(page.entry.id))
@@ -121,6 +135,31 @@ ipcMain.handle("presentation-video", (event, message) => {
     return false;
   }
 });
+const placements = new Map();
+const outputFile = () =>
+  path.join(app.getPath("userData"), "output-windows.json");
+function trackOutput(child, key) {
+  if (!key) return () => {};
+  const saved = placements.get(key);
+  const currentPlacement = restoreOutput(child, screen, saved);
+  const savePlacement = () => {
+    const next = currentPlacement();
+    if (!next) return;
+    placements.set(key, next);
+    try {
+      const file = outputFile();
+      fs.writeFileSync(
+        file + ".tmp",
+        JSON.stringify(Object.fromEntries(placements)),
+      );
+      fs.renameSync(file + ".tmp", file);
+    } catch {
+      console.warn("Could not save output window position");
+    }
+  };
+  child.on("close", savePlacement);
+  return savePlacement;
+}
 function protect(contents, page) {
   movie.bind(contents);
   const check = (event, url) => {
@@ -129,17 +168,23 @@ function protect(contents, page) {
   contents.on("will-navigate", check);
   contents.on("will-redirect", check);
   contents.setWindowOpenHandler(({ url }) => {
-    if (sameServer(url, page.entry))
+    if (sameServer(url, page.entry)) {
+      const key = windows && outputKey(url, page.entry.id);
       return {
         action: "allow",
-        overrideBrowserWindowOptions: { webPreferences: page.options },
+        overrideBrowserWindowOptions: {
+          ...(key ? restoreBounds(placements.get(key), screen, true) : {}),
+          webPreferences: page.options,
+        },
       };
+    }
     if (/^https:\/\/nguyer\.github\.io\/epsilon\//.test(url))
       void shell.openExternal(url);
     return { action: "deny" };
   });
-  contents.on("did-create-window", (child) => {
-    page.children.add(child);
+  contents.on("did-create-window", (child, { url }) => {
+    const key = windows && outputKey(url, page.entry.id);
+    page.children.set(child, trackOutput(child, key));
     child.on("closed", () => page.children.delete(child));
     protect(child.webContents, page);
   });
@@ -170,7 +215,7 @@ function openAccount(entry) {
     entry,
     view,
     options,
-    children: new Set(),
+    children: new Map(),
     files: storage(profile(entry.id)),
     ready,
   };
@@ -274,7 +319,7 @@ function trusted(event) {
     senderFrame === sender.mainFrame &&
     sameServer(senderFrame.url, active.entry) &&
     (sender === active.view.webContents ||
-      [...active.children].some((child) => child.webContents === sender))
+      [...active.children.keys()].some((child) => child.webContents === sender))
   );
 }
 function stopLan(page) {
@@ -403,9 +448,29 @@ function start() {
       console.warn("Could not load saved accounts");
     }
   }
+  if (windows && fs.existsSync(outputFile())) {
+    try {
+      for (const [key, value] of Object.entries(
+        JSON.parse(fs.readFileSync(outputFile(), "utf8")),
+      ))
+        placements.set(key, value);
+    } catch {
+      console.warn("Could not restore output window positions");
+    }
+  }
+  const windowFile = path.join(app.getPath("userData"), "window.json");
+  let placement;
+  if (windows && fs.existsSync(windowFile)) {
+    try {
+      placement = JSON.parse(fs.readFileSync(windowFile, "utf8"));
+    } catch {
+      console.warn("Could not restore window position");
+    }
+  }
   win = new BrowserWindow({
     width: 1280,
     height: 850,
+    ...(windows ? restoreBounds(placement, screen) : {}),
     minWidth: 400,
     minHeight: 420,
     icon: path.join(__dirname, "icon.png"),
@@ -417,6 +482,17 @@ function start() {
   });
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  if (windows) {
+    if (placement?.maximized === true) win.maximize();
+    win.on("close", () => {
+      const bounds = { ...win.getNormalBounds(), maximized: win.isMaximized() };
+      try {
+        fs.writeFileSync(windowFile, JSON.stringify(bounds));
+      } catch {
+        console.warn("Could not save window position");
+      }
+    });
+  }
   win.on("resize", resize);
   win.on("closed", () => {
     closePage();

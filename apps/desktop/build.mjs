@@ -11,6 +11,7 @@ await cp("assets", join(dir, "assets"), { recursive: true });
 await copyFile("../admin/public/icons/icon-512.png", join(dir, "icon.png"));
 for (const file of [
   "main.cjs",
+  "window.cjs",
   "preload.cjs",
   "picker.cjs",
   "storage.cjs",

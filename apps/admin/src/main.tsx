@@ -189,22 +189,29 @@ function Workspace(props: RouteProps) {
     if (
       !user ||
       offline ||
-      !hasAppGrant(user, "slides") ||
+      (!hasAppGrant(user, "slides") && !hasAppGrant(user, "charts")) ||
       !globalThis.crypto?.subtle
     )
       return;
     const controller = new AbortController();
-    const trust = new DeviceTrust(appStorage(), user.id, "");
-    void trust
-      .refreshCredential((device) =>
-        api<Credential>(
-          "/auth/collaboration",
-          "POST",
-          { device },
-          controller.signal,
-        ),
-      )
-      .catch(() => {});
+    for (const app of ["slides", "charts"] as const) {
+      if (!hasAppGrant(user, app)) continue;
+      const trust = new DeviceTrust(
+        appStorage(),
+        app === "charts" ? user.id + ".music" : user.id,
+        "",
+      );
+      void trust
+        .refreshCredential((device) =>
+          api<Credential>(
+            "/auth/collaboration",
+            "POST",
+            { device },
+            controller.signal,
+          ),
+        )
+        .catch(() => {});
+    }
     return () => controller.abort();
   }, [user, offline]);
   return (

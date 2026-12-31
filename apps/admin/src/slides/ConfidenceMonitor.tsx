@@ -126,12 +126,12 @@ export function ConfidenceCanvas({
   );
 }
 export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
-  useOutputScreen();
   useKeepAwake("slides");
   const { frame: local } = useLocalScreen(serviceId, "confidence");
   const options = useOutputFromLink("confidence", local?.config?.outputs);
   const [screenError, setScreenError] = useState("");
   const host = useRef<HTMLDivElement>(null);
+  useOutputScreen(host);
   useOutputKeyboard(serviceId, host);
   return (
     <div className="confidence-screen" ref={host} tabIndex={-1}>

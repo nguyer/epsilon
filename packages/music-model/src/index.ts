@@ -110,6 +110,11 @@ export type Pad = {
 export type AlbumArt = { arrangementId: string; version: string };
 
 export type Arrangement = ArrangementInput & {
+  trackTimings?: {
+    trackId: string;
+    musicalKey: string;
+    markers: { ms: number; line: number; text: string }[];
+  }[];
   albumArtVersion?: string | null;
   deletedAt?: string | null;
   id: string;

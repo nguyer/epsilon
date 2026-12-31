@@ -1,6 +1,6 @@
 import { t as tr } from "../i18n";
 import { capoLine } from "./capo";
-import { chordLine, confidenceRows } from "@church/slides-model";
+import { chartLyrics, chordLine, confidenceRows } from "@church/slides-model";
 import { wrapConfidenceRowWithOffsets } from "../slides/confidence-layout";
 export type ChartRow = {
   kind: "section" | "note" | "line" | "space" | "column" | "page";
@@ -20,6 +20,7 @@ export function parseChart(
   key = "",
   lyricsOnly = false,
   sourceKey = key,
+  origins?: number[],
 ): ChartRow[] {
   const rows: ChartRow[] = [];
   let chorusStart = -1,
@@ -42,7 +43,10 @@ export function parseChart(
     np: "new_page",
     colb: "column_break",
   };
+  let originalIndex = -1;
+  let chorusOrigin = -1;
   for (const original of chart.split(/\r?\n/)) {
+    originalIndex++;
     const raw = original.trim();
     if (!raw) {
       if (rows.length && rows.at(-1)?.kind !== "space")
@@ -58,7 +62,8 @@ export function parseChart(
         value = directive[2]?.trim();
       if (name.startsWith("start_of_")) {
         const section = name.slice(9).replaceAll("_", " ");
-        if (name === "start_of_chorus") chorusStart = rows.length;
+        if (name === "start_of_chorus")
+          chorusOrigin = chorusStart = rows.length;
         tab = name === "start_of_tab" || name === "start_of_grid";
         rows.push({
           kind: "section",
@@ -72,8 +77,12 @@ export function parseChart(
         tab = false;
       } else if (name === "chorus") {
         if (chorusStart >= 0) chorus = rows.slice(chorusStart);
-        if (chorus.length) rows.push(...chorus.map((row) => ({ ...row })));
-        else rows.push({ kind: "note", text: value || tr("Chorus") });
+        if (chorus.length) {
+          for (const [index, row] of chorus.entries()) {
+            if (origins) origins[rows.length] = origins[chorusOrigin + index];
+            rows.push({ ...row });
+          }
+        } else rows.push({ kind: "note", text: value || tr("Chorus") });
       } else if (name === "comment")
         rows.push({ kind: "note", text: value || "" });
       else if (
@@ -100,6 +109,7 @@ export function parseChart(
       : lyricsOnly
         ? { text: chordLine(original).text.trimStart(), chords: "" }
         : confidenceRows(chordLine(capoLine(original, capo, key, sourceKey)));
+    if (origins) origins[rows.length] = originalIndex;
     rows.push({ kind: "line", ...paired });
   }
   while (rows.at(-1)?.kind === "space") rows.pop();
@@ -147,16 +157,22 @@ export function layoutChart(
         : row.kind === "note"
           ? 28
           : ((row.text ? 1 : 0) + (row.chords ? 1 : 0) || 1) * font * 1.25 + 6;
-  const rows = parseChart(chart, capo, key, lyricsOnly, sourceKey).flatMap(
-    (row, source): ChartLayoutRow[] => {
-      if (row.kind === "space" || row.kind === "page" || row.kind === "column")
-        return [{ ...row, source }];
-      return wrapConfidenceRowWithOffsets(
-        { text: row.text, chords: row.chords ?? "" },
-        chars,
-      ).map((part) => ({ ...row, ...part, source }));
-    },
-  );
+  const origins: number[] = [];
+  const rows = parseChart(
+    chart,
+    capo,
+    key,
+    lyricsOnly,
+    sourceKey,
+    origins,
+  ).flatMap((row, source): ChartLayoutRow[] => {
+    if (row.kind === "space" || row.kind === "page" || row.kind === "column")
+      return [{ ...row, source }];
+    return wrapConfidenceRowWithOffsets(
+      { text: row.text, chords: row.chords ?? "" },
+      chars,
+    ).map((part) => ({ ...row, ...part, source }));
+  });
   const pages: ChartLayoutRow[][][] = [[[]]];
   let used = 0;
   const current = () => pages.at(-1)!.at(-1)!;
@@ -189,7 +205,22 @@ export function layoutChart(
         (chartRows[row.source + 1] ??= []).push({ start: row.start, page });
       }
   });
+  // Timings index projected lyrics, annotations index chart rows. Repeated
+  // choruses use the same input lines, but each occurrence has its own page.
+  const lyrics = chartLyrics(chart);
+  const sources = new Map<number, number[]>();
+  origins.forEach((raw, index) => {
+    if (raw === undefined) return;
+    const occurrences = sources.get(raw) ?? [];
+    occurrences.push(index);
+    sources.set(raw, occurrences);
+  });
+  const lyricRows = lyrics.sourceRows.map((raw, i) => ({
+    source: sources.get(raw)?.shift(),
+    text: lyrics.lines[i].text,
+  }));
   return {
+    lyricRows,
     pages,
     chartRows,
     columns,

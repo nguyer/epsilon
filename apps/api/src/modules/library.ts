@@ -18,6 +18,7 @@ import type { Database } from "@church/database";
 import {
   songs,
   songFolders,
+  slideTimings,
   arrangements,
   arrangementArtwork,
   resources,
@@ -978,6 +979,18 @@ export async function library(
       .from(libraryTags)
       .where(eq(libraryTags.songId, songId))
       .orderBy(asc(libraryTags.normalizedName));
+    const arrangementIds = rows.map((row) => row.arrangement.id);
+    const timings = arrangementIds.length
+      ? await db
+          .select({
+            arrangementId: slideTimings.arrangementId,
+            musicalKey: slideTimings.musicalKey,
+            trackId: slideTimings.trackId,
+            markers: slideTimings.markers,
+          })
+          .from(slideTimings)
+          .where(inArray(slideTimings.arrangementId, arrangementIds))
+      : [];
     const all = await Promise.all(
       rows.map(async ({ arrangement: a, albumArtVersion }) => {
         const tags: LibraryTag[] = [];
@@ -1003,6 +1016,9 @@ export async function library(
           .where(eq(resources.arrangementId, a.id));
         return {
           ...a,
+          trackTimings: timings.filter(
+            (t) => t.arrangementId === a.id && t.markers.length,
+          ),
           albumArtVersion,
           tags,
           keyTags,

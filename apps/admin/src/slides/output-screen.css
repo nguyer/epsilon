@@ -1,0 +1,4 @@
+:is(.audience-screen, .confidence-screen)[data-cursor-idle],
+:is(.audience-screen, .confidence-screen)[data-cursor-idle] * {
+  cursor: none !important;
+}

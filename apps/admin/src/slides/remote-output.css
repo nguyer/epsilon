@@ -18,9 +18,6 @@ dialog.remote-output {
 .remote-output [data-controls] {
   outline: none;
 }
-.remote-output [data-controls="false"] {
-  cursor: none;
-}
 .remote-output .remote-output-actions {
   position: absolute;
   z-index: 5;

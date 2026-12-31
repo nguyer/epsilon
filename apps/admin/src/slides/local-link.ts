@@ -165,6 +165,7 @@ type Client = {
   binding?: string;
   musician?: boolean;
   musicReady?: boolean;
+  permissionTimer?: ReturnType<typeof setTimeout>;
   approved?: boolean;
   remember?: boolean;
   verifying?: boolean;
@@ -524,9 +525,44 @@ export function localSlides(link: Link): SlidesBridge {
     };
     notify?.(state);
   }
-  function refresh(session = state.peer, report = false) {
+  function canDirect(c: Client) {
+    const permission = c.share.collaboration.permissions;
+    return !!permission?.slides && permission.expires > Date.now();
+  }
+  function assignMusic(slot: unknown) {
+    if (
+      hosting &&
+      [...peers.values()].some(
+        (c) => c.musicReady && c.slot === slot && canDirect(c),
+      )
+    )
+      refresh(state.peer, true, Number(slot));
+  }
+  function refresh(session = state.peer, report = false, assign?: number) {
     const clients = [...peers.values()];
-    const musician = clients.find((c) => c.musicReady);
+    const connected = clients.filter((c) => c.musicReady);
+    const eligible = connected.filter(canDirect);
+    const musician =
+      eligible.find((c) =>
+        assign !== undefined ? c.slot === assign : c.id === state.musician?.id,
+      ) ?? eligible[0];
+    const charts = connected.map((c) => ({
+      id: c.id,
+      slot: c.slot,
+      device: c.device!,
+      eligible: eligible.includes(c),
+      assigned: c === musician,
+    }));
+    const chartsChanged =
+      charts.length !== state.charts?.length ||
+      charts.some((d, i) => {
+        const old = state.charts?.[i];
+        return (
+          old?.slot !== d.slot ||
+          old.assigned !== d.assigned ||
+          old.eligible !== d.eligible
+        );
+      });
     const pending = clients.find((c) => c.device && !c.approved);
     const controllers = clients
       .filter((c) => c.share.active)
@@ -564,10 +600,11 @@ export function localSlides(link: Link): SlidesBridge {
     update(
       pending
         ? "request"
-        : controllers.length || musician
+        : controllers.length || charts.length
           ? "paired"
           : "hosting",
       {
+        charts,
         musicRequest: pending?.musician,
         musician: musician && {
           id: musician.id,
@@ -581,14 +618,28 @@ export function localSlides(link: Link): SlidesBridge {
         reconnecting,
         peer: session,
         request: pending?.id,
-        rememberRequest: clients.find((c) => c.share.active && c.askRemember)
-          ?.id,
+        rememberRequest: clients.find(
+          (c) => (c.share.active || c.musicReady) && c.askRemember,
+        )?.id,
         code: pending?.code,
         device: pending?.device,
       },
     );
     if (changed && (backup || (removed && !successor))) distribute();
-    if (changed || backupChanged || report) {
+    if (chartsChanged) {
+      // Revoke the previous transport before granting its replacement.
+      for (const c of [
+        ...connected.filter((p) => p !== musician),
+        ...(musician ? [musician] : []),
+      ]) {
+        write(c, {
+          musicRole: c === musician,
+          trackTime: state.musician?.time,
+        });
+        if (!current(c)) return;
+      }
+    }
+    if (changed || backupChanged || report || chartsChanged) {
       // Session-only row keys keep identical device names distinct during joins and exits.
       const labels = controllerLabels(controllers.map((c) => c.device)).map(
         (label, i) => ({
@@ -605,6 +656,14 @@ export function localSlides(link: Link): SlidesBridge {
         if (!client) break;
         write(client, {
           controllers: labels,
+          charts: charts.map(
+            ({
+              slot,
+              device: { name, displayName, kind },
+              eligible,
+              assigned,
+            }) => ({ slot, name, displayName, kind, eligible, assigned }),
+          ),
           self,
           hostProgress,
           hostAudio: audio,
@@ -616,6 +675,7 @@ export function localSlides(link: Link): SlidesBridge {
     }
   }
   function clear(c: Client) {
+    clearTimeout(c.permissionTimer);
     if (peers.get(c.id) === c) peers.delete(c.id);
     c.stopVideo?.();
 
@@ -766,6 +826,7 @@ export function localSlides(link: Link): SlidesBridge {
     write(c, {
       approved: true,
       musician: c.musician,
+      musicRoles: c.musician,
       remember,
       grant: c.grant,
       verified: c.share.verified,
@@ -851,18 +912,16 @@ export function localSlides(link: Link): SlidesBridge {
       c.share.collaboration.supportsPresence = msg.presence === true;
       if (!current(c)) return drop(c);
       c.musician = hosting ? msg.musician === true : musicGuest;
-      if (
-        c.musician &&
-        (hosting
-          ? [...peers.values()].some((other) => other !== c && other.musician)
-          : !msg.musicSupported)
-      ) {
+      if (c.musician && !hosting && !msg.musicSupported) {
         write(c, { ended: true });
         return drop(c, true);
       }
       const host = hosting ? undefined : state.peer;
       const known = trust.devices.some(
-        (d) => d.key === msg.key && d.host === host,
+        (d) =>
+          d.key === msg.key &&
+          d.host === host &&
+          (!hosting || !!d.charts === c.musician),
       );
       if (!hosting && resume && msg.key !== resume.key) return stop("failed");
       if (!hosting && !resume && automatic && !known) return drop(c);
@@ -872,9 +931,11 @@ export function localSlides(link: Link): SlidesBridge {
         kind: msg.kind,
         displayName: msg.displayName,
         host,
+        charts: hosting && c.musician ? true : undefined,
       };
       if (hosting) {
         if (c.musician) {
+          if (known && msg.known) return approve(c, true);
           write(c, { pairingRequired: true });
           refresh();
           return;
@@ -946,14 +1007,33 @@ export function localSlides(link: Link): SlidesBridge {
         if (msg === "ready" && !c.musicReady) {
           clearTimeout(c.timer);
           c.musicReady = true;
+          if (c.remember) trust?.remember(c.device);
+          const expiry = c.share.collaboration.permissions?.expires;
+          if (expiry && canDirect(c))
+            c.permissionTimer = setTimeout(
+              () => {
+                if (current(c)) refresh();
+              },
+              expiry - Date.now() + 1,
+            );
+          refresh();
+        } else if (
+          c.musicReady &&
+          (msg?.forget === true || msg?.askRemember === true)
+        ) {
+          c.askRemember = msg.askRemember === true;
+          if (!c.askRemember) trust?.forget(c.device);
           refresh();
         } else if (c.musicReady && Number.isSafeInteger(msg?.clockProbe))
           write(c, { clockReply: msg.clockProbe, time: Date.now() });
-        else if (c.musicReady && state.musician?.id === c.id) {
+        else if (c.musicReady && canDirect(c) && state.musician?.id === c.id) {
           const time = readTrackTime(msg?.trackTime);
           if (time) {
             state = { ...state, musician: { ...state.musician, time } };
             notify?.(state);
+            for (const other of peers.values())
+              if (other.musicReady && other !== c)
+                write(other, { trackTime: time });
           }
         }
       } else if (msg?.pairingRequired && state.mode === "connecting")
@@ -966,15 +1046,46 @@ export function localSlides(link: Link): SlidesBridge {
       ) {
         clearTimeout(c.timer);
         c.musicReady = true;
+        if (msg.remember) trust?.remember(c.device);
         c.share.seedClock(msg.hostTime);
         c.clock = probeClock(
           (id) => write(c, { clockProbe: id }),
           (sent, host, received) => c.share.align(sent, host, received),
         );
         write(c, "ready");
-        if (current(c)) update("remote", { device: c.device });
+        // Only the host's authoritative roster grants playback after ready.
+        if (current(c)) {
+          if (msg.musicRoles)
+            update("connecting", { device: c.device, title: state.title });
+          else update("remote", { device: c.device, musicRole: false });
+        }
       } else if (c.musicReady && Number.isSafeInteger(msg?.clockReply))
         c.clock?.answer(msg.clockReply, msg.time);
+      else if (
+        c.musicReady &&
+        (typeof msg?.remembered === "boolean" || msg?.forget === true)
+      ) {
+        if (msg.forget) trust?.forget(c.device);
+        else if (msg.remembered) trust?.remember(c.device);
+        update("remote", { ...state, asking: false });
+      } else if (
+        c.musicReady &&
+        (typeof msg?.musicRole === "boolean" || msg?.trackTime)
+      ) {
+        const time = readTrackTime(msg.trackTime);
+        update("remote", {
+          ...state,
+          mode: "remote",
+          musicRole:
+            typeof msg.musicRole === "boolean"
+              ? msg.musicRole
+              : state.musicRole,
+          trackTime: time && {
+            ...time,
+            at: Math.round(time.at + c.share.clockOffset),
+          },
+        });
+      }
       return;
     }
     if (c.share.active && !hosting && validMove(msg?.videoMove)) {
@@ -1104,6 +1215,13 @@ export function localSlides(link: Link): SlidesBridge {
           c.audio = next;
           refresh(state.peer, true);
         }
+      } else if (
+        c.share.active &&
+        !c.outputId &&
+        canDirect(c) &&
+        Number.isSafeInteger(msg?.assignMusic)
+      ) {
+        assignMusic(msg.assignMusic);
       } else if (c.share.active && msg?.askRemember === true) {
         // A controller can request permanent access but only the host grants it.
         if (trust?.devices.some((d) => !d.host && d.key === c.device?.key))
@@ -1640,10 +1758,22 @@ export function localSlides(link: Link): SlidesBridge {
     async send({ action, value, remember, output, enabled }) {
       const c = typeof value === "string" ? peers.get(value) : undefined;
       switch (action) {
+        case "assignMusic": {
+          if (hosting) assignMusic(value);
+          else if (
+            !musicGuest &&
+            state.mode === "remote" &&
+            Number.isSafeInteger(value)
+          ) {
+            const host = peers.values().next().value;
+            if (host?.share.active) write(host, { assignMusic: value });
+          }
+          return;
+        }
         case "trackTime": {
           const peer = [...peers.values()][0],
             time = readTrackTime(value);
-          if (musicGuest && peer?.musicReady && time)
+          if (musicGuest && state.musicRole && peer?.musicReady && time)
             write(peer, {
               trackTime: {
                 ...time,
@@ -1660,7 +1790,7 @@ export function localSlides(link: Link): SlidesBridge {
         case "host":
         case "search":
         case "auto":
-          if (musicGuest && action !== "search") return;
+          if (musicGuest && action === "host") return;
           if (action === "host" && state.mode === "search") stop();
           if (state.mode !== "idle") return;
           originalHost = hosting = action === "host";
@@ -1759,7 +1889,13 @@ export function localSlides(link: Link): SlidesBridge {
         case "forget":
         case "declineRemember": {
           const target = hosting ? c : peers.values().next().value;
-          if (!target?.share.active || !target.device || !trust || phase) break;
+          if (
+            !(target?.share.active || target?.musicReady) ||
+            !target.device ||
+            !trust ||
+            phase
+          )
+            break;
           if (action === "forget") {
             trust.forget(target.device);
             target.askRemember = false;

@@ -1,3 +1,4 @@
+import type { State as DeviceState } from "../slides/LocalControl";
 import { MusicConnection } from "./MusicConnection";
 import { draftsForPlanner, isNewPlan } from "../offline/plans";
 import { savedServiceKey } from "../offline/store";
@@ -354,11 +355,31 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     return () => window.clearTimeout(timer);
   }, [fadeSeconds]);
   const cacheOnly = offline || !!snapshot;
-  const playbackEnabled = tracksEnabled;
+  const remoteTime = useRef<DeviceState["trackTime"]>(undefined);
+  const [following, setFollowing] = useState(false);
+  const [remoteSong, setRemoteSong] = useState<string>();
+  const onSession = useMemo(
+    () => (state: DeviceState) => {
+      remoteTime.current = state.trackTime;
+      const time = state.trackTime;
+      setRemoteSong(
+        time && !state.musicRole && time.status === "playing"
+          ? JSON.stringify([time.serviceId, time.itemId, time.trackId])
+          : undefined,
+      );
+      setFollowing(state.mode === "remote" && !state.musicRole);
+    },
+    [],
+  );
+  const clock = useMemo(
+    () => (following ? () => remoteTime.current : () => playback.trackTime()),
+    [following, playback],
+  );
+  const playbackEnabled = tracksEnabled && !following;
   const audioOptions = useAudioOptions();
   useEffect(() => {
     setPreparedItem(null);
-  }, [tracksEnabled]);
+  }, [playbackEnabled]);
   const savedAudio = useSavedAudio(user.id, tracksEnabled);
   const [practiceVersion, refreshPractice] = useState(0);
   useEffect(
@@ -434,7 +455,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
   useLayoutEffect(() => () => playback.select(null), [playback]);
   useLayoutEffect(() => {
     playback.select(
-      playbackEnabled && plan ? { serviceId: plan.id, itemId: item?.id } : null,
+      playbackEnabled ? { serviceId: plan?.id ?? "", itemId: item?.id } : null,
     );
   }, [playback, playbackEnabled, plan?.id, item?.id]);
   useEffect(() => {
@@ -960,6 +981,33 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     setReaderSelection(currentPage.current);
     setSidebarItems(true);
   }
+  // Follow a new track once. A musician can still browse ahead manually.
+  useEffect(() => {
+    const time = remoteTime.current;
+    if (
+      !remoteSong ||
+      !time ||
+      !preferencesView.showLine ||
+      !preferencesView.autoTurn ||
+      !plan ||
+      time.serviceId !== plan.id ||
+      annotations.enabled ||
+      settings ||
+      !following
+    )
+      return;
+    const n = queue.findIndex(
+      (entry) =>
+        entry.id === time.itemId && entry.arrangementId === time.arrangementId,
+    );
+    if (n >= 0 && n !== index) navigate(n);
+  }, [
+    remoteSong,
+    following,
+    plan?.id,
+    preferencesView.showLine,
+    preferencesView.autoTurn,
+  ]);
   useChartAction("previous-song", () => {
     if (!annotations.enabled) navigate(index - 1);
   });
@@ -1148,6 +1196,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
       itemId: entry.id,
       ready,
       resourceId: ready ? musicResource(arr, chosen, lyricsOnly, capo) : null,
+      trackTimings: arr?.trackTimings,
       chart: arr?.chart ?? "",
       arrangementId: arr?.id,
       albumArt:
@@ -1193,6 +1242,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
     visible: boolean,
     finish?: () => void,
   ) {
+    if (following) return placeholder(undefined);
     const current = activeItem?.id === id;
     const otherTrack =
       plan && id
@@ -1259,20 +1309,14 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
               />
             }
             onPrepared={(player) => {
-              playback.trackPrepared(
-                player,
-                plan
-                  ? {
-                      serviceId: plan.id,
-                      itemId: item.id,
-                      arrangementId: audioArrangement.id,
-                      trackId: track.id,
-                      musicalKey: track.musicalKey,
-                      title:
-                        item.title || item.songTitle || audioArrangement.name,
-                    }
-                  : undefined,
-              );
+              playback.trackPrepared(player, {
+                serviceId: plan?.id ?? "",
+                itemId: item.id,
+                arrangementId: audioArrangement.id,
+                trackId: track.id,
+                musicalKey: track.musicalKey,
+                title: item.title || item.songTitle || audioArrangement.name,
+              });
               if (current) setPreparedItem(item.id);
             }}
             onTransportChange={playback.transportChanged}
@@ -1341,7 +1385,7 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
         <AccountToolbar
           beforeApps={
             <>
-              <MusicConnection playback={playback} />
+              <MusicConnection playback={playback} onSession={onSession} />
               <DownloadMenu
                 app="charts"
                 disconnected={cacheOnly}
@@ -1664,7 +1708,10 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
                   offlineSnapshot={snapshot}
                   motion={transition}
                   onApproach={setApproaching}
-                  audioDock={playbackEnabled ? renderDock : undefined}
+                  audioDock={tracksEnabled ? renderDock : undefined}
+                  serviceId={plan?.id ?? ""}
+                  clock={preferencesView.showLine ? clock : undefined}
+                  autoTurn={preferencesView.autoTurn}
                   selection={readerSelection}
                   songs={readerSongs}
                   onSelect={(itemId, page, resourceId) => {
@@ -1715,6 +1762,14 @@ function MusicianWorkspace({ exit }: { exit: () => void }) {
 function useChartSettings(userId: string, offline: boolean, active = true) {
   const display = useChartDisplayPreferences(userId, offline);
   const keepAwake = useKeepAwake("charts", active);
+  const [showLine, setShowLine] = useBrowserBoolean(
+    "charts:show-line:" + userId,
+    true,
+  );
+  const [autoTurn, setAutoTurn] = useBrowserBoolean(
+    "charts:auto-turn:" + userId,
+    false,
+  );
   const [tracksEnabled] = useBrowserBoolean(chartsTracksKey, true);
   const theme = useWorkspaceTheme("charts");
   const accountAppearance = useAccountAppearance();
@@ -1733,6 +1788,10 @@ function useChartSettings(userId: string, offline: boolean, active = true) {
   );
 
   return {
+    showLine,
+    setShowLine,
+    autoTurn,
+    setAutoTurn,
     display,
     keepAwake,
     tracksEnabled,
@@ -1811,6 +1870,24 @@ function ChartSettingsPanels({
         />
         {tr("Show album art")}
       </label>
+      <label className="app-setting-check">
+        <input
+          type="checkbox"
+          checked={view.showLine}
+          onChange={(e) => view.setShowLine(e.currentTarget.checked)}
+        />
+        {tr("Show current line during playback")}
+      </label>
+      {view.showLine && (
+        <label className="app-setting-check">
+          <input
+            type="checkbox"
+            checked={view.autoTurn}
+            onChange={(e) => view.setAutoTurn(e.currentTarget.checked)}
+          />
+          {tr("Automatically turn pages")}
+        </label>
+      )}
       <AccentColorPicker
         color={accent}
         defaultColor={defaultAccent(appearance)}

@@ -26,9 +26,8 @@ import {
 } from "./CollaborationActivity";
 import { useServiceSession } from "./ServiceCollaboration";
 import type { Readiness } from "./preflight";
-import { createPortal } from "react-dom";
-import { PanelToolbar } from "../SettingsView";
-import { useSidebar } from "../Sidebar";
+import { DevicesPanel, useDevicesPanel } from "./DevicesPanel";
+
 import { useLayoutEffect, useEffect, useState, useRef, useMemo } from "react";
 import { t as tr } from "../i18n";
 import { defaultOutputs } from "./output-settings";
@@ -63,6 +62,15 @@ export type Remote = Presentation & {
 export type Command =
   "next" | "previous" | "blank" | "restore" | "exit-loop" | Selection;
 export type State = {
+  charts?: {
+    id: string;
+    slot: number;
+    device: Remembered;
+    eligible: boolean;
+    assigned: boolean;
+  }[];
+  musicRole?: boolean;
+  trackTime?: TrackTime;
   musicRequest?: boolean;
   musician?: { id: string; device: Remembered; time?: TrackTime };
   mode:
@@ -161,6 +169,7 @@ function Participant({
   device,
   self,
   backup,
+  music,
   saved,
   toggle,
   disconnect,
@@ -174,6 +183,7 @@ function Participant({
   status?: Readiness;
   self?: boolean;
   backup?: boolean;
+  music?: boolean;
   saved?: boolean;
   toggle?: () => void;
   disconnect?: () => void;
@@ -193,6 +203,7 @@ function Participant({
           kind={device.kind}
           self={self}
         />
+        {music && <strong>{tr("Music")}</strong>}
         {(audio?.music || audio?.presentation) && (
           <span
             className="local-audio-indicator"
@@ -207,7 +218,7 @@ function Participant({
           </span>
         )}
         {status !== undefined && <DeviceStatus status={status} />}
-        {(toggle || setAudio) && (
+        {(toggle || setAudio || transfer?.length) && (
           <ActionPopover
             label={tr("Options for {v0}", { v0: device.name })}
             icon="more"
@@ -368,80 +379,11 @@ export function LocalControl({
   const [assignment, setAssignment] = useState<string | null>();
   const [remember, setRemember] = useState(false);
   const [saved, setSaved] = useState(() => trust.devices);
-  const phone = useSidebar()?.small ?? false;
-  const trigger = useRef<HTMLButtonElement>(null);
-  const back = useRef<HTMLButtonElement>(null);
-  const scroll = useRef<HTMLDivElement>(null);
-  const [layer, setLayer] = useState<HTMLElement | null>(null);
-  function panel() {
-    return trigger.current?.popoverTargetElement as HTMLElement | null;
-  }
+  const view = useDevicesPanel("slides");
+  const { phone, panel, scroll, open, closePanel, trigger } = view;
   const [state, setState] = useState<State>(idle);
-  const [open, setOpen] = useState(false);
-
   const [confirm, setConfirm] = useState(false);
-  function closePanel() {
-    if (!phone) {
-      panel()?.hidePopover();
-      return;
-    }
-    if (history.state?.slidesDevices) history.back();
-    else setOpen(false);
-  }
-  function openPhone() {
-    if (!history.state?.slidesDevices)
-      history.pushState({ ...history.state, slidesDevices: true }, "");
-    setOpen(true);
-  }
-  useLayoutEffect(() => {
-    if (!phone) {
-      if (history.state?.slidesDevices) history.back();
-      return;
-    }
-    setLayer(trigger.current?.closest<HTMLElement>(".slides-console") ?? null);
-    const sync = () => setOpen(!!history.state?.slidesDevices);
-    sync();
-    window.addEventListener("popstate", sync);
-    return () => window.removeEventListener("popstate", sync);
-  }, [phone]);
-  useLayoutEffect(() => {
-    if (!phone || !open || !layer) return;
-    const controller =
-      trigger.current?.closest<HTMLElement>(".slides-controller");
-    if (!controller) return;
-    const container = scroll.current;
-    controller.inert = true;
-    back.current?.focus({ preventScroll: true });
-    function escape(e: KeyboardEvent) {
-      if (
-        e.key === "Escape" &&
-        !document.querySelector("[popover]:popover-open")
-      ) {
-        e.preventDefault();
-        closePanel();
-      }
-    }
-    window.addEventListener("keydown", escape);
-    return () => {
-      container
-        ?.querySelectorAll<HTMLElement>("[popover]:popover-open")
-        .forEach((menu) => menu.hidePopover());
-      controller.inert = false;
-      window.removeEventListener("keydown", escape);
-      trigger.current?.focus({ preventScroll: true });
-    };
-  }, [phone, open, layer]);
-  useEffect(() => {
-    if (phone) return;
-    const menu = panel();
-    const reset = () => {
-      setOpen(!!menu?.matches(":popover-open"));
-      setConfirm(false);
-    };
-    reset();
-    menu?.addEventListener("toggle", reset);
-    return () => menu?.removeEventListener("toggle", reset);
-  }, [phone]);
+  useEffect(() => setConfirm(false), [open]);
   useEffect(() => {
     if (!open) setConfirm(false);
   }, [open]);
@@ -875,13 +817,16 @@ export function LocalControl({
   const connected = hosting
     ? (state.controllers ?? [])
         .map((c) => c.device)
-        .concat(state.musician ? [state.musician.device] : [])
+        .concat(state.charts?.map((c) => c.device) ?? [])
     : state.device
       ? [state.device]
       : [];
   const other = saved.filter((d) => !connected.some((c) => c.key === d.key));
   const outputs = (hosting ? room : remote?.room)?.outputs ?? defaultOutputs;
-  const asking = state.controllers?.find((c) => c.id === state.rememberRequest);
+  const asking =
+    state.controllers?.find((c) => c.id === state.rememberRequest) ??
+    state.charts?.find((c) => c.id === state.rememberRequest);
+  const charts = hosting ? state.charts : state.roster?.charts;
   useEffect(() => {
     if (assignment === undefined) return;
     if (mode === "remote" && (!remote || state.recovering)) return;
@@ -995,9 +940,10 @@ export function LocalControl({
     });
   }
   const count =
+    (charts?.length ?? 0) +
     1 +
     (hosting
-      ? (state.controllers?.length ?? 0) + Number(!!state.musician)
+      ? (state.controllers?.length ?? 0)
       : (state.roster?.controllers.length ?? 1));
   const step = browsing ? 0 : mode === "request" ? 3 : inSession ? 2 : 1;
   const designated = state.controllers?.find((c) => c.id === state.backup);
@@ -1130,29 +1076,21 @@ export function LocalControl({
               </p>
               {mode === "request" && (
                 <>
-                  {state.musicRequest ? (
-                    <small>
-                      {tr(
-                        "Allow this device to advance lyrics automatically from Charts?",
-                      )}
-                    </small>
-                  ) : (
-                    <>
-                      <small>
-                        {tr(
+                  <small>
+                    {state.musicRequest
+                      ? tr("Allow this Charts device to join the presentation?")
+                      : tr(
                           "Approval shares this presentation and its media with the controller.",
                         )}
-                      </small>
-                      <label className="app-setting-check">
-                        <input
-                          type="checkbox"
-                          checked={remember}
-                          onChange={(e) => setRemember(e.currentTarget.checked)}
-                        />
-                        {tr("Remember this device")}
-                      </label>
-                    </>
-                  )}
+                  </small>
+                  <label className="app-setting-check">
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      onChange={(e) => setRemember(e.currentTarget.checked)}
+                    />
+                    {tr("Remember this device")}
+                  </label>
                   <div className="local-control-buttons">
                     <button
                       className="secondary"
@@ -1163,11 +1101,7 @@ export function LocalControl({
                     </button>
                     <button
                       onClick={() => {
-                        send(
-                          "approve",
-                          state.request,
-                          !state.musicRequest && remember,
-                        );
+                        send("approve", state.request, remember);
                       }}
                     >
                       <AppIcon name="check" />
@@ -1293,21 +1227,41 @@ export function LocalControl({
                   )}
                 </div>
               </section>
+              {!!charts?.length && (
+                <section className="local-section">
+                  <strong>{tr("Charts")}</strong>
+                  {charts.map((c) => {
+                    const peer = state.charts?.find((d) => d.slot === c.slot);
+                    return (
+                      <Participant
+                        key={c.slot}
+                        device={c.device}
+                        music={c.assigned}
+                        {...(peer ? controls(peer.device, peer.id) : {})}
+                        disconnect={
+                          peer ? () => send("reject", peer.id) : undefined
+                        }
+                        transfer={
+                          !c.assigned && (hosting || !outputId)
+                            ? [
+                                {
+                                  id: "assignMusic",
+                                  icon: "audio",
+                                  label: tr("Assign Music"),
+                                  disabled: !c.eligible,
+                                  choose: () => send("assignMusic", c.slot),
+                                },
+                              ]
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
+                </section>
+              )}
               {hosting && state.musician && (
                 <section className="local-section">
-                  <strong>{tr("Music")}</strong>
                   <div className="local-participant">
-                    <div className="local-device">
-                      <DeviceRow {...state.musician.device} />
-                      <button
-                        className="secondary toolbar-icon-button"
-                        title={tr("Disconnect")}
-                        aria-label={tr("Disconnect")}
-                        onClick={() => send("reject", state.musician?.id)}
-                      >
-                        <AppIcon name="close" />
-                      </button>
-                    </div>
                     <TrackStatus time={state.musician.time} />
                     <label className="app-setting-check">
                       <input
@@ -1523,56 +1477,15 @@ export function LocalControl({
       </DeviceMotion>
     </div>
   );
-  if (!phone)
-    return (
-      <ActionPopover
-        label={label}
-        triggerRef={trigger}
-        active={active}
-        className={buttonClass}
-        icon={icon}
-      >
-        {content}
-      </ActionPopover>
-    );
   return (
-    <>
-      <button
-        type="button"
-        className={"secondary " + buttonClass}
-        ref={trigger}
-        aria-label={label}
-        title={label}
-        aria-pressed={active}
-        aria-expanded={open}
-        onClick={openPhone}
-      >
-        {icon}
-      </button>
-      {layer &&
-        createPortal(
-          <div className="app-settings-layer">
-            <section
-              className="app-settings-view local-devices-screen"
-              data-open={open}
-              inert={!open}
-              aria-hidden={!open}
-              aria-label={tr("Devices")}
-            >
-              <PanelToolbar
-                app="slides"
-                title={tr("Devices")}
-                label={tr("Back to Slides")}
-                back={closePanel}
-                buttonRef={back}
-              />
-              <div ref={scroll} className="app-settings-scroll">
-                {content}
-              </div>
-            </section>
-          </div>,
-          layer,
-        )}
-    </>
+    <DevicesPanel
+      view={view}
+      label={label}
+      active={active}
+      buttonClass={buttonClass}
+      icon={icon}
+    >
+      {content}
+    </DevicesPanel>
   );
 }

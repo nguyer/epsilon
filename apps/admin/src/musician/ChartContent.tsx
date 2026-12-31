@@ -3,12 +3,14 @@ import type { AlbumArt } from "@church/music-model";
 import { AlbumArtwork } from "../AlbumArtwork";
 import type { layoutChart } from "./chord-chart";
 export function ChartContent({
+  playingRow,
   layout,
   pageIndex,
   title,
   arrangementInfo,
   albumArt,
 }: {
+  playingRow?: number;
   layout: ReturnType<typeof layoutChart>;
   pageIndex: number;
   title: string;
@@ -61,7 +63,17 @@ export function ChartContent({
                   {row.text}
                 </p>
               ) : (
-                <div className="chart-line" key={n} {...anchor}>
+                <div
+                  className="chart-line"
+                  data-playing={
+                    (row.source === playingRow &&
+                      row.start ===
+                        layout.chartRows[row.source + 1]?.[0]?.start) ||
+                    undefined
+                  }
+                  key={n}
+                  {...anchor}
+                >
                   {row.chords && (
                     <div className="chart-chords">{row.chords}</div>
                   )}

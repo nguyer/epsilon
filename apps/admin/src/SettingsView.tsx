@@ -38,7 +38,7 @@ export function PanelToolbar({
   buttonRef,
   children,
 }: {
-  app: SettingsApp | "slides" | "songs";
+  app: SettingsApp | "slides" | "songs" | "charts";
   title: string;
   label: string;
   back: () => void;

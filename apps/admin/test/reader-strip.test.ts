@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   groupSheets,
   readerSheets,
+  playingRow,
   sheetIndex,
   snappedSheet,
   mouseSheet,
@@ -112,4 +113,59 @@ test("fast mouse flicks stop at the adjacent page and respect the service ends",
   assert.equal(mouseSheet(4700, 4000, -10, 1000, 8), 5);
   assert.equal(mouseSheet(-50, 0, 10, 1000, 8), 0);
   assert.equal(mouseSheet(7500, 7000, -10, 1000, 8), 7);
+});
+
+test("shared transport follows the right chorus occurrence in each local layout", () => {
+  const time = {
+    itemId: "a",
+    arrangementId: "arr",
+    trackId: "mix",
+    musicalKey: "C",
+    serviceId: "service",
+    title: "Song",
+    at: 1000,
+    duration: 5000,
+    position: 900,
+    status: "playing" as const,
+  };
+  const markers = [
+    { ms: 1000, line: 0, text: "Sing" },
+    { ms: 2000, line: 1, text: "Sing" },
+  ];
+  for (const width of [375, 1200]) {
+    const [sheet] = readerSheets(
+      [
+        {
+          ...song("a", "{soc}\n[C]Sing\n{eoc}\n{new_page}\n{chorus}"),
+          arrangementId: "arr",
+          musicalKey: "C",
+          trackTimings: [{ trackId: "mix", musicalKey: "C", markers }],
+        },
+      ],
+      width,
+      700,
+      new Map(),
+    );
+    const row = (at: number) => playingRow(sheet, "service", time, at);
+    assert.equal(row(1000), undefined);
+    assert.equal(row(1100), 1);
+    assert.equal(playingRow(sheet, "other", time, 1100), undefined);
+    assert.equal(
+      playingRow(sheet, "service", { ...time, trackId: "wrong" }, 1100),
+      undefined,
+    );
+    assert.equal(
+      playingRow(sheet, "service", { ...time, status: "stopped" }, 1100),
+      undefined,
+    );
+    const repeated = playingRow(
+      sheet,
+      "service",
+      { ...time, position: 2150, status: "paused" },
+      8000,
+    );
+    assert.equal(repeated, 4);
+    assert.equal(sheet.layout?.chartRows[repeated! + 1][0].page, 1);
+    assert.equal(row(2100), undefined);
+  }
 });

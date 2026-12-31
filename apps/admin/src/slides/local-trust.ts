@@ -7,7 +7,11 @@ export type DeviceLabel = {
   displayName?: string;
 };
 type StorageAdapter = Pick<Storage, "getItem" | "setItem">;
-export type Remembered = DeviceLabel & { key: string; host?: string };
+export type Remembered = DeviceLabel & {
+  key: string;
+  host?: string;
+  charts?: true;
+};
 type Identity = { privateKey: JsonWebKey; key: string };
 export type Proof = DeviceLabel & {
   key: string;
