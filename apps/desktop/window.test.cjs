@@ -1,7 +1,11 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { enableReload, restoreBounds } = require("./window.cjs");
+const {
+  enableReload,
+  restoreBounds,
+  loadOfflinePage,
+} = require("./window.cjs");
 test("F5 reloads the focused contents and Shift+F5 bypasses the cache", () => {
   const contents = new EventEmitter(),
     calls = [];
@@ -148,4 +152,29 @@ test("output fullscreen restores after monitor placement and Escape clears the p
   const fallback = restoreOutput(child, screen, saved);
   assert.equal(full, false);
   assert.equal(fallback(), undefined);
+});
+
+test("an aborted server request cannot cancel offline account startup", async () => {
+  const server = "https://offline.example/";
+  const target = server + "?epsilon-offline=test";
+  const events = [];
+  const load = (error) =>
+    loadOfflinePage(
+      {
+        async loadURL(url) {
+          assert.equal(url, target);
+          if (error) throw error;
+        },
+      },
+      target,
+      () => events.push("loaded"),
+      () => events.push("failed"),
+    );
+  await load({ errno: -3, url: server });
+  assert.deepEqual(events, []);
+  await load();
+  await load({ errno: -3, url: target });
+  await load({ errno: -2, url: server });
+  await load(new Error("Offline page unavailable"));
+  assert.deepEqual(events, ["loaded", "failed", "failed", "failed"]);
 });

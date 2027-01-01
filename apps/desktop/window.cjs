@@ -176,7 +176,21 @@ function restoreOutput(child, screen, saved) {
     return next;
   };
 }
+// Starting the bundled page from did-navigate can deliver the previous
+// server navigation's ERR_ABORTED to the new loadURL promise. In that case
+// the identity handshake and startup timeout still determine readiness.
+async function loadOfflinePage(contents, target, loaded, failed) {
+  try {
+    await contents.loadURL(target);
+  } catch (error) {
+    if (error.errno === -3 && error.url && error.url !== target) return;
+    return failed();
+  }
+  loaded();
+}
+
 module.exports = {
+  loadOfflinePage,
   enableReload,
   restoreBounds,
   outputKey,

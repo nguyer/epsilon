@@ -17,6 +17,7 @@ const { storage, serverAddress } = require("./storage.cjs");
 
 const {
   enableReload,
+  loadOfflinePage,
   restoreBounds,
   outputKey,
   restoreOutput,
@@ -298,7 +299,7 @@ function openAccount(entry) {
     });
     intercepting = true;
     timer = setTimeout(failed, 15000);
-    void contents.loadURL(target).then(stopInterceptor, failed);
+    void loadOfflinePage(contents, target, stopInterceptor, failed);
   }
   if (saved && !net.isOnline()) offline();
   else {

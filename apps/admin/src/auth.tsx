@@ -361,7 +361,7 @@ export function AuthGate({
             setLogos(data);
             setLanguage(null, data.defaultLanguage);
           }
-        } else if (res.status >= 500)
+        } else if (res.status === 408 || res.status >= 500)
           throw new TypeError(tr("The server is unavailable."));
         else throw new Error(tr("Could not load your account."));
       } catch (error) {
