@@ -446,9 +446,29 @@ dialog.timing-screen {
     display: none;
   }
 }
+@media (max-width: 480px) {
+  .timing-editor .app-brand h1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .timing-editor .app-settings-back {
+    flex-shrink: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .timing-stage-body,
   .timing-drawer {
     transition: none;
   }
+}
+.timing-review {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 12px;
+}
+.timing-list :is(input, select)[aria-invalid="true"] {
+  border-color: var(--live);
 }

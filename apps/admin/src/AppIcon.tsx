@@ -92,6 +92,7 @@ const paths: Record<string, string> = {
   eraser:
     "m3 14 10-10a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9H8l-5-5a2 2 0 0 1 0-2Zm6-6 7 7M11 21h10",
   text: "M4 7V4h16v3M12 4v16m-4 0h8",
+  redo: "M15 5 20 10l-5 5M20 10H10a5 5 0 0 0 0 10h2",
   undo: "M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-2",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
   grip: "M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01",

@@ -9,6 +9,7 @@ import {
 } from "@church/slides-model";
 import {
   timedSongs,
+  trackBlackout,
   slidePlaybackCue,
   trackCues,
   trackCueAt,
@@ -166,4 +167,18 @@ test("Slides uses the playing clock, follows seeks and holds during pauses and s
     undefined,
   );
   assert.equal(slidePlaybackCue(cues, playing, 12000), undefined);
+});
+
+test("a timed track can reveal a pre-existing blackout but respects Black Screen during playback", () => {
+  const blocked = trackBlackout();
+  assert.equal(blocked(undefined, true), true);
+  assert.equal(blocked("song", true), false);
+  assert.equal(blocked("song", true), false); // still waiting for the first marker
+  assert.equal(blocked("song", false), false);
+  assert.equal(blocked("song", true), true);
+  assert.equal(blocked("song", true), true);
+  assert.equal(blocked("next", true), false);
+  assert.equal(blocked("next", false), false);
+  assert.equal(blocked(undefined, true), true);
+  assert.equal(blocked("next", true), false);
 });

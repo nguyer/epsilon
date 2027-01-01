@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Room } from "@church/slides-model";
 import type { Command, State } from "./LocalControl";
 import type { Frame } from "./local-share";
-import { trackCues, trackCueAt } from "./track-cues";
+import { trackCues, trackCueAt, trackBlackout } from "./track-cues";
 
 export function useFollowCharts(
   room: Room | null,
@@ -28,17 +28,22 @@ export function useFollowCharts(
     ],
   );
   const previous = useRef<string | undefined>(undefined);
+  const blackout = useMemo(trackBlackout, [musician?.id]);
   const black = live.blank && !!live.itemId;
   useLayoutEffect(() => {
     if (
       !enabled ||
       paused ||
-      black ||
       !time ||
       !Array.isArray(cues) ||
       time.status === "stopped" ||
       time.status === "ended"
     ) {
+      blackout(undefined, false);
+      previous.current = undefined;
+      return;
+    }
+    if (time.status === "paused" && blackout(undefined, black)) {
       previous.current = undefined;
       return;
     }
@@ -46,6 +51,16 @@ export function useFollowCharts(
     const advance = () => {
       const result = trackCueAt(cues, time, Date.now());
       if (!result) return;
+      if (
+        time.status === "playing" &&
+        blackout(
+          JSON.stringify([time.serviceId, time.itemId, time.trackId]),
+          black,
+        )
+      ) {
+        previous.current = undefined;
+        return;
+      }
       const { cue, delay } = result;
       if (cue) {
         const key = JSON.stringify([
@@ -58,7 +73,11 @@ export function useFollowCharts(
         ]);
         if (key !== previous.current) {
           previous.current = key;
-          if (live.itemId !== time.itemId || live.slideId !== cue.slideId)
+          if (
+            live.blank ||
+            live.itemId !== time.itemId ||
+            live.slideId !== cue.slideId
+          )
             control.current(
               {
                 itemId: time.itemId,
@@ -77,6 +96,7 @@ export function useFollowCharts(
     enabled,
     paused,
     black,
+    blackout,
     time,
     cues,
     musician?.id,

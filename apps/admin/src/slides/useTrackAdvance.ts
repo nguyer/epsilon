@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Room, DeckItem, OutputState } from "@church/slides-model";
 import { appStorage } from "../platform/preferences";
-import { timedSongs, slidePlaybackCue } from "./track-cues";
+import { timedSongs, slidePlaybackCue, trackBlackout } from "./track-cues";
 import type { AudioDesk } from "./audio-desk";
 import type { RemoteDesk } from "./LocalControl";
 import { sample, timeline, type Timeline } from "./shared-transport";
@@ -60,12 +60,13 @@ export function useTrackAdvance(
     latest.current = { live, advance };
   });
   const previous = useRef<string | undefined>(undefined);
-  const blocked = paused || !!(live.blank && live.itemId);
+  const blackout = useMemo(trackBlackout, [prefix]);
   useEffect(() => {
     const enabled = new Set(
       settings.filter((s) => s.enabled).map((s) => s.itemId),
     );
-    if (!room || blocked || !enabled.size) {
+    if (!room || paused || !enabled.size) {
+      blackout(undefined, false);
       previous.current = undefined;
       return;
     }
@@ -77,23 +78,36 @@ export function useTrackAdvance(
         t.track &&
         enabled.has(t.item) &&
         songs.get(t.item)?.tracks.get(t.track);
-      if (!cues || (!t.playing && t.position === 0))
+      if (!cues || !t.playing) {
         previous.current = undefined;
-      if (!cues) return;
+        blackout(undefined, false);
+        return;
+      }
       const result = slidePlaybackCue(cues, t, Date.now());
       if (!result) return;
+      const { live, advance } = latest.current;
+      if (
+        blackout(
+          JSON.stringify([t.token, t.item, t.track]),
+          live.blank && !!live.itemId,
+        )
+      ) {
+        previous.current = undefined;
+        return;
+      }
       const { cue, delay } = result;
       const id =
         cue &&
         JSON.stringify([prefix, t.token, t.item, t.track, cue.ms, cue.slideId]);
       if (id !== previous.current) {
         previous.current = id;
-        const { live, advance } = latest.current;
         const item = items.find((i) => i.id === t.item);
         if (
           cue &&
           item &&
-          (live.itemId !== item.id || live.slideId !== cue.slideId)
+          (live.blank ||
+            live.itemId !== item.id ||
+            live.slideId !== cue.slideId)
         )
           advance(item, cue.slideId);
       }
@@ -118,6 +132,7 @@ export function useTrackAdvance(
     const tick = () => {
       const program = desk.parts.program?.();
       if (!program || !enabled.has(program.id)) {
+        blackout(undefined, false);
         previous.current = undefined;
         return;
       }
@@ -127,6 +142,15 @@ export function useTrackAdvance(
     tick();
     const interval = setInterval(tick, 40);
     return () => clearInterval(interval);
-  }, [desk, remoteDesk, blocked, settings, songs, prefix, room?.items]);
+  }, [
+    desk,
+    remoteDesk,
+    paused,
+    blackout,
+    settings,
+    songs,
+    prefix,
+    room?.items,
+  ]);
   return { settings, set };
 }

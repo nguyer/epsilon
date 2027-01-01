@@ -118,3 +118,16 @@ export function timedSongs(room: Room | null) {
   }
   return songs;
 }
+
+// A track started behind a blackout may reveal its first cue. A blackout
+// requested during playback must hold, even as new cues arrive.
+export function trackBlackout() {
+  let playing: string | undefined;
+  let reveal = false;
+  return (track: string | undefined, black: boolean) => {
+    if (!black || !track) reveal = false;
+    else if (track !== playing) reveal = true;
+    playing = track;
+    return black && !reveal;
+  };
+}

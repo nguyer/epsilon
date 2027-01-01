@@ -1,3 +1,4 @@
+import { sectionLabel } from "./section-label";
 import {
   LyricSession,
   type LyricStore,
@@ -2617,7 +2618,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                           />
                         )}
                         <span>
-                          {n + 1} · {slide.section}
+                          {n + 1} · {sectionLabel(slide.section)}
                         </span>
                       </button>
                       {!themeMode && thumbnailMenu(slide, n + 1)}

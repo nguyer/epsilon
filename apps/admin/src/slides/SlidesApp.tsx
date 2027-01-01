@@ -1,3 +1,4 @@
+import { sectionLabel } from "./section-label";
 import { SlideTimingAction } from "../SlideTimings";
 import { PeerSources } from "./peer-sources";
 import { mediaUrl as videoMediaUrl } from "@church/slides-model";
@@ -2959,6 +2960,10 @@ export function SlidesApp({
                           <SlideLoopTiles
                             range={itemLoop}
                             tiles={slides.map((slide, n) => {
+                              const section =
+                                item?.kind === "song"
+                                  ? sectionLabel(slide.section)
+                                  : slide.section;
                               const timing = item
                                 ? itemTiming(item)?.slides[slide.id]
                                 : undefined;
@@ -3018,9 +3023,7 @@ export function SlidesApp({
                                       style={selectedStyle}
                                       label={tr("Slide {v0}{v1}", {
                                         v0: n + 1,
-                                        v1: slide.section
-                                          ? `: ${slide.section}`
-                                          : "",
+                                        v1: section ? `: ${section}` : "",
                                       })}
                                     />
                                   </PresentationAssets.Provider>
@@ -3038,7 +3041,7 @@ export function SlidesApp({
                                   )}
                                   <span>
                                     {n + 1}
-                                    {slide.section ? ` · ${slide.section}` : ""}
+                                    {section ? ` · ${section}` : ""}
                                     {live.itemId === item?.id &&
                                     live.slideId === slide.id &&
                                     !live.blank ? (

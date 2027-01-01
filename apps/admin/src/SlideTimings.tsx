@@ -1,3 +1,4 @@
+import { sectionLabel } from "./slides/section-label";
 import { importLrc, exportLrc } from "./timing-lrc";
 import { createPortal } from "react-dom";
 import {
@@ -59,6 +60,13 @@ type Sheet = {
 };
 
 type Point = Marker & { id: number };
+type TimingSnapshot = {
+  points: Point[];
+  selected: string;
+  selectedMarker: number | null;
+  picked: number | null;
+};
+const historyLimit = 100;
 
 type TimingEntry = {
   arrangementId: string;
@@ -344,7 +352,9 @@ function TimingEditor({
   const [picked, setPicked] = useState<number | null>(null);
   const line = picked ?? upcoming;
   const lineLabel = (i: number) =>
-    lines[i]?.text || lines[i]?.section || tr("Instrumental");
+    lines[i]?.text ||
+    sectionLabel(lines[i]?.section ?? "") ||
+    tr("Instrumental");
   const [sheet, setSheet] = useState<Sheet>();
   const [selected, setSelected] = useState("");
   const revision = sheet?.revision;
@@ -395,26 +405,60 @@ function TimingEditor({
   const viewport = useRef<HTMLDivElement>(null);
   const [cue, setCue] = useState("");
   const active = slides.find((slide) => slide.id === cue);
+  const shown = linking
+    ? linking.markers.map((marker, id) => ({ ...marker, id }))
+    : points;
+  const ordered = [...shown].sort((a, b) => a.ms - b.ms);
+  const dirty =
+    sheet &&
+    (sheet.shared !== selected ||
+      sheet.markers.length !== ordered.length ||
+      ordered.some((p, i) => {
+        const m = sheet.markers[i];
+        return !m || m.ms !== p.ms || m.line !== p.line || m.text !== p.text;
+      }));
+
+  const canLeave = () =>
+    !dirty ||
+    window.confirm(tr("Discard unsaved changes and leave this page?"));
+  const leaving = useRef(false);
   const dismiss = () => {
+    leaving.current = true;
     audio.current?.stop();
     setClosing(true);
     if (history.state?.timingEditor?.arrangementId === arrangement.id)
       history.back();
   };
+  function requestClose() {
+    if (!saving && canLeave()) dismiss();
+  }
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
-
+    return () => el.close();
+  }, []);
+  useLayoutEffect(() => {
+    const entry = history.state;
     const pop = () => {
+      if (!leaving.current && (saving || !canLeave())) {
+        history.pushState(entry, "");
+        return;
+      }
       audio.current?.stop();
       setClosing(true);
     };
+    const unload = (e: BeforeUnloadEvent) => {
+      if (leaving.current) return;
+      e.preventDefault();
+      e.returnValue = true;
+    };
     window.addEventListener("popstate", pop);
+    if (dirty) window.addEventListener("beforeunload", unload);
     return () => {
       window.removeEventListener("popstate", pop);
-      el.close();
+      window.removeEventListener("beforeunload", unload);
     };
-  }, []);
+  }, [dirty, saving]);
   useLayoutEffect(() => {
     if (entered && !closing) back.current?.focus({ preventScroll: true });
   }, [entered, closing]);
@@ -453,7 +497,42 @@ function TimingEditor({
   const next = useRef(0);
   const pointerStart = useRef(0);
   const moved = useRef(false);
+  const touch = useRef<{ y: number; start: number; double: boolean } | null>(
+    null,
+  );
+  const lastTap = useRef<{ id: number; time: number } | null>(null);
   const [selectedMarker, setSelectedMarker] = useState<number | null>(null);
+  const [past, setPast] = useState<TimingSnapshot[]>([]);
+  const [future, setFuture] = useState<TimingSnapshot[]>([]);
+  const editGroup = useRef<"drag" | "time" | null>(null);
+  const snapshot = { points, selected, selectedMarker, picked };
+
+  function remember(group: typeof editGroup.current = null) {
+    if (group && editGroup.current === group) return;
+    editGroup.current = group;
+    setPast((stack) => [...stack.slice(1 - historyLimit), snapshot]);
+    setFuture([]);
+  }
+
+  function restore(redo: boolean) {
+    const target = (redo ? future : past).at(-1);
+    if (!target || saving || importing || closing || dragging.current !== null)
+      return;
+    if (redo) {
+      setFuture((stack) => stack.slice(0, -1));
+      setPast((stack) => [...stack, snapshot]);
+    } else {
+      setPast((stack) => stack.slice(0, -1));
+      setFuture((stack) => [...stack, snapshot]);
+    }
+    editGroup.current = null;
+    lastTap.current = null;
+    setError("");
+    setPoints(target.points);
+    setSelected(target.selected);
+    setSelectedMarker(target.selectedMarker);
+    setPicked(target.picked);
+  }
   const lyricLabel = useRef<HTMLSpanElement>(null);
   const dragging = useRef<number | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -472,9 +551,6 @@ function TimingEditor({
       });
     return () => abort.abort();
   }, [url]);
-  const shown = linking
-    ? linking.markers.map((marker, id) => ({ ...marker, id }))
-    : points;
   const lyricList = useRef<HTMLDivElement>(null);
   const editingMarkers = editing && shown.length > 0 && !linking;
   useLayoutEffect(() => {
@@ -535,7 +611,6 @@ function TimingEditor({
       view.removeEventListener("scroll", place);
     };
   }, [markerMs, zoom, duration]);
-  const ordered = [...shown].sort((a, b) => a.ms - b.ms);
   const latest = useRef<Cue[]>([]);
   const lyrics = useRef<Point[]>([]);
   useLayoutEffect(() => {
@@ -580,10 +655,24 @@ function TimingEditor({
   }, [duration, slides, lines, closing]);
   const duplicate = ordered.some((p, i) => p.ms === ordered[i - 1]?.ms);
   const changed = shown.some((p) => p.text !== lines[p.line]?.text);
-  function update(id: number, patch: Partial<Marker>) {
+  function update(
+    id: number,
+    patch: Partial<Marker>,
+    group: typeof editGroup.current = null,
+  ) {
+    const point = points.find((p) => p.id === id);
+    if (!point || (patch.ms !== undefined && patch.ms === point.ms)) return;
+    remember(group);
     setPoints((rows) =>
       rows.map((p) => (p.id === id ? { ...p, ...patch } : p)),
     );
+  }
+  function removeMarker(id: number) {
+    if (linking || saving || importing || closing) return;
+    remember();
+    setPoints((rows) => rows.filter((p) => p.id !== id));
+    setSelectedMarker((current) => (current === id ? null : current));
+    lastTap.current = null;
   }
   function record() {
     if (
@@ -598,6 +687,7 @@ function TimingEditor({
     if (position === undefined) return;
     const ms = Math.round(position * 1000);
     const point = { ms, line, text: lines[line].text, id: next.current++ };
+    remember();
     setPoints((rows) => [...rows, point]);
     setPicked(null);
     setUpcoming(ordered.find((m) => m.ms > ms)?.line ?? line + 1);
@@ -623,11 +713,22 @@ function TimingEditor({
     const ms = Math.round(
       Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) * duration,
     );
-    if (dragging.current !== null) update(dragging.current, { ms });
+    if (dragging.current !== null) update(dragging.current, { ms }, "drag");
     else if (duration && e.type === "pointerup") {
       setPicked(null);
       audio.current?.seek(ms / 1000);
     }
+  }
+  function reviewMarkers() {
+    setEditing(true);
+    setDrawerOpen(true);
+    requestAnimationFrame(() => {
+      const first = dialog.current?.querySelector<HTMLElement>(
+        ".timing-list [aria-invalid=true]",
+      );
+      if (first) first.scrollIntoView({ block: "nearest" });
+      else list.current?.scrollTo(0, 0);
+    });
   }
   async function readTimings(file: File) {
     setImporting(true);
@@ -664,16 +765,9 @@ function TimingEditor({
       audio.current?.stop();
       setSelectedMarker(null);
       setPicked(null);
+      remember();
       setPoints(imported.map((m) => ({ ...m, id: next.current++ })));
-      setEditing(true);
-      setDrawerOpen(true);
-      requestAnimationFrame(() => {
-        const first = dialog.current?.querySelector<HTMLElement>(
-          ".timing-list [aria-invalid=true]",
-        );
-        if (first) first.scrollIntoView({ block: "nearest" });
-        else list.current?.scrollTo(0, 0);
-      });
+      reviewMarkers();
     } catch {
       setError(
         tr(
@@ -757,34 +851,49 @@ function TimingEditor({
       }}
       onKeyDown={(event) => {
         if (event.key === "Tab") tabNavigation.current = true;
-        const nudge = event.key === "ArrowLeft" || event.key === "ArrowRight";
+        const target = event.target as HTMLElement;
         if (
           event.defaultPrevented ||
           event.nativeEvent.isComposing ||
-          event.ctrlKey ||
-          event.metaKey ||
           event.altKey ||
-          event.shiftKey ||
-          (!nudge && ![" ", "Spacebar", "Enter"].includes(event.key))
+          target.isContentEditable ||
+          target.closest("input:not([type=range]),textarea,[role=textbox]") ||
+          event.currentTarget.querySelector(".sidebar-item-menu:popover-open")
         )
           return;
-        const target = event.target as HTMLElement;
+        if (event.ctrlKey || event.metaKey) {
+          const key = event.key.toLowerCase();
+          if (key === "z" || (key === "y" && !event.shiftKey)) {
+            event.preventDefault();
+            event.stopPropagation();
+            restore(key === "y" || event.shiftKey);
+          }
+          return;
+        }
+        const remove = event.key === "Delete" || event.key === "Backspace";
+        const nudge = event.key === "ArrowLeft" || event.key === "ArrowRight";
+        if (
+          event.shiftKey ||
+          (!remove && !nudge && ![" ", "Spacebar", "Enter"].includes(event.key))
+        )
+          return;
         // Keep form editing and keyboard navigation intact. Pointer clicks on
         // toolbar buttons should leave the timing shortcuts available.
         if (
-          event.currentTarget.querySelector(
-            ".sidebar-item-menu:popover-open",
-          ) ||
-          target.isContentEditable ||
-          target.closest(
-            "input:not([type=range]),textarea,select,[role=textbox],[role=combobox]",
-          ) ||
+          target.closest("select,[role=combobox]") ||
           (nudge && target.closest("input,[role=slider]")) ||
           (tabNavigation.current &&
             target.closest("button,[role=button],a") &&
-            !(nudge && target.closest("[data-marker]")))
+            !target.closest("[data-marker]"))
         )
           return;
+        if (remove) {
+          if (!marker || linking) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) removeMarker(marker.id);
+          return;
+        }
         if (nudge) {
           if (!marker || linking || !duration || saving || closing) return;
           event.preventDefault();
@@ -823,7 +932,7 @@ function TimingEditor({
           label={tr("Back")}
           back={() => {
             if (drawerOpen) setDrawerOpen(false);
-            else if (!saving) dismiss();
+            else requestClose();
           }}
         >
           <span className="timing-song">
@@ -842,6 +951,28 @@ function TimingEditor({
                 if (file) void readTimings(file);
               }}
             />
+            {(["undo", "redo"] as const).map((action) => {
+              const redo = action === "redo";
+              const label = redo ? tr("Redo") : tr("Undo");
+              return (
+                <button
+                  key={action}
+                  type="button"
+                  className="secondary toolbar-icon-button"
+                  title={label}
+                  aria-label={label}
+                  aria-keyshortcuts={
+                    redo ? "Control+y Meta+Shift+z" : "Control+z Meta+z"
+                  }
+                  disabled={
+                    saving || importing || !(redo ? future : past).length
+                  }
+                  onClick={() => restore(redo)}
+                >
+                  <AppIcon name={action} />
+                </button>
+              );
+            })}
             <ActionPopover
               label={tr("Timing files")}
               icon="more"
@@ -929,23 +1060,36 @@ function TimingEditor({
                         {tr("Time (seconds)")} · {tr("Lyric line")}
                       </small>
                       <div className="timing-list" ref={list}>
-                        {ordered.map((p) => (
+                        {ordered.map((p, i) => (
                           <div key={p.id} data-id={p.id}>
                             <input
                               disabled={!!linking}
                               type="number"
                               aria-label={tr("Time (seconds)")}
+                              aria-invalid={
+                                ordered[i - 1]?.ms === p.ms ||
+                                ordered[i + 1]?.ms === p.ms
+                              }
                               step=".001"
                               min="0"
                               value={p.ms / 1000}
+                              onBlur={() => {
+                                editGroup.current = null;
+                              }}
                               onChange={(e) => {
                                 if (Number.isFinite(e.target.valueAsNumber))
-                                  update(p.id, {
-                                    ms: Math.max(
-                                      0,
-                                      Math.round(e.target.valueAsNumber * 1000),
-                                    ),
-                                  });
+                                  update(
+                                    p.id,
+                                    {
+                                      ms: Math.max(
+                                        0,
+                                        Math.round(
+                                          e.target.valueAsNumber * 1000,
+                                        ),
+                                      ),
+                                    },
+                                    "time",
+                                  );
                               }}
                             />
                             <select
@@ -972,11 +1116,7 @@ function TimingEditor({
                               type="button"
                               disabled={!!linking}
                               aria-label={tr("Remove")}
-                              onClick={() =>
-                                setPoints((rows) =>
-                                  rows.filter((m) => m.id !== p.id),
-                                )
-                              }
+                              onClick={() => removeMarker(p.id)}
                             >
                               <AppIcon name="close" />
                             </button>
@@ -1038,15 +1178,30 @@ function TimingEditor({
               )}
             </aside>
           </div>
-          {(changed || duplicate || error) && (
-            <p role="alert">
-              {error ||
-                (changed
-                  ? tr("Review changed lyrics before saving.")
-                  : duplicate
-                    ? tr("Each marker needs a different time.")
-                    : null)}
-            </p>
+          {error && <p role="alert">{error}</p>}
+          {(changed || duplicate) && (
+            <div role="alert" className="timing-review">
+              {linking ? (
+                tr(
+                  "Fix the markers on the original track before linking these timings.",
+                )
+              ) : (
+                <>
+                  {changed
+                    ? tr(
+                        "Some markers no longer match the chart. In Lines, reassign or remove the flagged markers to save.",
+                      )
+                    : tr("Each marker needs a different time.")}
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={reviewMarkers}
+                  >
+                    {tr("Review in Lines")}
+                  </button>
+                </>
+              )}
+            </div>
           )}
 
           <div className="timing-cue">
@@ -1057,8 +1212,9 @@ function TimingEditor({
                 aria-expanded={drawerOpen}
                 onClick={() => {
                   if (drawerOpen) setDrawerOpen(false);
+                  else if (changed || duplicate) reviewMarkers();
                   else {
-                    setEditing(changed || duplicate);
+                    setEditing(false);
                     setDrawerOpen(true);
                   }
                 }}
@@ -1100,26 +1256,7 @@ function TimingEditor({
             <div className="timing-actions">
               <div className="timing-selectors">
                 {selectors(() => {
-                  const dirty =
-                    sheet &&
-                    (sheet.shared !== selected ||
-                      sheet.markers.length !== ordered.length ||
-                      ordered.some((p, i) => {
-                        const m = sheet.markers[i];
-                        return (
-                          !m ||
-                          m.ms !== p.ms ||
-                          m.line !== p.line ||
-                          m.text !== p.text
-                        );
-                      }));
-                  if (
-                    dirty &&
-                    !window.confirm(
-                      tr("Discard unsaved changes and leave this page?"),
-                    )
-                  )
-                    return false;
+                  if (!canLeave()) return false;
                   audio.current?.stop();
                   return true;
                 })}
@@ -1143,6 +1280,7 @@ function TimingEditor({
                             onChange={(e) => {
                               setSelectedMarker(null);
                               setPicked(null);
+                              remember();
                               setSelected(e.target.value);
                               setError("");
                             }}
@@ -1240,21 +1378,56 @@ function TimingEditor({
                       const id = (e.target as Element).closest<HTMLElement>(
                         "[data-marker]",
                       )?.dataset.marker;
+                      editGroup.current = null;
                       pointerStart.current = e.clientX;
                       moved.current = false;
                       dragging.current = id === undefined ? null : Number(id);
+                      const prior = lastTap.current;
+                      lastTap.current = null;
+                      touch.current =
+                        e.pointerType === "touch" && dragging.current !== null
+                          ? {
+                              y: e.clientY,
+                              start: e.timeStamp,
+                              double:
+                                prior?.id === dragging.current &&
+                                e.timeStamp - prior.time <= 350,
+                            }
+                          : null;
                       setSelectedMarker(dragging.current);
                       e.currentTarget.setPointerCapture(e.pointerId);
                     }}
                     onPointerMove={(e) => {
-                      if (e.currentTarget.hasPointerCapture(e.pointerId))
-                        drag(e);
+                      if (!e.currentTarget.hasPointerCapture(e.pointerId))
+                        return;
+                      if (
+                        touch.current &&
+                        Math.abs(e.clientY - touch.current.y) > 10
+                      )
+                        touch.current = null;
+                      drag(e);
                     }}
                     onPointerUp={(e) => {
-                      if (e.currentTarget.hasPointerCapture(e.pointerId))
-                        drag(e);
+                      if (!e.currentTarget.hasPointerCapture(e.pointerId))
+                        return;
+                      drag(e);
+                      const tap = touch.current,
+                        id = dragging.current;
+                      if (
+                        !tap ||
+                        id === null ||
+                        moved.current ||
+                        Math.abs(e.clientY - tap.y) > 10 ||
+                        e.timeStamp - tap.start > 350
+                      )
+                        return;
+                      if (tap.double) removeMarker(id);
+                      else lastTap.current = { id, time: e.timeStamp };
                     }}
-                    onLostPointerCapture={() => (dragging.current = null)}
+                    onLostPointerCapture={() => {
+                      dragging.current = null;
+                      editGroup.current = null;
+                    }}
                   >
                     <TimingWaveform
                       arrangement={arrangement}
@@ -1269,12 +1442,16 @@ function TimingEditor({
                         aria-pressed={p.id === selectedMarker}
                         aria-keyshortcuts={
                           p.id === selectedMarker && !linking
-                            ? "ArrowLeft ArrowRight"
+                            ? "ArrowLeft ArrowRight Delete Backspace"
                             : undefined
                         }
                         aria-label={p.text || lineLabel(p.line)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
+                          if (
+                            tabNavigation.current &&
+                            p.id !== selectedMarker &&
+                            (e.key === "Enter" || e.key === " ")
+                          ) {
                             e.preventDefault();
                             setSelectedMarker(p.id);
                           }
@@ -1323,7 +1500,7 @@ function TimingEditor({
               autoLoad
               dock
               pedalsEnabled={false}
-              close={dismiss}
+              close={requestClose}
               audioMode={files[0].kind === "stem" ? "stems" : "practice"}
               onPrepared={(player) =>
                 setDuration(Math.round(player.duration * 1000))

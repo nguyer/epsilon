@@ -1,3 +1,4 @@
+import { sectionLabel } from "./section-label";
 import { t as tr } from "../i18n";
 import type {
   Room,
@@ -25,7 +26,12 @@ export function powerPointSlides(room: Room): PowerPointSlide[] {
         text: slide.text,
         ...(slide.reference && { reference: slide.reference }),
         ...(slide.bounds && { bounds: slide.bounds }),
-        notes: [item.title, slide.section, slide.text, slide.reference]
+        notes: [
+          item.title,
+          item.kind === "song" ? sectionLabel(slide.section) : slide.section,
+          slide.text,
+          slide.reference,
+        ]
           .filter(Boolean)
           .join("\n\n"),
         style: {
