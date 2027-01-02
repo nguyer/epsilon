@@ -3,7 +3,9 @@ import { countdownText } from "@church/slides-model";
 import { t as tr } from "../i18n";
 import { useKeepAwake } from "../useKeepAwake";
 import { useLayoutEffect, useRef, useState } from "react";
-import { type ConfidenceState } from "@church/slides-model";
+import { SlideCanvas } from "./SlideCanvas";
+import { PresentationAssets, useScreenMedia } from "./preparation";
+import { type ConfidenceState, type OutputState } from "@church/slides-model";
 import { confidenceLayout } from "./confidence-layout";
 import { SlidesIcon } from "./SlidesIcon";
 
@@ -21,9 +23,13 @@ export const emptyConfidence: ConfidenceState = {
 };
 export function ConfidenceCanvas({
   output = emptyConfidence,
+  frame,
+  videoEnded,
   options,
 }: {
   output?: ConfidenceState;
+  frame?: OutputState;
+  videoEnded?: () => void;
   options?: ConfidenceOptions;
 }) {
   const host = useRef<HTMLDivElement>(null),
@@ -52,6 +58,7 @@ export function ConfidenceCanvas({
     observer.observe(host.current);
     return () => observer.disconnect();
   }, []);
+  const media = frame?.media && !frame.blank ? frame : undefined;
   const scale = Math.min(size.width / 1280, size.height / 720);
   const showClock = options?.showClock ?? true;
   const showTimer = options?.showTimer ?? true;
@@ -84,17 +91,40 @@ export function ConfidenceCanvas({
         className={`confidence-content ${!showClock && !showTimer ? "confidence-content-full" : ""}`}
         style={{ fontSize: font }}
       >
-        <div className="confidence-lines">
-          <div className="confidence-current">
-            {rows.map((line, index) => (
-              <ConfidenceRow key={index} line={line} />
-            ))}
-            {output.reference && (
-              <div className="confidence-scripture-reference" dir="auto">
-                {output.reference}
-              </div>
-            )}
+        {media && (
+          <div className="confidence-media">
+            <SlideCanvas
+              {...media}
+              label={tr("Confidence monitor")}
+              playMedia
+              mutedMedia
+              onVideoEnded={videoEnded}
+              videoStartedAt={media.automation?.videoStartedAt}
+              cueKey={
+                media.itemId +
+                ":" +
+                media.slideId +
+                ":" +
+                (media.media?.kind === "video"
+                  ? (media.timing?.id ?? media.automation?.videoStartedAt ?? "")
+                  : "")
+              }
+            />
           </div>
+        )}
+        <div className="confidence-lines">
+          {!media && (
+            <div className="confidence-current">
+              {rows.map((line, index) => (
+                <ConfidenceRow key={index} line={line} />
+              ))}
+              {output.reference && (
+                <div className="confidence-scripture-reference" dir="auto">
+                  {output.reference}
+                </div>
+              )}
+            </div>
+          )}
           {next.length > 0 && (
             <div className="confidence-next">
               {next.map((line, index) => (
@@ -128,6 +158,7 @@ export function ConfidenceCanvas({
 export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
   useKeepAwake("slides");
   const { frame: local } = useLocalScreen(serviceId, "confidence");
+  const preparation = useScreenMedia(serviceId, local?.mediaFrame);
   const options = useOutputFromLink("confidence", local?.config?.outputs);
   const [screenError, setScreenError] = useState("");
   const host = useRef<HTMLDivElement>(null);
@@ -135,10 +166,13 @@ export function ConfidenceScreen({ serviceId }: { serviceId: string }) {
   useOutputKeyboard(serviceId, host);
   return (
     <div className="confidence-screen" ref={host} tabIndex={-1}>
-      <ConfidenceCanvas
-        output={local?.output ?? emptyConfidence}
-        options={options}
-      />
+      <PresentationAssets.Provider value={preparation.assets}>
+        <ConfidenceCanvas
+          frame={preparation.frameReady ? local?.mediaFrame : undefined}
+          output={local?.output ?? emptyConfidence}
+          options={options}
+        />
+      </PresentationAssets.Provider>
       <div className="screen-actions">
         <button
           className="audience-fullscreen"

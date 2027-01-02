@@ -208,6 +208,12 @@ export async function localRoom(
       id: plan.id,
       title: plan.title,
       serviceTypeId: plan.serviceTypeId,
+      serviceDate: plan.serviceDate,
+      serviceTypeName:
+        type?.name ??
+        (existing?.service.serviceTypeId === plan.serviceTypeId
+          ? existing?.service.serviceTypeName
+          : undefined),
       revision: plan.revision,
       archivedAt: plan.archivedAt,
     },

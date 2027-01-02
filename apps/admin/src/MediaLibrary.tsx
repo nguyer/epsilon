@@ -1,3 +1,6 @@
+import { uploadForm } from "./api";
+import { useUploadBatch, UploadPlaceholders } from "./UploadProgress";
+import { MediaNameDialog } from "./MediaNameDialog";
 import { useOfflineSession, useCurrentUser } from "./auth";
 import { mediaRequest, refreshCatalog } from "./offline/catalog";
 import { AppSyncMenu } from "./DownloadMenu";
@@ -68,7 +71,8 @@ export function MediaLibrary() {
   const offline = useOfflineSession(),
     user = useCurrentUser()!.id;
   const api: typeof onlineApi = offline
-    ? (path, method, body) => mediaRequest(user, path, method, body)
+    ? (path, method, body, signal) =>
+        mediaRequest(user, path, method, body, signal)
     : onlineApi;
   const [request, setRequest] = useState<ListingRequest>(mediaLocationFromURL),
     [{ folder, view }, setLocation] = useState<MediaLocation>(request),
@@ -89,7 +93,7 @@ export function MediaLibrary() {
     [loaded, setLoaded] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
-    [progress, setProgress] = useState(""),
+    uploads = useUploadBatch(),
     [revision, refresh] = useState(0),
     [dialog, setDialog] = useState<Dialog | null>(null),
     [name, setName] = useState(""),
@@ -228,7 +232,7 @@ export function MediaLibrary() {
       refresh((v) => v + 1);
       working.current = false;
       setBusy(false);
-      setProgress("");
+      uploads.clear();
     }
   }
   function open(kind: Dialog["kind"], items: MediaItem[] = []) {
@@ -326,6 +330,7 @@ export function MediaLibrary() {
       created.set(key, row.id);
       return row.id;
     }
+    const runFile = uploads.begin(files.map((f) => f.file));
     // Validate sizes before creating directories or starting a partially completed upload.
     if (files.length) {
       const { mediaUploadLimitMb } = await api<MediaUploadSettings>(
@@ -338,21 +343,14 @@ export function MediaLibrary() {
     }
     for (const path of paths) await ensure(path);
     for (const [index, { file, path }] of files.entries()) {
-      setProgress(
-        tr("Uploading {v0} ({v1}/{v2})", {
-          v0: file.name,
-          v1: index + 1,
-          v2: files.length,
-        }),
-      );
-      const parent = await ensure(path),
-        body = new FormData();
-      body.append("file", file);
-      await api(
-        `/media/assets${parent ? `?folderId=${parent}` : ""}`,
-        "POST",
-        body,
-      );
+      await runFile(index, async (report, signal) => {
+        const parent = await ensure(path),
+          body = new FormData();
+        body.append("file", file);
+        const url = `/media/assets${parent ? `?folderId=${parent}` : ""}`;
+        if (offline) await api(url, "POST", body, signal);
+        else await uploadForm(url, body, report, undefined, signal);
+      });
     }
   }
   function externalDrop(e: DragEvent, target: string | null) {
@@ -654,11 +652,6 @@ export function MediaLibrary() {
                 {notice}
               </p>
             )}
-            {progress && (
-              <p role="status" className="media-notice">
-                {progress}
-              </p>
-            )}
             <MediaDrop
               id="current-folder"
               disabled={disabled || view === "trash"}
@@ -737,6 +730,7 @@ export function MediaLibrary() {
                   </>
                 ) : (
                   <>
+                    <UploadPlaceholders layout="list" batch={uploads.batch} />
                     {visible.map((item) => {
                       const asset =
                         item.kind === "media"
@@ -852,7 +846,7 @@ export function MediaLibrary() {
                         <div key={mediaKey(item)}>{row}</div>
                       );
                     })}
-                    {!visible.length && (
+                    {!visible.length && !uploads.batch && (
                       <p className="media-empty">
                         {tr(
                           "This folder is empty. Upload an image or video to get started.",
@@ -866,136 +860,124 @@ export function MediaLibrary() {
           </main>
         </div>
         <ModalPresence>
-          {dialog && (
-            <Modal
-              title={
-                dialog.kind === "empty"
-                  ? tr("Empty trash")
-                  : dialog.kind === "purge"
-                    ? tr("Delete permanently")
-                    : dialog.kind === "new"
-                      ? tr("New folder")
-                      : dialog.kind === "rename"
-                        ? tr("Rename")
-                        : dialog.kind === "move"
-                          ? tr("Move")
-                          : tr("Move to trash")
-              }
-              close={() => setDialog(null)}
-              busy={busy}
-              alert={dialog.kind === "empty" || dialog.kind === "purge"}
-            >
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void submit();
-                }}
+          {dialog &&
+            (dialog.kind === "new" || dialog.kind === "rename" ? (
+              <MediaNameDialog
+                name={name}
+                setName={setName}
+                busy={busy}
+                error={error}
+                close={() => setDialog(null)}
+                submit={submit}
+                rename={
+                  dialog.kind === "rename" ? dialog.items[0]?.kind : undefined
+                }
+              />
+            ) : (
+              <Modal
+                title={
+                  dialog.kind === "empty"
+                    ? tr("Empty trash")
+                    : dialog.kind === "purge"
+                      ? tr("Delete permanently")
+                      : dialog.kind === "move"
+                        ? tr("Move")
+                        : tr("Move to trash")
+                }
+                close={() => setDialog(null)}
+                busy={busy}
+                alert={dialog.kind === "empty" || dialog.kind === "purge"}
               >
-                {(dialog.kind === "new" || dialog.kind === "rename") && (
-                  <label>
-                    {tr("Name")}
-                    <input
-                      autoFocus
-                      required
-                      maxLength={
-                        dialog.kind === "new" ||
-                        dialog.items[0]?.kind === "folder"
-                          ? 100
-                          : 200
-                      }
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void submit();
+                  }}
+                >
+                  {dialog.kind === "move" && (
+                    <label>
+                      {tr("Destination folder")}
+                      <select
+                        autoFocus
+                        value={destination}
+                        onChange={(e) => setDestination(e.target.value)}
+                        disabled={busy}
+                      >
+                        <option value="">{tr("Media")}</option>
+                        {folders
+                          .filter((f) =>
+                            validMediaDestination(dialog.items, f.id, folders),
+                          )
+                          .map((f) => ({ ...f, path: pathName(f.id) }))
+                          .sort((a, b) => a.path.localeCompare(b.path))
+                          .map((f) => (
+                            <option value={f.id} key={f.id}>
+                              {f.path}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                  {dialog.kind === "trash" && (
+                    <p>
+                      {dialog.items.length === 1
+                        ? tr("Move {v0} to trash?", {
+                            v0: dialog.items[0].name,
+                          })
+                        : tr("Move {v0} selected items to trash?", {
+                            v0: dialog.items.length,
+                          })}
+                    </p>
+                  )}
+                  {dialog.kind === "purge" && (
+                    <p>
+                      {dialog.items.length === 1
+                        ? tr(
+                            "Permanently delete {v0}? This cannot be undone.",
+                            {
+                              v0: dialog.items[0].name,
+                            },
+                          )
+                        : tr(
+                            "Permanently delete {v0} selected items? This cannot be undone.",
+                            { v0: dialog.items.length },
+                          )}
+                    </p>
+                  )}
+                  {dialog.kind === "empty" && (
+                    <p>
+                      {tr(
+                        "Permanently delete everything in Trash? This cannot be undone.",
+                      )}
+                    </p>
+                  )}
+                  {error && (
+                    <p className="error" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  <div className="media-dialog-actions">
+                    <button
+                      type="button"
+                      className="secondary"
                       disabled={busy}
-                    />
-                  </label>
-                )}
-                {dialog.kind === "move" && (
-                  <label>
-                    {tr("Destination folder")}
-                    <select
-                      autoFocus
-                      value={destination}
-                      onChange={(e) => setDestination(e.target.value)}
-                      disabled={busy}
+                      onClick={() => setDialog(null)}
                     >
-                      <option value="">{tr("Media")}</option>
-                      {folders
-                        .filter((f) =>
-                          validMediaDestination(dialog.items, f.id, folders),
-                        )
-                        .map((f) => ({ ...f, path: pathName(f.id) }))
-                        .sort((a, b) => a.path.localeCompare(b.path))
-                        .map((f) => (
-                          <option value={f.id} key={f.id}>
-                            {f.path}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                )}
-                {dialog.kind === "trash" && (
-                  <p>
-                    {dialog.items.length === 1
-                      ? tr("Move {v0} to trash?", { v0: dialog.items[0].name })
-                      : tr("Move {v0} selected items to trash?", {
-                          v0: dialog.items.length,
-                        })}
-                  </p>
-                )}
-                {dialog.kind === "purge" && (
-                  <p>
-                    {dialog.items.length === 1
-                      ? tr("Permanently delete {v0}? This cannot be undone.", {
-                          v0: dialog.items[0].name,
-                        })
-                      : tr(
-                          "Permanently delete {v0} selected items? This cannot be undone.",
-                          { v0: dialog.items.length },
-                        )}
-                  </p>
-                )}
-                {dialog.kind === "empty" && (
-                  <p>
-                    {tr(
-                      "Permanently delete everything in Trash? This cannot be undone.",
-                    )}
-                  </p>
-                )}
-                {error && (
-                  <p className="error" role="alert">
-                    {error}
-                  </p>
-                )}
-                <div className="media-dialog-actions">
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => setDialog(null)}
-                  >
-                    {tr("Cancel")}
-                  </button>
-                  <button
-                    disabled={
-                      busy ||
-                      ((dialog.kind === "new" || dialog.kind === "rename") &&
-                        !name.trim())
-                    }
-                  >
-                    {dialog.kind === "empty"
-                      ? tr("Empty trash")
-                      : dialog.kind === "purge"
-                        ? tr("Delete permanently")
-                        : dialog.kind === "move"
-                          ? tr("Move")
-                          : dialog.kind === "trash"
-                            ? tr("Move to trash")
-                            : tr("Save")}
-                  </button>
-                </div>
-              </form>
-            </Modal>
-          )}
+                      {tr("Cancel")}
+                    </button>
+                    <button disabled={busy}>
+                      {dialog.kind === "empty"
+                        ? tr("Empty trash")
+                        : dialog.kind === "purge"
+                          ? tr("Delete permanently")
+                          : dialog.kind === "move"
+                            ? tr("Move")
+                            : tr("Move to trash")}
+                    </button>
+                  </div>
+                </form>
+              </Modal>
+            ))}
         </ModalPresence>
       </div>
       <DragOverlay>

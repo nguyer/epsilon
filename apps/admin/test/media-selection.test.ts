@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { selectMedia, validMediaDestination } from "../src/media-selection";
+import {
+  marqueeSelection,
+  selectMedia,
+  validMediaDestination,
+} from "../src/media-selection";
 import { readMediaDrop } from "../src/media-drop-upload";
 test("selection supports replacement, independent toggles and anchored ranges", () => {
   const keys = ["a", "b", "c", "d"];
@@ -76,5 +80,33 @@ test("external directory drops preserve nested and empty folders and read every 
       ["one.png", ["Service"]],
       ["two.png", ["Service", "Nested"]],
     ],
+  );
+});
+
+test("marquee selects overlapping tiles in display order and retains prior picks across folders only in additive mode", () => {
+  const cards = ["a", "b", "c"].map((id, i) => ({
+    id,
+    left: i * 100,
+    right: i * 100 + 90,
+    top: 0,
+    bottom: 80,
+  }));
+  const box = { left: 85, right: 110, top: 50, bottom: 120 };
+  assert.deepEqual(marqueeSelection(cards, box, new Set(), "media"), [
+    "a",
+    "b",
+  ]);
+  assert.deepEqual(
+    marqueeSelection(cards, box, new Set(["other-folder", "b"]), "media"),
+    ["other-folder", "b", "a"],
+  );
+  assert.deepEqual(marqueeSelection(cards, box, new Set(["c"]), "slides"), [
+    "a",
+    "b",
+    "c",
+  ]);
+  assert.deepEqual(
+    marqueeSelection(cards, { ...box, top: 90 }, new Set(), "media"),
+    [],
   );
 });

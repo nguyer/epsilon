@@ -107,3 +107,14 @@
   font-size: 0.55em;
   overflow-wrap: anywhere;
 }
+.confidence-media {
+  flex: 1;
+  min-height: 50%;
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+.confidence-media > .slide-canvas {
+  width: min(100cqw, 177.77778cqh);
+  border-radius: 0;
+}

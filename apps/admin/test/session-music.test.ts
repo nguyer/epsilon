@@ -5,7 +5,11 @@ import type { Resource, Song } from "@church/music-model";
 import type { DeckItem } from "@church/slides-model";
 import { markSharedAudio, AudioRangeCache } from "../src/audio/range-cache";
 import { DeviceAudioStore } from "../src/audio/device-store";
-import { audioRole, readRoster } from "../src/slides/controller-roster";
+import {
+  audioRole,
+  readRoster,
+  sharingAudioRole,
+} from "../src/slides/controller-roster";
 import { PresentationTransfers } from "../src/slides/presentation-transfers";
 import {
   audioPrefix,
@@ -13,6 +17,37 @@ import {
   musicRange,
   projectMusic,
 } from "../src/slides/session-music";
+
+test("sharing defaults to presentation sound on the host and silent controllers", () => {
+  assert.deepEqual(sharingAudioRole(true), {
+    presentation: true,
+    music: false,
+  });
+  assert.deepEqual(sharingAudioRole(false), {
+    presentation: false,
+    music: false,
+  });
+  assert.equal(sharingAudioRole(false, true).music, false);
+});
+
+test("sharing preserves active music and explicit session choices take precedence", () => {
+  assert.deepEqual(sharingAudioRole(true, true), {
+    presentation: true,
+    music: true,
+  });
+  assert.deepEqual(sharingAudioRole(true, true, { music: false }), {
+    presentation: true,
+    music: false,
+  });
+  assert.deepEqual(
+    sharingAudioRole(true, false, { presentation: false, music: true }),
+    { presentation: false, music: true },
+  );
+  assert.deepEqual(sharingAudioRole(false, false, { music: true }), {
+    presentation: false,
+    music: true,
+  });
+});
 
 test("presentation and music can be assigned independently on multiple devices", () => {
   const hostAudio = { music: false, presentation: true },

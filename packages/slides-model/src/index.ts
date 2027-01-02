@@ -1012,6 +1012,8 @@ export type Room = {
   service: {
     isTemplate?: boolean;
     serviceTypeId?: string | null;
+    serviceTypeName?: string;
+    serviceDate?: string | null;
     id: string;
     title: string;
     revision: number;

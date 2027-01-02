@@ -301,6 +301,7 @@ export async function loadPresentation(
   });
   return {
     service,
+    serviceTypeName: serviceType?.name,
     items,
     outputs,
     catalog,
@@ -392,12 +393,8 @@ export async function slides(
     }
   });
   async function room(serviceId: string): Promise<Room> {
-    const { service, items, outputs, catalog, live } = await loadPresentation(
-      db,
-      serviceId,
-      undefined,
-      true,
-    );
+    const { service, serviceTypeName, items, outputs, catalog, live } =
+      await loadPresentation(db, serviceId, undefined, true);
     // One lookup for the whole service. The host keeps this with its offline
     // room so a cue never needs a request while the music is playing.
     const arrangementIds = [
@@ -480,6 +477,8 @@ export async function slides(
         title: service.title,
         isTemplate: service.isTemplate,
         serviceTypeId: service.serviceTypeId,
+        serviceTypeName,
+        serviceDate: service.serviceDate,
         revision: service.revision,
         archivedAt: service.archivedAt?.toISOString() ?? null,
         startsAt:

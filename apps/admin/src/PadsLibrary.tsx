@@ -2,7 +2,7 @@ import { useCurrentUser, useOfflineSession } from "./auth";
 import { readCatalog } from "./musician/pad-selection";
 import { useEffect, useState } from "react";
 import { musicalKeyLabel, type Pad } from "@church/music-model";
-import { api } from "./api";
+import { api, uploadForm } from "./api";
 import { ArrangementResources } from "./ArrangementResources";
 import { t as tr } from "./i18n";
 import { uploadResources } from "./resource-uploads";
@@ -222,16 +222,16 @@ export function PadsLibrary({
                   try {
                     const result = await uploadResources(
                       files,
-                      async (file) => {
+                      async (file, report) => {
                         const body = new FormData();
                         body.append("file", file);
-                        await api(
+                        await uploadForm(
                           "/pads/" +
                             pad.id +
                             "/resources?" +
                             new URLSearchParams({ key: musicalKey }),
-                          "POST",
                           body,
+                          report,
                         );
                       },
                       progress,

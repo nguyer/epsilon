@@ -6,7 +6,8 @@ import {
   type SongInput,
 } from "@church/music-model";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { api } from "./api";
+import { uploadForm } from "./api";
+import { UploadBar } from "./UploadProgress";
 import { createBrowserId } from "./browser-id";
 import { AppIcon } from "./AppIcon";
 import { t as tr } from "./i18n";
@@ -154,6 +155,7 @@ export function ImportSongPdf({
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
   const [file, setFile] = useState(initialFile);
   const [draft, setDraft] = useState<PdfSongDraft>();
+  const [percent, setPercent] = useState<number>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const existingSong = "songId" in target;
@@ -245,6 +247,7 @@ export function ImportSongPdf({
       setError(tr("Check the song title, arrangement and key before saving."));
       return;
     }
+    setPercent(undefined);
     setSaving(true);
     setError("");
     try {
@@ -264,7 +267,9 @@ export function ImportSongPdf({
         new Blob([file], { type: "application/pdf" }),
         file.name,
       );
-      imported(await api<ImportResult>("/songs/import-pdf", "POST", body));
+      imported(
+        await uploadForm<ImportResult>("/songs/import-pdf", body, setPercent),
+      );
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -442,6 +447,7 @@ export function ImportSongPdf({
               </label>
             </fieldset>
           </div>
+          {saving && <UploadBar name={file.name} percent={percent} />}
           <div className="modal-actions">
             <button
               className="secondary"

@@ -59,6 +59,8 @@ export function sharedDeck(room: Room): Room {
       revision,
       archivedAt: null,
       serviceTypeId: room.service.serviceTypeId,
+      serviceTypeName: room.service.serviceTypeName,
+      serviceDate: room.service.serviceDate,
       ...(room.service.startsAt != null && { startsAt: room.service.startsAt }),
     },
     outputs: room.outputs,

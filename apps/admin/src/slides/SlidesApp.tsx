@@ -1,3 +1,4 @@
+import { rejectUnhandledFiles } from "./service-media";
 import { sectionLabel } from "./section-label";
 import { SlideTimingAction } from "../SlideTimings";
 import { PeerSources } from "./peer-sources";
@@ -6,11 +7,11 @@ import { useTrackAdvance } from "./useTrackAdvance";
 import { VideoBar } from "./VideoBar";
 import { nativeOutput, useOutputScreen } from "./useOutputScreen";
 import { useMusicPreparation } from "./useMusicPreparation";
-import type { AudioRole } from "./controller-roster";
+import { sharingAudioRole, type AudioRole } from "./controller-roster";
 import { matchesFrame, type Restart } from "./session-restart";
 import { AudioDesk, DeskContext } from "./audio-desk";
 import { RemoteAudio } from "./RemoteAudio";
-import { screenAssets, useScreenPublisher } from "./screen-assets";
+import { useScreenPublisher } from "./screen-assets";
 import { useConfirmation } from "../Confirmation";
 import { serviceCovers } from "../offline/album-art";
 import { remoteEditor, remotePlan, type PlanMutation } from "./remote-editor";
@@ -99,10 +100,15 @@ import {
   type SlideOutput,
 } from "./output-settings";
 import { useOutputFromLink } from "./useOutputSettings";
-import { PresentationAssets, usePresentationMedia } from "./preparation";
+import {
+  PresentationAssets,
+  usePresentationMedia,
+  useScreenMedia,
+} from "./preparation";
 import { slideResources } from "@church/slides-model";
 import { useClockNow, WallClock } from "./Clock";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useImperativeHandle,
@@ -153,7 +159,7 @@ import {
   type AppLeaveGuard,
 } from "../routes";
 import { ServiceSelector } from "./ServiceSelector";
-import { SlideAudioDock } from "./SlidePlayback";
+import { SlideAudioDock, type MusicControl } from "./SlidePlayback";
 import { SlideActionBadges, SlideLoopTiles } from "./SlideActionBadges";
 import { audioActionOnSlide } from "@church/slides-model";
 
@@ -276,18 +282,7 @@ export function AudienceScreen({ serviceId }: { serviceId: string }) {
     () => audienceFrame(source, options, theme),
     [source, options, theme],
   );
-  // The controller prepares the full presentation. The output only needs the current frame.
-  const preparation = usePresentationMedia(
-    [],
-    frame,
-    undefined,
-    !navigator.onLine || !!screenAssets(serviceId),
-    true,
-    false,
-    undefined,
-    undefined,
-    screenAssets(serviceId),
-  );
+  const preparation = useScreenMedia(serviceId, frame);
   const displayed = useReadyOutput(frame, preparation.frameReady, serviceId);
   const videoStartedAt = displayed.automation?.videoStartedAt;
   return (
@@ -430,7 +425,7 @@ export function SlidesApp({
     }
   }, [currentUser, offline]);
   const token = controlling ? undefined : session?.token;
-  const musicControl = useRef<((enabled: boolean) => void) | null>(null);
+  const musicControl = useRef<MusicControl>(null);
   const [audioRemovalItemId, setAudioRemovalItemId] = useState<string | null>(
     null,
   );
@@ -992,28 +987,34 @@ export function SlidesApp({
   }, [canPlan, connected, localMode, serviceId, cachedRevision, userId]);
   const item = room?.items.find((i) => i.id === itemId) ?? room?.items[0];
   const { enabled: audioEnabled } = useAudioOptions();
-  const [musicOverride, setMusicOverride] = useState<boolean>();
-  const [videoSound, setVideoSound] = useState<boolean>();
   const [musicRequested, setMusicRequested] = useState(false);
+  const [playingAtStart, setPlayingAtStart] = useState(false);
+  const [audioOverrides, setAudioOverrides] = useState<Partial<AudioRole>>({});
   const sharedSession = hosting || !!remote;
   const screen = outputs.find((o) => o.id === outputId);
-  const role: AudioRole = {
-    presentation: videoSound ?? (screen?.kind === "audience" && !screen.muted),
-    music: sharedSession
-      ? (musicOverride ?? (!remote && audioEnabled))
-      : audioEnabled,
-  };
+  const role: AudioRole =
+    screen?.kind === "confidence"
+      ? { presentation: false, music: false }
+      : sharedSession
+        ? sharingAudioRole(hosting, playingAtStart, audioOverrides)
+        : {
+            presentation: screen?.kind === "audience" && !screen.muted,
+            music: audioEnabled,
+          };
+  const sharingChanged = useCallback(
+    (sharing: boolean) => {
+      // Preserve the mounted player on the very first shared render.
+      setPlayingAtStart(sharing && !!musicControl.current?.isActive());
+      onHosting(sharing);
+    },
+    [onHosting],
+  );
   function setRole(field: keyof AudioRole, enabled: boolean) {
-    if (field === "music") {
-      musicControl.current?.(enabled);
-      setMusicOverride(enabled);
-    } else setVideoSound(enabled);
+    if (field === "music") musicControl.current?.enable(enabled);
+    setAudioOverrides((prev) => ({ ...prev, [field]: enabled }));
   }
   useEffect(() => {
-    if (!sharedSession) {
-      setVideoSound(undefined);
-      setMusicOverride(undefined);
-    }
+    if (!sharedSession) setAudioOverrides({});
   }, [sharedSession]);
 
   const audioRoom =
@@ -1837,7 +1838,8 @@ export function SlidesApp({
   );
   const displayed = useReadyOutput(
     screenFrame,
-    screen?.kind === "confidence" || preparation.frameReady,
+    (screen?.kind === "confidence" && !screenFrame.media) ||
+      preparation.frameReady,
     controlling ? "lan:" + (outputId ?? "controller") : serviceId,
   );
   const roomLoading =
@@ -1871,13 +1873,16 @@ export function SlidesApp({
     hosting && !remote ? sources : undefined,
   );
   const receivedMusic = preparedMusic.playback;
-  const playbackRoom = remote
-    ? role.music && receivedMusic
-      ? room
-      : null
-    : audioEnabled || role.music
-      ? audioRoom
-      : null;
+  const playbackRoom =
+    screen?.kind === "confidence"
+      ? null
+      : remote
+        ? role.music && receivedMusic
+          ? room
+          : null
+        : audioEnabled || role.music
+          ? audioRoom
+          : null;
   const playbackContext =
     remote || (preparedMusic.viaPeers && receivedMusic)
       ? {
@@ -2272,7 +2277,12 @@ export function SlidesApp({
   ]);
   if (!session && !offline)
     return (
-      <div className="slides-app" data-appearance={appearance}>
+      <div
+        className="slides-app"
+        data-appearance={appearance}
+        onDragOver={rejectUnhandledFiles}
+        onDrop={rejectUnhandledFiles}
+      >
         <p className="content">{tr("Please sign in again to continue.")}</p>
         <button
           onClick={() => {
@@ -2287,6 +2297,8 @@ export function SlidesApp({
   return (
     <div
       className="slides-app slides-console"
+      onDragOver={rejectUnhandledFiles}
+      onDrop={rejectUnhandledFiles}
       data-appearance={appearance}
       data-custom-accent={accent ? "true" : undefined}
       style={accentStyle(accent)}
@@ -2310,7 +2322,7 @@ export function SlidesApp({
                 {platform.localSlides && (
                   <LocalControl
                     sources={sources}
-                    role={role}
+                    role={sharedSession ? role : undefined}
                     setRole={setRole}
                     onMusicRequested={setMusicRequested}
                     music={preparedMusic.music}
@@ -2345,7 +2357,7 @@ export function SlidesApp({
                         : undefined
                     }
                     onSession={onSession}
-                    onHosting={onHosting}
+                    onHosting={sharingChanged}
                     bridge={platform.localSlides}
                     displayName={accountDisplayName(currentUser!)}
                     userId={userId}
@@ -2752,6 +2764,9 @@ export function SlidesApp({
                       value={draftMode ? preparation.assets : null}
                     >
                       <SlideEditor
+                        service={
+                          pairedEditor ? remote?.room.service : room?.service
+                        }
                         clipboard={slideClipboard}
                         initialSlideId={initialEditorSlide}
                         lyricStore={

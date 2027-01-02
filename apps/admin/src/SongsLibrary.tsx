@@ -1,3 +1,4 @@
+import { SongUploadProgress } from "./SongUploadProgress";
 import { SlideTimings } from "./SlideTimings";
 import { useEditing, EditingNow } from "./slides/CollaborationActivity";
 import { mergeChart } from "./offline/merge-chart";
@@ -1382,6 +1383,7 @@ const ArrangementEditor = forwardRef<
   const [newName, setNewName] = useState("");
   const savedName = value?.name ?? newName;
   const artworkInput = useRef<HTMLInputElement>(null);
+  const { uploads } = useSyncStatus();
   const [draggingArtwork, setDraggingArtwork] = useState(false);
   const offline = useOfflineSession();
   useEditing("songs", !!value && !readOnly, value?.id);
@@ -1490,6 +1492,14 @@ const ArrangementEditor = forwardRef<
           </div>
         </div>
       )}
+      {value &&
+        uploads.items
+          .filter(
+            (t) =>
+              t.arrangement === value.id &&
+              (t.kind === "art" || t.mime === "application/zip"),
+          )
+          .map((t) => <SongUploadProgress key={t.id} id={t.id} />)}
       <div className="arrangement-heading">
         {value && (
           <div className="arrangement-artwork">

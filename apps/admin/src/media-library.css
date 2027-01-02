@@ -137,12 +137,6 @@
   padding: 16px 20px;
   margin: 0;
 }
-.media-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 24px;
-}
 @media (max-width: 600px) {
   .media-page-toolbar {
     padding: 8px 12px;

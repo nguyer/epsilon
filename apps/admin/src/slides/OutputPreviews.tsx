@@ -90,7 +90,16 @@ export function OutputPreviews({
                       }
                     />
                   ) : ready ? (
-                    <ConfidenceCanvas output={confidence} options={config} />
+                    <ConfidenceCanvas
+                      frame={output}
+                      videoEnded={
+                        !primaryAudience && config === outputs[0]
+                          ? reportEnd
+                          : undefined
+                      }
+                      output={confidence}
+                      options={config}
+                    />
                   ) : (
                     <SlideCanvas {...emptyOutput} label={name} />
                   )}
@@ -123,7 +132,7 @@ export function OutputPreviews({
           })}
         </div>
       )}
-      {!primaryAudience && output.media?.kind === "video" && (
+      {!outputs.length && output.media?.kind === "video" && (
         <div className="slide-output-video-relay" aria-hidden="true">
           <SlideCanvas
             {...output}

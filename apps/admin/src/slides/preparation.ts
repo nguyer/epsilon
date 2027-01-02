@@ -9,7 +9,7 @@ import {
 } from "./peer-videos";
 import { releaseVideoFile } from "../platform/video-files";
 import { restoreAsset } from "./restart-files";
-import { loadScreenAssets } from "./screen-assets";
+import { loadScreenAssets, screenAssets } from "./screen-assets";
 import { coverUrl, albumImage, type serviceCovers } from "../offline/album-art";
 import { useCurrentUser } from "../auth";
 import { attachBudget } from "../offline/capacity";
@@ -111,6 +111,22 @@ export const PresentationAssets = createContext<{
   ready: ReadyAssets;
   cacheOnly: boolean;
 } | null>(null);
+
+// Popouts only need the current frame, including files supplied by a peer.
+export function useScreenMedia(serviceId: string, frame?: Frame) {
+  const screen = screenAssets(serviceId);
+  return usePresentationMedia(
+    [],
+    frame,
+    undefined,
+    !navigator.onLine || !!screen,
+    true,
+    false,
+    undefined,
+    undefined,
+    screen,
+  );
+}
 
 export function usePresentationMedia(
   resources: SlideResources,

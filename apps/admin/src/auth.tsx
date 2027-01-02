@@ -38,7 +38,7 @@ import { useAccountDisplayPreferences } from "./display-preferences";
 import { useControlFeedback } from "./useControlFeedback";
 import { setAudioCacheUser } from "./audio/range-cache";
 import "./signin.css";
-import { api } from "./api";
+import { api, sessionToken } from "./api";
 import { SidebarProvider } from "./Sidebar";
 import { LoadingShell } from "./LoadingShell";
 import { AccountToolbar, AppBrand } from "./AppHeader";
@@ -60,12 +60,7 @@ window.fetch = (input, init) => {
     location.href,
   );
   if (url.origin === location.origin && url.pathname.startsWith("/api/")) {
-    let token: string | undefined;
-    try {
-      token = JSON.parse(
-        sessionStorage.getItem("church.slides.session") || "null",
-      )?.token;
-    } catch {}
+    const token = sessionToken();
     {
       const headers = new Headers(
         input instanceof Request ? input.headers : undefined,

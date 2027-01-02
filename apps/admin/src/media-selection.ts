@@ -42,3 +42,25 @@ export function validMediaDestination(
   }
   return true;
 }
+
+type Bounds = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
+export function marqueeSelection(
+  cards: (Bounds & { id: string })[],
+  box: Bounds,
+  retained: ReadonlySet<string>,
+  mode: "slides" | "media",
+) {
+  // Slides follow deck order. The picker can also retain files from other folders.
+  const ids = new Set(mode === "media" ? retained : []);
+  for (const card of cards) {
+    if (
+      retained.has(card.id) ||
+      (card.right >= box.left &&
+        card.left <= box.right &&
+        card.bottom >= box.top &&
+        card.top <= box.bottom)
+    )
+      ids.add(card.id);
+  }
+  return [...ids];
+}

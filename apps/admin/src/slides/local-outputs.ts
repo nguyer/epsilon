@@ -433,6 +433,7 @@ export function useLocalScreen<T extends keyof Outputs>(
   const [frame, setFrame] = useState<{
     serviceId: string;
     output: Outputs[T];
+    mediaFrame?: OutputState;
     config?: Config;
     active: boolean;
   }>();
@@ -464,8 +465,12 @@ export function useLocalScreen<T extends keyof Outputs>(
       active = nextActive;
       revision = checkpoint.revision;
       const output = checkpoint.outputs?.[type];
-      if (type === "audience" && bus) {
-        const frame = checkpoint.outputs?.audience;
+      const frame = checkpoint.outputs?.audience;
+      const mediaFrame =
+        type === "confidence" && frame?.media && !frame.blank
+          ? frame
+          : undefined;
+      if (bus) {
         const cue = frame?.timing;
         if (
           cue &&
@@ -481,7 +486,13 @@ export function useLocalScreen<T extends keyof Outputs>(
       }
       setFrame((held) =>
         output
-          ? { serviceId, output, config: checkpoint.config, active: nextActive }
+          ? {
+              serviceId,
+              output,
+              mediaFrame,
+              config: checkpoint.config,
+              active: nextActive,
+            }
           : held?.serviceId === serviceId
             ? { ...held, active: false }
             : held,

@@ -37,6 +37,8 @@ function onBackdrop(event: MouseEvent<HTMLDialogElement>) {
 }
 export function Modal({
   title,
+  headingActions,
+  fileDrop,
   children,
   close,
   busy = false,
@@ -45,6 +47,11 @@ export function Modal({
   dismissOnBackdrop = false,
 }: {
   title: string;
+  headingActions?: ReactNode;
+  fileDrop?: Pick<
+    React.HTMLAttributes<HTMLDialogElement>,
+    "onDragOver" | "onDragLeave" | "onDrop"
+  >;
   children: ReactNode;
   close: () => void;
   busy?: boolean;
@@ -83,6 +90,7 @@ export function Modal({
   return (
     <dialog
       ref={dialog}
+      {...fileDrop}
       inert={!!finishExit}
       className={className ? "slides-modal " + className : "slides-modal"}
       role={alert ? "alertdialog" : "dialog"}
@@ -104,6 +112,7 @@ export function Modal({
     >
       <div className="modal-heading">
         <h2>{title}</h2>
+        {headingActions}
         <button
           type="button"
           className="secondary"

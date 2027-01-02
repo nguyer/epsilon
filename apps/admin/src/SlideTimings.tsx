@@ -1,3 +1,4 @@
+import { Modal, ModalPresence } from "./slides/Modal";
 import { sectionLabel } from "./slides/section-label";
 import { importLrc, exportLrc } from "./timing-lrc";
 import { createPortal } from "react-dom";
@@ -279,13 +280,15 @@ export function SlideTimings({
               selectors={(change) => {
                 const choose = (key: string, id?: string) => {
                   const track = selectTimingTrack(tracks, key, id);
-                  if (!track || track === choice || !change()) return;
-                  const next = { ...active, key: track.key, track: track.id };
-                  history.replaceState(
-                    { ...history.state, timingEditor: next },
-                    "",
-                  );
-                  setEntry(next);
+                  if (!track || track === choice) return;
+                  change(() => {
+                    const next = { ...active, key: track.key, track: track.id };
+                    history.replaceState(
+                      { ...history.state, timingEditor: next },
+                      "",
+                    );
+                    setEntry(next);
+                  });
                 };
                 return (
                   <>
@@ -337,7 +340,7 @@ function TimingEditor({
 }: {
   saved?: () => void;
   entered: boolean;
-  selectors: (change: () => boolean) => ReactNode;
+  selectors: (change: (choose: () => void) => void) => ReactNode;
   url: string;
   arrangement: Arrangement;
   songTitle?: string;
@@ -418,9 +421,12 @@ function TimingEditor({
         return !m || m.ms !== p.ms || m.line !== p.line || m.text !== p.text;
       }));
 
-  const canLeave = () =>
-    !dirty ||
-    window.confirm(tr("Discard unsaved changes and leave this page?"));
+  const [pendingLeave, setPendingLeave] = useState<{ proceed: () => void }>();
+  function requestLeave(proceed: () => void) {
+    if (saving || importing || leaving.current) return;
+    if (dirty) setPendingLeave({ proceed });
+    else proceed();
+  }
   const leaving = useRef(false);
   const dismiss = () => {
     leaving.current = true;
@@ -430,7 +436,7 @@ function TimingEditor({
       history.back();
   };
   function requestClose() {
-    if (!saving && canLeave()) dismiss();
+    requestLeave(dismiss);
   }
   useLayoutEffect(() => {
     const el = dialog.current!;
@@ -439,9 +445,16 @@ function TimingEditor({
   }, []);
   useLayoutEffect(() => {
     const entry = history.state;
-    const pop = () => {
-      if (!leaving.current && (saving || !canLeave())) {
-        history.pushState(entry, "");
+    const url = location.href;
+    const pop = (event: PopStateEvent) => {
+      if (leaving.current) return;
+      if (dirty || saving || importing) {
+        // Back already moved history. Keep the editor entry in place until
+        // the user decides, then dismiss through the normal Back path.
+        event.stopImmediatePropagation();
+        history.pushState(entry, "", url);
+        if (pendingLeave) setPendingLeave(undefined);
+        else requestClose();
         return;
       }
       audio.current?.stop();
@@ -452,13 +465,13 @@ function TimingEditor({
       e.preventDefault();
       e.returnValue = true;
     };
-    window.addEventListener("popstate", pop);
+    window.addEventListener("popstate", pop, true);
     if (dirty) window.addEventListener("beforeunload", unload);
     return () => {
-      window.removeEventListener("popstate", pop);
+      window.removeEventListener("popstate", pop, true);
       window.removeEventListener("beforeunload", unload);
     };
-  }, [dirty, saving]);
+  }, [dirty, saving, importing, pendingLeave]);
   useLayoutEffect(() => {
     if (entered && !closing) back.current?.focus({ preventScroll: true });
   }, [entered, closing]);
@@ -800,7 +813,7 @@ function TimingEditor({
     link.remove();
     setTimeout(() => URL.revokeObjectURL(href), 60000);
   }
-  async function save() {
+  async function save(proceed: () => void = dismiss) {
     setSaving(true);
     setError("");
     try {
@@ -827,7 +840,7 @@ function TimingEditor({
               })),
             },
       );
-      dismiss();
+      proceed();
       saved?.();
     } catch (e) {
       setError(
@@ -836,6 +849,19 @@ function TimingEditor({
       setSaving(false);
     }
   }
+  const reviewMessage = !(changed || duplicate)
+    ? undefined
+    : linking
+      ? tr(
+          "Fix the markers on the original track before linking these timings.",
+        )
+      : changed
+        ? tr(
+            "Some markers no longer match the chart. In Lines, reassign or remove the flagged markers to save.",
+          )
+        : tr("Each marker needs a different time.");
+  const saveDisabled =
+    saving || importing || revision === undefined || !!reviewMessage;
   const choices = lines.map((l, i) => (
     <option key={i} value={i}>
       {i + 1}. {lineLabel(i)}
@@ -850,6 +876,8 @@ function TimingEditor({
         tabNavigation.current = false;
       }}
       onKeyDown={(event) => {
+        if ((event.target as Element).closest("dialog") !== event.currentTarget)
+          return;
         if (event.key === "Tab") tabNavigation.current = true;
         const target = event.target as HTMLElement;
         if (
@@ -916,6 +944,7 @@ function TimingEditor({
             ?.click();
       }}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         if (drawerOpen) setDrawerOpen(false);
       }}
@@ -998,14 +1027,8 @@ function TimingEditor({
 
             <button
               type="button"
-              disabled={
-                saving ||
-                importing ||
-                revision === undefined ||
-                changed ||
-                duplicate
-              }
-              onClick={save}
+              disabled={saveDisabled}
+              onClick={() => void save()}
             >
               <AppIcon name="save" />
               {linking ? tr("Link timings") : tr("Save")}
@@ -1179,27 +1202,17 @@ function TimingEditor({
             </aside>
           </div>
           {error && <p role="alert">{error}</p>}
-          {(changed || duplicate) && (
+          {reviewMessage && (
             <div role="alert" className="timing-review">
-              {linking ? (
-                tr(
-                  "Fix the markers on the original track before linking these timings.",
-                )
-              ) : (
-                <>
-                  {changed
-                    ? tr(
-                        "Some markers no longer match the chart. In Lines, reassign or remove the flagged markers to save.",
-                      )
-                    : tr("Each marker needs a different time.")}
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={reviewMarkers}
-                  >
-                    {tr("Review in Lines")}
-                  </button>
-                </>
+              {reviewMessage}
+              {!linking && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={reviewMarkers}
+                >
+                  {tr("Review in Lines")}
+                </button>
               )}
             </div>
           )}
@@ -1255,11 +1268,12 @@ function TimingEditor({
             </div>
             <div className="timing-actions">
               <div className="timing-selectors">
-                {selectors(() => {
-                  if (!canLeave()) return false;
-                  audio.current?.stop();
-                  return true;
-                })}
+                {selectors((choose) =>
+                  requestLeave(() => {
+                    audio.current?.stop();
+                    choose();
+                  }),
+                )}
                 <ActionPopover
                   label={tr("Share timings")}
                   icon={<AppIcon name="link" />}
@@ -1509,6 +1523,48 @@ function TimingEditor({
           </div>
         </fieldset>
       </section>
+      <ModalPresence>
+        {pendingLeave && (
+          <Modal
+            title={tr("Unsaved changes")}
+            alert
+            className="timing-leave"
+            close={() => setPendingLeave(undefined)}
+          >
+            <p>{reviewMessage ?? tr("Save your changes before leaving?")}</p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary"
+                autoFocus
+                onClick={() => setPendingLeave(undefined)}
+              >
+                {tr("Keep editing")}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setPendingLeave(undefined);
+                  pendingLeave.proceed();
+                }}
+              >
+                {tr("Leave without saving")}
+              </button>
+              <button
+                type="button"
+                disabled={saveDisabled}
+                onClick={() => {
+                  setPendingLeave(undefined);
+                  void save(pendingLeave.proceed);
+                }}
+              >
+                {linking ? tr("Link timings") : tr("Save")}
+              </button>
+            </div>
+          </Modal>
+        )}
+      </ModalPresence>
     </dialog>
   );
 }

@@ -472,3 +472,9 @@ dialog.timing-screen {
 .timing-list :is(input, select)[aria-invalid="true"] {
   border-color: var(--live);
 }
+.slides-modal.timing-leave {
+  width: min(100% - 2rem, 520px);
+}
+.timing-leave .modal-actions {
+  flex-wrap: wrap;
+}

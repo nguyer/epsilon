@@ -1,3 +1,4 @@
+import { SongUploadProgress } from "./SongUploadProgress";
 import { t as tr } from "./i18n";
 import { useEffect, useState } from "react";
 import { AppIcon } from "./AppIcon";
@@ -27,7 +28,7 @@ function ResourceRow({
   if (resource.local)
     return (
       <div className="resource-row">
-        {resource.name} · {tr("Pending upload")}
+        <SongUploadProgress id={resource.id} />
       </div>
     );
   return (

@@ -100,23 +100,12 @@ export function RemoteOutput({
             />
           ) : config?.kind === "confidence" ? (
             <ConfidenceCanvas
+              frame={frame}
+              videoEnded={videoEnded}
               output={confidenceOutput(frame)}
               options={config}
             />
           ) : null}
-          {!audience && presentationAudio && frame.media?.kind === "video" && (
-            <div className="slide-output-video-relay" aria-hidden="true">
-              <SlideCanvas
-                {...frame}
-                label=""
-                playMedia
-                onVideoEnded={videoEnded}
-                cueKey={
-                  frame.itemId + ":" + frame.slideId + ":" + frame.timing?.id
-                }
-              />
-            </div>
-          )}
         </PresentationAssets.Provider>
         <div
           className="remote-output-actions"

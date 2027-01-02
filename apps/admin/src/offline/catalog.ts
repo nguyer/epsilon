@@ -10,7 +10,7 @@ import {
 } from "@church/slides-model";
 import type { ServiceTypeCatalog } from "../ServiceTypeManager";
 import type { Data as People } from "../People";
-import { api, ApiError } from "../api";
+import { api, ApiError, uploadForm } from "../api";
 import { createBrowserId } from "../browser-id";
 import { t as tr } from "../i18n";
 import { exclusive, catalogIndex } from "../platform/files";
@@ -316,6 +316,7 @@ export async function mediaRequest<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const url = new URL(path, "https://epsilon.local");
   const parent = url.searchParams.get("folderId");
@@ -365,6 +366,7 @@ export async function mediaRequest<T>(
       folderId: parent,
     };
     const key = mediaUrl(asset);
+    signal?.throwIfAborted();
     if (!(await putAsset(key, file, undefined, true)))
       throw new Error(tr("Upload failed."));
     try {
@@ -376,6 +378,7 @@ export async function mediaRequest<T>(
         null,
         file.name,
         (a, j) => {
+          signal?.throwIfAborted();
           j.file = asset;
           j.created = asset.id;
           a.media!.assets.push(asset);
@@ -447,31 +450,17 @@ function exists(a: Partial<Tables>, id: string) {
   ].some((rows) => rows?.some((r) => r.id === id));
 }
 function sendFile(job: Job, data: FormData, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    signal.throwIfAborted();
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api" + job.path);
-    const stop = () => xhr.abort();
-    signal.addEventListener("abort", stop, { once: true });
-    xhr.onloadend = () => signal.removeEventListener("abort", stop);
-    xhr.onerror = () => reject(new TypeError(tr("Upload failed.")));
-    xhr.onabort = () => reject(signal.reason);
-    xhr.onload = () =>
-      xhr.status >= 200 && xhr.status < 300
-        ? resolve()
-        : reject(new ApiError(tr("Upload failed."), xhr.status));
-    let previous = -1;
-    xhr.upload.onprogress = (event) => {
-      if (!event.lengthComputable) return;
-      const percent = Math.floor((event.loaded / event.total) * 100);
-      if (percent === previous) return;
-      previous = percent;
+  return uploadForm(
+    job.path,
+    data,
+    (percent) => {
       catalogEvents.dispatchEvent(
         new CustomEvent("upload", { detail: { id: job.id, percent } }),
       );
-    };
-    xhr.send(data);
-  });
+    },
+    undefined,
+    signal,
+  );
 }
 export async function syncCatalog(
   user: string,

@@ -18,43 +18,227 @@
 .media-toolbar label {
   margin: 0;
 }
-.media-browser {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 12px;
-  max-height: 45dvh;
-  min-height: 180px;
-  overflow: auto;
-  padding: 4px;
-}
-.media-browser button {
-  text-align: left;
-  overflow: hidden;
+
+.slides-modal.gallery-picker[open] {
+  box-sizing: border-box;
+  height: min(700px, calc(100dvh - 32px));
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  gap: 12px;
+  padding: 16px;
+  background: var(--panel);
+}
+.gallery-picker > *:not(.media-browser) {
+  flex: none;
+}
+.gallery-picker .media-toolbar,
+.gallery-picker .media-help {
+  margin: 0;
+}
+.gallery-picker .modal-heading {
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.gallery-picker .modal-heading h2 {
   min-width: 0;
-}
-.media-browser img,
-.media-browser video {
-  width: 100%;
-  height: 90px;
-  object-fit: contain;
-  background: #000;
-  pointer-events: none;
-}
-.media-browser strong {
   overflow-wrap: anywhere;
 }
-.slides-app[data-appearance] .media-browser .media-asset[aria-pressed="true"] {
-  outline: 2px solid var(--cue);
-  outline-offset: -2px;
-  box-shadow: inset 0 0 0 2px var(--cue);
+.gallery-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.media-folder {
+.slides-app[data-appearance] .gallery-picker .gallery-tools button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
+  padding: 0;
+  gap: 6px;
+  width: var(--toolbar-icon-size);
+  height: var(--toolbar-icon-size);
+}
+.slides-app[data-appearance] .gallery-picker .gallery-tools button:has(span) {
+  width: auto;
+  padding: 0 10px;
+}
+.gallery-tools .app-icon + .app-icon {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  right: 1px;
+  bottom: 2px;
+  background: var(--control);
+}
+.media-actions small {
+  margin-right: auto;
+}
+.gallery-picker .media-browser {
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+  flex: 1;
+  min-height: 112px;
+  overflow: auto;
+  padding: 3px;
+  overscroll-behavior: contain;
+}
+.gallery-folder .gallery-art {
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--muted);
+}
+.gallery-folder .gallery-art .slides-icon {
+  width: 32%;
+  height: auto;
+  max-width: 60px;
+}
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.slides-app[data-appearance] .gallery-picker .gallery-grid > button {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  padding: 0;
+  min-width: 0;
+  text-align: left;
+}
+.slides-app[data-appearance]
+  .gallery-picker
+  .gallery-grid
+  > button[aria-pressed="true"] {
+  border-color: var(--cue);
+  outline: 2px solid var(--cue);
+  outline-offset: -1px;
+  background: var(--cue-fill);
+}
+.gallery-art {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+}
+.gallery-picker .gallery-art :is(img, .media-thumbnail-fallback) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  color: #aaa;
+  pointer-events: none;
+}
+.gallery-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 7px 9px;
+  font-size: 13px;
+}
+.gallery-check,
+.gallery-kind {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  line-height: 1;
+}
+.gallery-check {
+  top: 5px;
+  left: 5px;
+  border-radius: 50%;
+  background: var(--cue);
+  color: var(--on-cue);
+  width: 22px;
+  height: 22px;
+}
+.gallery-check .app-icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 3;
+}
+.gallery-kind {
+  bottom: 5px;
+  right: 5px;
+  background: #000c;
+  color: #fff;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+.gallery-picker .media-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.gallery-picker .media-actions {
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.media-destination,
+.gallery-picker p {
+  overflow-wrap: anywhere;
+}
+.editor-split > .editor-slide-list,
+.editor-split > .editor-file-drop {
+  grid-area: 3 / 1;
+}
+.editor-split > .editor-file-drop {
+  position: static;
+  margin: 8px;
+  overflow: hidden;
+}
+.editor-file-drop {
+  position: absolute;
+  inset: 8px;
+  pointer-events: none;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   font-size: 18px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  border: 2px dashed var(--cue);
+  border-radius: var(--ui-radius);
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .slides-modal.gallery-picker[open] {
+    box-sizing: border-box;
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    padding: calc(10px + env(safe-area-inset-top))
+      calc(10px + env(safe-area-inset-right))
+      calc(10px + env(safe-area-inset-bottom))
+      calc(10px + env(safe-area-inset-left));
+    gap: 8px;
+  }
+}
+@media (max-width: 590px) {
+  .gallery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .gallery-picker .modal-heading h2 {
+    font-size: 16px;
+  }
+  .gallery-tools button span {
+    display: none;
+  }
+  .slides-app[data-appearance] .gallery-picker .gallery-tools button:has(span) {
+    width: var(--toolbar-icon-size);
+    padding: 0;
+  }
 }
 .media-actions {
   display: flex;
@@ -65,16 +249,6 @@
 .media-help {
   font-size: 12px;
   color: var(--muted);
-}
-.media-new-folder {
-  display: flex;
-  align-items: end;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.media-new-folder label {
-  flex: 1;
-  margin: 0;
 }
 .slide-canvas .slide-media {
   position: absolute;
@@ -195,11 +369,6 @@
   .background-exit {
     animation: none;
   }
-}
-
-.media-folder .slides-icon {
-  width: 36px;
-  height: 32px;
 }
 
 .slide-media-box .slide-media.media-content {

@@ -2,6 +2,16 @@ import { validProgress, type Readiness } from "./preflight";
 import type { DeviceLabel } from "./local-trust";
 
 export type AudioRole = { presentation: boolean; music: boolean };
+// Sample playback only when sharing begins. A loaded or paused track alone
+// shouldn't opt the host into preparing the service's music.
+export function sharingAudioRole(
+  hosting: boolean,
+  playing = false,
+  overrides: Partial<AudioRole> = {},
+): AudioRole {
+  return { presentation: hosting, music: hosting && playing, ...overrides };
+}
+
 export function audioRole(value: unknown): AudioRole | undefined {
   if (
     !value ||

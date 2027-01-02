@@ -39,18 +39,30 @@ test("media previews download only stills across folders and survive an offline 
   }
   assert.equal(requests.length, 2);
 });
-test("preview-only items are visible but skipped during slide range selection", () => {
+test("video posters allow selection by ID, including in slide ranges", () => {
   const saved = new Set([
     mediaUrl(image),
     mediaThumbnailUrl(video),
     mediaUrl(pdf),
   ]);
+  assert.deepEqual(
+    offlinePickerAssets(
+      [video],
+      new Set(),
+      (url) => url === mediaThumbnailUrl(video),
+    ),
+    [video],
+  );
+  assert.deepEqual(
+    offlinePickerAssets([image], new Set([mediaThumbnailUrl(image)])),
+    [{ ...image, previewOnly: true }],
+  );
   const list = offlinePickerAssets([image, video, pdf, audio], saved);
   const ids = list.filter((a) => !a.previewOnly).map((a) => a.id);
-  assert.deepEqual(list, [image, { ...video, previewOnly: true }, pdf]);
+  assert.deepEqual(list, [image, video, pdf]);
   assert.deepEqual(
     [...selectMedia(ids, new Set(["a"]), "c", "a", true, true)],
-    ["a", "c"],
+    ["a", "b", "c"],
   );
   assert.deepEqual(
     offlinePickerAssets([video], saved, (url) => url === mediaUrl(video)),

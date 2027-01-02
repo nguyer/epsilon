@@ -50,6 +50,7 @@ import {
 import { NumericSlider } from "./NumericSlider";
 import { fontWeights, resolvedFontWeight } from "@church/slides-model";
 import { SlidesIcon } from "./SlidesIcon";
+import type { ServiceDrop } from "./service-media";
 import { MediaPicker } from "./MediaPicker";
 import {
   defaultSlideFontWeight,
@@ -127,6 +128,7 @@ export type SlideEditorHandle = {
   hasChanges: () => boolean;
 };
 type Props = {
+  service?: ServiceDrop["service"];
   clipboard?: RefObject<SlideClipboard>;
   initialSlideId?: string;
   themeMode?: boolean;
@@ -167,6 +169,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     {
       item,
       clipboard,
+      service,
       initialSlideId,
       cachedMedia,
       mediaToken,
@@ -192,6 +195,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
     },
     ref,
   ) {
+    const [drop, setDrop] = useState<ServiceDrop>();
+    const [draggingFiles, setDraggingFiles] = useState(false);
     const [pasteFull, setPasteFull] = useState(false);
     useEffect(() => {
       if (!pasteFull) return;
@@ -507,6 +512,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       );
     }
     async function flushAll() {
+      if (drop) return false;
       return (
         ((await lyricSession.current?.writer.flush()) ?? true) && flushStyles()
       );
@@ -516,6 +522,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       () => ({
         flush: flushAll,
         hasChanges: () =>
+          !!drop ||
           !!(
             lyricSession.current?.writer.pending ||
             lyricSession.current?.writer.writing
@@ -525,7 +532,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           !!(audioWriter?.pending || audioWriter?.writing) ||
           !!(outputThemeWriter?.pending || outputThemeWriter?.writing),
       }),
-      [writer, audioWriter, outputThemeWriter, lyrics],
+      [writer, audioWriter, outputThemeWriter, lyrics, drop],
     );
     useEffect(() => {
       writer.activate();
@@ -1872,8 +1879,66 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
         )}
       </section>
     );
+    const slidePicker = mediaPicker === "slide" && (
+      <MediaPicker
+        cachedMedia={cachedMedia}
+        multiple
+        drop={drop}
+        maxSelection={maxCustomSlides - frame.document.slides.length}
+        token={mediaToken}
+        close={() => {
+          setDrop(undefined);
+          setMediaPicker(null);
+        }}
+        choose={(media) => {
+          add(media);
+          setDrop(undefined);
+          setMediaPicker(null);
+        }}
+      />
+    );
+    function canDropMedia(event: React.DragEvent<HTMLElement>) {
+      return (
+        mutable &&
+        !!service &&
+        !removed &&
+        !mediaPicker &&
+        !scripturePicker &&
+        event.target instanceof Node &&
+        !!slideList.current?.contains(event.target) &&
+        !event.currentTarget.querySelector("dialog[open]")
+      );
+    }
     return (
-      <section className="visual-slide-editor" aria-label={tr("Slide editor")}>
+      <section
+        className="visual-slide-editor"
+        aria-label={tr("Slide editor")}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          const allowed = canDropMedia(event);
+          event.dataTransfer.dropEffect = allowed ? "copy" : "none";
+          setDraggingFiles(allowed);
+        }}
+        onDragLeave={(event) => {
+          if (!(
+            event.relatedTarget instanceof Node &&
+            slideList.current?.contains(event.relatedTarget)
+          ))
+            setDraggingFiles(false);
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setDraggingFiles(false);
+          const files = Array.from(event.dataTransfer.files);
+          if (!service || !files.length || !canDropMedia(event)) return;
+          setAddMenu(false);
+          setDrop({ files, service });
+          setMediaPicker("slide");
+        }}
+      >
         <div
           className="slide-add-options menu-surface animated-popout popout-above"
           inert={!addMenu}
@@ -1971,21 +2036,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
             />
           )}
         </ModalPresence>
-        <ModalPresence>
-          {mediaPicker === "slide" && (
-            <MediaPicker
-              cachedMedia={cachedMedia}
-              multiple
-              maxSelection={maxCustomSlides - frame.document.slides.length}
-              token={mediaToken}
-              close={() => setMediaPicker(null)}
-              choose={(media) => {
-                add(media);
-                setMediaPicker(null);
-              }}
-            />
-          )}
-        </ModalPresence>
+        <ModalPresence>{!drop && slidePicker}</ModalPresence>
         <ModalPresence>
           {mediaPicker === "background" && (
             <MediaPicker
@@ -2045,7 +2096,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               className="secondary editor-icon-button"
               aria-label={tr("Delete item")}
               title={tr("Delete item")}
-              disabled={removeDisabled}
+              disabled={!!drop || removeDisabled}
               onClick={removeItem}
             >
               <SlidesIcon name="trash" />
@@ -2062,7 +2113,10 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           </button>
           {timingAction}
           {done && (
-            <button onClick={() => done(Math.max(0, slides.indexOf(selected)))}>
+            <button
+              disabled={!!drop}
+              onClick={() => done(Math.max(0, slides.indexOf(selected)))}
+            >
               {tr("Done editing")}
             </button>
           )}
@@ -2350,6 +2404,12 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           >
             <span />
           </div>
+          {draggingFiles && (
+            <div className="editor-file-drop">
+              <AppIcon name="upload" />
+              {tr("Drop files here")}
+            </div>
+          )}
           <div
             className="editor-slide-list"
             ref={slideList}
@@ -2534,6 +2594,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                         />
                       ))}
                     />
+                    {drop && slidePicker}
                     <EndDropArea
                       onKeyDown={(e) => {
                         if (addMenu && e.key === "Escape") {
@@ -2548,7 +2609,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                         className="add-slide-circle"
                         aria-label={tr("Add slide")}
                         title={tr("Add slide")}
-                        disabled={slides.length >= maxCustomSlides}
+                        disabled={!!drop || slides.length >= maxCustomSlides}
                         onClick={(e) => {
                           const rect = e.currentTarget.getBoundingClientRect();
                           setMenuPosition({

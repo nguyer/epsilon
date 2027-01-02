@@ -12,7 +12,7 @@ import {
   audioPrefix,
   type Music,
 } from "./session-music";
-import type { AudioRole } from "./controller-roster";
+import { sharingAudioRole, type AudioRole } from "./controller-roster";
 import { retainAssets, clearRestartFiles } from "./restart-files";
 import { useSessionJournal } from "./useSessionRestart";
 import type { Restart, RecoveredShare } from "./session-restart";
@@ -292,7 +292,7 @@ export function LocalControl({
   desk,
   onRemoteDesk,
   onChartsControl,
-  role,
+  role: sessionRole,
   setRole,
   music,
   onMusicRequested,
@@ -324,7 +324,7 @@ export function LocalControl({
   sources: PeerSources;
   onSession?: (active: boolean) => void;
   onHosting: (value: boolean) => void;
-  role: AudioRole;
+  role?: AudioRole;
   music?: Music;
   onMusicRequested: (on: boolean) => void;
   audioProgress: Readiness;
@@ -399,6 +399,7 @@ export function LocalControl({
     mode === "hosting" ||
     mode === "request" ||
     mode === "paired";
+  const role = sessionRole ?? sharingAudioRole(hosting);
   function send(
     action: string,
     value?: unknown,
@@ -726,8 +727,16 @@ export function LocalControl({
   }, [hosting, onHosting]);
   const inSession = hosting || mode === "remote";
   useEffect(() => {
-    if (inSession) void bridge.send({ action: "audioRole", value: role });
-  }, [inSession, hosting, bridge, role.music, role.presentation]);
+    if (inSession && sessionRole)
+      void bridge.send({ action: "audioRole", value: role });
+  }, [
+    inSession,
+    hosting,
+    bridge,
+    !!sessionRole,
+    role.music,
+    role.presentation,
+  ]);
   const journal = useSessionJournal(
     userId,
     bridge,

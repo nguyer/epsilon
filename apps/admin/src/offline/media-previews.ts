@@ -44,8 +44,10 @@ export function offlinePickerAssets<T extends Asset>(
     const content = mediaUrl(asset);
     if (saved.has(content) || prepared?.(content)) return [asset];
     const preview = previewFor(asset);
-    return preview && (saved.has(preview.key) || prepared?.(preview.key))
-      ? [{ ...asset, previewOnly: true }]
-      : [];
+    if (!preview || !(saved.has(preview.key) || prepared?.(preview.key)))
+      return [];
+    // Video slides store the asset ID. Playback preparation loads the original
+    // independently, so a cached poster is enough to choose the video.
+    return asset.kind === "video" ? [asset] : [{ ...asset, previewOnly: true }];
   });
 }

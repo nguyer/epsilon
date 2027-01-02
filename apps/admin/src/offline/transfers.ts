@@ -5,7 +5,7 @@ import {
   type MusicalKey,
 } from "@church/music-model";
 import { createBrowserId } from "../browser-id";
-import { api, ApiError } from "../api";
+import { api, ApiError, uploadForm } from "../api";
 import { t as tr } from "../i18n";
 import { accountStore } from "./account-store";
 import {
@@ -113,6 +113,17 @@ async function remove(user: string, t: Transfer) {
   );
   changed();
   await erase(user, t.id);
+}
+// In-flight estimates are UI only. Only acknowledged chunk offsets are persisted.
+const percentages = new Map<string, number>();
+export const transferPercent = (id: string) => percentages.get(id);
+function report(t: Transfer, bytes?: number) {
+  const percent =
+    bytes === undefined ? undefined : Math.floor((100 * bytes) / t.bytes);
+  if (percentages.get(t.id) === percent) return;
+  if (percent === undefined) percentages.delete(t.id);
+  else percentages.set(t.id, percent);
+  transferEvents.dispatchEvent(new Event("bytes"));
 }
 const active = new Map<string, AbortController>();
 export async function cancelTransfer(user: string, t: Transfer) {
@@ -315,6 +326,7 @@ export async function syncTransfers(user: string, signal: AbortSignal) {
       )
         return;
       active.set(t.id, controller);
+      report(t, t.offset);
       const bounded = (ms = 60000) =>
         AbortSignal.any([signal, controller.signal, AbortSignal.timeout(ms)]);
       const path = "/songs/transfers/" + t.id;
@@ -328,6 +340,7 @@ export async function syncTransfers(user: string, signal: AbortSignal) {
           bounded(),
         );
         await update(user, t, { offset: status.offset });
+        report(t, status.offset);
         while (!status.done && status.offset < t.bytes) {
           const offset = status.offset;
           const content = await localBytes(
@@ -338,14 +351,20 @@ export async function syncTransfers(user: string, signal: AbortSignal) {
           );
           const body = new FormData();
           body.append("file", content, "chunk");
-          status = await api<Status>(
-            path + "?offset=" + offset,
-            "POST",
-            body,
-            bounded(),
-          );
+          const url = path + "?offset=" + offset;
+          status =
+            typeof XMLHttpRequest === "undefined"
+              ? await api<Status>(url, "POST", body, bounded())
+              : await uploadForm<Status>(
+                  url,
+                  body,
+                  (p) => report(t, offset + (content.size * p) / 100),
+                  undefined,
+                  bounded(),
+                );
           if (status.offset <= offset) throw new Error(tr("Upload failed."));
           await update(user, t, { offset: status.offset });
+          report(t, status.offset);
         }
         if (!status.done)
           await api(path + "/finish", "POST", undefined, bounded(300000));
@@ -365,6 +384,7 @@ export async function syncTransfers(user: string, signal: AbortSignal) {
           });
       } finally {
         active.delete(t.id);
+        report(t);
       }
     });
     if (transient) break;

@@ -1,3 +1,4 @@
+import { UploadBar } from "./UploadProgress";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   keys,
@@ -226,10 +227,7 @@ function ResourceUpload({
   upload: UploadArrangementResources;
 }) {
   const [failed, setFailed] = useState<File[]>([]);
-  const [progress, setProgress] = useState<Pick<
-    UploadProgress,
-    "index" | "total"
-  > | null>(null);
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -239,7 +237,7 @@ function ResourceUpload({
   async function startUpload(files: File[]) {
     if (busy || uploading.current || !files.length) return;
     uploading.current = true;
-    setProgress({ index: 1, total: files.length });
+    setProgress({ index: 1, total: files.length, name: files[0].name });
     setFailed([]);
     setError("");
     try {
@@ -281,12 +279,14 @@ function ResourceUpload({
       }}
     >
       {progress ? (
-        <span role="status">
-          {tr("Uploading {v0} of {v1} files", {
-            v0: progress.index,
-            v1: progress.total,
+        <UploadBar
+          name={tr("Uploading {v0} ({v1}/{v2})", {
+            v0: progress.name,
+            v1: progress.index,
+            v2: progress.total,
           })}
-        </span>
+          percent={progress.percent}
+        />
       ) : (
         <>
           <span>

@@ -62,6 +62,11 @@ function usePlaybackSong(songId?: string | null) {
   return result?.id === songId ? result : undefined;
 }
 
+export type MusicControl = {
+  isActive: () => boolean;
+  enable: (enabled: boolean) => void;
+};
+
 export function SlideAudioDock({
   shared,
   videoId,
@@ -81,7 +86,7 @@ export function SlideAudioDock({
   audioRemovalItemId: string | null;
   selected?: DeckItem;
   live: OutputState;
-  musicControl: Ref<(enabled: boolean) => void>;
+  musicControl: Ref<MusicControl>;
 }) {
   const desk = useContext(DeskContext);
   const dock = useRef<HTMLDivElement>(null);
@@ -161,11 +166,14 @@ export function SlideAudioDock({
     },
   }));
   // Keep audio activation in the menu's user gesture for mobile browsers.
-  useImperativeHandle(musicControl, () => (enabled: boolean) => {
-    if (!enabled) return stop(0);
-    setError("");
-    unlock();
-  });
+  useImperativeHandle(musicControl, () => ({
+    isActive: () => fading.current !== null || !!transport.current?.isActive(),
+    enable(enabled) {
+      if (!enabled) return stop(0);
+      setError("");
+      unlock();
+    },
+  }));
   useEffect(
     () => () => {
       if (context.current) context.current.onstatechange = null;
