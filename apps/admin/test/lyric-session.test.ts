@@ -7,7 +7,13 @@ import {
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defaultStyle, type DeckItem } from "@church/slides-model";
-import { LyricSession, type LyricStore } from "../src/slides/lyric-session";
+import {
+  LyricSession,
+  type LyricStore,
+  activeLyricLine,
+  updateLyricInput,
+  lyricEditorSlides,
+} from "../src/slides/lyric-session";
 const original = "{soc}\n[G]Sing [D]now\n[A]Amen\n{eoc}\n{chorus}";
 function setup(save: LyricStore["save"]) {
   const source = { kind: "song", sourceHash: "initial" } as DeckItem;
@@ -63,7 +69,7 @@ test("invalid partial lyrics never overwrite the chart and can be corrected with
     count++;
     return item;
   });
-  session.change({ start: 0, end: 1, text: "", merge: false });
+  session.change({ start: 0, end: 1, text: "[", merge: false });
   assert.equal(await session.writer.flush(), false);
   assert.equal(count, 0);
   session.change({ start: 0, end: 1, text: "Sing now!\nAmen", merge: false });
@@ -177,5 +183,68 @@ test("undo during an in-flight save writes the original against the returned rev
   release();
   assert.ok(await saving);
   assert.deepEqual(writes, [original.replace("now", "now!"), original]);
+  session.writer.dispose();
+});
+test("double Enter selects an empty editing slot before typing and doesn't project it", async () => {
+  const { session } = setup(async (item) => item);
+  await session.load();
+  const text = "Sing now\nAmen";
+  for (const first of ["\n", "\n\n"]) {
+    const line = updateLyricInput(
+      { start: 0, end: 1, text: text + first, merge: false },
+      text,
+      true,
+    );
+    assert.equal(line.prefix, undefined);
+    const split = updateLyricInput(
+      { ...line, text: line.text + "\n" },
+      line.text,
+      true,
+    );
+    assert.equal(split.text, "");
+    assert.equal(session.chart(split), original);
+    const preview = lyricEditorSlides(
+      session.preview(split, defaultStyle)!,
+      split,
+    );
+    assert.deepEqual(
+      preview.map((s) => s.text),
+      [text, "", text],
+    );
+    assert.equal(
+      preview.find((s) => s.start === activeLyricLine(split))?.text,
+      "",
+    );
+    const typed = { ...split, text: "New" };
+    assert.deepEqual(
+      session.preview(typed, defaultStyle)?.map((s) => s.text),
+      [text, "New", text, "New"],
+    );
+    assert.equal(session.chart(typed), original.replace("Amen", "Amen\n\nNew"));
+  }
+  session.writer.dispose();
+});
+test("clearing the last lyrics autosaves and undo restores the chart", async () => {
+  const writes: string[] = [];
+  const session = new LyricSession(
+    { kind: "song", sourceHash: "initial" } as DeckItem,
+    () => ({
+      load: async () => "Only line",
+      save: async (item, chart) => {
+        writes.push(chart);
+        return item;
+      },
+    }),
+    "invalid",
+    () => {},
+  );
+  const draft = { start: 0, end: 0, text: "", merge: false };
+  session.change(draft);
+  assert.ok(await session.writer.flush());
+  assert.deepEqual(session.preview(draft, defaultStyle), []);
+  assert.equal(lyricEditorSlides([], draft)[0].text, "");
+  session.change(null);
+  assert.ok(await session.writer.flush());
+  assert.deepEqual(writes, ["", "Only line"]);
   session.writer.dispose();
 });

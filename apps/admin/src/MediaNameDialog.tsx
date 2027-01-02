@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { t as tr } from "./i18n";
 import { Modal } from "./slides/Modal";
 import "./media-dialog.css";
@@ -19,8 +20,10 @@ export function MediaNameDialog({
   submit: () => Promise<void>;
   rename?: string;
 }) {
+  const nameInput = useRef<HTMLInputElement>(null);
   return (
     <Modal
+      initialFocus={nameInput}
       title={rename ? tr("Rename") : tr("New folder")}
       close={close}
       busy={busy}
@@ -34,7 +37,7 @@ export function MediaNameDialog({
         <label>
           {tr("Name")}
           <input
-            autoFocus
+            ref={nameInput}
             required
             maxLength={!rename || rename === "folder" ? 100 : 200}
             value={name}

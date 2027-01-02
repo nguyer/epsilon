@@ -9,6 +9,9 @@ import { editLyrics } from "./lyric-edit";
 
 export type LyricDraft = {
   text: string;
+  // Text before the active slide, still anchored to the same original span.
+  prefix?: string;
+  section?: string;
   merge: boolean;
   start: number;
   end: number;
@@ -16,6 +19,57 @@ export type LyricDraft = {
   // A split can change every subsequent line index before the next keystroke.
   anchor?: string;
 };
+export function updateLyricInput(
+  draft: LyricDraft,
+  previous: string,
+  enter: boolean,
+): LyricDraft {
+  if (!enter) return draft;
+  const gap = /\n{2,}/.exec(draft.text);
+  if (!gap || !draft.text.slice(0, gap.index).trim()) return draft;
+  // Some plaintext editors include an extra trailing newline for the caret
+  // on the first Enter. Require an existing line break at the split.
+  if (previous[gap.index] !== "\n") return draft;
+  return {
+    ...draft,
+    prefix: (draft.prefix ?? "") + draft.text.slice(0, gap.index) + "\n\n",
+    text: draft.text.slice(gap.index + gap[0].length),
+  };
+}
+
+export function activeLyricLine(draft: LyricDraft) {
+  return (
+    draft.start +
+    (draft.prefix?.split("\n").filter((s) => s.trim()).length ?? 0)
+  );
+}
+
+export function lyricEditorSlides(
+  slides: ReturnType<typeof lyricSlides>,
+  draft?: LyricDraft,
+) {
+  if (!draft || draft.text.trim()) return slides;
+  const start = activeLyricLine(draft);
+  // A blank editing slot is never written into the projected song.
+  const index = slides.findIndex((s) => s.end >= start);
+  if (
+    index >= 0 &&
+    !slides[index].text &&
+    slides[index].start === start &&
+    !draft.prefix
+  )
+    return slides;
+  const result = slides.slice();
+  result.splice(index < 0 ? result.length : index, 0, {
+    id: "empty-lyric:" + start,
+    start,
+    end: start,
+    text: "",
+    section: draft.section ?? "Lyrics",
+  });
+  return result;
+}
+
 export type LyricStore = {
   load: (source: DeckItem) => Promise<string>;
   save: (source: DeckItem, chart: string) => Promise<DeckItem>;
@@ -44,7 +98,7 @@ export class LyricSession {
       async (draft, revision) => {
         await this.load();
         const chart = this.chart(draft);
-        if (!chart) {
+        if (chart == null) {
           this.invalid = true;
           throw new Error(this.invalidMessage);
         }
@@ -69,12 +123,18 @@ export class LyricSession {
     const original = draft.anchor ?? this.original;
     return (
       original &&
-      editLyrics(original, draft.start, draft.end, draft.text, draft.merge)
+      editLyrics(
+        original,
+        draft.start,
+        draft.end,
+        (draft.prefix ?? "") + draft.text,
+        draft.merge,
+      )
     );
   }
   lines(draft: LyricDraft) {
     const chart = this.chart(draft);
-    return chart ? lyricLines(chart).lines : undefined;
+    return chart != null ? lyricLines(chart).lines : undefined;
   }
   preview(draft: LyricDraft, style: SlideStyle) {
     const lines = this.lines(draft);

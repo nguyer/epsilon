@@ -39,6 +39,8 @@ export function Modal({
   title,
   headingActions,
   fileDrop,
+  onKeyDown,
+  initialFocus,
   children,
   close,
   busy = false,
@@ -48,6 +50,8 @@ export function Modal({
 }: {
   title: string;
   headingActions?: ReactNode;
+  initialFocus?: React.RefObject<HTMLElement | null>;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDialogElement>;
   fileDrop?: Pick<
     React.HTMLAttributes<HTMLDialogElement>,
     "onDragOver" | "onDragLeave" | "onDrop"
@@ -66,11 +70,12 @@ export function Modal({
     const node = dialog.current;
     const previous = document.activeElement as HTMLElement | null;
     node?.showModal();
+    initialFocus?.current?.focus({ preventScroll: true });
     return () => {
       node?.close();
       if (previous?.isConnected) previous.focus();
     };
-  }, []);
+  }, [initialFocus]);
   useLayoutEffect(() => {
     const node = dialog.current;
     if (!finishExit || !node) return;
@@ -91,6 +96,7 @@ export function Modal({
     <dialog
       ref={dialog}
       {...fileDrop}
+      onKeyDown={onKeyDown}
       inert={!!finishExit}
       className={className ? "slides-modal " + className : "slides-modal"}
       role={alert ? "alertdialog" : "dialog"}

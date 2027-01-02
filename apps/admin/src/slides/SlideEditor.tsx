@@ -1,6 +1,9 @@
 import { sectionLabel } from "./section-label";
 import {
   LyricSession,
+  activeLyricLine,
+  lyricEditorSlides,
+  updateLyricInput,
   type LyricStore,
   type LyricDraft,
 } from "./lyric-session";
@@ -362,16 +365,21 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       [draft, loadedLyrics],
     );
     const previewSlides =
-      previewLines && lyricSlides(previewLines, frame.document.style);
+      previewLines &&
+      lyricEditorSlides(
+        lyricSlides(previewLines, frame.document.style),
+        lyrics,
+      );
     const slides: Slide[] = previewSlides ?? frameSlides(base, frame.document);
+    const activeLine = lyrics && activeLyricLine(lyrics);
     const selected =
-      (lyrics &&
+      (activeLine !== undefined &&
         slides.find(
           (s) =>
             s.start !== undefined &&
             s.end !== undefined &&
-            s.start <= lyrics.start &&
-            s.end >= lyrics.start,
+            s.start <= activeLine &&
+            s.end >= activeLine,
         )) ||
       slides.find((s) => s.id === frame.selected) ||
       slides[0];
@@ -433,20 +441,46 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       !!lyricStore &&
       !themeMode &&
       base.kind === "song" &&
-      !!selected?.text &&
+      !!selected &&
+      (!!selected.text || !!lyrics) &&
       selected.text.length <= 2000 &&
       selected.start !== undefined &&
       selected.end !== undefined &&
       connected &&
       !removed;
+    const mergeCaret = useRef<{ node: HTMLElement; offset: number } | null>(
+      null,
+    );
+    useLayoutEffect(() => {
+      const caret = mergeCaret.current;
+      mergeCaret.current = null;
+      const node = caret?.node.firstChild;
+      if (
+        caret &&
+        node?.nodeType === Node.TEXT_NODE &&
+        caret.node === document.activeElement
+      )
+        window
+          .getSelection()
+          ?.collapse(
+            node,
+            Math.min(caret.offset, node.textContent?.length ?? 0),
+          );
+    }, [lyrics]);
     const canMerge =
       lyricEditable &&
-      !!selected?.start &&
-      slides.some(
-        (s) => s.end === selected.start! - 1 && s.section === selected.section,
-      ) &&
-      (previewLines ?? base.lines)[selected.start]?.boundary;
-    function draftLyrics(text: string, merge = lyrics?.merge ?? false) {
+      (!!lyrics?.prefix ||
+        (!!selected?.start &&
+          slides.some(
+            (s) =>
+              s.end === selected.start! - 1 && s.section === selected.section,
+          ) &&
+          (previewLines ?? base.lines)[selected.start]?.boundary));
+    function draftLyrics(
+      text: string,
+      merge = lyrics?.merge ?? false,
+      enter = false,
+    ) {
       if (
         !lyricEditable ||
         selected?.start === undefined ||
@@ -492,16 +526,22 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
           : {
               text,
               merge,
+              section: selected.section,
               start: selected.start,
               end: selected.end,
               anchor: previous
                 ? (lyricSession.current.chart(previous) ?? undefined)
                 : undefined,
             };
+      const input = updateLyricInput(
+        next,
+        current.editingLyrics && previous ? previous.text : selected.text,
+        enter,
+      );
       commit({
         ...current,
         editingLyrics: true,
-        document: { ...current.document, lyrics: next },
+        document: { ...current.document, lyrics: input },
       });
     }
     async function flushStyles() {
@@ -733,6 +773,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
       });
     }
     function select(id: string) {
+      if (lyrics && id === selected?.id && !lyrics.text.trim()) return;
       if (lyrics && !previewSlides) {
         void flushAll().then((ok) => {
           if (ok && historyRef.current.current.document.lyrics === lyrics)
@@ -2230,7 +2271,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               if (
                 !canMerge ||
                 e.key !== "Backspace" ||
-                lyrics?.merge ||
+                (lyrics?.merge && !lyrics.prefix) ||
                 e.nativeEvent.isComposing
               )
                 return;
@@ -2247,7 +2288,29 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
               range.setStart(target, 0);
               if (range.toString()) return;
               e.preventDefault();
-              draftLyrics(lyrics?.text ?? selected!.text, true);
+              if (lyrics?.prefix) {
+                // The previous slide is part of this same draft, not the
+                // preceding source span in the original chart.
+                const previous = lyrics.prefix.slice(0, -2);
+                const start = previous.lastIndexOf("\n\n");
+                const prefix =
+                  start < 0 ? undefined : previous.slice(0, start + 2);
+                const before = previous.slice(prefix?.length ?? 0);
+                const text =
+                  before + (lyrics.text.trim() ? "\n" + lyrics.text : "");
+                mergeCaret.current = {
+                  node: target,
+                  offset: text.length - lyrics.text.trimStart().length,
+                };
+                const current = historyRef.current.current;
+                commit({
+                  ...current,
+                  document: {
+                    ...current.document,
+                    lyrics: { ...lyrics, prefix, text },
+                  },
+                });
+              } else draftLyrics(lyrics?.text ?? selected!.text, true);
             }}
           >
             <div className="editor-preview-heading">
@@ -2286,7 +2349,7 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                 reference={selected.reference}
                 watermark={frame.document.style.watermark}
                 countdown={selectedCountdown}
-                cueKey={selected.id}
+                cueKey={lyrics ? "lyrics:" + lyrics.start : selected.id}
                 text={
                   selectedCountdown
                     ? countdownText(
@@ -2338,8 +2401,8 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                       }
                     : undefined
                 }
-                onChange={(text) => {
-                  if (lyricEditable) return draftLyrics(text);
+                onChange={(text, enter) => {
+                  if (lyricEditable) return draftLyrics(text, undefined, enter);
                   const current = historyRef.current.current;
                   commit({
                     ...current,
@@ -2682,7 +2745,9 @@ export const SlideEditor = forwardRef<SlideEditorHandle, Props>(
                           {n + 1} · {sectionLabel(slide.section)}
                         </span>
                       </button>
-                      {!themeMode && thumbnailMenu(slide, n + 1)}
+                      {!themeMode &&
+                        !slide.id.startsWith("empty-lyric:") &&
+                        thumbnailMenu(slide, n + 1)}
                     </div>
                   ))}
                 />

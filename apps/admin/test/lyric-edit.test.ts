@@ -33,12 +33,32 @@ test("word anchors follow corrected lyrics over a break, and ambiguous deletions
   );
 });
 test("protect structural boundaries, markup and hidden music", () => {
-  for (const text of ["{soc}", "[A]Hi", "#hidden", ""])
+  for (const text of ["{soc}", "[A]Hi", "#hidden"])
     assert.equal(editLyrics("Hi", 0, 0, text), null);
   assert.equal(editLyrics("one\n\n{sov}\ntwo", 1, 1, "two", true), null);
   assert.equal(editLyrics("one\n[G]\ntwo", 0, 1, "joined"), null);
   assert.equal(
     editLyrics("one\n[G]\ntwo", 0, 1, "one\n\nthree"),
     "one\n[G]\n\nthree",
+  );
+});
+test("clear a slide while keeping chord columns, section markers and hidden rows", () => {
+  const chart =
+    "{sov}\r\n[C]Sing [G]now\r\n# keep\r\n[D/F#]\r\n[A]Amen\r\n{eov}\r\n\r\nNext";
+  assert.equal(
+    editLyrics(chart, 0, 1, ""),
+    "{sov}\r\n[C]     [G]\r\n# keep\r\n[D/F#]\r\n[A]\r\n{eov}\r\n\r\nNext",
+  );
+  assert.equal(
+    editLyrics("First\n\nDelete\n\nLast", 1, 1, "   "),
+    "First\n\n\n\nLast",
+  );
+  assert.equal(editLyrics("Only", 0, 0, ""), "");
+});
+test("appending a new slide keeps trailing chords and intervening comments", () => {
+  const chart = "[C]Sing\n# keep\nAmen[G]\n\nNext";
+  assert.equal(
+    editLyrics(chart, 0, 1, "Sing\nAmen\n\nNew"),
+    chart.replace("[G]", "[G]\n\nNew"),
   );
 });

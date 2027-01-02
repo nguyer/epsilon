@@ -58,7 +58,7 @@ type SlideCanvasProps = {
   blackoutTransition?: OutputState["blackoutTransition"];
   label: string;
   editable?: boolean;
-  onChange?: (text: string) => void;
+  onChange?: (text: string, enter?: boolean) => void;
   onCountdownTextChange?: (position: "above" | "below", text: string) => void;
   cueKey?: string;
   countdownAt?: number | null;
@@ -608,7 +608,7 @@ function SlideText({
   style: SlideStyle;
   label: string;
   placeholder?: string;
-  onChange?: (text: string) => void;
+  onChange?: (text: string, enter?: boolean) => void;
 }) {
   const content = useRef<HTMLSpanElement>(null);
   const editing = !!onChange;
@@ -626,13 +626,13 @@ function SlideText({
     if (editing && node && readText(node) !== text) node.textContent = text;
   }, [text, editing]);
 
-  function changed() {
+  function changed(enter = false) {
     const node = content.current;
     if (!node) return;
     const raw = readText(node);
     const value = raw.slice(0, 2000);
     if (raw !== value) node.textContent = value;
-    onChange?.(value);
+    onChange?.(value, enter);
   }
 
   return (
@@ -649,7 +649,18 @@ function SlideText({
       aria-label={editing ? label : undefined}
       aria-multiline={editing || undefined}
       tabIndex={editing ? 0 : undefined}
-      onInput={editing ? changed : undefined}
+      onInput={
+        editing
+          ? (event) => {
+              const input = event.nativeEvent as InputEvent;
+              changed(
+                !input.isComposing &&
+                  (input.inputType === "insertParagraph" ||
+                    input.inputType === "insertLineBreak"),
+              );
+            }
+          : undefined
+      }
       onPaste={
         editing
           ? (event) => {

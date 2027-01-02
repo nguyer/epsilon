@@ -367,8 +367,11 @@ export function MediaPicker(props: PickerProps) {
     ...listing.assets,
     ...existing.filter((a) => !listing.assets.some((row) => row.id === a.id)),
   ];
-  const assetIds = assets.filter((a) => !a.previewOnly).map(({ id }) => id);
+  const selectable = assets.filter((asset) => !asset.previewOnly);
+  const assetIds = selectable.map(({ id }) => id);
   const overLimit = props.multiple && selection.length > props.maxSelection;
+  const canConfirm = selection.length > 0 && !overLimit && !busy && !loading;
+  const browser = useRef<HTMLDivElement>(null);
   function clearSelection() {
     anchor.current = null;
     setSelection([]);
@@ -495,6 +498,57 @@ export function MediaPicker(props: PickerProps) {
     <>
       <Modal
         className="gallery-picker"
+        onKeyDown={(event) => {
+          if (
+            event.defaultPrevented ||
+            event.nativeEvent.isComposing ||
+            newFolder ||
+            (event.target instanceof HTMLElement &&
+              (event.target.isContentEditable ||
+                event.target.closest(
+                  "input, textarea, select, [role=textbox]",
+                )))
+          )
+            return;
+          if (
+            event.key === "Enter" &&
+            props.multiple &&
+            selection.length &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            !(
+              event.target instanceof Element &&
+              event.target.closest("button:not(.media-asset), a")
+            )
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (canConfirm && !event.repeat && !marquee.active.current)
+              void confirm();
+          } else if (event.key === "Escape") {
+            // Let the dialog handle a fresh Escape once nothing is selected.
+            if (!selection.length && !event.repeat) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat && !busy) clearSelection();
+          } else if (
+            props.multiple &&
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === "a"
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (busy || loading || event.repeat || marquee.active.current)
+              return;
+            browser.current?.focus({ preventScroll: true });
+            setSelection(selectable);
+            anchor.current = assetIds.at(-1) ?? null;
+          }
+        }}
         fileDrop={{
           onDragOver(event) {
             if (!event.dataTransfer.types.includes("Files")) return;
@@ -589,6 +643,7 @@ export function MediaPicker(props: PickerProps) {
           </p>
         )}
         <div
+          ref={browser}
           className="media-browser"
           tabIndex={-1}
           onPointerDown={(event) => {
@@ -702,10 +757,7 @@ export function MediaPicker(props: PickerProps) {
           <button onClick={close} disabled={busy}>
             {tr("Cancel")}
           </button>
-          <button
-            disabled={!selection.length || overLimit || busy || loading}
-            onClick={() => void confirm()}
-          >
+          <button disabled={!canConfirm} onClick={() => void confirm()}>
             {props.multiple
               ? selection.some(({ kind }) => kind === "pdf")
                 ? tr("Add selected media")

@@ -110,7 +110,7 @@ export function editLyrics(
     .trim()
     .split("\n")
     .map((s) => s.trim());
-  if (!next[0] || next.some((s) => /[[\]{}<>]|^#/.test(s))) return null;
+  if (next.some((s) => /[[\]{}<>]|^#/.test(s))) return null;
   const first = ids[0],
     last = ids[ids.length - 1];
   const previous = sourceRows[start - 1];
@@ -122,7 +122,23 @@ export function editLyrics(
   )
     return null;
   const visible = next.filter(Boolean);
-  if (visible.length === ids.length) {
+  if (!visible.length) {
+    // Clear only the source lyrics. Preserve the column of every chord and
+    // leave comments, directives and any intervening instrumental rows alone.
+    for (const id of ids) {
+      rows[id] = rows[id]
+        .replace(/\[[^\]]*\]|<[^>]*>|./gu, (token) =>
+          token.startsWith("[") || token.startsWith("<") ? token : " ",
+        )
+        .trimEnd();
+    }
+    return rows.join(chart.includes("\r\n") ? "\r\n" : "\n");
+  }
+  // New text after the original slide must not pull trailing chords into it.
+  const append =
+    next[ids.length] === "" &&
+    ids.every((_, i) => next[i] === lines[start + i].text.trim());
+  if (visible.length === ids.length || append) {
     // Preserve intervening comments, chord-only lines and other hidden rows.
     let k = 0;
     for (const id of ids) {
@@ -133,6 +149,7 @@ export function editLyrics(
       rows[id] = "\n".repeat(k - begin) + updated;
       k++;
     }
+    if (append) rows[last] += "\n" + next.slice(k).join("\n");
   } else {
     if (ids.some((id, i) => id !== first + i)) return null;
     const updated = rewrite(

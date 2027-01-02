@@ -748,7 +748,7 @@ export function SlidesApp({
     const song = await loadSong(userId, source.songId, localMode);
     const part = song.arrangements.find((a) => a.id === source.arrangementId);
     if (
-      !part?.chart ||
+      !part ||
       (await parseSong(part.chart))().sourceHash !== source.sourceHash
     )
       throw Object.assign(
@@ -2775,7 +2775,7 @@ export function SlidesApp({
                           !room?.service.archivedAt
                             ? {
                                 load: async (source) =>
-                                  (await readLyrics(source)).part.chart!,
+                                  (await readLyrics(source)).part.chart ?? "",
                                 save: saveLyrics,
                               }
                             : undefined
